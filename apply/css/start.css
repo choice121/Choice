@@ -483,7 +483,7 @@ body {
     padding: 22px;
   }
   .roadmap-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
   .cta-buttons {
     flex-direction: row;
@@ -496,9 +496,6 @@ body {
 }
 
 @media (min-width: 900px) {
-  .roadmap-grid {
-    grid-template-columns: repeat(4, 1fr);
-  }
   .two-col-grid {
     grid-template-columns: 1fr 1fr;
   }

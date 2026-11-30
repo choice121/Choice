@@ -19,10 +19,8 @@
       step1Body: 'Estimated time: 15–20 minutes across 6 organized sections. Your answers save automatically in your browser while you complete the form.',
       step2Title: 'Transparent Household Fee',
       step2Body: '$50.00 for each adult applicant, co-applicant, guarantor, or co-signer — subject to state fee limits where applicable.',
-      step3Title: 'Choose Your Preferred Payment Method',
-      step3Body: 'Select your 1st, 2nd, and 3rd choice payment methods on the application (Zelle, Cash App, Venmo, PayPal, Apple Pay, Chime, Card, or Other). Within 24 hours after submitting, our team will contact you to arrange payment.',
-      step4Title: 'Review & Resident Portal',
-      step4Body: 'Underwriting begins once fee payment is confirmed (typically 24–48 hours). Track updates and upload additional files anytime in your Tenant Portal.',
+      step3Title: 'Review & Resident Portal',
+      step3Body: 'Underwriting begins once fee payment is confirmed (typically 24–48 hours). Track updates and upload additional files anytime in your Tenant Portal.',
       feesTitle: 'Fee & Household Rules',
       prepTitle: 'What Helpful Details to Have Ready',
       privacyHeading: 'How Your Information Is Protected',
@@ -47,10 +45,8 @@
       step1Body: 'Tiempo estimado: 15–20 minutos en 6 secciones organizadas. Sus respuestas se guardan automáticamente en su navegador.',
       step2Title: 'Tarifa Transparente del Hogar',
       step2Body: '$50.00 por cada solicitante adulto, co-solicitante, garante o co-firmante.',
-      step3Title: 'Elija Sus Métodos de Pago Preferidos',
-      step3Body: 'Seleccione sus opciones de pago preferidas en el formulario (Zelle, Cash App, Venmo, PayPal, Apple Pay, Chime, Tarjeta u Otro). Dentro de 24 horas nuestro equipo se comunicará para coordinar el pago.',
-      step4Title: 'Revisión y Portal del Inquilino',
-      step4Body: 'La evaluación comienza al confirmar el pago (normalmente 24–48 horas). Siga su estado y suba documentos en cualquier momento desde su portal.',
+      step3Title: 'Revisión y Portal del Inquilino',
+      step3Body: 'La evaluación comienza al confirmar el pago (normalmente 24–48 horas). Siga su estado y suba documentos en cualquier momento desde su portal.',
       feesTitle: 'Reglas de Tarifas y Hogar',
       prepTitle: 'Detalles Útiles para Tener a Mano',
       privacyHeading: 'Cómo Protegemos Su Información',
@@ -162,8 +158,6 @@
     setText('step2Body', s.step2Body);
     setText('step3Title', s.step3Title);
     setText('step3Body', s.step3Body);
-    setText('step4Title', s.step4Title);
-    setText('step4Body', s.step4Body);
     setText('feesTitle', s.feesTitle);
     setText('prepTitle', s.prepTitle);
     setText('privacyHeading', s.privacyHeading);
