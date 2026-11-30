@@ -766,7 +766,7 @@ function renderPaymentStatus(app){
         <p style="color:var(--muted);font-size:.83rem;margin-bottom:8px;line-height:1.55">Screening fees are <strong>$50.00 per adult applicant, co-applicant, guarantor, or co-signer</strong>. Total household fee: <strong>${fmtMoney(fee)}</strong>.</p>
         ${prefsHtml}
         ${breakdownHtml}
-        <p style="color:var(--text);font-size:.82rem;line-height:1.55;margin-bottom:10px">A Choice Properties leasing coordinator will text or call you within <strong>24 hours</strong> to arrange payment using your preferred method — or text us directly at <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:700;text-decoration:none">707-706-3137</a>.</p>
+        <p style="color:var(--text);font-size:.82rem;line-height:1.55;margin-bottom:10px">A Choice Properties leasing coordinator will text or call you <strong>shortly</strong> to arrange payment using your preferred method — or text us directly at <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:700;text-decoration:none">707-706-3137</a>.</p>
         ${receiptsListHtml}${supportRowHtml}
       </div></div>`);
   } else if(_portalReceipts.length){
@@ -1255,8 +1255,8 @@ function nextStepFor(app){
       eyebrow:'Payment Arrangement Pending',
       title:'Application fee pending — ' + fmtMoney(dueDisplay) + '.',
       sub: prefMethod
-        ? ('A Choice Properties leasing coordinator will text or call within 24 hours to arrange your preferred method (' + prefMethod + ') — or text 707-706-3137.')
-        : 'A Choice Properties leasing coordinator will text or call within 24 hours to arrange your screening fee — or text 707-706-3137.'
+        ? ('A Choice Properties leasing coordinator will text or call shortly to arrange your preferred method (' + prefMethod + ') — or text 707-706-3137.')
+        : 'A Choice Properties leasing coordinator will text or call shortly to arrange your screening fee — or text 707-706-3137.'
     };
   }
 
@@ -1581,8 +1581,8 @@ function renderPortal(app){
       sub:feePaid
         ? (`${fmtMoney(rollup.totalCollected || rollup.totalFee)} confirmed`+(app.payment_transaction_ref?' · Ref '+app.payment_transaction_ref:''))
         : (prefPrimary
-            ? (`${fmtMoney(rollup.totalFee)} · Preferred: ${prefPrimary} · Coordinator outreach within 24 hrs`)
-            : (`${fmtMoney(rollup.totalFee)} · Leasing coordinator outreach within 24 hrs`)),
+            ? (`${fmtMoney(rollup.totalFee)} · Preferred: ${prefPrimary} · Coordinator outreach shortly`)
+            : (`${fmtMoney(rollup.totalFee)} · Leasing coordinator outreach shortly`)),
     },
     {
       done:decisionDone,

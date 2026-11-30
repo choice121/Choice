@@ -3493,10 +3493,10 @@ class RentalApplication {
                 appId: 'Application Reference',
                 clickToCopy: 'Copy Reference',
                 immediateNextSteps: 'Next Steps',
-                paymentRequiredTitle: freeApp ? 'No Application Fee Due' : 'Fee Coordination Within 24 Hours',
+                paymentRequiredTitle: freeApp ? 'No Application Fee Due' : 'Application Fee Coordination',
                 paymentRequiredDesc: freeApp
                     ? 'Your application fee is waived. Your application is moving directly into screening review.'
-                    : 'Your application is saved. Within 24 hours, our leasing team will contact you via your preferred method using your selected payment preference(s) to arrange the application fee.',
+                    : 'Your application is saved. Our leasing team will contact you shortly via your preferred method using your selected payment preference(s) to arrange the application fee.',
                 completePaymentTitle: freeApp ? 'Application Submitted' : 'Payment & Screening Review',
                 completePaymentDesc: freeApp
                     ? 'No fee payment is required. Screening reviews typically conclude within 24 to 48 hours.'
@@ -3506,7 +3506,7 @@ class RentalApplication {
                 importantNote: 'Next Step:',
                 paymentUrgentText: freeApp
                     ? 'No application fee is due for this submission. Open your Tenant Portal anytime to track review progress.'
-                    : `No payment is charged online yet. Within 24 hours, our team will contact you to arrange your $${fee} application fee using your selected payment preference(s).`,
+                    : `No payment is charged online yet. Our team will contact you shortly to arrange your $${fee} application fee using your selected payment preference(s).`,
                 yourPreferences: 'Contact & Payment Preferences',
                 contactMethod: 'Contact Method:',
                 bestTimes: 'Preferred Hours:',
@@ -3526,7 +3526,7 @@ class RentalApplication {
                 step1YouSubmit: '1. Application Submitted',
                 step1Desc: 'Complete and submit this application in full.',
                 step2PaymentArranged: freeApp ? '2. Application Received' : '2. Fee Coordination',
-                step2Desc: freeApp ? 'No fee required. Application enters review immediately.' : 'Our team contacts you within 24 hours via your preferred method to coordinate payment.',
+                step2Desc: freeApp ? 'No fee required. Application enters review immediately.' : 'Our team contacts you shortly via your preferred method to coordinate payment.',
                 step3ReviewBegins: '3. Screening & Review',
                 step3Desc: freeApp ? 'Typically completed within 24–48 hours.' : 'Typically completed within 24–48 hours of fee confirmation.',
                 propertyHeader: 'Property Confirmation & Primary Applicant',
@@ -3712,7 +3712,7 @@ class RentalApplication {
                 criminalExplainLabel: 'Criminal History Explanation & Date',
                 preferencesNote: '',
                 paymentPrefsHeader: 'Application Fee Payment Preferences',
-                paymentPrefsIntro: 'Select your preferred payment method(s) for the application fee below. We do not charge a card on this form — once submitted, our leasing team will contact you within 24 hours to coordinate fee payment safely using your chosen method.',
+                paymentPrefsIntro: 'Select your preferred payment method(s) for the application fee below. We do not charge a card on this form — once submitted, our leasing team will contact you shortly to coordinate fee payment safely using your chosen method.',
                 paymentPrefsImportant: 'Application fee is $50 per adult applicant, co-applicant, guarantor, or co-signer.',
                 paymentPrimaryBadge: 'Required — 1st Choice',
                 paymentPrimaryTitle: 'Primary Payment Method',
@@ -3732,10 +3732,10 @@ class RentalApplication {
                 thirdPayLabel: 'Third Choice Payment Method (Optional)',
                 paymentDupWarn: 'You selected the same payment method more than once. Consider picking a different backup method in case one option is unavailable.',
                 paymentReminderTitle: 'No Payment Charged Now',
-                paymentReminderDesc: 'You will not be asked for card or bank credentials on this form. Within 24 hours of submission, our team reaches out via your preferred contact method to arrange fee payment.',
+                paymentReminderDesc: 'You will not be asked for card or bank credentials on this form. Shortly after submission, our team reaches out via your preferred contact method to arrange fee payment.',
                 reviewHeader: 'Documents, Review & Submit',
                 feeTitle: 'Application Fee: $50.00',
-                feeDesc: 'Required before screening begins ($50 per adult applicant, co-applicant, guarantor, or co-signer). Within 24 hours of submitting, our team will contact you via your preferred method to coordinate payment.',
+                feeDesc: 'Required before screening begins ($50 per adult applicant, co-applicant, guarantor, or co-signer). Shortly after submitting, our team will contact you via your preferred method to coordinate payment.',
                 reapplicationPolicyTextShort: 'If denied after payment, you receive application credits covering the fee on a future application for 30 days.',
                 summaryPropertyApplicant: 'Property & Primary Applicant',
                 summaryCoApplicant: 'Household Members & Supporters',
@@ -3786,10 +3786,10 @@ class RentalApplication {
                 appId: 'Referencia de Solicitud',
                 clickToCopy: 'Copiar Referencia',
                 immediateNextSteps: 'Próximos Pasos',
-                paymentRequiredTitle: freeApp ? 'Sin Tarifa Pendiente' : 'Coordinación de Tarifa en 24 Horas',
+                paymentRequiredTitle: freeApp ? 'Sin Tarifa Pendiente' : 'Coordinación de Tarifa',
                 paymentRequiredDesc: freeApp
                     ? 'Su tarifa de solicitud ha sido exonerada. Su solicitud entra directamente a revisión.'
-                    : 'Su solicitud se ha guardado. Dentro de 24 horas, nuestro equipo se comunicará por su método preferido usando sus preferencias de pago seleccionadas.',
+                    : 'Su solicitud se ha guardado. En breve, nuestro equipo se comunicará por su método preferido usando sus preferencias de pago seleccionadas.',
                 completePaymentTitle: freeApp ? 'Solicitud Enviada' : 'Pago y Revisión de Solicitud',
                 completePaymentDesc: freeApp
                     ? 'No se requiere pago. La revisión suele completarse en 24 a 48 horas.'
@@ -3799,7 +3799,7 @@ class RentalApplication {
                 importantNote: 'Siguiente Paso:',
                 paymentUrgentText: freeApp
                     ? 'No hay saldo pendiente para esta solicitud. Puede abrir su Portal del Inquilino en cualquier momento.'
-                    : `No se realiza ningún cobro en línea ahora. Dentro de 24 horas nuestro equipo le contactará para coordinar la tarifa de $${fee} con su método de pago elegido.`,
+                    : `No se realiza ningún cobro en línea ahora. En breve nuestro equipo le contactará para coordinar la tarifa de $${fee} con su método de pago elegido.`,
                 yourPreferences: 'Preferencias de Contacto y Pago',
                 contactMethod: 'Método de Contacto:',
                 bestTimes: 'Horario Preferido:',
@@ -3819,7 +3819,7 @@ class RentalApplication {
                 step1YouSubmit: '1. Solicitud Enviada',
                 step1Desc: 'Complete y envíe esta solicitud en su totalidad.',
                 step2PaymentArranged: freeApp ? '2. Solicitud Recibida' : '2. Coordinación de Tarifa',
-                step2Desc: freeApp ? 'Sin tarifa. La solicitud entra en revisión de inmediato.' : 'Nuestro equipo se comunicará dentro de 24 horas para coordinar el pago.',
+                step2Desc: freeApp ? 'Sin tarifa. La solicitud entra en revisión de inmediato.' : 'Nuestro equipo se comunicará en breve para coordinar el pago.',
                 step3ReviewBegins: '3. Verificación y Revisión',
                 step3Desc: freeApp ? 'Generalmente concluye en 24–48 horas.' : 'Generalmente concluye en 24–48 horas tras la confirmación del pago.',
                 propertyHeader: 'Confirmación de Propiedad y Solicitante Principal',
@@ -4005,7 +4005,7 @@ class RentalApplication {
                 criminalExplainLabel: 'Explicación de Antecedentes y Fecha',
                 preferencesNote: '',
                 paymentPrefsHeader: 'Preferencias de Pago de Tarifa',
-                paymentPrefsIntro: 'Seleccione sus métodos de pago preferidos a continuación. No solicitamos ni cobramos tarjetas en este formulario — al enviarlo, nuestro equipo le contactará dentro de 24 horas para coordinar el pago de forma segura.',
+                paymentPrefsIntro: 'Seleccione sus métodos de pago preferidos a continuación. No solicitamos ni cobramos tarjetas en este formulario — al enviarlo, nuestro equipo le contactará en breve para coordinar el pago de forma segura.',
                 paymentPrefsImportant: 'La tarifa de solicitud es de $50 por cada solicitante adulto, co-solicitante, garante o co-firmante.',
                 paymentPrimaryBadge: 'Requerido — 1.ª Opción',
                 paymentPrimaryTitle: 'Método de Pago Principal',
@@ -4025,10 +4025,10 @@ class RentalApplication {
                 thirdPayLabel: 'Tercer Método de Pago (Opcional)',
                 paymentDupWarn: 'Seleccionó el mismo método de pago más de una vez. Considere elegir un método de respaldo distinto.',
                 paymentReminderTitle: 'Sin Cobro en Este Formulario',
-                paymentReminderDesc: 'No se le pedirán datos de tarjeta ni banco en este formulario. Dentro de 24 horas de enviarlo, nuestro equipo se comunicará por su método preferido para coordinar el pago.',
+                paymentReminderDesc: 'No se le pedirán datos de tarjeta ni banco en este formulario. Poco después de enviarlo, nuestro equipo se comunicará por su método preferido para coordinar el pago.',
                 reviewHeader: 'Documentos, Revisión y Envío',
                 feeTitle: 'Tarifa de Solicitud: $50.00',
-                feeDesc: 'Requerida antes de iniciar la verificación ($50 por cada solicitante adulto, co-solicitante, garante o co-firmante). Dentro de 24 horas tras enviar, nuestro equipo le contactará para coordinar el pago.',
+                feeDesc: 'Requerida antes de iniciar la verificación ($50 por cada solicitante adulto, co-solicitante, garante o co-firmante). Poco después de enviar, nuestro equipo le contactará para coordinar el pago.',
                 reapplicationPolicyTextShort: 'Si es denegado tras el pago, recibe créditos para cubrir la tarifa de futuras solicitudes por 30 días.',
                 summaryPropertyApplicant: 'Propiedad y Solicitante Principal',
                 summaryCoApplicant: 'Miembros del Hogar y Respaldos',
@@ -5925,12 +5925,12 @@ class RentalApplication {
                     : 'Your reapplication credit is selected — no application fee will be charged for this submission.';
             } else if (feeSummary.additionalCount > 0) {
                 feeDesc.textContent = lang === 'es'
-                    ? 'Desglose del hogar: $50 Solicitante Principal; el 1.er Co-Solicitante ocupante es $0 (Gratis); $50 por cada Co-Solicitante adicional, Garante o Co-Firmante. Nuestro equipo coordinará el pago dentro de 24 horas.'
-                    : 'Household schedule: $50 per adult applicant, co-applicant, guarantor, or co-signer. Our team will coordinate payment within 24 hours via your preferred method.';
+                    ? 'Desglose del hogar: $50 Solicitante Principal; el 1.er Co-Solicitante ocupante es $0 (Gratis); $50 por cada Co-Solicitante adicional, Garante o Co-Firmante. Nuestro equipo coordinará el pago en breve.'
+                    : 'Household schedule: $50 per adult applicant, co-applicant, guarantor, or co-signer. Our team will coordinate payment shortly via your preferred method.';
             } else {
                 feeDesc.textContent = lang === 'es'
-                    ? 'Requerida antes de iniciar la verificación ($50.00). Dentro de 24 horas tras enviar, nuestro equipo le contactará para coordinar el pago con su método elegido.'
-                    : 'Required before screening begins ($50.00). Within 24 hours of submitting, our team will contact you via your preferred method to coordinate payment.';
+                    ? 'Requerida antes de iniciar la verificación ($50.00). Poco después de enviar, nuestro equipo le contactará para coordinar el pago con su método elegido.'
+                    : 'Required before screening begins ($50.00). Shortly after submitting, our team will contact you via your preferred method to coordinate payment.';
             }
         }
 

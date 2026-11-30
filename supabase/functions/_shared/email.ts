@@ -302,8 +302,8 @@ export function applicationConfirmationHtml(
     feeNum === 0
       ? (isEs ? 'Su crédito de solicitud cubrió esta tarifa ($0.00 debido).' : 'Your active reapplication credit waived this application fee ($0.00 due).')
       : (isEs
-          ? `No se realizó ningún cobro en línea al enviar. Un miembro de nuestro equipo se comunicará con usted por mensaje de texto o llamada dentro de 24 horas para coordinar el pago de ${feeDisplay} según su método preferido. Su solicitud no será revisada hasta confirmar el pago.`
-          : `No online charge was made upon submission. A Choice Properties team member will reach out via text or call within 24 hours to coordinate your ${feeDisplay} screening fee using your preferred payment method. Application credits remain valid for 30 days on participating listings if not approved. Your application will not be reviewed until payment is received and confirmed.`)
+          ? `No se realizó ningún cobro en línea al enviar. Un miembro de nuestro equipo se comunicará con usted en breve por mensaje de texto o llamada para coordinar el pago de ${feeDisplay} según su método preferido. Su solicitud no será revisada hasta confirmar el pago.`
+          : `No online charge was made upon submission. A Choice Properties team member will reach out via text or call shortly to coordinate your ${feeDisplay} screening fee using your preferred payment method. Application credits remain valid for 30 days on participating listings if not approved. Your application will not be reviewed until payment is received and confirmed.`)
   }</p>${paymentPillsHtml}</div></div>`;
 
   const step2TextEs = hasPendingConsent
@@ -314,8 +314,8 @@ export function applicationConfirmationHtml(
     : '<strong>Payment Verification</strong> — Once your application fee payment is verified, we will email your official receipt and begin processing.';
 
   const nextSteps = isEs
-    ? `<ul class="steps-list"><li><span class="step-num">1</span><span><strong>Coordinación de Pago</strong> — Nuestro equipo de arrendamiento se comunicará por texto o llamada dentro de 24 horas para coordinar su tarifa de ${feeDisplay}.</span></li><li><span class="step-num">2</span><span>${step2TextEs}</span></li><li><span class="step-num">3</span><span><strong>Revisión</strong> — Revisamos su solicitud en 24–48 horas tras confirmar pago y consentimientos.</span></li><li><span class="step-num">4</span><span><strong>Decisión</strong> — Recibirá nuestra decisión por correo y, de aprobarse, su contrato de arrendamiento para firma electrónica.</span></li></ul>`
-    : `<ul class="steps-list"><li><span class="step-num">1</span><span><strong>Payment Coordination</strong> \u2014 A leasing team member will text or call you within 24 hours to arrange your ${feeDisplay} application screening fee using your preferred payment method.</span></li><li><span class="step-num">2</span><span>${step2TextEn}</span></li><li><span class="step-num">3</span><span><strong>Application Review</strong> \u2014 Our team will conduct a thorough review within 24\u201348 hours of confirmation.</span></li><li><span class="step-num">4</span><span><strong>Decision Notification</strong> \u2014 You will be notified of our decision via email. If approved, our leasing team will prepare your lease agreement for electronic signature.</span></li></ul>`;
+    ? `<ul class="steps-list"><li><span class="step-num">1</span><span><strong>Coordinación de Pago</strong> — Nuestro equipo de arrendamiento se comunicará en breve por texto o llamada para coordinar su tarifa de ${feeDisplay}.</span></li><li><span class="step-num">2</span><span>${step2TextEs}</span></li><li><span class="step-num">3</span><span><strong>Revisión</strong> — Revisamos su solicitud en 24–48 horas tras confirmar pago y consentimientos.</span></li><li><span class="step-num">4</span><span><strong>Decisión</strong> — Recibirá nuestra decisión por correo y, de aprobarse, su contrato de arrendamiento para firma electrónica.</span></li></ul>`
+    : `<ul class="steps-list"><li><span class="step-num">1</span><span><strong>Payment Coordination</strong> \u2014 A leasing team member will text or call you shortly to arrange your ${feeDisplay} application screening fee using your preferred payment method.</span></li><li><span class="step-num">2</span><span>${step2TextEn}</span></li><li><span class="step-num">3</span><span><strong>Application Review</strong> \u2014 Our team will conduct a thorough review within 24\u201348 hours of confirmation.</span></li><li><span class="step-num">4</span><span><strong>Decision Notification</strong> \u2014 You will be notified of our decision via email. If approved, our leasing team will prepare your lease agreement for electronic signature.</span></li></ul>`;
 
   const agreementFeeLine = isEs
     ? `La tarifa de solicitud de <strong>${feeDisplay} no es reembolsable</strong> una vez confirmado el pago, salvo lo dispuesto en la <a href="${POLICY_BASE_URL}/application-credit-policy.html" style="color:#1a5276;">Política de Crédito de Solicitud</a>.`
@@ -526,7 +526,7 @@ export function adminNotificationHtml(
   if (pref2) prefPills.push(`<span class="pay-pill"><strong>2nd:</strong> ${escapeHtml(pref2)}</span>`);
   if (pref3) prefPills.push(`<span class="pay-pill"><strong>3rd:</strong> ${escapeHtml(pref3)}</span>`);
 
-  const adminPaymentSection = `<div class="section"><div class="section-label" style="color:#1d4ed8;">Payment Preferences &amp; Fee Coordination</div><div class="callout amber"><h4>Application Fee: ${feeDisplay} — ${feeNum === 0 ? 'Waived by Credit' : 'Awaiting Manual Payment Coordination'}</h4><p><strong>${feeSummaryText}</strong></p>${prefPills.length > 0 ? `<div style="margin:8px 0 4px;">${prefPills.join(' ')}</div>` : '<p style="font-size:12px;color:#64748b;margin-top:6px;">No payment preference specified.</p>'}<p style="font-size:12px;color:#475569;margin-top:8px;">${feeNum === 0 ? 'Fee covered by an active reapplication credit ($0.00 due).' : 'Contact applicant within 24 hours via their preferred method (' + escapeHtml(fields?.['Preferred Contact Method'] || 'Text / Call') + ') to arrange payment, then mark Paid in Admin &rarr; Applications to trigger their official PDF receipt.'}</p></div></div>`;
+  const adminPaymentSection = `<div class="section"><div class="section-label" style="color:#1d4ed8;">Payment Preferences &amp; Fee Coordination</div><div class="callout amber"><h4>Application Fee: ${feeDisplay} — ${feeNum === 0 ? 'Waived by Credit' : 'Awaiting Manual Payment Coordination'}</h4><p><strong>${feeSummaryText}</strong></p>${prefPills.length > 0 ? `<div style="margin:8px 0 4px;">${prefPills.join(' ')}</div>` : '<p style="font-size:12px;color:#64748b;margin-top:6px;">No payment preference specified.</p>'}<p style="font-size:12px;color:#475569;margin-top:8px;">${feeNum === 0 ? 'Fee covered by an active reapplication credit ($0.00 due).' : 'Contact applicant shortly via their preferred method (' + escapeHtml(fields?.['Preferred Contact Method'] || 'Text / Call') + ') to arrange payment, then mark Paid in Admin &rarr; Applications to trigger their official PDF receipt.'}</p></div></div>`;
 
   const householdIncome = financials?.householdMonthlyIncome ?? fields?.['_combinedMonthlyIncome'];
   const guarantorSupport = Number(financials?.guarantorMonthlyIncome || 0);
@@ -544,10 +544,10 @@ export function adminNotificationHtml(
 <body>
 <div class="email-wrapper">
   ${buildEmailHeader('New Application Received', appId)}
-  <div class="status-line status-pending">&#x26A1; &nbsp; ${feeNum === 0 ? 'Fee Waived by Credit — Ready for Review' : 'Awaiting Payment Coordination (Follow up within 24 hrs)'}</div>
+  <div class="status-line status-pending">&#x26A1; &nbsp; ${feeNum === 0 ? 'Fee Waived by Credit — Ready for Review' : 'Awaiting Payment Coordination'}</div>
   <div class="email-body">
     <p class="greeting">New Application Alert,</p>
-    <p class="intro-text">A new rental application has been submitted. ${feeNum === 0 ? 'Reapplication credit covered the screening fee.' : 'Please follow up within 24 hours to coordinate the application fee using their preferred payment method below and mark the application Paid in Admin &rarr; Applications.'}</p>
+    <p class="intro-text">A new rental application has been submitted. ${feeNum === 0 ? 'Reapplication credit covered the screening fee.' : 'Please follow up shortly to coordinate the application fee using their preferred payment method below and mark the application Paid in Admin &rarr; Applications.'}</p>
 
     ${adminPaymentSection}
 

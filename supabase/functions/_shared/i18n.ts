@@ -74,9 +74,9 @@ const STRINGS: Record<Locale, Dict> = {
     'app_conf.fee_section':        'Application Fee & Payment',
     'app_conf.fee_heading':        'Application Fee — {fee}',
     'app_conf.fee_body':
-      'We have recorded your preferred payment method(s). Within 24 hours, our leasing team will contact you using your preferred contact method to coordinate your application fee securely.',
+      'We have recorded your preferred payment method(s). Our leasing team will contact you shortly using your preferred contact method to coordinate your application fee securely.',
     'app_conf.next_section':       'What Happens Next',
-    'app_conf.step1':              'Fee Coordination — Our leasing team reaches out within 24 hours via your preferred contact method using your selected payment preference(s).',
+    'app_conf.step1':              'Fee Coordination — Our leasing team reaches out shortly via your preferred contact method using your selected payment preference(s).',
     'app_conf.step2':              'Payment Confirmation — Once your fee is received and confirmed, you will receive an email notification and your application will advance to the review stage.',
     'app_conf.step3':              'Application Review — Our team will conduct a thorough review within 24–48 hours of payment confirmation. Applicants who complete steps promptly are often prioritized.',
     'app_conf.step4':              'Decision Notification — You will be notified of our decision via email. If approved, our leasing team will prepare your lease agreement for signature.',
@@ -202,9 +202,9 @@ const STRINGS: Record<Locale, Dict> = {
     'app_conf.fee_section':        'Tarifa de Solicitud y Pago',
     'app_conf.fee_heading':        'Tarifa de Solicitud — {fee}',
     'app_conf.fee_body':
-      'Hemos registrado sus métodos de pago preferidos. Dentro de 24 horas, nuestro equipo se comunicará con usted por su método de contacto elegido para coordinar la tarifa de forma segura.',
+      'Hemos registrado sus métodos de pago preferidos. En breve, nuestro equipo se comunicará con usted por su método de contacto elegido para coordinar la tarifa de forma segura.',
     'app_conf.next_section':       'Qué Sigue',
-    'app_conf.step1':              'Coordinación de Pago — Nuestro equipo le contactará dentro de 24 horas por su método de contacto preferido utilizando sus opciones de pago seleccionadas.',
+    'app_conf.step1':              'Coordinación de Pago — Nuestro equipo le contactará en breve por su método de contacto preferido utilizando sus opciones de pago seleccionadas.',
     'app_conf.step2':              'Confirmación del Pago — Una vez recibido y confirmado el pago, recibirá un correo y su solicitud avanzará a la etapa de revisión.',
     'app_conf.step3':              'Revisión de la Solicitud — Nuestro equipo realizará una revisión exhaustiva en un plazo de 24 a 48 horas tras la confirmación del pago. Quienes completen los pasos rápidamente suelen tener prioridad.',
     'app_conf.step4':              'Notificación de Decisión — Le notificaremos nuestra decisión por correo. Si es aprobada, nuestro equipo preparará su contrato para la firma.',

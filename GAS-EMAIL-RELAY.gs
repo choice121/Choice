@@ -98,12 +98,12 @@ var EMAIL_STRINGS = {
     phoneOnFileLabel: 'Phone on File', freeNoFee: 'Free \u2014 No application fee',
     paymentMethodsLabel: 'Your Selected Payment Methods',
     payFeeTitle: 'Application Fee',
-    payFeeIntro: 'You have indicated the following preferred payment methods. Our team will reach out within 24 hours to arrange collection of your application fee.',
+    payFeeIntro: 'You have indicated the following preferred payment methods. Our team will reach out shortly to arrange collection of your application fee.',
     noFeeTitle: '\u2713 No Application Fee',
     noFeeDesc: 'There is no application fee for this property. Your application has been received and will proceed directly to review.',
     whatHappensNext: 'What Happens Next',
     nextFee1Title: 'Payment Arrangement',
-    nextFee1Body: 'A member of our leasing team will contact you within 24 hours via text at',
+    nextFee1Body: 'A member of our leasing team will contact you shortly via text at',
     nextFee1Body2: 'to coordinate your application fee of',
     nextFee2Title: 'Payment Confirmation',
     nextFee2Body: 'Once your fee is received, you will receive an email notification and your application will advance to review.',
@@ -230,12 +230,12 @@ var EMAIL_STRINGS = {
     phoneOnFileLabel: 'Tel\u00e9fono Registrado', freeNoFee: 'Gratis \u2014 Sin cargo de solicitud',
     paymentMethodsLabel: 'Sus M\u00e9todos de Pago Seleccionados',
     payFeeTitle: 'Cargo de Solicitud',
-    payFeeIntro: 'Usted ha indicado los siguientes m\u00e9todos de pago preferidos. Nuestro equipo se comunicar\u00e1 con usted dentro de las 24 horas para coordinar el cobro del cargo de solicitud.',
+    payFeeIntro: 'Usted ha indicado los siguientes m\u00e9todos de pago preferidos. Nuestro equipo se comunicar\u00e1 con usted en breve para coordinar el cobro del cargo de solicitud.',
     noFeeTitle: '\u2713 Sin Cargo de Solicitud',
     noFeeDesc: 'Esta propiedad no tiene cargo de solicitud. Su solicitud ha sido recibida y proceder\u00e1 directamente a revisi\u00f3n.',
     whatHappensNext: 'Pr\u00f3ximos Pasos',
     nextFee1Title: 'Arreglo de Pago',
-    nextFee1Body: 'Un miembro de nuestro equipo de arrendamiento se comunicar\u00e1 con usted dentro de las 24 horas por mensaje de texto al',
+    nextFee1Body: 'Un miembro de nuestro equipo de arrendamiento se comunicar\u00e1 con usted en breve por mensaje de texto al',
     nextFee1Body2: 'para coordinar su cargo de solicitud de',
     nextFee2Title: 'Confirmaci\u00f3n de Pago',
     nextFee2Body: 'Una vez recibido su pago, recibir\u00e1 una notificaci\u00f3n por correo y su solicitud avanzar\u00e1 a revisi\u00f3n.',
@@ -687,7 +687,7 @@ function sendAdminNotification(to, cc, d, cfg) {
   send(cfg.adminEmails, null,
     '[New Application] ' + d.app_id + ' \u2014 ' + d.first_name + ' ' + d.last_name + (hasFee ? ' \u2014 Fee Pending' : ' \u2014 No Fee \u2014 Proceed to Review'),
     wrap('New Application Received', d.app_id, 'en',
-      statusBanner + '<div class="email-body"><p class="greeting">New Application Alert,</p><p class="intro-text">' + (hasFee ? 'A new rental application has been received. Contact applicant within 24 hours to arrange the fee.' : 'A new rental application has been received. No fee required \u2014 proceed to review.') + '</p>' +
+      statusBanner + '<div class="email-body"><p class="greeting">New Application Alert,</p><p class="intro-text">' + (hasFee ? 'A new rental application has been received. Contact applicant shortly to arrange the fee.' : 'A new rental application has been received. No fee required \u2014 proceed to review.') + '</p>' +
       '<div class="section"><div class="section-label">Applicant Overview</div><table class="info-table">' +
       '<tr><td>Full Name</td><td><strong>' + esc(d.first_name) + ' ' + esc(d.last_name) + '</strong></td></tr>' +
       '<tr><td>Email</td><td>' + esc(d.email) + '</td></tr>' +

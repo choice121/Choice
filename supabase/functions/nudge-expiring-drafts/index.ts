@@ -109,7 +109,7 @@ function buildNudgeEmail(email: string, token: string, hoursLeft: number, proper
       </p>
       <ol style="margin:0;padding:0 0 0 18px;color:#6b7280;font-size:13px;line-height:1.7;">
         <li>Submit your completed rental application</li>
-        <li>Our leasing team contacts you within 24 hours via your preferred method to coordinate the application fee</li>
+        <li>Our leasing team contacts you shortly via your preferred method to coordinate the application fee</li>
         <li>Once payment is confirmed, your application enters full review (typically 24–48 hours)</li>
       </ol>
     </div>
