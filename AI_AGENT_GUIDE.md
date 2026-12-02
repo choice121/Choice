@@ -134,31 +134,20 @@ Both canonical field names and common aliases are accepted cleanly by `normalize
 
 ---
 
-## Non-Negotiable Platform Invariants (`AGENTS.md`)
+## Manual Verification, AI Description Rewriting & API Orchestrator Workflow
 
-1. **Application Fee**: Strictly `$50` (`application_fee: 50`) in DB and description (`Application Fee: $50. Submit your rental application today at Choice Properties.`).
-2. **Security Deposit**: Strictly `1x` monthly rent in DB (`security_deposit: monthly_rent`), with **ZERO** mentions in descriptions.
-3. **Removed Fields**: Never output or display pet policies (`pets_allowed: null`), lease terms/durations (`lease_terms: null`), available/move-in dates, or smoking policies anywhere on public or client-shared pages.
-4. **Authentic Source Text**: Preserve genuine source descriptions cleanly with minimal privacy scrubbing (strip external broker/agent phones/emails, third-party portal links, tour/showing language, deposits, lease durations, and availability dates).
-5. **Fractional Bathrooms**: Preserve exact decimal bathroom counts (`1.5`, `2.5`, `3.5`) — never truncate.
-6. **No Private Placement Badges**: Shared listings render natively without "Private Placement" banners or badges.
-
----
-
-## Automated Client Message Generation & Anti-Repetition
-
-Every verified publishing job automatically generates a dynamic, policy-compliant, client-facing message via the shared backend service (`_shared/client-message-generator.ts` / `generate-client-message`), wired into `orchestrate-batch`, `publish-batch`, and `verify-batch-publication`:
-
-- **Per-Job Late Instruction**: Pass `publishing_instruction` (or `instruction`) on `orchestrate-batch`, `publish-batch`, `verify-batch-publication`, `job-manager`, or `generate-client-message`. Standalone-word `\blate\b` (case-insensitive) enables a delayed-response apology strictly for that job without carrying over to subsequent jobs.
-- **Verification Gate**: `client_message` is generated **only** after `published_count > 0` and live link verification (`share_verified === true`) succeeds. Unverified or failed jobs return `client_message: null`.
-- **Rolling 48h Anti-Repetition**: Every new message is checked against the past 48 hours of history (trigram, unigram, sentence overlap, structure, opening, and closing signatures) and automatically recomposed to prevent repetition.
+1. **Manual Verification & Field Refill**: For each staged property in the batch, manually inspect its Zillow/source payload and fill in any missing structured fields (`year_built`, `lot_size_sqft`, `laundry_type`, `garage_spaces`, `appliances`, `amenities`, fractional bathrooms `1.5`/`2.5`, and architectural classification `SINGLE_FAMILY`/`TOWNHOUSE`/`DUPLEX`).
+2. **Individual AI Description Rewriting**: Fully rewrite each property description individually using the original source description as the narrative foundation, tailored to Choice Properties platform standards (include `Application Fee: $50`, remove security deposit amounts, lease durations, and move-in/availability dates). Save via `enrich-description` action=`save_manual_enrichment`.
+3. **Trigger API Orchestrator**: Invoke the built-in API orchestrator (`orchestrate-batch` / `publish-batch`) to process, publish, mint the secure token, and run live verification.
+4. **Final Output Delivery**: Deliver both the verified master collection link and the automatically generated **Automated Client Message** (Normal or Late tone, following the user-approved reference templates).
 
 ---
 
 ## Mandatory Output Format
 
-- **Client Multi-Property Magic Link (`private_placement`)**:
-  - When `client_message` is returned by `orchestrate-batch` / `publish-batch` / `verify-batch-publication` / `generate-client-message`, deliver the generated `client_message` directly as the final client-ready response (it already embeds the verified `https://choice-properties-site.pages.dev/listings.html#share={token}` link).
-  - If publishing or live verification fails (`client_message: null`), report the exact batch status and verification failures cleanly without fabricating a link or client message.
+- **Client Multi-Property Magic Link (`private_placement`) + Automated Client Message**:
+  - Deliver the automatically generated `client_message` (Normal or Late tone) containing the verified master collection link:
+    `https://choice-properties-site.pages.dev/listings.html#share={token}`
+  - Follow with a concise summary of verified specs, appliances, and enriched amenities.
 - **Standard Public Listings (`active`)**:
   `{n}. {Address}, {City}, {State} {Zip} (${Rent}/mo | {Beds} Bed / {Baths} Bath) — https://choice-properties-site.pages.dev/property.html?id={property_id}`
