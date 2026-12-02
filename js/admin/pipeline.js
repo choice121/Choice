@@ -2504,11 +2504,10 @@ function wirePanelPhotoActions(){
     const batchId = res?.batch_id || folder?.batch_id || folder?.name || '';
     const vReport = res?.verification || {};
     const results = Array.isArray(res?.results) ? res.results : [];
-    const magicLink = res?.magic_link_url || vReport?.magic_link_url || '';
 
     function renderBody(currentRes, currentVer){
       const overallStatus = String(currentRes?.status || 'published');
-      const statusPillCls = overallStatus === 'published'
+      const statusPillCls = overallStatus === 'published' || overallStatus === 'completed'
         ? 'pl-gov-pill-ok'
         : overallStatus === 'partial'
           ? 'pl-gov-pill-warn'
@@ -2517,6 +2516,10 @@ function wirePanelPhotoActions(){
       const verPillCls = verPass ? 'pl-gov-pill-ok' : 'pl-gov-pill-bad';
       const checks = currentVer?.checks && typeof currentVer.checks === 'object' ? Object.entries(currentVer.checks) : [];
       const linkUrl = currentRes?.magic_link_url || currentVer?.magic_link_url || '';
+      const clientMsg = (currentVer && 'client_message' in currentVer ? currentVer.client_message : currentRes?.client_message) || '';
+      const msgStatus = (currentVer && currentVer.client_message_status) || currentRes?.client_message_status || (verPass && clientMsg ? 'generated' : 'blocked_verification_failed');
+      const isLateJob = Boolean((currentVer && 'is_late_job' in currentVer ? currentVer.is_late_job : currentRes?.is_late_job));
+      const verFailures = Array.isArray(currentVer?.failures) ? currentVer.failures : [];
 
       return `
         <div class="pl-gov-card">
@@ -2525,6 +2528,7 @@ function wirePanelPhotoActions(){
               <strong style="font-size:.92rem">Batch #${S.esc(batchId)}</strong>
               <span class="pl-gov-pill ${statusPillCls}">${S.esc(overallStatus)}</span>
               <span class="pl-gov-pill ${verPillCls}">${verPass ? '✓ Link Verified' : '✕ Verification Issue'}</span>
+              ${isLateJob ? '<span class="pl-gov-pill pl-gov-pill-warn">Late-Reply Tone</span>' : ''}
             </div>
             <div style="font-size:.76rem;color:var(--muted-2)">
               Published: <strong>${currentRes?.published_count ?? 0}</strong> ·
@@ -2536,7 +2540,7 @@ function wirePanelPhotoActions(){
             <div style="display:flex;gap:8px;align-items:center;margin-top:4px;flex-wrap:wrap">
               <input id="pl-bp-res-link" type="text" readonly value="${S.esc(linkUrl)}"
                 style="flex:1;min-width:240px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:.78rem;color:var(--text);font-family:monospace">
-              <button type="button" class="btn btn-sm btn-primary" id="pl-bp-res-copy">Copy Link</button>
+              <button type="button" class="btn btn-sm btn-outline" id="pl-bp-res-copy">Copy Link</button>
               <a href="${S.esc(linkUrl)}" target="_blank" rel="noopener" class="btn btn-sm btn-outline">Preview ↗</a>
             </div>
           ` : '<div style="font-size:.78rem;color:#ef4444;margin-top:4px">No active magic link was minted because zero eligible properties succeeded.</div>'}
@@ -2549,6 +2553,28 @@ function wirePanelPhotoActions(){
               }).join('')}
             </div>
           ` : ''}
+        </div>
+        <div class="pl-gov-card">
+          <div class="pl-gov-row">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong style="font-size:.84rem">Automated Client Message</strong>
+              <span class="pl-gov-pill ${verPass && clientMsg ? 'pl-gov-pill-ok' : 'pl-gov-pill-bad'}">${verPass && clientMsg ? '✓ Verified & Ready' : '✕ ' + S.esc(String(msgStatus).replace(/_/g, ' '))}</span>
+            </div>
+            ${verPass && clientMsg ? `
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-sm btn-outline" id="pl-bp-msg-regen" title="Generate a fresh anti-repetition phrasing variation">↻ Fresh Variation</button>
+                <button type="button" class="btn btn-sm btn-primary" id="pl-bp-msg-copy">Copy Client Message</button>
+              </div>
+            ` : ''}
+          </div>
+          ${verPass && clientMsg ? `
+            <textarea id="pl-bp-client-msg" readonly rows="10"
+              style="width:100%;box-sizing:border-box;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:.82rem;line-height:1.55;color:var(--text);font-family:inherit;resize:vertical">${S.esc(clientMsg)}</textarea>
+          ` : `
+            <div style="font-size:.78rem;color:#ef4444;line-height:1.5">
+              Client message generation is blocked because publishing or live share-link verification did not pass.${verFailures.length ? ' Failures: ' + S.esc(verFailures.join(', ')) : ''} Fix any issues and click <strong>Re-verify Live Link</strong> below.
+            </div>
+          `}
         </div>
         <div class="pl-gov-card">
           <div class="pl-gov-row">
@@ -2588,7 +2614,7 @@ function wirePanelPhotoActions(){
         <div class="pl-import-hd">
           <div>
             <div style="font-size:1rem;font-weight:800">📦 Batch #${S.esc(batchId)} Publish &amp; Verification</div>
-            <div style="font-size:.74rem;color:var(--muted-2)">Batch-scoped canonical private placement, single #share= link &amp; live privacy verification.</div>
+            <div style="font-size:.74rem;color:var(--muted-2)">Batch-scoped canonical private placement, verified #share= link &amp; automated client message.</div>
           </div>
           <button class="pl-import-close" aria-label="Close">✕</button>
         </div>
@@ -2606,6 +2632,7 @@ function wirePanelPhotoActions(){
     modal.querySelector('.pl-import-close').addEventListener('click', close);
     modal.querySelector('#pl-bp-res-done').addEventListener('click', close);
 
+    let activeVerState = vReport;
     function wireDynamicButtons(){
       const copyBtn = modal.querySelector('#pl-bp-res-copy');
       const linkInput = modal.querySelector('#pl-bp-res-link');
@@ -2618,6 +2645,56 @@ function wirePanelPhotoActions(){
           } catch(_){
             linkInput.select();
             document.execCommand('copy');
+          }
+        });
+      }
+
+      const msgCopyBtn = modal.querySelector('#pl-bp-msg-copy');
+      const msgBox = modal.querySelector('#pl-bp-client-msg');
+      if(msgCopyBtn && msgBox){
+        msgCopyBtn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(msgBox.value);
+            msgCopyBtn.textContent = '✓ Copied Message';
+            S.toast('Client message copied to clipboard', 'success', 1800);
+            setTimeout(() => { msgCopyBtn.textContent = 'Copy Client Message'; }, 1800);
+          } catch(_){
+            msgBox.select();
+            document.execCommand('copy');
+          }
+        });
+      }
+
+      const regenBtn = modal.querySelector('#pl-bp-msg-regen');
+      if(regenBtn){
+        regenBtn.addEventListener('click', async () => {
+          regenBtn.disabled = true;
+          regenBtn.textContent = 'Composing…';
+          try {
+            const { data, error } = await CP.sb().functions.invoke('generate-client-message', {
+              body: {
+                batch_id: String(batchId),
+                force_regenerate: true,
+              },
+            });
+            const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+            if(error && !parsed) throw new Error(await _parseEdgeError(error));
+            if(!parsed?.ok) throw new Error(parsed?.error || 'Regeneration failed');
+            activeVerState = {
+              ...(activeVerState || {}),
+              verified: true,
+              client_message: parsed.client_message,
+              client_message_status: parsed.status,
+              is_late_job: parsed.is_late_job,
+            };
+            modal.querySelector('#pl-bp-res-body').innerHTML = renderBody(res, activeVerState);
+            wireDynamicButtons();
+            S.toast('Generated fresh client message variation ✓', 'success');
+          } catch(err){
+            S.toast('Could not regenerate message: ' + (err?.message || 'Unknown error'), 'error');
+          } finally {
+            regenBtn.disabled = false;
+            regenBtn.textContent = '↻ Fresh Variation';
           }
         });
       }
@@ -2641,15 +2718,58 @@ function wirePanelPhotoActions(){
           } catch(_){}
         }
         if(!parsed) throw new Error(await _parseEdgeError(error));
+        activeVerState = parsed;
         modal.querySelector('#pl-bp-res-body').innerHTML = renderBody(res, parsed);
         wireDynamicButtons();
-        S.toast(parsed.verified ? 'Batch link & privacy shield verified ✓' : 'Verification detected an issue', parsed.verified ? 'success' : 'error');
+        S.toast(parsed.verified ? 'Batch link & client message verified ✓' : 'Verification detected an issue', parsed.verified ? 'success' : 'error');
       } catch(err){
         S.toast('Verification error: ' + (err?.message || 'Unknown error'), 'error');
       } finally {
         reverifyBtn.disabled = false;
         reverifyBtn.textContent = '↻ Re-verify Live Link';
       }
+    });
+  }
+
+  function promptBatchPublishOptions(batchId, count){
+    return new Promise((resolve) => {
+      const prev = document.getElementById('pl-batch-publish-prompt');
+      if(prev) prev.remove();
+      const wrap = document.createElement('div');
+      wrap.id = 'pl-batch-publish-prompt';
+      wrap.className = 'pl-gov-modal';
+      wrap.innerHTML = `
+        <div class="pl-import-backdrop"></div>
+        <div class="pl-gov-dialog" style="max-width:520px" role="dialog" aria-modal="true" aria-label="Publish Batch Confirmation">
+          <div class="pl-import-hd">
+            <div>
+              <div style="font-size:.98rem;font-weight:800">Publish Batch #${S.esc(batchId)}?</div>
+              <div style="font-size:.74rem;color:var(--muted-2)">Validates ${Number(count || 0)} listing(s), mints #share= link, verifies live privacy, and writes your client message.</div>
+            </div>
+            <button class="pl-import-close" aria-label="Close">✕</button>
+          </div>
+          <div class="pl-gov-body">
+            <div class="pl-field">
+              <label for="pl-bp-instruction">Per-Job Publishing Instruction (Optional)</label>
+              <input id="pl-bp-instruction" type="text" placeholder='Optional — include standalone word "late" only if this reply is delayed'>
+              <div style="font-size:.72rem;color:var(--muted-2);margin-top:2px">Applies strictly to Batch #${S.esc(batchId)} and never carries over to future batches.</div>
+            </div>
+          </div>
+          <div class="pl-import-ft">
+            <button type="button" class="btn btn-ghost" id="pl-bp-cancel">Cancel</button>
+            <div style="flex:1"></div>
+            <button type="button" class="btn btn-primary" id="pl-bp-confirm">Publish &amp; Verify</button>
+          </div>
+        </div>`;
+      document.body.appendChild(wrap);
+      const cleanup = (val) => { wrap.remove(); resolve(val); };
+      wrap.querySelector('.pl-import-backdrop').addEventListener('click', () => cleanup(null));
+      wrap.querySelector('.pl-import-close').addEventListener('click', () => cleanup(null));
+      wrap.querySelector('#pl-bp-cancel').addEventListener('click', () => cleanup(null));
+      wrap.querySelector('#pl-bp-confirm').addEventListener('click', () => {
+        const instr = (wrap.querySelector('#pl-bp-instruction')?.value || '').trim();
+        cleanup({ confirmed: true, publishing_instruction: instr });
+      });
     });
   }
 
@@ -2660,16 +2780,17 @@ function wirePanelPhotoActions(){
     const isBatch = Boolean(folder.is_disposable_batch || folder.batch_id);
     if(isBatch){
       const batchId = String(folder.batch_id || folder.name);
-      const ok = await S.confirm(
-        `Publish Batch #${batchId}?`,
-        `This validates ${folder.property_count || 0} listing(s), applies batch pricing/descriptions, publishes canonical private placements, mints one #share= magic link, and verifies live privacy shielding.`
-      );
-      if(!ok) return;
+      const choice = await promptBatchPublishOptions(batchId, folder.property_count || 0);
+      if(!choice || !choice.confirmed) return;
       const pubBtn = document.getElementById('pl-banner-publish-folder-btn');
       if(pubBtn){ pubBtn.disabled = true; pubBtn.textContent = 'Publishing & Verifying…'; }
       try {
         const { data, error } = await CP.sb().functions.invoke('publish-batch', {
-          body: { batch_id: batchId, verify: true },
+          body: {
+            batch_id: batchId,
+            verify: true,
+            publishing_instruction: choice.publishing_instruction || '',
+          },
         });
         if(error) throw new Error(await _parseEdgeError(error));
         const res = typeof data === 'string' ? JSON.parse(data) : data;

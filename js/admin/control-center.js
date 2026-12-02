@@ -308,7 +308,7 @@
       ? `Active: ${pSet.version_label} (${pSet.status}) · Activated ${S.fmtDate(pSet.activated_at || pSet.created_at)}`
       : 'No policy loaded';
 
-    if ($('rule-desc-mode')) $('rule-desc-mode').value = String(unwrapRuleVal(rMap.description_mode) || 'sanitize_only');
+    if ($('rule-desc-mode')) $('rule-desc-mode').value = String(unwrapRuleVal(rMap.description_mode) || 'baseline_rewrite');
     if ($('rule-desc-variance')) $('rule-desc-variance').value = String(Number(unwrapRuleVal(rMap.max_description_length_variance_pct) ?? 25));
     if ($('rule-recovery-hours')) $('rule-recovery-hours').value = String(Number(unwrapRuleVal(rMap.recovery_retention_hours) ?? 24));
     if ($('rule-share-ttl')) $('rule-share-ttl').value = String(Number(unwrapRuleVal(rMap.share_link_ttl_days) ?? 90));
@@ -776,6 +776,9 @@
       : (reg.expires_at ? `Expires ${S.fmtDate(reg.expires_at)} (${reg.days_remaining ?? 0}d left)` : 'No expiration');
     const props = Array.isArray(reg.properties) ? reg.properties : [];
 
+    const hasClientMsg = typeof reg.client_message === 'string' && reg.client_message.trim().length > 0;
+    const isVerified = Boolean(reg.link_verified_at && reg.share_verified);
+
     wrap.innerHTML = `
       <div class="cc-surface" style="border-color:var(--border-strong)">
         <div class="cc-surface-hd">
@@ -783,9 +786,10 @@
             <strong>Batch #${S.esc(reg.batch_id)}</strong> · ${S.esc(reg.target_market || 'Unspecified')}
             ${badge(st, st)}
             ${reg.link_verified_at ? badge('Link Verified', 'ok') : ''}
+            ${reg.is_late_job ? badge('Late-Reply Tone', 'warn') : ''}
           </div>
           <div class="row-flex gap-2">
-            ${reg.magic_link_url ? `<button type="button" class="btn btn-primary btn-sm cc-nowrap" id="reg-spotlight-copy">Copy Link</button>` : ''}
+            ${reg.magic_link_url ? `<button type="button" class="btn btn-ghost btn-sm cc-nowrap" id="reg-spotlight-copy">Copy Link</button>` : ''}
             ${reg.magic_link_url && st === 'active' ? `<a href="${S.esc(reg.magic_link_url)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm cc-nowrap">Open Link</a>` : ''}
             <button type="button" class="btn btn-ghost btn-sm cc-nowrap" data-cc="replace-link" data-batch="${S.esc(reg.batch_id)}" data-status="${S.esc(st)}">Replace Link</button>
           </div>
@@ -796,6 +800,23 @@
             <div><strong style="color:var(--text)">Expiration:</strong> ${S.esc(expNote)}</div>
             <div><strong style="color:var(--text)">Disposable Folder:</strong> ${S.esc(reg.folder_cleanup_state || (reg.folder_exists ? 'active' : 'deleted'))}</div>
             <div><strong style="color:var(--text)">Views / Props:</strong> ${Number(reg.view_count || 0)} views · ${Number(reg.published_count || props.length || 0)} properties</div>
+          </div>
+          <div class="cc-surface" style="background:var(--surface-2)">
+            <div class="cc-surface-hd" style="padding:10px 12px">
+              <div>
+                <strong class="text-sm">Client-Ready Message</strong>
+                ${hasClientMsg && isVerified ? badge('Ready', 'ok') : badge(isVerified ? 'Not Generated' : 'Verify Link First', 'warn')}
+              </div>
+              <div class="row-flex gap-2">
+                ${hasClientMsg && isVerified ? `<button type="button" class="btn btn-primary btn-sm cc-nowrap" id="reg-msg-copy">Copy Client Message</button>` : ''}
+                ${reg.magic_link_url && st === 'active' ? `<button type="button" class="btn btn-ghost btn-sm cc-nowrap" id="reg-msg-generate" data-batch="${S.esc(reg.batch_id)}">${hasClientMsg ? '↻ Fresh Variation' : 'Generate Message'}</button>` : ''}
+              </div>
+            </div>
+            <div class="cc-surface-body" style="padding:10px 12px">
+              ${hasClientMsg && isVerified
+                ? `<textarea id="reg-client-message-text" readonly rows="8" class="form-input" style="width:100%;font-size:.8rem;line-height:1.5;resize:vertical">${S.esc(reg.client_message)}</textarea>`
+                : `<div class="cc-alert">${isVerified ? 'No client message generated yet. Click <strong>Generate Message</strong> above.' : 'Link verification must pass before a client message can be generated.'}</div>`}
+            </div>
           </div>
           ${props.length ? `
             <div class="cc-table-wrap">
@@ -818,6 +839,29 @@
     const copyBtn = $('reg-spotlight-copy');
     if (copyBtn && reg.magic_link_url) {
       copyBtn.addEventListener('click', () => copyText(reg.magic_link_url, copyBtn));
+    }
+    const msgCopyBtn = $('reg-msg-copy');
+    if (msgCopyBtn && reg.client_message) {
+      msgCopyBtn.addEventListener('click', () => copyText(reg.client_message, msgCopyBtn));
+    }
+    const msgGenBtn = $('reg-msg-generate');
+    if (msgGenBtn) {
+      msgGenBtn.addEventListener('click', async () => {
+        msgGenBtn.disabled = true;
+        msgGenBtn.textContent = 'Generating…';
+        const genRes = await callBatchAction('/generate-client-message', {
+          batch_id: reg.batch_id,
+          force_regenerate: Boolean(hasClientMsg),
+        });
+        if (genRes.ok && genRes.json?.ok) {
+          S.toast('Client message ready ✓', 'success');
+          const inspectRes = await S.callFn('/private-placement-registry', { action: 'inspect_batch', batch_id: reg.batch_id });
+          if (inspectRes.ok && inspectRes.json?.ok) renderRegistryLookupResult(inspectRes.json);
+        } else {
+          msgGenBtn.disabled = false;
+          msgGenBtn.textContent = hasClientMsg ? '↻ Fresh Variation' : 'Generate Message';
+        }
+      });
     }
   }
 
@@ -1424,13 +1468,44 @@
       } else if (act === 'publish-batch') {
         const ok = await S.confirm({
           title: `Publish Batch #${btn.dataset.batch}?`,
-          message: 'Validates eligible staged listings, isolates failures, mints one #share= link, and runs live verification.',
+          message: 'Validates eligible staged listings, isolates failures, mints one #share= link, verifies live privacy, and generates your client message.',
           ok: 'Publish & Verify',
         });
         if (!ok) return;
         const res = await callBatchAction('/publish-batch', { batch_id: btn.dataset.batch, verify: true });
         if (!res.ok) return;
-        S.toast(`Batch #${btn.dataset.batch}: ${res.json.published_count} published, ${res.json.failed_count} failed`, 'success');
+        const pubData = res.json || {};
+        S.toast(`Batch #${btn.dataset.batch}: ${pubData.published_count} published, ${pubData.failed_count} failed`, 'success');
+        const verified = pubData.verification?.verified === true;
+        const msgText = verified && pubData.client_message ? pubData.client_message : '';
+        S.openSheet({
+          title: `Batch #${btn.dataset.batch} · Publish & Client Message`,
+          body: `
+            <div class="cc-stack" style="gap:12px">
+              <div class="cc-alert ${verified && msgText ? 'cc-alert-ok' : 'cc-alert-warn'}">
+                Published: <strong>${Number(pubData.published_count || 0)}</strong> · Failed: <strong>${Number(pubData.failed_count || 0)}</strong> · Link Verification: <strong>${verified ? 'Passed' : 'Failed'}</strong>
+              </div>
+              ${pubData.magic_link_url ? `<div class="cc-code-block">${S.esc(pubData.magic_link_url)}</div>` : ''}
+              ${msgText ? `
+                <div class="form-row">
+                  <label class="form-label">Verified Client Message</label>
+                  <textarea id="cc-pub-client-msg" readonly rows="9" class="form-input" style="font-size:.82rem;line-height:1.5">${S.esc(msgText)}</textarea>
+                </div>
+                <div class="row-flex" style="justify-content:flex-end;gap:8px">
+                  <button type="button" class="btn btn-primary btn-sm" id="cc-pub-copy-msg">Copy Client Message</button>
+                </div>
+              ` : `
+                <div class="cc-alert cc-alert-bad">
+                  Client message blocked (${S.esc(pubData.client_message_status || 'verification_failed')}). Re-verify the batch in Registry once issues are resolved.
+                </div>
+              `}
+            </div>`,
+        });
+        setTimeout(() => {
+          const cpBtn = document.getElementById('cc-pub-copy-msg');
+          const ta = document.getElementById('cc-pub-client-msg');
+          if (cpBtn && ta) cpBtn.addEventListener('click', () => copyText(ta.value, cpBtn));
+        }, 40);
         await loadAll();
       } else if (act === 'poll-apify') {
         const res = await callBatchAction('/apify-scrape-worker', {

@@ -26,6 +26,7 @@ import {
   mapJobRpcErrorToHttpStatus,
   normalizeBatchId,
 } from '../_shared/job-manager.ts';
+import { detectLateInstruction } from '../_shared/client-message-generator.ts';
 
 function jsonResp(data: unknown, status: number, origin: string | null) {
   return new Response(JSON.stringify(data), {
@@ -269,7 +270,8 @@ Deno.serve(async (req) => {
     return jsonResp({
       ok: true,
       batch_id: batchId,
-      manual_verification_required: false,
+      gemini_api_removed: true,
+      manual_verification_required: true,
       job: jobInfo.ok ? jobInfo : null,
       pipeline_counts: {
         total: rows.length,
@@ -312,13 +314,24 @@ Deno.serve(async (req) => {
       }, 403, origin);
     }
 
-    const taskConfig: Record<string, unknown> = requestedVisibility === 'active'
+    const rawInstruction =
+      safeStr(body.publishing_instruction) ??
+      safeStr(body.instruction) ??
+      (body.is_late === true ? 'late' : '');
+    const isLateJob = detectLateInstruction(rawInstruction);
+
+    const taskConfigBase: Record<string, unknown> = requestedVisibility === 'active'
       ? {
           ...rawTaskConfig,
           explicit_public_override: true,
           ...(safeStr(body.public_override_reason) ? { public_override_reason: safeStr(body.public_override_reason) } : {}),
         }
-      : rawTaskConfig;
+      : { ...rawTaskConfig };
+
+    const taskConfig: Record<string, unknown> = {
+      ...taskConfigBase,
+      is_late_job: isLateJob,
+    };
 
     const claimImmediately =
       action === 'allocate_and_register'
@@ -349,6 +362,17 @@ Deno.serve(async (req) => {
       return jsonResp(res, mapJobRpcErrorToHttpStatus(res.error), origin);
     }
 
+    if (res.batch_id && isLateJob) {
+      try {
+        await adminClient
+          .from('publishing_batches')
+          .update({ is_late_job: true })
+          .eq('id', String(res.batch_id));
+      } catch {
+        // Non-fatal flag sync; task_config also retains is_late_job
+      }
+    }
+
     try {
       await adminClient.from('admin_actions').insert({
         user_id: auth.userId || null,
@@ -361,13 +385,14 @@ Deno.serve(async (req) => {
           claimed: Boolean(res.claimed),
           auto_allocated: batchIdArg === 'auto',
           policy_set_id: res.policy_set_id || null,
+          is_late_job: isLateJob,
         },
       });
     } catch {
       // Non-fatal audit logging
     }
 
-    return jsonResp(res, 200, origin);
+    return jsonResp({ ...res, is_late_job: isLateJob }, 200, origin);
   }
 
   // ── 2. claim_next_or_assigned (or claim_job) ──────────────────────────────

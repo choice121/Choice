@@ -27,6 +27,9 @@ verify_jwt = false
 [functions.enrich-description]
 verify_jwt = false
 
+[functions.generate-client-message]
+verify_jwt = false
+
 [functions.generate-lease]
 verify_jwt = true
 

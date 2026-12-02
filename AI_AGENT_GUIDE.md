@@ -145,9 +145,20 @@ Both canonical field names and common aliases are accepted cleanly by `normalize
 
 ---
 
+## Automated Client Message Generation & Anti-Repetition
+
+Every verified publishing job automatically generates a dynamic, policy-compliant, client-facing message via the shared backend service (`_shared/client-message-generator.ts` / `generate-client-message`), wired into `orchestrate-batch`, `publish-batch`, and `verify-batch-publication`:
+
+- **Per-Job Late Instruction**: Pass `publishing_instruction` (or `instruction`) on `orchestrate-batch`, `publish-batch`, `verify-batch-publication`, `job-manager`, or `generate-client-message`. Standalone-word `\blate\b` (case-insensitive) enables a delayed-response apology strictly for that job without carrying over to subsequent jobs.
+- **Verification Gate**: `client_message` is generated **only** after `published_count > 0` and live link verification (`share_verified === true`) succeeds. Unverified or failed jobs return `client_message: null`.
+- **Rolling 48h Anti-Repetition**: Every new message is checked against the past 48 hours of history (trigram, unigram, sentence overlap, structure, opening, and closing signatures) and automatically recomposed to prevent repetition.
+
+---
+
 ## Mandatory Output Format
 
-- **Client Multi-Property Magic Link (`private_placement`)**: Return the single verified master collection link from `publish-batch` / `orchestrate-batch`:
-  `https://choice-properties-site.pages.dev/listings.html#share={token}`
+- **Client Multi-Property Magic Link (`private_placement`)**:
+  - When `client_message` is returned by `orchestrate-batch` / `publish-batch` / `verify-batch-publication` / `generate-client-message`, deliver the generated `client_message` directly as the final client-ready response (it already embeds the verified `https://choice-properties-site.pages.dev/listings.html#share={token}` link).
+  - If publishing or live verification fails (`client_message: null`), report the exact batch status and verification failures cleanly without fabricating a link or client message.
 - **Standard Public Listings (`active`)**:
   `{n}. {Address}, {City}, {State} {Zip} (${Rent}/mo | {Beds} Bed / {Baths} Bath) — https://choice-properties-site.pages.dev/property.html?id={property_id}`

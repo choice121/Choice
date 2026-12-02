@@ -9,6 +9,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildCorsHeaders, corsResponse } from '../_shared/cors.ts';
 import { runBatchVerification } from '../_shared/batch-verifier.ts';
+import {
+  detectLateInstruction,
+  generateAndPersistClientMessage,
+} from '../_shared/client-message-generator.ts';
 import { verifyBatchWorkerLease } from '../_shared/worker-lease.ts';
 
 interface AdminAuthResult {
@@ -136,6 +140,37 @@ Deno.serve(async (req) => {
     siteBase: typeof body.site_base === 'string' && body.site_base.trim() ? body.site_base.trim() : undefined,
   });
 
+  let clientMessage: string | null = null;
+  let clientMessageStatus = 'blocked_verification_failed';
+  let isLateJob = false;
+
+  const hasExplicitInstruction =
+    typeof body.publishing_instruction === 'string' ||
+    typeof body.instruction === 'string' ||
+    typeof body.is_late === 'boolean';
+  const explicitInstructionStr =
+    typeof body.publishing_instruction === 'string'
+      ? body.publishing_instruction
+      : typeof body.instruction === 'string'
+      ? body.instruction
+      : body.is_late === true
+      ? 'late'
+      : '';
+
+  if (output.verified && body.generate_client_message !== false) {
+    const msgRes = await generateAndPersistClientMessage({
+      adminClient,
+      batchId: output.batch_id || batchId,
+      publishingInstruction: hasExplicitInstruction ? explicitInstructionStr : undefined,
+      forceRegenerate: body.force_regenerate_message === true,
+    });
+    clientMessage = msgRes.client_message;
+    clientMessageStatus = msgRes.status;
+    isLateJob = msgRes.is_late_job;
+  } else if (hasExplicitInstruction) {
+    isLateJob = detectLateInstruction(explicitInstructionStr);
+  }
+
   try {
     await adminClient
       .from('admin_actions')
@@ -148,11 +183,21 @@ Deno.serve(async (req) => {
           verified: output.verified,
           checks: output.checks,
           failures: output.failures,
+          client_message_status: clientMessageStatus,
         },
       });
   } catch {
     // Non-fatal audit logging
   }
 
-  return jsonResp(output, output.verified ? 200 : 422, origin);
+  return jsonResp(
+    {
+      ...output,
+      is_late_job: isLateJob,
+      client_message: clientMessage,
+      client_message_status: clientMessageStatus,
+    },
+    output.verified ? 200 : 422,
+    origin,
+  );
 });

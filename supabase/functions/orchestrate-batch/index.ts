@@ -281,6 +281,10 @@ Deno.serve(async (req) => {
   const autoCleanup = body.auto_cleanup !== false;
   const checkPhotoReachability = body.check_photo_reachability !== false;
   const stageOnly = body.stage_only === true;
+  const publishingInstruction =
+    safeStr(body.publishing_instruction) ??
+    safeStr(body.instruction) ??
+    (body.is_late === true ? 'late' : null);
 
   let batchId = safeStr(body.batch_id)?.replace(/^#/, '') || '';
   let workerId = safeStr(body.worker_id) || `ai_orchestrator_${crypto.randomUUID().slice(0, 8)}`;
@@ -338,6 +342,7 @@ Deno.serve(async (req) => {
           visibility,
           explicit_public_override: visibility === 'active' ? explicitPublicOverride : undefined,
           public_override_reason: visibility === 'active' ? publicOverrideReason : undefined,
+          publishing_instruction: publishingInstruction || undefined,
           task_config: taskConfig,
           description: safeStr(body.description) || `One-Go orchestrated batch (${targetMarket})`,
           idempotency_key: safeStr(body.idempotency_key),
@@ -503,6 +508,7 @@ Deno.serve(async (req) => {
             auto_cleanup: autoCleanup,
             check_photo_reachability: checkPhotoReachability,
             stage_only: stageOnly,
+            publishing_instruction: publishingInstruction || undefined,
           },
           stages,
         }, 202, origin);
@@ -613,6 +619,7 @@ Deno.serve(async (req) => {
             auto_cleanup: autoCleanup,
             check_photo_reachability: checkPhotoReachability,
             stage_only: stageOnly,
+            publishing_instruction: publishingInstruction || undefined,
           },
           stages,
         }, 202, origin);
@@ -707,21 +714,29 @@ Deno.serve(async (req) => {
     }
 
     if (stageOnly) {
-      await reportStage('completed', {
+      await reportStage('enriching', {
         progress_json: {
-          staged_only: true,
+          awaiting_manual_enrichment: true,
           validated_passed: valRes.data.passed_count ?? 0,
-          enriched_count: enrichRes.data.enriched_count ?? 0,
+          enriched_baseline_count: enrichRes.data.enriched_count ?? 0,
         },
       });
       return jsonResp({
         ok: true,
-        status: 'staged',
+        status: 'awaiting_manual_enrichment',
         batch_id: batchId,
         worker_id: workerId,
         lease_token: leaseToken,
         visibility,
-        manual_verification_required: false,
+        gemini_api_removed: true,
+        manual_verification_required: true,
+        manual_steps_remaining: [
+          'Inspect each staged property side-by-side against its Zillow source URL and raw payload.',
+          'Refill every missing/truncated spec (baths, half_baths, sqft, lot_size_sqft, year_built, laundry_type, garage_spaces, parking, appliances, amenities, HVAC).',
+          'Visually inspect ordered source photos for watermarks or MLS overlays.',
+          'Submit a manually authored Choice description per property via enrich-description action=save_manual_enrichment.',
+          'Run calculate-pricing -> publish-batch -> verify -> job-manager cleanup_disposable_folder.',
+        ],
         elapsed_ms: Date.now() - startMs,
         stages,
       }, 200, origin);
@@ -780,6 +795,7 @@ Deno.serve(async (req) => {
         verify: shouldVerify,
         check_live_pages: checkLivePages,
         check_media_head: checkMediaHead,
+        publishing_instruction: publishingInstruction !== null ? publishingInstruction : undefined,
       },
       timeoutMs: 45_000,
     });
@@ -793,6 +809,8 @@ Deno.serve(async (req) => {
         lease_token: leaseToken,
         failed_stage: 'publishing',
         error: pubRes.data.error || 'publish_failed',
+        client_message: null,
+        client_message_status: 'skipped_publish_failed',
         stages,
       }, pubRes.status >= 400 ? pubRes.status : 422, origin);
     }
@@ -838,7 +856,10 @@ Deno.serve(async (req) => {
       lease_token: leaseToken,
       visibility,
       extraction_depth: extractionDepth,
-      manual_verification_required: false,
+      gemini_api_removed: true,
+      manual_verification_required: true,
+      manual_workflow_notice:
+        'Automated pipeline uses deterministic sanitization only (no Gemini API key). For full accuracy, run stage_only: true and perform manual side-by-side field refill, photo inspection, and bespoke description rewrite per property before publishing.',
       magic_link_url: pubRes.data.magic_link_url || null,
       share_id: pubRes.data.share_id || null,
       expires_at: pubRes.data.expires_at || null,
@@ -847,6 +868,11 @@ Deno.serve(async (req) => {
       property_ids: pubRes.data.property_ids || [],
       results: pubRes.data.results || [],
       verification,
+      is_late_job: Boolean(pubRes.data.is_late_job),
+      client_message: isVerified ? (pubRes.data.client_message ?? null) : null,
+      client_message_status: isVerified
+        ? (pubRes.data.client_message_status ?? 'not_generated')
+        : 'blocked_verification_failed',
       cleanup: cleanupData,
       elapsed_ms: Date.now() - startMs,
       stages,

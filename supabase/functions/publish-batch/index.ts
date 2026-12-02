@@ -8,8 +8,11 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildCorsHeaders, corsResponse } from '../_shared/cors.ts';
 import { mintShareToken } from '../_shared/batch-publishing.ts';
-import { enrichPropertyDescription } from '../_shared/description-enrichment.ts';
 import { runBatchVerification } from '../_shared/batch-verifier.ts';
+import {
+  detectLateInstruction,
+  generateAndPersistClientMessage,
+} from '../_shared/client-message-generator.ts';
 import { verifyBatchWorkerLease } from '../_shared/worker-lease.ts';
 
 const PUBLIC_SITE_BASE = 'https://choice-properties-site.pages.dev';
@@ -258,15 +261,9 @@ Deno.serve(async (req) => {
     const pipelineId = String(cand.id || '');
     if (!pipelineId) continue;
 
-    const valStatus = String(cand.validation_status || 'pending');
-    const allowPending = Boolean(auth.isHumanAdmin || body.allow_pending_validation === true);
-    if (
-      cand.needs_review === true ||
-      valStatus === 'rejected' ||
-      (valStatus !== 'passed' && !(allowPending && valStatus === 'pending'))
-    ) {
+    if (cand.needs_review === true || String(cand.validation_status || 'pending') !== 'passed') {
       failedCount++;
-      const msg = `validation_not_passed: ${String(cand.review_reason || valStatus || 'pending')}`;
+      const msg = `validation_not_passed: ${String(cand.review_reason || cand.validation_status || 'pending')}`;
       errors.push({ pipeline_id: pipelineId, address: cand.address || null, error: msg });
       results.push({
         pipeline_id: pipelineId,
@@ -283,42 +280,7 @@ Deno.serve(async (req) => {
       continue;
     }
 
-    // Ensure every candidate has clean Nov 20 sanitize_only description persisted prior to publish
     try {
-      const needsAutoSanitize =
-        String(cand.enrichment_status || 'pending') !== 'enriched' ||
-        !cand.approved_description ||
-        String(cand.approved_description).trim() === '';
-      if (needsAutoSanitize) {
-        const enr = await enrichPropertyDescription(cand, {
-          policy: { mode: 'sanitize_only' },
-          useAi: false,
-        });
-        if (enr.approved_description) {
-          await adminClient.rpc('pipeline_record_enrichment_result', {
-            p_id: pipelineId,
-            p_enrichment_status: enr.status,
-            p_ai_description_draft: enr.ai_description_draft,
-            p_approved_description: enr.approved_description,
-            p_enrichment_meta: { mode: 'sanitize_only', model: 'sanitize-only', auto_on_publish: true },
-            p_enrichment_version: enr.ruleset_version || 'v1',
-            p_last_enriched_hash: enr.original_hash,
-            p_needs_review: false,
-            p_review_reason: null,
-            p_original_hash: enr.original_hash,
-            p_cleaned_hash: enr.cleaned_hash,
-            p_changes: enr.changes,
-            p_reasons: enr.reasons,
-            p_confidence: enr.confidence,
-            p_ruleset_version: enr.ruleset_version,
-            p_model: enr.model,
-            p_triggered_by: 'publish-batch:auto_sanitize',
-            p_latency_ms: enr.latency_ms,
-            p_mode: 'sanitize_only',
-          });
-        }
-      }
-
       const { data: pubRaw, error: pubErr } = await adminClient.rpc('pipeline_publish_for_batch', {
         p_batch_id: String(batchMeta.id || rawBatchId),
         p_pipeline_id: pipelineId,
@@ -522,17 +484,61 @@ Deno.serve(async (req) => {
     // Non-fatal audit logging
   }
 
-  // 6. Optional inline post-publish live verification
-  let verification: unknown = null;
+  // 6. Optional inline post-publish live verification + automated client message
+  const hasExplicitInstruction =
+    typeof body.publishing_instruction === 'string' ||
+    typeof body.instruction === 'string' ||
+    typeof body.is_late === 'boolean';
+  const explicitInstructionStr =
+    typeof body.publishing_instruction === 'string'
+      ? body.publishing_instruction
+      : typeof body.instruction === 'string'
+      ? body.instruction
+      : body.is_late === true
+      ? 'late'
+      : '';
+  const jobIsLate = hasExplicitInstruction
+    ? detectLateInstruction(explicitInstructionStr)
+    : batchTaskConfig.is_late_job === true;
+
+  let verification: Record<string, unknown> | null = null;
+  let clientMessage: string | null = null;
+  let clientMessageStatus: string = publishedCount > 0 ? 'not_generated' : 'skipped_publish_failed';
+  let clientMessageMeta: Record<string, unknown> | null = null;
+
   if (shouldVerify && publishedCount > 0 && magicLinkUrl) {
-    verification = await runBatchVerification(adminClient, {
+    verification = (await runBatchVerification(adminClient, {
       batchId: finalBatchId,
       checkLivePages,
       checkMediaHead,
       supabaseUrl,
       serviceKey,
       anonKey,
-    });
+    })) as unknown as Record<string, unknown>;
+
+    if (verification?.verified === true && body.generate_client_message !== false) {
+      const msgRes = await generateAndPersistClientMessage({
+        adminClient,
+        batchId: finalBatchId,
+        publishingInstruction: jobIsLate ? 'late' : '',
+        forceRegenerate: body.force_regenerate_message === true,
+      });
+      clientMessage = msgRes.client_message;
+      clientMessageStatus = msgRes.status;
+      clientMessageMeta = {
+        generated_at: msgRes.generated_at,
+        recompose_attempts: msgRes.recompose_attempts ?? null,
+        similarity_score: msgRes.similarity_score ?? null,
+        structure_id: msgRes.structure_id ?? null,
+        error: msgRes.error ?? null,
+      };
+    } else if (verification?.verified !== true) {
+      clientMessage = null;
+      clientMessageStatus = 'blocked_verification_failed';
+    }
+  } else if (publishedCount > 0 && !shouldVerify) {
+    clientMessage = null;
+    clientMessageStatus = 'blocked_verification_failed';
   }
 
   const batchOk = publishedCount > 0;
@@ -551,6 +557,10 @@ Deno.serve(async (req) => {
       results,
       errors,
       verification,
+      is_late_job: jobIsLate,
+      client_message: clientMessage,
+      client_message_status: clientMessageStatus,
+      client_message_meta: clientMessageMeta,
     },
     batchOk ? 200 : 422,
     origin,
