@@ -48,13 +48,25 @@
     var cleanSuccessStreak = 0;
     var stats = { totalQueued: 0, completed: 0, saved: 0, skipped: 0, failed: 0 };
     var hudEl = null;
-    var hudMinimized = false;
+    var hudMinimized = true;
+    var hudActiveMode = 'saver';
     var hudDragCleanup = null;
+    var hudEscListener = null;
     var scanTimer = null;
     var mutationObserver = null;
     var discoveredQueryIds = { hdp: null, scannedAt: 0 };
     var localSessionState = {};
     var bgTabLock = Promise.resolve();
+
+    // Watermark Sniper HUD state
+    var SNIPER_FLAGS_KEY = 'cp_sniper_flags_v1';
+    var SNIPER_ZOOM_MODES = ['fit', 'tl', 'tr', 'bl', 'br'];
+    var SNIPER_ZOOM_LABELS = { fit: 'Fit', tl: 'TL 2×', tr: 'TR 2×', bl: 'BL 2×', br: 'BR 2×' };
+    var sniperZpid = '';
+    var sniperIndex = 0;
+    var sniperZoomIdx = 0;
+    var sniperGuidesOn = true;
+    var sniperFeedbackTimer = null;
 
     // Favorites discovery state
     var isFavoritesMode = false;
@@ -1379,9 +1391,10 @@
       var progFill = hudEl.querySelector('#cp-hud-progress-fill');
       var progText = hudEl.querySelector('#cp-hud-progress-text');
       var miniLabel = hudEl.querySelector('#cp-hud-mini-label');
+      var miniSaveBtn = hudEl.querySelector('#cp-hud-mini-save');
 
       if (titleEl) {
-        titleEl.textContent = isFavoritesMode ? 'Choice Favorites Saver' : 'Choice Search Saver';
+        titleEl.textContent = isFavoritesMode ? 'Favorites' : 'Search';
       }
 
       if (countEl) {
@@ -1397,7 +1410,18 @@
       if (miniLabel) {
         miniLabel.textContent = activeCount > 0
           ? ('Saving ' + activeCount + '…')
-          : ((isFavoritesMode ? 'Favorites (' : 'Search Saver (') + unsaved.length + ')');
+          : ((isFavoritesMode ? 'Favorites (' : 'Search (') + unsaved.length + ')');
+      }
+      if (miniSaveBtn) {
+        if (activeCount > 0) {
+          miniSaveBtn.textContent = 'Stop';
+          miniSaveBtn.disabled = false;
+          miniSaveBtn.classList.add('cp-mini-stop');
+        } else {
+          miniSaveBtn.classList.remove('cp-mini-stop');
+          miniSaveBtn.textContent = unsaved.length > 0 ? ('Save All (' + unsaved.length + ')') : 'Saved';
+          miniSaveBtn.disabled = unsaved.length === 0;
+        }
       }
       if (saveAllBtn) {
         saveAllBtn.textContent = isFavoritesMode
@@ -1428,14 +1452,328 @@
         }
       }
       renderFailedPanel();
+      if (failedRecords.size > 0 && activeCount === 0 && hudMinimized) {
+        setHudExpandedMode('saver', true);
+      }
+      if (hudActiveMode === 'sniper' || hudEl.querySelector('#cp-hud-sniper-listing')) {
+        syncHudSniperSelect();
+      }
+    }
+
+    function readAllSniperFlags() {
+      try {
+        var raw = sessionStorage.getItem(SNIPER_FLAGS_KEY);
+        return raw ? (JSON.parse(raw) || {}) : {};
+      } catch (_) { return {}; }
+    }
+
+    function getCardFlagKey(zpid) {
+      return 'zillow|' + String(zpid || 'current');
+    }
+
+    function getCardFlagMap(zpid) {
+      var all = readAllSniperFlags();
+      return all[getCardFlagKey(zpid)] || {};
+    }
+
+    function getTotalCardFlagsCount() {
+      var all = readAllSniperFlags();
+      var total = 0;
+      cardRecords.forEach(function (_, zpid) {
+        var m = all[getCardFlagKey(zpid)];
+        if (m) total += Object.keys(m).length;
+      });
+      return total;
+    }
+
+    function toggleCardPhotoFlag(zpid, url) {
+      if (!zpid || !url) return false;
+      var all = readAllSniperFlags();
+      var key = getCardFlagKey(zpid);
+      var current = all[key] || {};
+      var nowFlagged;
+      if (current[url]) {
+        delete current[url];
+        nowFlagged = false;
+      } else {
+        current[url] = { flaggedAt: Date.now() };
+        nowFlagged = true;
+      }
+      if (Object.keys(current).length === 0) delete all[key];
+      else all[key] = current;
+      try { sessionStorage.setItem(SNIPER_FLAGS_KEY, JSON.stringify(all)); } catch (_) {}
+      return nowFlagged;
+    }
+
+    function collectCardSniperPhotos(zpid) {
+      if (!zpid) return [];
+      var urls = [];
+      var seen = new Set();
+      function pushUrl(u) {
+        if (!u || typeof u !== 'string') return;
+        var clean = u.trim();
+        if (!/^https?:\/\//i.test(clean)) return;
+        if (/\/(?:static|zillow_web|favicon|badge|icon|logo|avatar)/i.test(clean)) return;
+        if (seen.has(clean)) return;
+        seen.add(clean);
+        urls.push(clean);
+      }
+
+      var cachedHdp = hdpCache[zpid];
+      if (cachedHdp && cachedHdp.original_image_urls) {
+        try {
+          var arr = typeof cachedHdp.original_image_urls === 'string'
+            ? JSON.parse(cachedHdp.original_image_urls || '[]')
+            : cachedHdp.original_image_urls;
+          if (Array.isArray(arr)) {
+            arr.forEach(function (entry) {
+              pushUrl(typeof entry === 'string' ? entry : (entry && entry.url));
+            });
+          }
+        } catch (_) {}
+      }
+
+      var rec = cardRecords.get(zpid);
+      if (rec && rec.card) {
+        if (Array.isArray(rec.card.carousel_photos)) {
+          rec.card.carousel_photos.forEach(function (entry) {
+            pushUrl(typeof entry === 'string' ? entry : (entry && entry.url));
+          });
+        }
+        if (rec.card.cardEl && rec.card.cardEl.querySelectorAll) {
+          rec.card.cardEl.querySelectorAll('img').forEach(function (img) {
+            if (img.closest && img.closest('.cp-card-pill-wrap')) return;
+            var w = img.naturalWidth || img.width || 0;
+            var h = img.naturalHeight || img.height || 0;
+            if ((w > 0 && w < 80) || (h > 0 && h < 60)) return;
+            pushUrl(img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src'));
+          });
+        }
+      }
+      return urls;
+    }
+
+    function buildHudSniperWorkspaceUrl(zpid) {
+      var base = 'https://choice-properties-site.pages.dev/admin/watermark-sniper.html';
+      var def = ctx && ctx.getDefaultFolder ? ctx.getDefaultFolder() : null;
+      if (def && def.batch_id) {
+        return base + '?batch=' + encodeURIComponent(String(def.batch_id));
+      }
+      var batchEntry = zpid ? batchCheckCache[getScopeKey() + ':' + zpid] : null;
+      if (batchEntry && batchEntry.pipeline_id) {
+        return base + '?property_id=' + encodeURIComponent(String(batchEntry.pipeline_id));
+      }
+      return base + '?scope=public';
+    }
+
+    function showHudSniperFeedback(msg, isErr) {
+      if (!hudEl) return;
+      var fb = hudEl.querySelector('#cp-hud-sniper-feedback');
+      if (!fb) return;
+      if (sniperFeedbackTimer) { clearTimeout(sniperFeedbackTimer); sniperFeedbackTimer = null; }
+      fb.textContent = msg;
+      fb.classList.add('cp-open');
+      fb.classList.toggle('cp-error', Boolean(isErr));
+      sniperFeedbackTimer = setTimeout(function () {
+        if (fb) fb.classList.remove('cp-open');
+      }, 3200);
+    }
+
+    function applyHudSniperZoom() {
+      if (!hudEl) return;
+      var img = hudEl.querySelector('#cp-hud-sniper-img');
+      var zoomBtn = hudEl.querySelector('#cp-hud-sniper-zoom-btn');
+      var metaPill = hudEl.querySelector('#cp-hud-sniper-meta-pill');
+      var mode = SNIPER_ZOOM_MODES[sniperZoomIdx] || 'fit';
+      if (img) {
+        img.className = 'cp-sniper-img' + (mode === 'fit' ? '' : (' cp-zoom-' + mode));
+      }
+      if (zoomBtn) {
+        zoomBtn.textContent = SNIPER_ZOOM_LABELS[mode] || 'Fit';
+        zoomBtn.classList.toggle('cp-active', mode !== 'fit');
+      }
+      if (metaPill) {
+        var dimText = img && img.naturalWidth ? (img.naturalWidth + '×' + img.naturalHeight + ' • ') : '';
+        metaPill.textContent = dimText + (SNIPER_ZOOM_LABELS[mode] || 'Fit');
+      }
+    }
+
+    function updateHudSniperFlagsUi(photos) {
+      if (!hudEl) return;
+      var list = photos || collectCardSniperPhotos(sniperZpid);
+      var flagsMap = sniperZpid ? getCardFlagMap(sniperZpid) : {};
+      var cardFlagCount = Object.keys(flagsMap).length;
+      var totalFlags = getTotalCardFlagsCount();
+      var currentUrl = list[sniperIndex] || '';
+      var isFlagged = Boolean(currentUrl && flagsMap[currentUrl]);
+
+      var badge = hudEl.querySelector('#cp-hud-sniper-badge');
+      var miniSniper = hudEl.querySelector('#cp-hud-mini-sniper');
+      var stage = hudEl.querySelector('#cp-hud-sniper-stage');
+      var flagBtn = hudEl.querySelector('#cp-hud-sniper-flag-btn');
+      var copyBtn = hudEl.querySelector('#cp-hud-sniper-copy-btn');
+      var openBtn = hudEl.querySelector('#cp-hud-sniper-open-btn');
+
+      if (badge) {
+        badge.textContent = String(totalFlags);
+        badge.style.display = totalFlags > 0 ? 'inline-block' : 'none';
+      }
+      if (miniSniper) {
+        miniSniper.classList.toggle('cp-has-flags', totalFlags > 0);
+      }
+      if (stage) {
+        stage.classList.toggle('cp-is-flagged', isFlagged);
+      }
+      if (flagBtn) {
+        flagBtn.disabled = !currentUrl;
+        flagBtn.classList.toggle('cp-flagged', isFlagged);
+        flagBtn.textContent = isFlagged ? 'Flagged ✓' : 'Flag Watermark';
+      }
+      if (copyBtn) {
+        copyBtn.textContent = cardFlagCount > 0 ? ('Copy Flagged (' + cardFlagCount + ')') : 'Copy Photo URL';
+        copyBtn.disabled = list.length === 0;
+      }
+      if (openBtn) {
+        openBtn.href = buildHudSniperWorkspaceUrl(sniperZpid);
+      }
+    }
+
+    function renderHudSniperStage() {
+      if (!hudEl) return;
+      var photos = collectCardSniperPhotos(sniperZpid);
+      var total = photos.length;
+      if (sniperIndex >= total) sniperIndex = Math.max(0, total - 1);
+
+      var counter = hudEl.querySelector('#cp-hud-sniper-counter');
+      var prevBtn = hudEl.querySelector('#cp-hud-sniper-prev');
+      var nextBtn = hudEl.querySelector('#cp-hud-sniper-next');
+      var img = hudEl.querySelector('#cp-hud-sniper-img');
+      var msg = hudEl.querySelector('#cp-hud-sniper-stage-msg');
+
+      if (counter) counter.textContent = total > 0 ? ((sniperIndex + 1) + ' / ' + total) : '0 / 0';
+      if (prevBtn) prevBtn.disabled = total <= 1;
+      if (nextBtn) nextBtn.disabled = total <= 1;
+
+      if (!sniperZpid || total === 0) {
+        if (img) {
+          img.removeAttribute('src');
+          img.style.display = 'none';
+        }
+        if (msg) {
+          var noCard = !sniperZpid;
+          msg.innerHTML = noCard
+            ? '<span>No listing cards detected on this page yet.</span>'
+            : ('<span>No listing photos loaded for this card yet.</span>' +
+               '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-rescan">Rescan Photos</button>');
+          msg.classList.add('cp-open');
+          var rescan = msg.querySelector('#cp-hud-sniper-rescan');
+          if (rescan) {
+            rescan.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              var rec = cardRecords.get(sniperZpid);
+              if (rec && collectCardSniperPhotos(sniperZpid).length === 0) {
+                rescan.disabled = true;
+                rescan.textContent = 'Loading…';
+                fetchZillowHdpFromNetwork(rec.card, { allowBgRescue: false }).then(function () {
+                  renderHudSniperStage();
+                  if (collectCardSniperPhotos(sniperZpid).length === 0) {
+                    showHudSniperFeedback('Still no photos found for this card.', true);
+                  }
+                }).catch(function () {
+                  renderHudSniperStage();
+                });
+              } else {
+                renderHudSniperStage();
+              }
+            });
+          }
+        }
+        applyHudSniperZoom();
+        updateHudSniperFlagsUi(photos);
+        return;
+      }
+
+      if (msg) msg.classList.remove('cp-open');
+      if (img) {
+        img.style.display = 'block';
+        var targetUrl = photos[sniperIndex];
+        if (img.getAttribute('src') !== targetUrl) {
+          img.src = targetUrl;
+        }
+      }
+      applyHudSniperZoom();
+      updateHudSniperFlagsUi(photos);
+    }
+
+    function syncHudSniperSelect() {
+      if (!hudEl) return;
+      var select = hudEl.querySelector('#cp-hud-sniper-listing');
+      if (!select) return;
+      var optionsHtml = '';
+      var ids = [];
+      cardRecords.forEach(function (rec, zpid) {
+        if (!rec.offscreen && (!rec.card.cardEl || !rec.card.cardEl.isConnected)) return;
+        ids.push(zpid);
+        var label = (rec.card && (rec.card.address || rec.card.title)) || ('Listing #' + zpid);
+        var rent = rec.card && rec.card.monthly_rent ? (' • $' + Number(rec.card.monthly_rent).toLocaleString()) : '';
+        optionsHtml += '<option value="' + escapeHtml(zpid) + '">' + escapeHtml(String(label).slice(0, 42) + rent) + '</option>';
+      });
+      if (!ids.length) {
+        sniperZpid = '';
+        select.innerHTML = '<option value="">No cards detected</option>';
+        select.disabled = true;
+      } else {
+        select.disabled = false;
+        select.innerHTML = optionsHtml;
+        if (!sniperZpid || ids.indexOf(sniperZpid) === -1) {
+          sniperZpid = ids[0];
+          sniperIndex = 0;
+          sniperZoomIdx = 0;
+        }
+        select.value = sniperZpid;
+      }
+      if (hudActiveMode === 'sniper') {
+        renderHudSniperStage();
+      } else {
+        updateHudSniperFlagsUi();
+      }
+    }
+
+    function setHudExpandedMode(mode, expand) {
+      if (!hudEl) return;
+      hudActiveMode = mode === 'sniper' ? 'sniper' : 'saver';
+      if (expand) {
+        hudMinimized = false;
+        hudEl.style.display = '';
+        hudEl.classList.remove('cp-hud-minimized');
+      }
+      var isSniper = hudActiveMode === 'sniper';
+      var tabSaver = hudEl.querySelector('#cp-hud-tab-saver');
+      var tabSniper = hudEl.querySelector('#cp-hud-tab-sniper');
+      var saverPane = hudEl.querySelector('#cp-hud-saver-pane');
+      var sniperPane = hudEl.querySelector('#cp-hud-sniper-pane');
+      if (tabSaver) {
+        tabSaver.classList.toggle('cp-tab-active', !isSniper);
+        tabSaver.setAttribute('aria-selected', isSniper ? 'false' : 'true');
+      }
+      if (tabSniper) {
+        tabSniper.classList.toggle('cp-tab-active', isSniper);
+        tabSniper.setAttribute('aria-selected', isSniper ? 'true' : 'false');
+      }
+      if (saverPane) saverPane.classList.toggle('cp-pane-active', !isSniper);
+      if (sniperPane) sniperPane.classList.toggle('cp-pane-active', isSniper);
+      if (isSniper) {
+        syncHudSniperSelect();
+      }
+      requestAnimationFrame(function () { clampHudToViewport(hudEl); });
     }
 
     function clampHudToViewport(el) {
       if (!el || !el.isConnected) return;
       if (!el._userPositioned) return;
       var rect = el.getBoundingClientRect();
-      var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
-      var vh = window.innerHeight || document.documentElement.clientHeight || 768;
+      var vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth || document.documentElement.clientWidth || 1024;
+      var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || document.documentElement.clientHeight || 768;
       var maxLeft = Math.max(8, vw - rect.width - 8);
       var maxTop = Math.max(8, vh - rect.height - 8);
       var clampedLeft = Math.min(Math.max(8, rect.left), maxLeft);
@@ -1482,7 +1820,7 @@
       var suppressClickUntil = 0;
 
       function beginDrag(clientX, clientY, target) {
-        if (target && target.closest('.cp-header-btn, button, input, select, textarea, a')) return false;
+        if (target && target.closest('.cp-header-btn, .cp-hud-mini-save, .cp-mini-icon-btn, .cp-mode-tab, input, select, textarea, a')) return false;
         dragging = true;
         movedBeyondThreshold = false;
         startX = clientX;
@@ -1509,8 +1847,8 @@
           el._userPositioned = true;
         }
         var rect = el.getBoundingClientRect();
-        var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
-        var vh = window.innerHeight || document.documentElement.clientHeight || 768;
+        var vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth || document.documentElement.clientWidth || 1024;
+        var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || document.documentElement.clientHeight || 768;
         var maxLeft = Math.max(8, vw - rect.width - 8);
         var maxTop = Math.max(8, vh - rect.height - 8);
         el.style.left = Math.min(Math.max(8, initLeft + dx), maxLeft) + 'px';
@@ -1574,95 +1912,166 @@
         }, true);
       }
 
-      window.addEventListener('mousemove', onMouseMove);
-      window.addEventListener('touchmove', onTouchMove, { passive: false });
+      window.addEventListener('mousemove', onWinMouseMoveSafe);
+      window.addEventListener('touchmove', onWinTouchMoveSafe, { passive: false });
       window.addEventListener('mouseup', endDrag);
       window.addEventListener('touchend', endDrag);
       window.addEventListener('resize', onResize);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', onResize);
+        window.visualViewport.addEventListener('scroll', onResize);
+      }
+
+      function onWinMouseMoveSafe(e) { onMouseMove(e); }
+      function onWinTouchMoveSafe(e) { onTouchMove(e); }
 
       return function cleanup() {
-        window.removeEventListener('mousemove', onMouseMove);
-        window.removeEventListener('touchmove', onTouchMove);
+        window.removeEventListener('mousemove', onWinMouseMoveSafe);
+        window.removeEventListener('touchmove', onWinTouchMoveSafe);
         window.removeEventListener('mouseup', endDrag);
         window.removeEventListener('touchend', endDrag);
         window.removeEventListener('resize', onResize);
+        if (window.visualViewport) {
+          window.visualViewport.removeEventListener('resize', onResize);
+          window.visualViewport.removeEventListener('scroll', onResize);
+        }
       };
     }
 
     function mountHud() {
       if (hudEl) return;
+      hudMinimized = true;
+      hudActiveMode = 'saver';
       var el = document.createElement('div');
       el.id = 'cp-search-hud';
+      el.className = 'cp-hud-minimized';
       el.innerHTML =
-        '<div class="cp-hud-mini" id="cp-hud-mini-trigger" title="Drag to move or tap to expand">' +
-          '<span class="cp-hud-dot"></span>' +
-          '<span id="cp-hud-mini-label">Search Saver (0)</span>' +
+        '<div class="cp-hud-mini" id="cp-hud-mini-trigger" title="Choice Properties assistant">' +
+          '<button type="button" class="cp-hud-mini-expand" id="cp-hud-mini-expand" aria-label="Expand Choice batch tools">' +
+            '<div class="cp-logo-icon">' +
+              '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect></svg>' +
+            '</div>' +
+            '<span id="cp-hud-mini-label">Search (0)</span>' +
+          '</button>' +
+          '<div class="cp-mini-actions">' +
+            '<button type="button" class="cp-hud-mini-save" id="cp-hud-mini-save" aria-label="Save unsaved cards">Save All (0)</button>' +
+            '<button type="button" class="cp-mini-icon-btn" id="cp-hud-mini-sniper" title="Open Watermark Sniper" aria-label="Open Watermark Sniper">' +
+              '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>' +
+            '</button>' +
+          '</div>' +
         '</div>' +
         '<div class="cp-hud-body">' +
           '<div class="cp-hud-header" id="cp-hud-header" title="Drag to move anywhere on screen">' +
             '<div class="cp-hud-title-row">' +
-              '<span class="cp-drag-grip" title="Drag to move">⠿</span>' +
-              '<span class="cp-hud-dot"></span>' +
-              '<span id="cp-hud-title-text">Choice Search Saver</span>' +
-              '<span class="cp-badge-verified">v' + escapeHtml(ctx ? ctx.VERSION : '36.0.0') + '</span>' +
+              '<span class="cp-drag-grip" title="Drag to move">' +
+                '<svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">' +
+                  '<circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/>' +
+                  '<circle cx="2" cy="7" r="1.5"/><circle cx="8" cy="7" r="1.5"/>' +
+                  '<circle cx="2" cy="12" r="1.5"/><circle cx="8" cy="12" r="1.5"/>' +
+                '</svg>' +
+              '</span>' +
+              '<div class="cp-logo-icon">' +
+                '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>' +
+              '</div>' +
+              '<span id="cp-hud-title-text">Search</span>' +
+            '</div>' +
+            '<div class="cp-mode-switch" role="tablist" aria-label="Choice tools">' +
+              '<button type="button" class="cp-mode-tab cp-tab-active" id="cp-hud-tab-saver" role="tab" aria-selected="true">Saver</button>' +
+              '<button type="button" class="cp-mode-tab" id="cp-hud-tab-sniper" role="tab" aria-selected="false">Sniper <span class="cp-tab-count" id="cp-hud-sniper-badge" style="display:none">0</span></button>' +
             '</div>' +
             '<div class="cp-header-badges">' +
-              '<button type="button" class="cp-header-btn" id="cp-hud-btn-min" title="Minimize">_</button>' +
-              '<button type="button" class="cp-header-btn" id="cp-hud-btn-close" title="Hide Search Saver">×</button>' +
+              '<button type="button" class="cp-header-btn" id="cp-hud-btn-min" title="Minimize" aria-label="Minimize">_</button>' +
+              '<button type="button" class="cp-header-btn" id="cp-hud-btn-close" title="Hide Search Saver" aria-label="Close">×</button>' +
             '</div>' +
           '</div>' +
           '<div class="cp-hud-content">' +
-            '<div class="cp-hud-stats" id="cp-hud-stats">Scanning Zillow cards…</div>' +
-            '<div class="cp-folder-bar" style="margin-bottom:8px">' +
-              '<button type="button" class="cp-folder-pill-trigger" id="cp-hud-folder-pill">' +
-                '<div class="cp-folder-pill-left">' +
-                  '<span class="cp-folder-pill-icon" id="cp-hud-folder-icon">📁</span>' +
-                  '<div class="cp-folder-pill-text">' +
-                    '<span class="cp-folder-pill-label">Target:</span>' +
-                    '<span class="cp-folder-pill-name" id="cp-hud-folder-name">Main Inbox</span>' +
+            '<div class="cp-pane cp-pane-active" id="cp-hud-saver-pane">' +
+              '<div class="cp-hud-stats" id="cp-hud-stats">Scanning Zillow cards…</div>' +
+              '<div class="cp-folder-bar">' +
+                '<button type="button" class="cp-folder-pill-trigger" id="cp-hud-folder-pill">' +
+                  '<div class="cp-folder-pill-left">' +
+                    '<span class="cp-folder-pill-icon" id="cp-hud-folder-icon">📁</span>' +
+                    '<div class="cp-folder-pill-text">' +
+                      '<span class="cp-folder-pill-label">Target:</span>' +
+                      '<span class="cp-folder-pill-name" id="cp-hud-folder-name">Main Inbox</span>' +
+                    '</div>' +
                   '</div>' +
-                '</div>' +
-                '<span class="cp-folder-pill-action">Switch ▾</span>' +
-              '</button>' +
-              '<div class="cp-folder-popover" id="cp-hud-folder-popover">' +
-                '<div class="cp-folder-popover-header">' +
-                  '<span class="cp-folder-popover-title">Target Pipeline Batch / Folder</span>' +
-                  '<button type="button" class="cp-folder-popover-close" id="cp-hud-popover-close">×</button>' +
-                '</div>' +
-                '<div class="cp-folder-list" id="cp-hud-folder-list"></div>' +
-                '<div class="cp-folder-divider"></div>' +
-                '<button type="button" class="cp-folder-create-toggle" id="cp-hud-create-toggle">+ Create Batch / Folder</button>' +
-                '<div class="cp-folder-create-form" id="cp-hud-create-form">' +
-                  '<input type="text" id="cp-hud-new-folder-name" class="cp-folder-input" placeholder="4-digit Batch (e.g. 4821) or Folder" autocomplete="off" />' +
-                  '<div id="cp-hud-folder-err" style="display:none;font-size:11px;color:#fca5a5"></div>' +
-                  '<div class="cp-folder-form-actions">' +
-                    '<button type="button" class="cp-folder-btn-cancel" id="cp-hud-folder-cancel">Cancel</button>' +
-                    '<button type="button" class="cp-folder-btn-submit" id="cp-hud-folder-submit">Create</button>' +
+                  '<span class="cp-folder-pill-action">Switch ▾</span>' +
+                '</button>' +
+                '<div class="cp-folder-popover" id="cp-hud-folder-popover">' +
+                  '<div class="cp-folder-popover-header">' +
+                    '<span class="cp-folder-popover-title">Target Pipeline Batch / Folder</span>' +
+                    '<button type="button" class="cp-folder-popover-close" id="cp-hud-popover-close">×</button>' +
+                  '</div>' +
+                  '<div class="cp-folder-list" id="cp-hud-folder-list"></div>' +
+                  '<div class="cp-folder-divider"></div>' +
+                  '<button type="button" class="cp-folder-create-toggle" id="cp-hud-create-toggle">+ Create Batch / Folder</button>' +
+                  '<div class="cp-folder-create-form" id="cp-hud-create-form">' +
+                    '<input type="text" id="cp-hud-new-folder-name" class="cp-folder-input" placeholder="4-digit Batch (e.g. 4821) or Folder" autocomplete="off" />' +
+                    '<div id="cp-hud-folder-err" style="display:none;font-size:11px;color:#fca5a5"></div>' +
+                    '<div class="cp-folder-form-actions">' +
+                      '<button type="button" class="cp-folder-btn-cancel" id="cp-hud-folder-cancel">Cancel</button>' +
+                      '<button type="button" class="cp-folder-btn-submit" id="cp-hud-folder-submit">Create</button>' +
+                    '</div>' +
                   '</div>' +
                 '</div>' +
               '</div>' +
-            '</div>' +
-            '<div class="cp-hud-toggles">' +
-              '<label class="cp-hud-chk"><input type="checkbox" id="cp-hud-skip-sale" ' + (settings.autoSkipForSale ? 'checked' : '') + '><span>Skip For-Sale</span></label>' +
-              '<label class="cp-hud-chk"><input type="checkbox" id="cp-hud-skip-dupes" ' + (settings.autoSkipDuplicates ? 'checked' : '') + '><span>Skip In-Batch</span></label>' +
-              '<label class="cp-hud-chk"><input type="checkbox" id="cp-hud-skip-proh" ' + (settings.autoSkipProhibited ? 'checked' : '') + '><span>Skip Blocked</span></label>' +
-            '</div>' +
-            '<div class="cp-hud-progress" id="cp-hud-progress" style="display:none">' +
-              '<span class="cp-hud-progress-text" id="cp-hud-progress-text">Hydrating…</span>' +
-              '<div class="cp-progress-bar-track"><div class="cp-progress-bar-fill" id="cp-hud-progress-fill"></div></div>' +
-            '</div>' +
-            '<div class="cp-hud-failed-panel" id="cp-hud-failed-panel" style="display:none">' +
-              '<div class="cp-hud-failed-header">' +
-                '<span id="cp-hud-failed-summary">Some listings failed</span>' +
-                '<button type="button" class="cp-hud-btn-dismiss" id="cp-hud-clear-failed">Dismiss</button>' +
+              '<div class="cp-hud-toggles">' +
+                '<label class="cp-hud-chk"><input type="checkbox" id="cp-hud-skip-sale" ' + (settings.autoSkipForSale ? 'checked' : '') + '><span>Skip For-Sale</span></label>' +
+                '<label class="cp-hud-chk"><input type="checkbox" id="cp-hud-skip-dupes" ' + (settings.autoSkipDuplicates ? 'checked' : '') + '><span>Skip In-Batch</span></label>' +
+                '<label class="cp-hud-chk"><input type="checkbox" id="cp-hud-skip-proh" ' + (settings.autoSkipProhibited ? 'checked' : '') + '><span>Skip Blocked</span></label>' +
               '</div>' +
-              '<div class="cp-hud-failed-list" id="cp-hud-failed-list"></div>' +
-              '<button type="button" class="cp-hud-btn-retry" id="cp-hud-retry-failed">Retry Failed (0)</button>' +
+              '<div class="cp-hud-progress" id="cp-hud-progress" style="display:none">' +
+                '<span class="cp-hud-progress-text" id="cp-hud-progress-text">Hydrating…</span>' +
+                '<div class="cp-progress-bar-track"><div class="cp-progress-bar-fill" id="cp-hud-progress-fill"></div></div>' +
+              '</div>' +
+              '<div class="cp-hud-failed-panel" id="cp-hud-failed-panel" style="display:none">' +
+                '<div class="cp-hud-failed-header">' +
+                  '<span id="cp-hud-failed-summary">Some listings failed</span>' +
+                  '<button type="button" class="cp-hud-btn-dismiss" id="cp-hud-clear-failed">Dismiss</button>' +
+                '</div>' +
+                '<div class="cp-hud-failed-list" id="cp-hud-failed-list"></div>' +
+                '<button type="button" class="cp-hud-btn-retry" id="cp-hud-retry-failed">Retry Failed (0)</button>' +
+              '</div>' +
+              '<div class="cp-hud-actions">' +
+                '<button type="button" class="cp-hud-btn-primary" id="cp-hud-save-visible">Save Unsaved (0)</button>' +
+                '<button type="button" class="cp-hud-btn-secondary" id="cp-hud-save-selected" style="display:none">Save Selected (0)</button>' +
+                '<button type="button" class="cp-hud-btn-stop" id="cp-hud-stop" style="display:none">Stop</button>' +
+              '</div>' +
             '</div>' +
-            '<div class="cp-hud-actions">' +
-              '<button type="button" class="cp-hud-btn-primary" id="cp-hud-save-visible">Save Unsaved (0)</button>' +
-              '<button type="button" class="cp-hud-btn-secondary" id="cp-hud-save-selected" style="display:none">Save Selected (0)</button>' +
-              '<button type="button" class="cp-hud-btn-stop" id="cp-hud-stop" style="display:none">Stop</button>' +
+            '<div class="cp-pane" id="cp-hud-sniper-pane">' +
+              '<div class="cp-sniper-select-row">' +
+                '<select id="cp-hud-sniper-listing" class="cp-sniper-select" aria-label="Select property to inspect"></select>' +
+              '</div>' +
+              '<div class="cp-sniper-stage cp-guides-on" id="cp-hud-sniper-stage">' +
+                '<img class="cp-sniper-img" id="cp-hud-sniper-img" alt="Watermark inspection preview" referrerpolicy="no-referrer" />' +
+                '<div class="cp-sniper-guides" aria-hidden="true">' +
+                  '<div class="cp-sniper-guide-corner cp-guide-tl"></div>' +
+                  '<div class="cp-sniper-guide-corner cp-guide-tr"></div>' +
+                  '<div class="cp-sniper-guide-corner cp-guide-bl"></div>' +
+                  '<div class="cp-sniper-guide-corner cp-guide-br"></div>' +
+                '</div>' +
+                '<span class="cp-sniper-meta-pill" id="cp-hud-sniper-meta-pill">Fit</span>' +
+                '<span class="cp-sniper-flagged-pill">Flagged</span>' +
+                '<div class="cp-sniper-stage-msg" id="cp-hud-sniper-stage-msg"></div>' +
+              '</div>' +
+              '<div class="cp-sniper-nav-row">' +
+                '<div class="cp-sniper-nav-group">' +
+                  '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-prev" aria-label="Previous photo">‹</button>' +
+                  '<span class="cp-sniper-counter" id="cp-hud-sniper-counter">0 / 0</span>' +
+                  '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-next" aria-label="Next photo">›</button>' +
+                '</div>' +
+                '<div class="cp-sniper-nav-group">' +
+                  '<button type="button" class="cp-sniper-tool-btn cp-active" id="cp-hud-sniper-guides-btn" aria-pressed="true">Guides</button>' +
+                  '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-zoom-btn" title="Cycle corner zoom">Fit</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="cp-sniper-actions">' +
+                '<button type="button" class="cp-sniper-flag-btn" id="cp-hud-sniper-flag-btn">Flag Watermark</button>' +
+                '<button type="button" class="cp-btn-secondary" id="cp-hud-sniper-copy-btn">Copy Flagged (0)</button>' +
+                '<a class="cp-btn-primary-sm" id="cp-hud-sniper-open-btn" target="_blank" rel="noopener noreferrer" href="https://choice-properties-site.pages.dev/admin/watermark-sniper.html?scope=public">Choice Sniper ↗</a>' +
+              '</div>' +
+              '<div class="cp-sniper-feedback" id="cp-hud-sniper-feedback"></div>' +
             '</div>' +
           '</div>' +
         '</div>';
@@ -1676,14 +2085,39 @@
 
       // Wire events
       el.querySelector('#cp-hud-btn-min').addEventListener('click', function () {
+        var openPop = el.querySelector('#cp-hud-folder-popover.cp-open');
+        if (openPop) openPop.classList.remove('cp-open');
         hudMinimized = true;
         el.classList.add('cp-hud-minimized');
         requestAnimationFrame(function () { clampHudToViewport(el); });
       });
-      el.querySelector('#cp-hud-mini-trigger').addEventListener('click', function () {
-        hudMinimized = false;
-        el.classList.remove('cp-hud-minimized');
-        requestAnimationFrame(function () { clampHudToViewport(el); });
+      el.querySelector('#cp-hud-mini-expand').addEventListener('click', function () {
+        setHudExpandedMode('saver', true);
+      });
+      el.querySelector('#cp-hud-mini-sniper').addEventListener('click', function (e) {
+        e.stopPropagation();
+        setHudExpandedMode('sniper', true);
+      });
+      el.querySelector('#cp-hud-mini-save').addEventListener('click', async function (e) {
+        e.stopPropagation();
+        var activeCount = activeWorkers + queue.length + pendingBatch.length;
+        if (activeCount > 0) {
+          queueStopped = true;
+          queue = [];
+          updateHudSummary();
+          return;
+        }
+        if (isFavoritesMode && favoritesDiscoveryPromise) {
+          try { await favoritesDiscoveryPromise; } catch (_) {}
+        }
+        var list = countUnsavedAll();
+        if (list.length > 0) enqueueSave(list, false);
+      });
+      el.querySelector('#cp-hud-tab-saver').addEventListener('click', function () {
+        setHudExpandedMode('saver', false);
+      });
+      el.querySelector('#cp-hud-tab-sniper').addEventListener('click', function () {
+        setHudExpandedMode('sniper', false);
       });
       el.querySelector('#cp-hud-btn-close').addEventListener('click', function () {
         el.style.display = 'none';
@@ -1714,6 +2148,112 @@
         updateHudSummary();
       });
 
+      // Wire HUD Watermark Sniper events
+      var hSniperSelect = el.querySelector('#cp-hud-sniper-listing');
+      var hSniperImg = el.querySelector('#cp-hud-sniper-img');
+      var hSniperStage = el.querySelector('#cp-hud-sniper-stage');
+      var hSniperStageMsg = el.querySelector('#cp-hud-sniper-stage-msg');
+      var hSniperGuidesBtn = el.querySelector('#cp-hud-sniper-guides-btn');
+      if (hSniperSelect) {
+        hSniperSelect.addEventListener('change', function () {
+          sniperZpid = hSniperSelect.value || '';
+          sniperIndex = 0;
+          sniperZoomIdx = 0;
+          renderHudSniperStage();
+        });
+      }
+      if (hSniperImg) {
+        hSniperImg.addEventListener('load', function () {
+          if (hSniperStageMsg) hSniperStageMsg.classList.remove('cp-open');
+          applyHudSniperZoom();
+        });
+        hSniperImg.addEventListener('error', function () {
+          var photos = collectCardSniperPhotos(sniperZpid);
+          if (!hSniperStageMsg) return;
+          hSniperStageMsg.innerHTML = '<span>Preview image failed to load.</span>' +
+            '<div style="display:flex;gap:6px"><button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-retry">Retry</button>' +
+            (photos.length > 1 ? '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-skip">Next Photo</button>' : '') +
+            '</div>';
+          hSniperStageMsg.classList.add('cp-open');
+          var rBtn = hSniperStageMsg.querySelector('#cp-hud-sniper-retry');
+          var sBtn = hSniperStageMsg.querySelector('#cp-hud-sniper-skip');
+          if (rBtn) {
+            rBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              var u = photos[sniperIndex];
+              if (!u) return;
+              hSniperStageMsg.classList.remove('cp-open');
+              hSniperImg.src = u + (u.indexOf('?') >= 0 ? '&' : '?') + '_cp_retry=' + Date.now();
+            });
+          }
+          if (sBtn) {
+            sBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              sniperIndex = (sniperIndex + 1) % photos.length;
+              renderHudSniperStage();
+            });
+          }
+        });
+        hSniperImg.addEventListener('click', function () {
+          sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
+          applyHudSniperZoom();
+        });
+      }
+      el.querySelector('#cp-hud-sniper-prev').addEventListener('click', function () {
+        var photos = collectCardSniperPhotos(sniperZpid);
+        if (photos.length <= 1) return;
+        sniperIndex = (sniperIndex - 1 + photos.length) % photos.length;
+        sniperZoomIdx = 0;
+        renderHudSniperStage();
+      });
+      el.querySelector('#cp-hud-sniper-next').addEventListener('click', function () {
+        var photos = collectCardSniperPhotos(sniperZpid);
+        if (photos.length <= 1) return;
+        sniperIndex = (sniperIndex + 1) % photos.length;
+        sniperZoomIdx = 0;
+        renderHudSniperStage();
+      });
+      if (hSniperGuidesBtn) {
+        hSniperGuidesBtn.addEventListener('click', function () {
+          sniperGuidesOn = !sniperGuidesOn;
+          if (hSniperStage) hSniperStage.classList.toggle('cp-guides-on', sniperGuidesOn);
+          hSniperGuidesBtn.classList.toggle('cp-active', sniperGuidesOn);
+          hSniperGuidesBtn.setAttribute('aria-pressed', sniperGuidesOn ? 'true' : 'false');
+        });
+      }
+      el.querySelector('#cp-hud-sniper-zoom-btn').addEventListener('click', function () {
+        sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
+        applyHudSniperZoom();
+      });
+      el.querySelector('#cp-hud-sniper-flag-btn').addEventListener('click', function () {
+        var photos = collectCardSniperPhotos(sniperZpid);
+        var url = photos[sniperIndex];
+        if (!url || !sniperZpid) return;
+        var nowFlagged = toggleCardPhotoFlag(sniperZpid, url);
+        updateHudSniperFlagsUi(photos);
+        showHudSniperFeedback(nowFlagged ? 'Photo flagged for watermark cleanup.' : 'Flag removed.', false);
+      });
+      el.querySelector('#cp-hud-sniper-copy-btn').addEventListener('click', async function () {
+        var photos = collectCardSniperPhotos(sniperZpid);
+        var flagsMap = sniperZpid ? getCardFlagMap(sniperZpid) : {};
+        var flaggedList = Object.keys(flagsMap);
+        var textToCopy = flaggedList.length > 0 ? flaggedList.join('\n') : (photos[sniperIndex] || '');
+        if (!textToCopy) {
+          showHudSniperFeedback('No photo URL available to copy.', true);
+          return;
+        }
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(textToCopy);
+            showHudSniperFeedback(flaggedList.length > 0 ? ('Copied ' + flaggedList.length + ' flagged URL(s).') : 'Copied photo URL.', false);
+          } else {
+            showHudSniperFeedback('Clipboard access unavailable on this page.', true);
+          }
+        } catch (_) {
+          showHudSniperFeedback('Could not copy to clipboard.', true);
+        }
+      });
+
       el.querySelector('#cp-hud-skip-sale').addEventListener('change', function (e) {
         saveSettings({ autoSkipForSale: e.target.checked }).then(function () { scheduleScan(20); });
       });
@@ -1742,9 +2282,12 @@
       });
       var createForm = el.querySelector('#cp-hud-create-form');
       el.querySelector('#cp-hud-create-toggle').addEventListener('click', function () {
-        createForm.style.display = createForm.style.display === 'flex' ? 'none' : 'flex';
+        var nextOpen = !createForm.classList.contains('cp-open') && createForm.style.display !== 'flex';
+        createForm.classList.toggle('cp-open', nextOpen);
+        createForm.style.display = nextOpen ? 'flex' : 'none';
       });
       el.querySelector('#cp-hud-folder-cancel').addEventListener('click', function () {
+        createForm.classList.remove('cp-open');
         createForm.style.display = 'none';
       });
       el.querySelector('#cp-hud-folder-submit').addEventListener('click', async function () {
@@ -1765,6 +2308,7 @@
             ctx.setCachedFolders([created].concat(existing.filter(function (x) { return x && x.id !== created.id; })));
             renderHudFolderList();
             updateHudFolderPill();
+            createForm.classList.remove('cp-open');
             createForm.style.display = 'none';
             pop.classList.remove('cp-open');
             inp.value = '';
@@ -1775,6 +2319,23 @@
           errBox.style.display = 'block';
         }
       });
+
+      if (!hudEscListener) {
+        hudEscListener = function (e) {
+          if (e.key !== 'Escape' || !hudEl || !hudEl.isConnected) return;
+          var openPop = hudEl.querySelector('#cp-hud-folder-popover.cp-open');
+          if (openPop) {
+            openPop.classList.remove('cp-open');
+            return;
+          }
+          if (!hudMinimized) {
+            hudMinimized = true;
+            hudEl.classList.add('cp-hud-minimized');
+            requestAnimationFrame(function () { clampHudToViewport(hudEl); });
+          }
+        };
+        window.addEventListener('keydown', hudEscListener);
+      }
 
       if (ctx && ctx.apiListFolders) {
         ctx.apiListFolders().then(function (list) {
@@ -1788,6 +2349,10 @@
     }
 
     function unmountHud() {
+      if (hudEscListener) {
+        try { window.removeEventListener('keydown', hudEscListener); } catch (_) {}
+        hudEscListener = null;
+      }
       if (hudDragCleanup) {
         try { hudDragCleanup(); } catch (_) {}
         hudDragCleanup = null;
@@ -1857,6 +2422,11 @@
     return {
       start: start,
       stop: stop,
+      openTool: function (tool) {
+        if (!active || !hudEl) return false;
+        setHudExpandedMode(tool === 'sniper' ? 'sniper' : 'saver', true);
+        return true;
+      },
       refreshCards: function () { scheduleScan(50); },
       syncSettings: function (nextSettings) {
         settings = Object.assign({}, DEFAULT_SETTINGS, nextSettings || {});
@@ -1873,6 +2443,10 @@
       syncScope: function () {
         updateHudFolderPill();
         renderHudFolderList();
+        if (hudEl) {
+          var openBtn = hudEl.querySelector('#cp-hud-sniper-open-btn');
+          if (openBtn) openBtn.href = buildHudSniperWorkspaceUrl(sniperZpid);
+        }
         scheduleScan(20);
       },
       _testHooks: {

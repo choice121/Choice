@@ -1,5 +1,5 @@
 // ============================================================
-// Choice Properties — Live Content Script v37.0.0
+// Choice Properties — Live Content Script v38.0.0
 // Universal High-Quality Browser Extension UI for eight supported portals
 //
 // Key Features:
@@ -23,7 +23,7 @@
   // ── Configuration ──────────────────────────────────────────
   var EDGE_URL = (window.CP_CONFIG && window.CP_CONFIG.EDGE_URL) || 'https://tlfmwetmhthpyrytrcfo.supabase.co/functions/v1/receive-pipeline-import';
   var SECRET   = (window.CP_CONFIG && window.CP_CONFIG.IMPORT_SECRET) || 'cp_import_7Kx3m9P2w5';
-  var VERSION  = '37.0.0-live';
+  var VERSION  = '38.0.0-live';
 
   var IS_MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
   var MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
@@ -32,7 +32,8 @@
   var lastUrl = location.href;
   var activeWidget = null;
   var isExpanded = false;
-  var isMinimized = false;
+  var isMinimized = true;
+  var activeMode = 'saver';
   var currentExtractedData = null;
   var renderedListingSignature = '';
   var listingGeneration = 0;
@@ -44,9 +45,14 @@
   var hydrationRefreshTimers = [];
   var errorResetTimer = null;
   var savedListingsState = {};
+  var sniperFlagsState = {};
   var SAVED_STATE_STORAGE_KEY = 'cp_saved_listings_v1';
+  var SNIPER_FLAGS_STORAGE_KEY = 'cp_sniper_flags_v1';
   var WIDGET_POS_KEY = 'cp_widget_pos_v1';
+  var SNIPER_WORKSPACE_URL = 'https://choice-properties-site.pages.dev/admin/watermark-sniper.html';
   var widgetDragCleanup = null;
+  var refreshWidgetSniper = null;
+  var switchWidgetMode = null;
 
   function loadSavedListingsCache() {
     try {
@@ -55,6 +61,15 @@
         var parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           savedListingsState = parsed;
+        }
+      }
+    } catch (_) {}
+    try {
+      var flagsRaw = sessionStorage.getItem(SNIPER_FLAGS_STORAGE_KEY);
+      if (flagsRaw) {
+        var parsedFlags = JSON.parse(flagsRaw);
+        if (parsedFlags && typeof parsedFlags === 'object') {
+          sniperFlagsState = parsedFlags;
         }
       }
     } catch (_) {}
@@ -84,6 +99,47 @@
     var src = data.source || 'listing';
     if (data.source_listing_id) return src + '|' + String(data.source_listing_id) + '@' + scope;
     return src + '|' + canonicalListingPath(data.source_url || data.url || location.href) + '@' + scope;
+  }
+
+  function getSniperListingKey(data) {
+    if (!data) return canonicalListingPath(location.href);
+    var src = data.source || 'listing';
+    if (data.source_listing_id) return src + '|' + String(data.source_listing_id);
+    return src + '|' + canonicalListingPath(data.source_url || data.url || location.href);
+  }
+
+  function getFlaggedPhotoMap(data) {
+    var key = getSniperListingKey(data);
+    var list = Array.isArray(sniperFlagsState[key]) ? sniperFlagsState[key] : [];
+    var map = {};
+    list.forEach(function (u) {
+      if (typeof u === 'string' && u) map[u] = true;
+    });
+    return map;
+  }
+
+  function toggleFlaggedPhoto(data, url) {
+    if (!url) return false;
+    var key = getSniperListingKey(data);
+    var list = Array.isArray(sniperFlagsState[key]) ? sniperFlagsState[key].slice() : [];
+    var idx = list.indexOf(url);
+    var flaggedNow;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      flaggedNow = false;
+    } else {
+      list.push(url);
+      flaggedNow = true;
+    }
+    if (list.length > 0) {
+      sniperFlagsState[key] = list;
+    } else {
+      delete sniperFlagsState[key];
+    }
+    try {
+      sessionStorage.setItem(SNIPER_FLAGS_STORAGE_KEY, JSON.stringify(sniperFlagsState));
+    } catch (_) {}
+    return flaggedNow;
   }
 
   function isSameListing(a, b) {
@@ -116,12 +172,24 @@
     } catch (_) {}
   }
 
+  function buildSniperWorkspaceUrl(extracted) {
+    var saved = getSavedState(extracted);
+    if (saved && saved.pipelineId) {
+      return SNIPER_WORKSPACE_URL + '?property_id=' + encodeURIComponent(String(saved.pipelineId));
+    }
+    var def = getDefaultFolderSync();
+    if (def && def.batch_id) {
+      return SNIPER_WORKSPACE_URL + '?batch=' + encodeURIComponent(String(def.batch_id));
+    }
+    return SNIPER_WORKSPACE_URL + '?scope=public';
+  }
+
   function generateSaveNonce() {
     return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   }
 
   function buildSaveBtnDefaultHtml() {
-    return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span>Save to Pipeline</span>';
+    return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span>Save to Pipeline</span>';
   }
 
   function applySavedStateToWidget(container, extracted, forceReapply) {
@@ -134,6 +202,11 @@
     var successText = root.querySelector('#cp-success-text');
     var successBanner = root.querySelector('.cp-success-banner');
     var miniTrigger = root.querySelector('#cp-expand-trigger');
+    var sniperOpenBtn = root.querySelector('#cp-sniper-open-btn');
+
+    if (sniperOpenBtn) {
+      sniperOpenBtn.href = buildSniperWorkspaceUrl(extracted);
+    }
 
     if (!state) {
       if (forceReapply) {
@@ -172,7 +245,7 @@
       if (folderChanged && (state.status === 'saved' || state.status === 'duplicate')) {
         saveBtn.style.display = 'flex';
         saveBtn.disabled = false;
-        saveBtn.style.background = 'linear-gradient(135deg, #059669 0%, #4f46e5 100%)';
+        saveBtn.style.background = '#0284c7';
         saveBtn.innerHTML = '<span>Move to ' + escapeHtml(currentFolderName.slice(0, 18)) + '</span>';
       } else {
         saveBtn.style.display = 'none';
@@ -377,1003 +450,1835 @@
     var style = document.createElement('style');
     style.id = 'cp-live-styles';
     style.textContent = `
-      #cp-widget-container {
-        position: fixed;
-        bottom: max(16px, env(safe-area-inset-bottom));
-        right: max(12px, env(safe-area-inset-right));
-        z-index: 2147483647;
-        width: 360px;
-        max-width: calc(100vw - 32px);
-        background: rgba(15, 23, 42, 0.95);
-        backdrop-filter: blur(20px);
-        -webkit-backdrop-filter: blur(20px);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        border-radius: 18px;
-        box-shadow: 0 16px 40px -6px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(99, 102, 241, 0.25);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        color: #f8fafc;
-        overflow: hidden;
-        transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease, bottom 0.2s ease;
-        box-sizing: border-box;
-        touch-action: none;
-      }
-      #cp-widget-container.cp-dragging {
-        opacity: 0.98;
-        box-shadow: 0 24px 50px -4px rgba(0, 0, 0, 0.75), 0 0 0 2px rgba(99, 102, 241, 0.6);
-        transition: none !important;
-        cursor: grabbing !important;
-      }
-      #cp-widget-container * {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-      }
-      #cp-widget-container.cp-minimized {
-        width: auto;
-        border-radius: 28px;
-        background: rgba(15, 23, 42, 0.92);
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-      }
-      #cp-widget-container.cp-minimized .cp-full-body {
-        display: none !important;
-      }
-      .cp-mini-trigger {
-        display: none;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 16px;
-        cursor: grab;
-        touch-action: none;
-        user-select: none;
-        -webkit-user-select: none;
-        font-size: 13px;
-        font-weight: 600;
-        color: #e2e8f0;
-      }
-      #cp-widget-container.cp-dragging .cp-mini-trigger {
-        cursor: grabbing;
-      }
-      .cp-mini-trigger > span {
-        max-width: min(44vw, 230px);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      #cp-mini-save-btn {
-        display: none;
-        align-items: center;
-        justify-content: center;
-        min-height: 42px;
-        margin-left: 4px;
-        padding: 8px 14px;
-        border: 0;
-        border-radius: 999px;
-        background: linear-gradient(135deg, #10b981, #059669);
-        color: #fff;
-        font: inherit;
-        font-weight: 700;
-        white-space: nowrap;
-        touch-action: manipulation;
-      }
-      #cp-mini-save-btn:disabled {
-        opacity: 0.75;
-      }
-      #cp-mini-save-btn.cp-mini-saved {
-        background: linear-gradient(135deg, #059669, #047857);
-        box-shadow: 0 0 0 1px rgba(167, 243, 208, 0.45) inset;
-        opacity: 1;
-      }
-      #cp-mini-save-btn.cp-mini-duplicate {
-        background: linear-gradient(135deg, #b45309, #d97706);
-        box-shadow: 0 0 0 1px rgba(253, 230, 138, 0.4) inset;
-        opacity: 1;
-      }
-      #cp-mini-save-btn.cp-mini-queued {
-        background: linear-gradient(135deg, #4f46e5, #6366f1);
-        opacity: 1;
-      }
-      .cp-success-banner.cp-banner-duplicate {
-        color: #fbbf24;
-      }
-      .cp-mini-trigger-saved {
-        border: 1px solid rgba(52, 211, 153, 0.45);
-        border-radius: 28px;
-      }
-      #cp-widget-container.cp-mobile-save-compact #cp-mini-save-btn {
-        display: inline-flex;
-      }
-      #cp-widget-container.cp-minimized .cp-mini-trigger {
-        display: flex !important;
-      }
-      .cp-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 12px 16px;
-        background: rgba(30, 41, 59, 0.75);
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-        cursor: grab;
-        touch-action: none;
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      .cp-header:active,
-      #cp-widget-container.cp-dragging .cp-header {
-        cursor: grabbing;
-      }
-      .cp-drag-grip {
-        display: inline-flex;
-        align-items: center;
-        margin-right: 2px;
-        color: #64748b;
-        opacity: 0.7;
-        cursor: grab;
-      }
-      .cp-header:hover .cp-drag-grip {
-        color: #94a3b8;
-        opacity: 1;
-      }
-      .cp-brand {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .cp-logo-icon {
-        width: 22px;
-        height: 22px;
-        background: linear-gradient(135deg, #10b981 0%, #6366f1 100%);
-        border-radius: 6px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: 0 2px 8px rgba(99, 102, 241, 0.4);
-      }
-      .cp-brand-title {
-        font-size: 13px;
-        font-weight: 700;
-        color: #f1f5f9;
-        letter-spacing: -0.01em;
-      }
-      .cp-header-badges {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .cp-badge-verified {
-        font-size: 10px;
-        font-weight: 600;
-        background: rgba(16, 185, 129, 0.18);
-        color: #34d399;
-        padding: 2px 7px;
-        border-radius: 999px;
-        border: 1px solid rgba(52, 211, 153, 0.25);
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-      }
-      .cp-header-btn {
-        background: transparent;
-        border: none;
-        color: #94a3b8;
-        cursor: pointer;
-        width: 44px;
-        height: 44px;
-        border-radius: 4px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 14px;
-        transition: color 0.15s, background 0.15s;
-      }
-      .cp-header-btn:hover {
-        color: #f8fafc;
-        background: rgba(255, 255, 255, 0.1);
-      }
-      .cp-body {
-        padding: 14px 16px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-      }
-      .cp-property-snapshot {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-      .cp-address-line {
-        font-size: 13px;
-        font-weight: 600;
-        color: #f8fafc;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .cp-chips-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        align-items: center;
-      }
-      .cp-chip {
-        font-size: 11px;
-        font-weight: 600;
-        padding: 3px 8px;
-        border-radius: 6px;
-        background: rgba(255, 255, 255, 0.08);
-        color: #cbd5e1;
-      }
-      .cp-chip-price {
-        background: rgba(99, 102, 241, 0.2);
-        color: #a5b4fc;
-        border: 1px solid rgba(165, 180, 252, 0.25);
-      }
-      .cp-chip-photos {
-        background: rgba(16, 185, 129, 0.18);
-        color: #6ee7b7;
-      }
-      .cp-chip-warn {
-        background: rgba(239, 68, 68, 0.18);
-        color: #fca5a5;
-        border: 1px solid rgba(239, 68, 68, 0.3);
-      }
-      .cp-accordion-toggle {
-        font-size: 11px;
-        color: #818cf8;
-        background: none;
-        border: none;
-        cursor: pointer;
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        font-weight: 600;
-        min-height: 44px;
-        padding: 8px 0;
-        text-align: left;
-      }
-      .cp-accordion-toggle:hover {
-        color: #a5b4fc;
-      }
-      .cp-inspector-tray {
-        display: none;
-        background: rgba(15, 23, 42, 0.6);
-        border: 1px solid rgba(255, 255, 255, 0.06);
-        border-radius: 8px;
-        padding: 10px;
-        font-size: 11px;
-        color: #94a3b8;
-        line-height: 1.6;
-      }
-      .cp-inspector-tray.cp-open {
-        display: block;
-      }
-      .cp-inspector-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 6px;
-      }
-      .cp-inspector-item strong {
-        color: #e2e8f0;
-      }
-      /* Folder Pill & Auto-Collapsing Folder Popover */
-      .cp-folder-bar {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-      .cp-folder-pill-trigger {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        width: 100%;
-        padding: 7px 11px;
-        background: rgba(30, 41, 59, 0.72);
-        border: 1px solid rgba(255, 255, 255, 0.11);
-        border-radius: 10px;
-        color: #e2e8f0;
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.16s ease;
-        user-select: none;
-        text-align: left;
-      }
-      .cp-folder-pill-trigger:hover {
-        background: rgba(30, 41, 59, 0.95);
-        border-color: rgba(99, 102, 241, 0.45);
-      }
-      .cp-folder-pill-trigger.cp-folder-active {
-        background: rgba(99, 102, 241, 0.16);
-        border-color: rgba(129, 140, 248, 0.4);
-      }
-      .cp-folder-pill-left {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        min-width: 0;
-        flex: 1;
-      }
-      .cp-folder-pill-icon {
-        font-size: 13px;
-        flex-shrink: 0;
-      }
-      .cp-folder-pill-text {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        min-width: 0;
-        overflow: hidden;
-      }
-      .cp-folder-pill-label {
-        font-size: 10px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-        color: #94a3b8;
-        flex-shrink: 0;
-      }
-      .cp-folder-pill-name {
-        font-size: 12px;
-        font-weight: 700;
-        color: #f8fafc;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .cp-folder-active .cp-folder-pill-name {
-        color: #c7d2fe;
-      }
-      .cp-folder-pill-action {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        font-size: 11px;
-        font-weight: 600;
-        color: #818cf8;
-        padding: 2px 7px;
-        border-radius: 6px;
-        background: rgba(99, 102, 241, 0.14);
-        flex-shrink: 0;
-        margin-left: 8px;
-      }
-      .cp-folder-pill-trigger:hover .cp-folder-pill-action {
-        background: rgba(99, 102, 241, 0.28);
-        color: #c7d2fe;
-      }
-      .cp-folder-popover {
-        display: none;
-        flex-direction: column;
-        gap: 10px;
-        background: rgba(15, 23, 42, 0.98);
-        border: 1px solid rgba(129, 140, 248, 0.35);
-        border-radius: 12px;
-        padding: 12px;
-        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
-      }
-      .cp-folder-popover.cp-open {
-        display: flex;
-      }
-      .cp-folder-popover-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-      }
-      .cp-folder-popover-title {
-        font-size: 11px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: #a5b4fc;
-      }
-      .cp-folder-popover-close {
-        background: transparent;
-        border: none;
-        color: #94a3b8;
-        font-size: 15px;
-        cursor: pointer;
-        padding: 2px 6px;
-        border-radius: 4px;
-        line-height: 1;
-      }
-      .cp-folder-popover-close:hover {
-        color: #f8fafc;
-        background: rgba(255, 255, 255, 0.1);
-      }
-      .cp-folder-list {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        max-height: 135px;
-        overflow-y: auto;
-        padding-right: 2px;
-      }
-      .cp-folder-item {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        width: 100%;
-        padding: 7px 9px;
-        border-radius: 8px;
-        border: 1px solid transparent;
-        background: rgba(30, 41, 59, 0.55);
-        color: #e2e8f0;
-        font-size: 12px;
-        font-weight: 500;
-        cursor: pointer;
-        text-align: left;
-      }
-      .cp-folder-item:hover {
-        background: rgba(51, 65, 85, 0.75);
-        border-color: rgba(255, 255, 255, 0.12);
-      }
-      .cp-folder-item.cp-selected {
-        background: rgba(99, 102, 241, 0.22);
-        border-color: rgba(129, 140, 248, 0.45);
-        color: #ffffff;
-        font-weight: 700;
-      }
-      .cp-folder-item-main {
-        display: flex;
-        flex-direction: column;
-        gap: 1px;
-        min-width: 0;
-        flex: 1;
-      }
-      .cp-folder-item-name {
-        font-size: 12px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .cp-folder-item-desc {
-        font-size: 10px;
-        color: #94a3b8;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        font-weight: 400;
-      }
-      .cp-folder-item-check {
-        color: #34d399;
-        font-size: 12px;
-        font-weight: 800;
-        margin-left: 6px;
-        flex-shrink: 0;
-      }
-      .cp-folder-divider {
-        height: 1px;
-        background: rgba(255, 255, 255, 0.08);
-        margin: 2px 0;
-      }
-      .cp-folder-create-toggle {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        width: 100%;
-        padding: 7px 10px;
-        border-radius: 8px;
-        border: 1px dashed rgba(129, 140, 248, 0.45);
-        background: rgba(99, 102, 241, 0.1);
-        color: #a5b4fc;
-        font-size: 11.5px;
-        font-weight: 700;
-        cursor: pointer;
-      }
-      .cp-folder-create-toggle:hover {
-        background: rgba(99, 102, 241, 0.2);
-        border-color: #818cf8;
-        color: #e0e7ff;
-      }
-      .cp-folder-create-form {
-        display: none;
-        flex-direction: column;
-        gap: 7px;
-        padding-top: 2px;
-      }
-      .cp-folder-create-form.cp-open {
-        display: flex;
-      }
-      .cp-folder-input {
-        width: 100%;
-        padding: 7px 10px;
-        border-radius: 7px;
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        background: rgba(15, 23, 42, 0.9);
-        color: #f8fafc;
-        font-size: 12px;
-        font-family: inherit;
-        outline: none;
-      }
-      .cp-folder-input::placeholder {
-        color: #64748b;
-      }
-      .cp-folder-input:focus {
-        border-color: #818cf8;
-        box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
-      }
-      .cp-folder-form-actions {
-        display: flex;
-        gap: 6px;
-      }
-      .cp-folder-btn-cancel {
-        flex: 1;
-        padding: 7px 10px;
-        border-radius: 7px;
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        background: rgba(255, 255, 255, 0.06);
-        color: #cbd5e1;
-        font-size: 11.5px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-      .cp-folder-btn-submit {
-        flex: 1.5;
-        padding: 7px 12px;
-        border-radius: 7px;
-        border: none;
-        background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
-        color: #ffffff;
-        font-size: 11.5px;
-        font-weight: 700;
-        cursor: pointer;
-      }
-      .cp-folder-btn-submit:disabled {
-        opacity: 0.65;
-        cursor: not-allowed;
-      }
-      .cp-save-action-btn {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        width: 100%;
-        min-height: 48px;
-        padding: 13px 20px;
-        border: 1px solid rgba(255, 255, 255, 0.22);
-        border-radius: 9999px;
-        background: linear-gradient(135deg, #10b981 0%, #059669 30%, #4f46e5 100%);
-        color: #ffffff;
-        font-size: 14.5px;
-        font-weight: 800;
-        letter-spacing: -0.01em;
-        cursor: pointer;
-        box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.15) inset;
-        transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-        user-select: none;
-        touch-action: manipulation;
-      }
-      .cp-save-action-btn svg {
-        width: 20px;
-        height: 20px;
-        flex-shrink: 0;
-        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3));
-      }
-      @media (max-width: 480px) {
-        #cp-widget-container {
-          width: calc(100vw - 20px);
-          max-width: calc(100vw - 20px);
-          right: 10px;
-          backdrop-filter: none;
-          -webkit-backdrop-filter: none;
-          box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
-          transition: opacity 0.15s ease;
-        }
-        #cp-widget-container.cp-minimized {
-          width: auto;
-          max-width: calc(100vw - 20px);
-          border-radius: 26px;
-        }
-        #cp-widget-container.cp-mobile-save-compact .cp-mini-trigger {
-          gap: 8px;
-          padding: 6px 7px 6px 10px;
-        }
-        .cp-header {
-          padding: 8px 10px;
-        }
-        .cp-body {
-          padding: 10px;
-        }
-        .cp-inspector-grid {
-          grid-template-columns: 1fr;
-        }
-      }
-      .cp-save-action-btn:hover {
-        background: linear-gradient(135deg, #059669 0%, #047857 30%, #4338ca 100%);
-        box-shadow: 0 10px 28px rgba(16, 185, 129, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.3) inset;
-        transform: translateY(-2px) scale(1.01);
-      }
-      .cp-save-action-btn:active {
-        transform: scale(0.98);
-        box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
-      }
-      .cp-save-action-btn:disabled {
-        opacity: 0.8;
-        cursor: not-allowed;
-        transform: none !important;
-      }
-      /* Success State */
-      .cp-success-box {
-        display: none;
-        flex-direction: column;
-        gap: 10px;
-        padding: 6px 0;
-      }
-      .cp-success-banner {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        color: #34d399;
-        font-size: 14px;
-        font-weight: 700;
-      }
-      .cp-success-actions {
-        display: flex;
-        gap: 8px;
-      }
-      .cp-btn-secondary {
-        flex: 1;
-        padding: 8px 12px;
-        border-radius: 8px;
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-        text-align: center;
-        text-decoration: none;
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        background: rgba(255, 255, 255, 0.08);
-        color: #f8fafc;
-        transition: background 0.15s;
-      }
-      .cp-btn-secondary:hover {
-        background: rgba(255, 255, 255, 0.16);
-      }
-      .cp-btn-primary-sm {
-        flex: 1.2;
-        padding: 8px 12px;
-        border-radius: 8px;
-        font-size: 12px;
-        font-weight: 700;
-        cursor: pointer;
-        text-align: center;
-        text-decoration: none;
-        border: none;
-        background: #10b981;
-        color: #ffffff;
-        box-shadow: 0 2px 10px rgba(16, 185, 129, 0.4);
-        transition: background 0.15s;
-      }
-      .cp-btn-primary-sm:hover {
-        background: #059669;
-      }
-      /* Spinner */
-      .cp-spinner {
-        width: 14px;
-        height: 14px;
-        border: 2px solid rgba(255, 255, 255, 0.3);
-        border-top-color: #ffffff;
-        border-radius: 50%;
-        animation: cp-spin 0.7s linear infinite;
-        display: inline-block;
-      }
-      @keyframes cp-spin {
-        to { transform: rotate(360deg); }
-      }
-      /* ── Zillow Search-Card Quick-Save Pills & Floating HUD ── */
-      .cp-card-pill-wrap {
-        position: absolute;
-        top: 10px;
-        left: 10px;
-        z-index: 2147483000;
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        padding: 3px;
-        border-radius: 9999px;
-        background: rgba(15, 23, 42, 0.88);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        border: 1px solid rgba(255, 255, 255, 0.18);
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        pointer-events: auto;
-      }
-      .cp-card-select-cb {
-        width: 16px;
-        height: 16px;
-        margin-left: 5px;
-        accent-color: #6366f1;
-        cursor: pointer;
-        flex-shrink: 0;
-      }
-      .cp-card-pill {
-        appearance: none;
-        border: none;
-        border-radius: 9999px;
-        padding: 6px 11px;
-        min-height: 28px;
-        font-size: 11.5px;
-        font-weight: 700;
-        line-height: 1.1;
-        cursor: pointer;
-        color: #ffffff;
-        background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
-        transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
-        white-space: nowrap;
-        touch-action: manipulation;
-      }
-      .cp-card-pill:hover:not(:disabled) { transform: scale(1.03); }
-      .cp-card-pill:disabled { opacity: 0.85; cursor: default; }
-      .cp-card-pill-ready { background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%); }
-      .cp-card-pill-hydrating,
-      .cp-card-pill-saving,
-      .cp-card-pill-queued { background: #334155; color: #e2e8f0; }
-      .cp-card-pill-saved { background: linear-gradient(135deg, #059669 0%, #10b981 100%); }
-      .cp-card-pill-in_pipeline,
-      .cp-card-pill-published { background: rgba(16, 185, 129, 0.25); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.45); }
-      .cp-card-pill-for_sale { background: rgba(217, 119, 6, 0.88); color: #fef3c7; }
-      .cp-card-pill-prohibited { background: rgba(220, 38, 38, 0.9); color: #fee2e2; }
-      .cp-card-pill-error { background: #dc2626; color: #ffffff; }
-      .cp-card-sub-badge {
-        font-size: 10px;
-        font-weight: 700;
-        color: #cbd5e1;
-        padding: 2px 6px 2px 2px;
-        white-space: nowrap;
-      }
-      #cp-search-hud {
-        position: fixed;
-        bottom: max(18px, env(safe-area-inset-bottom));
-        right: max(14px, env(safe-area-inset-right));
-        z-index: 2147483646;
-        width: 340px;
-        max-width: calc(100vw - 24px);
-        background: rgba(15, 23, 42, 0.96);
-        backdrop-filter: blur(18px);
-        -webkit-backdrop-filter: blur(18px);
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        border-radius: 16px;
-        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(99, 102, 241, 0.25);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        color: #f8fafc;
-        overflow: visible;
-        box-sizing: border-box;
-      }
-      #cp-search-hud.cp-dragging {
-        opacity: 0.98;
-        box-shadow: 0 24px 50px -4px rgba(0, 0, 0, 0.75), 0 0 0 2px rgba(99, 102, 241, 0.6);
-        transition: none !important;
-        cursor: grabbing !important;
-      }
-      #cp-search-hud * { box-sizing: border-box; }
-      .cp-hud-mini {
-        display: none;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 15px;
-        cursor: grab;
-        touch-action: none;
-        user-select: none;
-        -webkit-user-select: none;
-        font-size: 12.5px;
-        font-weight: 700;
-        color: #f8fafc;
-        border-radius: 9999px;
-      }
-      #cp-search-hud.cp-hud-minimized {
-        width: auto;
-        border-radius: 9999px;
-      }
-      #cp-search-hud.cp-hud-minimized .cp-hud-body { display: none; }
-      #cp-search-hud.cp-hud-minimized .cp-hud-mini { display: flex; }
-      .cp-hud-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: #10b981;
-        box-shadow: 0 0 8px rgba(16, 185, 129, 0.8);
-        flex-shrink: 0;
-      }
-      .cp-hud-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 10px 14px;
-        background: rgba(30, 41, 59, 0.78);
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 16px 16px 0 0;
-        cursor: grab;
-        touch-action: none;
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      #cp-search-hud.cp-dragging .cp-hud-header,
-      #cp-search-hud.cp-dragging .cp-hud-mini {
-        cursor: grabbing;
-      }
-      .cp-hud-title-row {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        font-size: 12.5px;
-        font-weight: 700;
-        color: #f8fafc;
-      }
-      .cp-hud-content {
-        padding: 12px 14px;
-        display: flex;
-        flex-direction: column;
-        gap: 9px;
-      }
-      .cp-hud-stats {
-        font-size: 12px;
-        font-weight: 600;
-        color: #cbd5e1;
-      }
-      .cp-hud-toggles {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px 12px;
-        font-size: 11px;
-        color: #cbd5e1;
-      }
-      .cp-hud-chk {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        cursor: pointer;
-        user-select: none;
-      }
-      .cp-hud-chk input { accent-color: #6366f1; cursor: pointer; }
-      .cp-hud-progress {
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-        padding: 8px 10px;
-        background: rgba(30, 41, 59, 0.65);
-        border-radius: 9px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-      }
-      .cp-hud-progress-text {
-        font-size: 11px;
-        font-weight: 600;
-        color: #e2e8f0;
-      }
-      .cp-hud-actions {
-        display: flex;
-        gap: 7px;
-        flex-wrap: wrap;
-      }
-      .cp-hud-btn-primary {
-        flex: 1.4;
-        min-height: 36px;
-        padding: 8px 12px;
-        border: none;
-        border-radius: 10px;
-        background: linear-gradient(135deg, #10b981 0%, #4f46e5 100%);
-        color: #ffffff;
-        font-size: 12px;
-        font-weight: 700;
-        cursor: pointer;
-      }
-      .cp-hud-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-      .cp-hud-btn-secondary {
-        flex: 1;
-        min-height: 36px;
-        padding: 8px 10px;
-        border: 1px solid rgba(129, 140, 248, 0.45);
-        border-radius: 10px;
-        background: rgba(99, 102, 241, 0.18);
-        color: #c7d2fe;
-        font-size: 11.5px;
-        font-weight: 700;
-        cursor: pointer;
-        align-items: center;
-        justify-content: center;
-      }
-      .cp-hud-btn-stop {
-        min-height: 36px;
-        padding: 8px 12px;
-        border: none;
-        border-radius: 10px;
-        background: #dc2626;
-        color: #ffffff;
-        font-size: 11.5px;
-        font-weight: 700;
-        cursor: pointer;
-        align-items: center;
-        justify-content: center;
-      }
-      .cp-hud-failed-panel {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        padding: 8px 10px;
-        background: rgba(127, 29, 29, 0.45);
-        border: 1px solid rgba(248, 113, 113, 0.35);
-        border-radius: 9px;
-      }
-      .cp-hud-failed-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        font-size: 11px;
-        font-weight: 700;
-        color: #fecaca;
-      }
-      .cp-hud-btn-dismiss {
-        background: transparent;
-        border: 1px solid rgba(254, 202, 202, 0.25);
-        border-radius: 5px;
-        color: #fecaca;
-        font-size: 10px;
-        font-weight: 600;
-        padding: 2px 6px;
-        cursor: pointer;
-      }
-      .cp-hud-failed-list {
-        display: flex;
-        flex-direction: column;
-        gap: 3px;
-        max-height: 82px;
-        overflow-y: auto;
-      }
-      .cp-hud-failed-item,
-      .cp-hud-failed-more {
-        font-size: 10.5px;
-        line-height: 1.35;
-        color: #fee2e2;
-        word-break: break-word;
-      }
-      .cp-hud-btn-retry {
-        min-height: 32px;
-        padding: 6px 10px;
-        border: 1px solid rgba(252, 165, 165, 0.45);
-        border-radius: 8px;
-        background: rgba(220, 38, 38, 0.85);
-        color: #ffffff;
-        font-size: 11.5px;
-        font-weight: 700;
-        cursor: pointer;
-      }
-      .cp-hud-btn-retry:disabled { opacity: 0.6; cursor: not-allowed; }
-      .cp-folder-option {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 7px 9px;
-        border-radius: 8px;
-        background: rgba(30, 41, 59, 0.55);
-        border: 1px solid transparent;
-        cursor: pointer;
-        font-size: 12px;
-        color: #e2e8f0;
-      }
-      .cp-folder-option:hover {
-        background: rgba(51, 65, 85, 0.78);
-        border-color: rgba(255, 255, 255, 0.12);
-      }
-      .cp-folder-option.cp-selected {
-        background: rgba(99, 102, 241, 0.22);
-        border-color: rgba(129, 140, 248, 0.45);
-        color: #ffffff;
-        font-weight: 700;
-      }
-      .cp-folder-opt-icon { flex-shrink: 0; font-size: 13px; }
-      .cp-folder-opt-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-      .cp-folder-opt-name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .cp-folder-opt-sub { font-size: 10px; color: #94a3b8; font-weight: 400; }
-      .cp-folder-opt-check { color: #34d399; font-size: 12px; font-weight: 800; flex-shrink: 0; }
-      @media (max-width: 480px) {
-        #cp-search-hud {
-          width: calc(100vw - 20px);
-          right: 10px;
-          backdrop-filter: none;
-          -webkit-backdrop-filter: none;
-        }
-        #cp-search-hud.cp-hud-minimized { width: auto; }
-      }
+/* ============================================================
+   Import to Choice Properties — Unified Orion & Mobile UI Styles
+   Property Saver + Watermark Sniper • Minimal Idle Dock & Sheet
+   ============================================================ */
+
+#cp-widget-container {
+  position: fixed;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 2147483647;
+  width: 352px;
+  max-width: calc(100vw - 24px);
+  max-height: min(580px, calc(100dvh - 32px));
+  display: flex;
+  flex-direction: column;
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 16px;
+  box-shadow: 0 18px 44px -8px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(148, 163, 184, 0.08);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: #f8fafc;
+  overflow: hidden;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease, box-shadow 0.2s ease;
+  box-sizing: border-box;
+  touch-action: none;
+}
+
+#cp-widget-container.cp-dragging {
+  opacity: 0.98;
+  box-shadow: 0 24px 54px -4px rgba(0, 0, 0, 0.78), 0 0 0 1.5px rgba(56, 189, 248, 0.55);
+  transition: none !important;
+  cursor: grabbing !important;
+}
+
+#cp-widget-container * {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── Idle Minimized Floating Dock (Desktop & Mobile) ── */
+#cp-widget-container.cp-minimized {
+  width: auto;
+  max-width: min(460px, calc(100vw - 20px));
+  max-height: none;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.92);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+}
+
+#cp-widget-container.cp-minimized .cp-full-body {
+  display: none !important;
+}
+
+.cp-mini-trigger {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 6px 5px 10px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f1f5f9;
+  min-height: 42px;
+}
+
+#cp-widget-container.cp-dragging .cp-mini-trigger {
+  cursor: grabbing;
+}
+
+#cp-widget-container.cp-minimized .cp-mini-trigger {
+  display: flex !important;
+}
+
+.cp-mini-summary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 4px 2px;
+  min-width: 0;
+  text-align: left;
+  touch-action: manipulation;
+}
+
+#cp-mini-summary {
+  max-width: min(46vw, 225px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.cp-mini-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+#cp-mini-save-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 9999px;
+  background: #0284c7;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  touch-action: manipulation;
+}
+
+#cp-mini-save-btn:hover:not(:disabled) {
+  background: #0369a1;
+}
+
+#cp-mini-save-btn:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+#cp-mini-save-btn.cp-mini-saved {
+  background: #059669;
+  border-color: rgba(110, 231, 183, 0.45);
+}
+
+#cp-mini-save-btn.cp-mini-duplicate {
+  background: #b45309;
+  border-color: rgba(253, 230, 138, 0.4);
+}
+
+#cp-mini-save-btn.cp-mini-queued {
+  background: #4f46e5;
+  border-color: rgba(165, 180, 252, 0.4);
+}
+
+.cp-mini-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(30, 41, 59, 0.85);
+  color: #cbd5e1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  touch-action: manipulation;
+}
+
+.cp-mini-icon-btn:hover {
+  background: rgba(51, 65, 85, 0.95);
+  color: #f8fafc;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.cp-mini-icon-btn.cp-has-flags {
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.cp-mini-trigger-saved {
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+/* ── Unified Expanded Header & Tool Switcher ── */
+.cp-full-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+}
+
+.cp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: rgba(30, 41, 59, 0.82);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  flex-shrink: 0;
+}
+
+.cp-header:active,
+#cp-widget-container.cp-dragging .cp-header {
+  cursor: grabbing;
+}
+
+.cp-drag-grip {
+  display: inline-flex;
+  align-items: center;
+  color: #64748b;
+  opacity: 0.75;
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+.cp-header:hover .cp-drag-grip {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+.cp-brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cp-logo-icon {
+  width: 22px;
+  height: 22px;
+  background: #0284c7;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cp-brand-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.cp-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.cp-mode-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.cp-mode-tab:hover {
+  color: #e2e8f0;
+}
+
+.cp-mode-tab.cp-tab-active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.cp-tab-count {
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+}
+
+.cp-header-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.cp-header-btn {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+  transition: color 0.15s, background 0.15s;
+  touch-action: manipulation;
+}
+
+.cp-header-btn:hover {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* ── Scrollable Body & Panes ── */
+.cp-body {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  min-height: 0;
+}
+
+.cp-pane {
+  display: none;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.cp-pane.cp-pane-active {
+  display: flex;
+}
+
+.cp-property-snapshot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cp-address-line {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cp-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.cp-chip {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+.cp-chip-price {
+  background: rgba(2, 132, 199, 0.22);
+  color: #bae6fd;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+.cp-chip-photos {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+.cp-chip-warn {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+}
+
+.cp-chip-type {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  text-transform: capitalize;
+}
+
+/* Mini Photo Preview Strip */
+.cp-photo-preview-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.cp-photo-thumb {
+  width: 44px;
+  height: 32px;
+  border-radius: 5px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #1e293b;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.cp-photo-more {
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #94a3b8;
+  padding: 4px 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.cp-accordion-toggle {
+  font-size: 11px;
+  color: #7dd3fc;
+  background: none;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  padding: 2px 0;
+  text-align: left;
+  touch-action: manipulation;
+}
+
+.cp-accordion-toggle:hover {
+  color: #bae6fd;
+}
+
+.cp-inspector-tray {
+  display: none;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.55;
+}
+
+.cp-inspector-tray.cp-open {
+  display: block;
+}
+
+.cp-inspector-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 8px;
+}
+
+.cp-inspector-item strong {
+  color: #e2e8f0;
+}
+
+/* Folder Pill & Auto-Collapsing Folder Popover */
+.cp-folder-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cp-folder-pill-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 10px;
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+  user-select: none;
+  text-align: left;
+  touch-action: manipulation;
+}
+
+.cp-folder-pill-trigger:hover {
+  background: rgba(30, 41, 59, 0.95);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.cp-folder-pill-trigger.cp-folder-active {
+  background: rgba(2, 132, 199, 0.16);
+  border-color: rgba(56, 189, 248, 0.38);
+}
+
+.cp-folder-pill-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cp-folder-pill-icon {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.cp-folder-pill-text {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cp-folder-pill-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.cp-folder-pill-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cp-folder-active .cp-folder-pill-name {
+  color: #bae6fd;
+}
+
+.cp-folder-pill-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #7dd3fc;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(2, 132, 199, 0.16);
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+
+.cp-folder-popover {
+  display: none;
+  flex-direction: column;
+  gap: 9px;
+  background: rgba(15, 23, 42, 0.98);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  border-radius: 12px;
+  padding: 11px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+}
+
+.cp-folder-popover.cp-open {
+  display: flex;
+}
+
+.cp-folder-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cp-folder-popover-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #7dd3fc;
+}
+
+.cp-folder-popover-close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 15px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  line-height: 1;
+}
+
+.cp-folder-popover-close:hover {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.cp-folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 135px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.cp-folder-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgba(30, 41, 59, 0.55);
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.cp-folder-item:hover {
+  background: rgba(51, 65, 85, 0.78);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.cp-folder-item.cp-selected {
+  background: rgba(2, 132, 199, 0.22);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.cp-folder-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cp-folder-item-name {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cp-folder-item-desc {
+  font-size: 10px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+}
+
+.cp-folder-item-check {
+  color: #34d399;
+  font-size: 12px;
+  font-weight: 800;
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+
+.cp-folder-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 2px 0;
+}
+
+.cp-folder-create-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(56, 189, 248, 0.45);
+  background: rgba(2, 132, 199, 0.1);
+  color: #7dd3fc;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cp-folder-create-toggle:hover {
+  background: rgba(2, 132, 199, 0.2);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.cp-folder-create-form {
+  display: none;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.cp-folder-create-form.cp-open {
+  display: flex;
+}
+
+.cp-folder-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+
+.cp-folder-input::placeholder {
+  color: #64748b;
+}
+
+.cp-folder-input:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+}
+
+.cp-folder-form-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.cp-folder-btn-cancel {
+  flex: 1;
+  min-height: 34px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cp-folder-btn-cancel:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.cp-folder-btn-submit {
+  flex: 1.5;
+  min-height: 34px;
+  padding: 7px 12px;
+  border-radius: 7px;
+  border: none;
+  background: #0284c7;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cp-folder-btn-submit:hover:not(:disabled) {
+  background: #0369a1;
+}
+
+.cp-folder-btn-submit:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* ── Primary Save Action Button ── */
+.cp-save-action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 16px;
+  background: #059669;
+  color: #ffffff;
+  border: 1px solid rgba(110, 231, 183, 0.28);
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.3);
+  transition: background 0.15s ease, transform 0.12s ease;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.cp-save-action-btn svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.cp-save-action-btn:hover:not(:disabled) {
+  background: #047857;
+}
+
+.cp-save-action-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.cp-save-action-btn:disabled {
+  opacity: 0.78;
+  cursor: not-allowed;
+}
+
+.cp-hotkey-hint {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  margin-left: auto;
+  letter-spacing: 0.04em;
+  color: #e2e8f0;
+}
+
+/* Progress Box */
+.cp-progress-box {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 9px 10px;
+}
+
+.cp-progress-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.cp-progress-bar-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.cp-progress-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: #10b981;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+/* Success State */
+.cp-success-box {
+  display: none;
+  flex-direction: column;
+  gap: 9px;
+  padding: 2px 0;
+}
+
+.cp-success-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #34d399;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.cp-success-banner.cp-banner-duplicate {
+  color: #fbbf24;
+}
+
+.cp-success-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.cp-btn-secondary {
+  flex: 1;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  text-decoration: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  transition: background 0.15s;
+}
+
+.cp-btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.cp-btn-primary-sm {
+  flex: 1.2;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  text-decoration: none;
+  border: none;
+  background: #059669;
+  color: #ffffff;
+  transition: background 0.15s;
+}
+
+.cp-btn-primary-sm:hover {
+  background: #047857;
+}
+
+/* ── Watermark Sniper Compact Inspector UI ── */
+.cp-sniper-select-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cp-sniper-select {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(30, 41, 59, 0.85);
+  color: #f1f5f9;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.cp-sniper-select:focus {
+  border-color: #38bdf8;
+}
+
+.cp-sniper-stage {
+  position: relative;
+  width: 100%;
+  height: 184px;
+  background: #080c14;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cp-sniper-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  transform-origin: center center;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cp-sniper-img.cp-zoom-tl { transform: scale(2); transform-origin: 0% 0%; }
+.cp-sniper-img.cp-zoom-tr { transform: scale(2); transform-origin: 100% 0%; }
+.cp-sniper-img.cp-zoom-bl { transform: scale(2); transform-origin: 0% 100%; }
+.cp-sniper-img.cp-zoom-br { transform: scale(2); transform-origin: 100% 100%; }
+
+.cp-sniper-guides {
+  position: absolute;
+  inset: 6px;
+  pointer-events: none;
+  display: none;
+}
+
+.cp-sniper-stage.cp-guides-on .cp-sniper-guides {
+  display: block;
+}
+
+.cp-sniper-guide-corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-color: rgba(251, 191, 36, 0.85);
+  border-style: solid;
+  border-width: 0;
+}
+
+.cp-guide-tl { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; }
+.cp-guide-tr { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; }
+.cp-guide-bl { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; }
+.cp-guide-br { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; }
+
+.cp-sniper-meta-pill {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(8, 12, 20, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  max-width: calc(100% - 70px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cp-sniper-flagged-pill {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(217, 119, 6, 0.92);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  display: none;
+  pointer-events: none;
+}
+
+.cp-sniper-stage.cp-is-flagged .cp-sniper-flagged-pill {
+  display: inline-block;
+}
+
+.cp-sniper-stage-msg {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px;
+  text-align: center;
+  background: rgba(8, 12, 20, 0.92);
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.cp-sniper-stage-msg.cp-open {
+  display: flex;
+}
+
+.cp-sniper-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cp-sniper-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cp-sniper-tool-btn {
+  appearance: none;
+  min-height: 32px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(30, 41, 59, 0.78);
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  touch-action: manipulation;
+}
+
+.cp-sniper-tool-btn:hover:not(:disabled) {
+  background: rgba(51, 65, 85, 0.92);
+}
+
+.cp-sniper-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cp-sniper-tool-btn.cp-active {
+  background: rgba(2, 132, 199, 0.25);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.cp-sniper-counter {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+  min-width: 44px;
+  text-align: center;
+}
+
+.cp-sniper-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.cp-sniper-flag-btn {
+  grid-column: 1 / -1;
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.15s ease, color 0.15s ease;
+  touch-action: manipulation;
+}
+
+.cp-sniper-flag-btn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.24);
+}
+
+.cp-sniper-flag-btn.cp-flagged {
+  background: #d97706;
+  border-color: #f59e0b;
+  color: #ffffff;
+}
+
+.cp-sniper-flag-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cp-sniper-feedback {
+  display: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  color: #6ee7b7;
+}
+
+.cp-sniper-feedback.cp-open {
+  display: block;
+}
+
+.cp-sniper-feedback.cp-error {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+
+/* Spinner */
+.cp-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: cp-spin 0.7s linear infinite;
+  display: inline-block;
+}
+
+@keyframes cp-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ── Zillow Search-Card Quick-Save Pills & Unified Floating HUD ── */
+.cp-card-pill-wrap {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2147483000;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  pointer-events: auto;
+}
+
+.cp-card-select-cb {
+  width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  accent-color: #0284c7;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cp-card-pill {
+  appearance: none;
+  border: none;
+  border-radius: 9999px;
+  padding: 6px 11px;
+  min-height: 28px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  cursor: pointer;
+  color: #ffffff;
+  background: #0284c7;
+  transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.cp-card-pill:hover:not(:disabled) {
+  background: #0369a1;
+}
+
+.cp-card-pill:disabled {
+  opacity: 0.85;
+  cursor: default;
+}
+
+.cp-card-pill-ready {
+  background: #0284c7;
+}
+
+.cp-card-pill-hydrating,
+.cp-card-pill-saving,
+.cp-card-pill-queued {
+  background: #334155;
+  color: #e2e8f0;
+}
+
+.cp-card-pill-saved {
+  background: #059669;
+}
+
+.cp-card-pill-in_pipeline,
+.cp-card-pill-published {
+  background: rgba(16, 185, 129, 0.25);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.cp-card-pill-for_sale {
+  background: rgba(217, 119, 6, 0.9);
+  color: #fef3c7;
+}
+
+.cp-card-pill-prohibited {
+  background: rgba(220, 38, 38, 0.9);
+  color: #fee2e2;
+}
+
+.cp-card-pill-error {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.cp-card-sub-badge {
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+  padding: 2px 6px 2px 2px;
+  white-space: nowrap;
+}
+
+#cp-search-hud {
+  position: fixed;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 2147483646;
+  width: 352px;
+  max-width: calc(100vw - 24px);
+  max-height: min(580px, calc(100dvh - 32px));
+  display: flex;
+  flex-direction: column;
+  background: rgba(15, 23, 42, 0.95);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  box-shadow: 0 18px 44px -8px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(148, 163, 184, 0.08);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  color: #f8fafc;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+#cp-search-hud.cp-dragging {
+  opacity: 0.98;
+  box-shadow: 0 24px 54px -4px rgba(0, 0, 0, 0.78), 0 0 0 1.5px rgba(56, 189, 248, 0.55);
+  transition: none !important;
+  cursor: grabbing !important;
+}
+
+#cp-search-hud * {
+  box-sizing: border-box;
+}
+
+.cp-hud-mini {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 6px 5px 10px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+  border-radius: 9999px;
+  min-height: 42px;
+}
+
+#cp-search-hud.cp-hud-minimized {
+  width: auto;
+  max-width: min(460px, calc(100vw - 20px));
+  max-height: none;
+  border-radius: 9999px;
+}
+
+#cp-search-hud.cp-hud-minimized .cp-hud-body {
+  display: none;
+}
+
+#cp-search-hud.cp-hud-minimized .cp-hud-mini {
+  display: flex;
+}
+
+.cp-hud-mini-expand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 4px 2px;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.cp-hud-mini-save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 9999px;
+  background: #0284c7;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cp-hud-mini-save:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.cp-hud-mini-save.cp-mini-stop {
+  background: #dc2626;
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.cp-hud-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+}
+
+.cp-hud-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: rgba(30, 41, 59, 0.82);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  flex-shrink: 0;
+}
+
+#cp-search-hud.cp-dragging .cp-hud-header,
+#cp-search-hud.cp-dragging .cp-hud-mini {
+  cursor: grabbing;
+}
+
+.cp-hud-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8fafc;
+  min-width: 0;
+}
+
+.cp-hud-content {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  min-height: 0;
+}
+
+.cp-hud-stats {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+}
+
+.cp-hud-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.cp-hud-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.cp-hud-chk input {
+  accent-color: #0284c7;
+  cursor: pointer;
+}
+
+.cp-hud-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  background: rgba(30, 41, 59, 0.65);
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cp-hud-progress-text {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #e2e8f0;
+}
+
+.cp-hud-actions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.cp-hud-btn-primary {
+  flex: 1.4;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 10px;
+  background: #059669;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.cp-hud-btn-primary:hover:not(:disabled) {
+  background: #047857;
+}
+
+.cp-hud-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cp-hud-btn-secondary {
+  flex: 1;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 10px;
+  background: rgba(2, 132, 199, 0.2);
+  color: #bae6fd;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+
+.cp-hud-btn-stop {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 10px;
+  background: #dc2626;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+
+.cp-hud-failed-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: rgba(127, 29, 29, 0.48);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  border-radius: 9px;
+}
+
+.cp-hud-failed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fecaca;
+}
+
+.cp-hud-btn-dismiss {
+  background: transparent;
+  border: 1px solid rgba(254, 202, 202, 0.25);
+  border-radius: 5px;
+  color: #fecaca;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.cp-hud-failed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 82px;
+  overflow-y: auto;
+}
+
+.cp-hud-failed-item,
+.cp-hud-failed-more {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #fee2e2;
+  word-break: break-word;
+}
+
+.cp-hud-btn-retry {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid rgba(252, 165, 165, 0.45);
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.85);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cp-hud-btn-retry:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.cp-hud-btn-retry:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cp-folder-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.55);
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.cp-folder-option:hover {
+  background: rgba(51, 65, 85, 0.78);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.cp-folder-option.cp-selected {
+  background: rgba(2, 132, 199, 0.22);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.cp-folder-opt-icon {
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+.cp-folder-opt-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.cp-folder-opt-name {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cp-folder-opt-sub {
+  font-size: 10px;
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.cp-folder-opt-check {
+  color: #34d399;
+  font-size: 12px;
+  font-weight: 800;
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+
+/* ── Mobile & iPhone Orion Thumb-First Ergonomics (<= 480px) ── */
+@media (max-width: 480px) {
+  #cp-widget-container,
+  #cp-search-hud {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    right: 8px;
+    max-height: 76dvh;
+    border-radius: 18px;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  }
+
+  #cp-widget-container.cp-minimized,
+  #cp-search-hud.cp-hud-minimized {
+    width: auto;
+    max-width: calc(100vw - 16px);
+    max-height: none;
+    border-radius: 9999px;
+  }
+
+  .cp-mini-trigger,
+  .cp-hud-mini {
+    min-height: 48px;
+    padding: 4px 6px 4px 12px;
+    gap: 6px;
+  }
+
+  #cp-mini-summary {
+    max-width: min(44vw, 195px);
+  }
+
+  #cp-mini-save-btn,
+  .cp-hud-mini-save,
+  .cp-mini-icon-btn {
+    min-height: 44px;
+  }
+
+  .cp-mini-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .cp-header,
+  .cp-hud-header {
+    padding: 8px 10px;
+  }
+
+  .cp-header-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .cp-mode-tab {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+
+  .cp-body,
+  .cp-hud-content {
+    padding: 12px;
+  }
+
+  .cp-accordion-toggle,
+  .cp-folder-pill-trigger,
+  .cp-save-action-btn,
+  .cp-sniper-tool-btn,
+  .cp-sniper-flag-btn,
+  .cp-btn-secondary,
+  .cp-btn-primary-sm,
+  .cp-hud-btn-primary,
+  .cp-hud-btn-secondary,
+  .cp-hud-btn-stop {
+    min-height: 44px;
+  }
+
+  .cp-inspector-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cp-sniper-stage {
+    height: 196px;
+  }
+
+  .cp-card-pill {
+    min-height: 36px;
+    padding: 8px 12px;
+  }
+
+  .cp-card-select-cb {
+    width: 20px;
+    height: 20px;
+  }
+}
     `;
     document.head.appendChild(style);
   }
@@ -1382,8 +2287,8 @@
   function clampWidgetToViewport(el) {
     if (!el || !el._userPositioned) return;
     var rect = el.getBoundingClientRect();
-    var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
-    var vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    var vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth || document.documentElement.clientWidth || 1024;
+    var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || document.documentElement.clientHeight || 768;
     var maxLeft = Math.max(8, vw - rect.width - 8);
     var maxTop = Math.max(8, vh - rect.height - 8);
     el.style.right = 'auto';
@@ -1423,7 +2328,7 @@
       clampWidgetToViewport(activeWidget);
       return;
     }
-    var bottomOffset = 24;
+    var bottomOffset = 16;
 
     // Check Zillow's sticky bottom bars or action panels
     var stickySelectors = [
@@ -1443,7 +2348,7 @@
         if (rect.height > 20 && rect.top < window.innerHeight && rect.bottom > 0) {
           var barHeight = window.innerHeight - rect.top;
           if (barHeight > 10 && barHeight < 250) {
-            bottomOffset = Math.max(bottomOffset, barHeight + 14);
+            bottomOffset = Math.max(bottomOffset, barHeight + 12);
           }
         }
       }
@@ -1513,6 +2418,33 @@
     ].join('|');
   }
 
+  function getExtractedPhotos(data) {
+    var photos = data ? extractPhotoUrls(data.original_image_urls) : [];
+    if (!photos.length && data && Array.isArray(data.photo_urls)) photos = data.photo_urls;
+    photos = dedupePhotoUrls(photos);
+    if (photos.length > 0) return photos;
+    return collectFallbackDomPhotos();
+  }
+
+  function collectFallbackDomPhotos() {
+    var urls = [];
+    try {
+      var imgs = document.querySelectorAll('img');
+      for (var i = 0; i < imgs.length && urls.length < 30; i++) {
+        var img = imgs[i];
+        if (!img || (img.closest && img.closest('#cp-widget-container, #cp-search-hud, .cp-card-pill-wrap'))) continue;
+        var src = img.currentSrc || img.getAttribute('src') || '';
+        if (!src || !/^https?:\/\//i.test(src)) continue;
+        if (/(?:logo|icon|avatar|badge|sprite|1x1|pixel|favicon)/i.test(src)) continue;
+        var w = img.naturalWidth || img.width || 0;
+        var h = img.naturalHeight || img.height || 0;
+        if (w < 180 || (h > 0 && h < 110)) continue;
+        urls.push(src);
+      }
+    } catch (_) {}
+    return dedupePhotoUrls(urls);
+  }
+
   function updateWidgetSnapshot(data) {
     if (!activeWidget || !data) return;
     var address = data.address || 'Detected Listing';
@@ -1530,11 +2462,14 @@
     var photoCount = photos.length;
     var photoBadgeClass = photoCount >= 4 ? 'cp-chip-photos' : 'cp-chip-warn';
     var photoBadgeText = photoCount > 0 ? ('📸 ' + photoCount + ' photos') : '📸 No photos';
+    var propType = data.property_type ? data.property_type.replace(/_/g, ' ') : 'Property';
     var compactSummary = activeWidget.querySelector('#cp-mini-summary');
     var addressLine = activeWidget.querySelector('#cp-address-line');
     var rentChip = activeWidget.querySelector('#cp-rent-chip');
     var specsChip = activeWidget.querySelector('#cp-specs-chip');
     var photosChip = activeWidget.querySelector('#cp-photos-chip');
+    var typeChip = activeWidget.querySelector('#cp-type-chip');
+    var photoStrip = activeWidget.querySelector('#cp-photo-strip');
     if (compactSummary) compactSummary.textContent = address + ' • ' + rentText;
     if (addressLine) {
       addressLine.textContent = address;
@@ -1545,6 +2480,16 @@
     if (photosChip) {
       photosChip.className = 'cp-chip ' + photoBadgeClass;
       photosChip.textContent = photoBadgeText;
+    }
+    if (typeChip) typeChip.textContent = propType;
+    if (photoStrip && photos.length > 0) {
+      photoStrip.style.display = 'flex';
+      photoStrip.innerHTML = photos.slice(0, 5).map(function (u, idx) {
+        return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" data-photo-idx="' + idx + '" alt="thumb" loading="lazy" />';
+      }).join('') + (photos.length > 5 ? '<span class="cp-photo-more">' + photos.length + ' total</span>' : '');
+    }
+    if (typeof refreshWidgetSniper === 'function') {
+      refreshWidgetSniper(data, false);
     }
   }
 
@@ -1641,6 +2586,8 @@
 
   // ── Build & Inject Main Widget ──────────────────────────────
   function removeWidget() {
+    refreshWidgetSniper = null;
+    switchWidgetMode = null;
     if (widgetDragCleanup) {
       try { widgetDragCleanup(); } catch (_) {}
       widgetDragCleanup = null;
@@ -1652,11 +2599,15 @@
     renderedListingSignature = '';
   }
 
-  function injectWidget(extractedOverride) {
+  function injectWidget(extractedOverride, options) {
     removeWidget();
     if (!isDetailPage(location.href)) return;
 
     injectStyles();
+
+    var opts = options || {};
+    activeMode = opts.initialMode === 'sniper' ? 'sniper' : 'saver';
+    isMinimized = opts.expanded === true ? false : true;
 
     // Run pre-flight extraction
     var extracted = extractedOverride || extractCurrentListing();
@@ -1665,6 +2616,8 @@
 
     var container = document.createElement('div');
     container.id = 'cp-widget-container';
+    if (IS_MOBILE) container.classList.add('cp-mobile-save-compact');
+    if (isMinimized) container.classList.add('cp-minimized');
 
     // Format display attributes
     var rentStr = 'Rent pending';
@@ -1694,7 +2647,7 @@
     var photoCount = photoUrls.length;
     var photoBadgeClass = photoCount >= 4 ? 'cp-chip-photos' : 'cp-chip-warn';
     var photoBadgeText = photoCount > 0 ? ('📸 ' + photoCount + ' photos') : '📸 No photos';
-    var sourceLabel = extracted && extracted.source ? String(extracted.source).replace(/_/g, ' ') : 'Listing';
+    var propType = (extracted && extracted.property_type) ? extracted.property_type.replace(/_/g, ' ') : 'Property';
 
     var addressStr = (extracted && extracted.address) ? extracted.address : 'Detected Listing';
     if (extracted && extracted.city && extracted.state) {
@@ -1708,20 +2661,28 @@
       : 'Main Inbox (Default)';
     var currentFolderIcon = isBatchDefault ? '📦' : '📁';
     var isCustomFolderActive = Boolean(defaultFolder && (defaultFolder.id || (defaultFolder.name != null && String(defaultFolder.name) !== '')));
+    var sniperHref = buildSniperWorkspaceUrl(extracted);
 
     container.innerHTML = `
-      <!-- Minimized State Trigger -->
-      <div class="cp-mini-trigger" id="cp-expand-trigger" title="Click to expand Choice Properties importer">
-        <div class="cp-logo-icon">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+      <!-- Idle Minimized Dock -->
+      <div class="cp-mini-trigger" id="cp-expand-trigger" title="Choice Properties assistant">
+        <button type="button" class="cp-mini-summary-btn" id="cp-mini-expand-btn" aria-label="Expand Choice assistant">
+          <div class="cp-logo-icon">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+          </div>
+          <span id="cp-mini-summary">${escapeHtml(addressStr)} • ${escapeHtml(rentStr)}</span>
+        </button>
+        <div class="cp-mini-actions">
+          <button type="button" id="cp-mini-save-btn" aria-label="Save this property to the pipeline">Save</button>
+          <button type="button" class="cp-mini-icon-btn" id="cp-mini-sniper-btn" title="Open Watermark Sniper" aria-label="Open Watermark Sniper">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
+          </button>
         </div>
-        <span id="cp-mini-summary">${escapeHtml(addressStr)} • ${escapeHtml(rentStr)}</span>
-        <button type="button" id="cp-mini-save-btn" aria-label="Save this property to the pipeline">Save</button>
       </div>
 
       <!-- Full Body -->
       <div class="cp-full-body">
-        <div class="cp-header" id="cp-header-bar" title="Drag to move widget anywhere on screen">
+        <div class="cp-header" id="cp-header-bar" title="Drag to move widget">
           <div class="cp-brand">
             <span class="cp-drag-grip" title="Drag to move">
               <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
@@ -1733,101 +2694,147 @@
             <div class="cp-logo-icon">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
             </div>
-            <span class="cp-brand-title">Choice Properties</span>
+            <span class="cp-brand-title">Choice</span>
+          </div>
+          <div class="cp-mode-switch" role="tablist" aria-label="Choice tools">
+            <button type="button" class="cp-mode-tab cp-tab-active" id="cp-tab-saver" role="tab" aria-selected="true">Saver</button>
+            <button type="button" class="cp-mode-tab" id="cp-tab-sniper" role="tab" aria-selected="false">Sniper <span class="cp-tab-count" id="cp-sniper-tab-badge" style="display:none">0</span></button>
           </div>
           <div class="cp-header-badges">
-            <span class="cp-badge-verified">${escapeHtml(sourceLabel)} capture</span>
-            <button class="cp-header-btn" id="cp-btn-minimize" title="Minimize widget">_</button>
-            <button class="cp-header-btn" id="cp-btn-close" title="Close widget">×</button>
+            <button type="button" class="cp-header-btn" id="cp-btn-minimize" title="Minimize widget" aria-label="Minimize widget">_</button>
+            <button type="button" class="cp-header-btn" id="cp-btn-close" title="Close widget" aria-label="Close widget">×</button>
           </div>
         </div>
 
         <div class="cp-body">
-          <div class="cp-property-snapshot">
-            <div class="cp-address-line" id="cp-address-line" title="${escapeHtml(addressStr)}">${escapeHtml(addressStr)}</div>
-            <div class="cp-chips-row">
-              <span class="cp-chip cp-chip-price" id="cp-rent-chip">${escapeHtml(rentStr)}</span>
-              <span class="cp-chip" id="cp-specs-chip">${escapeHtml(bedsBaths)}</span>
-              <span class="cp-chip ${photoBadgeClass}" id="cp-photos-chip">${escapeHtml(photoBadgeText)}</span>
-            </div>
-            <button class="cp-accordion-toggle" id="cp-toggle-tray">
-              <span>View details breakdown</span> <span id="cp-chevron">▾</span>
-            </button>
-            <div class="cp-inspector-tray" id="cp-inspector-tray">
-              <div class="cp-inspector-grid">
-                <div class="cp-inspector-item">Deposit Default: <strong>1x Rent</strong></div>
-                <div class="cp-inspector-item">App Fee Default: <strong>$50</strong></div>
-                <div class="cp-inspector-item">Source Capture: <strong>Full Fidelity ✓</strong></div>
-                <div class="cp-inspector-item">Publish Policy: <strong>Sanitized ✓</strong></div>
+          <!-- Property Saver Pane -->
+          <div class="cp-pane cp-pane-active" id="cp-saver-pane">
+            <div class="cp-property-snapshot">
+              <div class="cp-address-line" id="cp-address-line" title="${escapeHtml(addressStr)}">${escapeHtml(addressStr)}</div>
+              <div class="cp-chips-row">
+                <span class="cp-chip cp-chip-price" id="cp-rent-chip">${escapeHtml(rentStr)}</span>
+                <span class="cp-chip" id="cp-specs-chip">${escapeHtml(bedsBaths)}</span>
+                <span class="cp-chip ${photoBadgeClass}" id="cp-photos-chip">${escapeHtml(photoBadgeText)}</span>
+                <span class="cp-chip cp-chip-type" id="cp-type-chip">${escapeHtml(propType)}</span>
               </div>
-            </div>
-          </div>
 
-          <!-- Compact Folder Pill & Auto-Collapsing Popover -->
-          <div class="cp-folder-bar">
-            <button type="button" class="cp-folder-pill-trigger ${isCustomFolderActive ? 'cp-folder-active' : ''}" id="cp-folder-pill-btn" title="Click to switch folder or create a new folder">
-              <div class="cp-folder-pill-left">
-                <span class="cp-folder-pill-icon" id="cp-folder-pill-icon">${currentFolderIcon}</span>
-                <div class="cp-folder-pill-text">
-                  <span class="cp-folder-pill-label">Folder:</span>
-                  <span class="cp-folder-pill-name" id="cp-folder-pill-name">${escapeHtml(currentFolderLabel)}</span>
+              <!-- Mini Photo Pre-Flight Strip (click any thumbnail to inspect in Watermark Sniper) -->
+              <div class="cp-photo-preview-strip" id="cp-photo-strip" ${photoUrls.length > 0 ? '' : 'style="display:none"'}>
+                ${photoUrls.slice(0, 5).map(function (u, idx) {
+                  return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" data-photo-idx="' + idx + '" alt="thumb" loading="lazy" />';
+                }).join('')}
+                ${photoUrls.length > 5 ? '<span class="cp-photo-more">' + photoUrls.length + ' total</span>' : ''}
+              </div>
+
+              <button type="button" class="cp-accordion-toggle" id="cp-toggle-tray">
+                <span>View details breakdown</span> <span id="cp-chevron">▾</span>
+              </button>
+              <div class="cp-inspector-tray" id="cp-inspector-tray">
+                <div class="cp-inspector-grid">
+                  <div class="cp-inspector-item">Deposit Default: <strong>1x Rent</strong></div>
+                  <div class="cp-inspector-item">App Fee Default: <strong>$50</strong></div>
+                  <div class="cp-inspector-item">Source Capture: <strong>Full Fidelity ✓</strong></div>
+                  <div class="cp-inspector-item">Publish Policy: <strong>Sanitized ✓</strong></div>
                 </div>
               </div>
-              <span class="cp-folder-pill-action" id="cp-folder-pill-action">Change / + New ▾</span>
-            </button>
+            </div>
 
-            <div class="cp-folder-popover" id="cp-folder-popover">
-              <div class="cp-folder-popover-header">
-                <span class="cp-folder-popover-title">Target Pipeline Folder</span>
-                <button type="button" class="cp-folder-popover-close" id="cp-folder-popover-close" title="Close">×</button>
-              </div>
-
-              <div class="cp-folder-list" id="cp-folder-list"></div>
-
-              <div class="cp-folder-divider"></div>
-
-              <button type="button" class="cp-folder-create-toggle" id="cp-folder-create-toggle">
-                <span>+ Create New Folder</span>
+            <!-- Compact Folder Pill & Auto-Collapsing Popover -->
+            <div class="cp-folder-bar">
+              <button type="button" class="cp-folder-pill-trigger ${isCustomFolderActive ? 'cp-folder-active' : ''}" id="cp-folder-pill-btn" title="Click to switch folder or create a new folder">
+                <div class="cp-folder-pill-left">
+                  <span class="cp-folder-pill-icon" id="cp-folder-pill-icon">${currentFolderIcon}</span>
+                  <div class="cp-folder-pill-text">
+                    <span class="cp-folder-pill-label">Folder:</span>
+                    <span class="cp-folder-pill-name" id="cp-folder-pill-name">${escapeHtml(currentFolderLabel)}</span>
+                  </div>
+                </div>
+                <span class="cp-folder-pill-action" id="cp-folder-pill-action">Change / + New ▾</span>
               </button>
 
-              <div class="cp-folder-create-form" id="cp-folder-create-form">
-                <input type="text" id="cp-new-folder-name" class="cp-folder-input" placeholder="Folder name (e.g. 1, 102, Columbus)" autocomplete="off" />
-                <input type="text" id="cp-new-folder-desc" class="cp-folder-input" placeholder="Description (optional)" autocomplete="off" />
-                <div id="cp-folder-create-err" style="display:none;font-size:11px;color:#fca5a5;background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.3);border-radius:6px;padding:6px 8px;line-height:1.35"></div>
-                <div class="cp-folder-form-actions">
-                  <button type="button" class="cp-folder-btn-cancel" id="cp-folder-btn-cancel">Cancel</button>
-                  <button type="button" class="cp-folder-btn-submit" id="cp-folder-btn-create">Create &amp; Set Default</button>
+              <div class="cp-folder-popover" id="cp-folder-popover">
+                <div class="cp-folder-popover-header">
+                  <span class="cp-folder-popover-title">Target Pipeline Folder</span>
+                  <button type="button" class="cp-folder-popover-close" id="cp-folder-popover-close" title="Close">×</button>
                 </div>
+
+                <div class="cp-folder-list" id="cp-folder-list"></div>
+
+                <div class="cp-folder-divider"></div>
+
+                <button type="button" class="cp-folder-create-toggle" id="cp-folder-create-toggle">
+                  <span>+ Create New Folder</span>
+                </button>
+
+                <div class="cp-folder-create-form" id="cp-folder-create-form">
+                  <input type="text" id="cp-new-folder-name" class="cp-folder-input" placeholder="Folder name (e.g. 1, 102, Columbus)" autocomplete="off" />
+                  <input type="text" id="cp-new-folder-desc" class="cp-folder-input" placeholder="Description (optional)" autocomplete="off" />
+                  <div id="cp-folder-create-err" style="display:none;font-size:11px;color:#fca5a5;background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.3);border-radius:6px;padding:6px 8px;line-height:1.35"></div>
+                  <div class="cp-folder-form-actions">
+                    <button type="button" class="cp-folder-btn-cancel" id="cp-folder-btn-cancel">Cancel</button>
+                    <button type="button" class="cp-folder-btn-submit" id="cp-folder-btn-create">Create &amp; Set Default</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Main Action Button -->
+            <button type="button" class="cp-save-action-btn" id="cp-btn-save" title="Save to Choice Pipeline (Cmd/Ctrl+Shift+S)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>Save to Pipeline</span>
+            </button>
+
+            <!-- Success State -->
+            <div class="cp-success-box" id="cp-success-box">
+              <div class="cp-success-banner">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                <span id="cp-success-text">Saved to Choice Pipeline!</span>
+              </div>
+              <div class="cp-success-actions">
+                <a class="cp-btn-secondary" id="cp-copy-link-btn" href="javascript:void(0)">Copy Link</a>
+                <a class="cp-btn-primary-sm" id="cp-open-pipeline-btn" target="_blank" href="https://choice-properties-site.pages.dev/admin/pipeline.html">Open Pipeline ↗</a>
               </div>
             </div>
           </div>
 
-          <!-- Main Action Button with Large Accessible Hit Area -->
-          <button class="cp-save-action-btn" id="cp-btn-save" title="Save to Choice Pipeline (Cmd/Ctrl+Shift+S)">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-            <span>Save to Pipeline</span>
-          </button>
+          <!-- Watermark Sniper Pane -->
+          <div class="cp-pane" id="cp-sniper-pane">
+            <div class="cp-sniper-stage cp-guides-on" id="cp-sniper-stage">
+              <img class="cp-sniper-img" id="cp-sniper-img" alt="Watermark inspection preview" referrerpolicy="no-referrer" />
+              <div class="cp-sniper-guides" aria-hidden="true">
+                <div class="cp-sniper-guide-corner cp-guide-tl"></div>
+                <div class="cp-sniper-guide-corner cp-guide-tr"></div>
+                <div class="cp-sniper-guide-corner cp-guide-bl"></div>
+                <div class="cp-sniper-guide-corner cp-guide-br"></div>
+              </div>
+              <span class="cp-sniper-meta-pill" id="cp-sniper-meta-pill">Fit</span>
+              <span class="cp-sniper-flagged-pill">Flagged</span>
+              <div class="cp-sniper-stage-msg" id="cp-sniper-stage-msg"></div>
+            </div>
 
-          <!-- Integrated Progress Box -->
-          <!-- Success State -->
-          <div class="cp-success-box" id="cp-success-box">
-            <div class="cp-success-banner">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
-              <span id="cp-success-text">Saved to Choice Pipeline!</span>
+            <div class="cp-sniper-nav-row">
+              <div class="cp-sniper-nav-group">
+                <button type="button" class="cp-sniper-tool-btn" id="cp-sniper-prev" aria-label="Previous photo">‹</button>
+                <span class="cp-sniper-counter" id="cp-sniper-counter">0 / 0</span>
+                <button type="button" class="cp-sniper-tool-btn" id="cp-sniper-next" aria-label="Next photo">›</button>
+              </div>
+              <div class="cp-sniper-nav-group">
+                <button type="button" class="cp-sniper-tool-btn cp-active" id="cp-sniper-guides-btn" aria-pressed="true">Guides</button>
+                <button type="button" class="cp-sniper-tool-btn" id="cp-sniper-zoom-btn" title="Cycle corner zoom">Fit</button>
+              </div>
             </div>
-            <div class="cp-success-actions">
-              <a class="cp-btn-secondary" id="cp-copy-link-btn" href="javascript:void(0)">Copy Link</a>
-              <a class="cp-btn-primary-sm" id="cp-open-pipeline-btn" target="_blank" href="https://choice-properties-site.pages.dev/admin/pipeline.html">Open Pipeline ↗</a>
+
+            <div class="cp-sniper-actions">
+              <button type="button" class="cp-sniper-flag-btn" id="cp-sniper-flag-btn">Flag Watermark</button>
+              <button type="button" class="cp-btn-secondary" id="cp-sniper-copy-btn">Copy Flagged (0)</button>
+              <a class="cp-btn-primary-sm" id="cp-sniper-open-btn" target="_blank" rel="noopener noreferrer" href="${escapeHtml(sniperHref)}">Choice Sniper ↗</a>
             </div>
+            <div class="cp-sniper-feedback" id="cp-sniper-feedback"></div>
           </div>
         </div>
       </div>
     `;
 
-    if (IS_MOBILE) {
-      container.classList.add('cp-mobile-save-compact', 'cp-minimized');
-      isMinimized = true;
-    }
     document.body.appendChild(container);
     activeWidget = container;
     restoreWidgetPosition(container);
@@ -1842,7 +2849,7 @@
     var suppressExpandClickUntil = 0;
 
     function handleDragStart(clientX, clientY, target) {
-      if (target && target.closest('.cp-header-btn, #cp-mini-save-btn, input, select, textarea, a')) return false;
+      if (target && target.closest('.cp-header-btn, #cp-mini-save-btn, #cp-mini-sniper-btn, .cp-mode-tab, input, select, textarea, a')) return false;
       isDragging = true;
       movedBeyondThreshold = false;
       dragStartX = clientX;
@@ -1869,8 +2876,8 @@
         container._userPositioned = true;
       }
       var rect = container.getBoundingClientRect();
-      var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
-      var vh = window.innerHeight || document.documentElement.clientHeight || 768;
+      var vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth || document.documentElement.clientWidth || 1024;
+      var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || document.documentElement.clientHeight || 768;
       var maxLeft = Math.max(8, vw - rect.width - 8);
       var maxTop = Math.max(8, vh - rect.height - 8);
       container.style.left = Math.min(Math.max(8, initLeft + dx), maxLeft) + 'px';
@@ -1941,23 +2948,297 @@
     window.addEventListener('mouseup', handleDragEnd);
     window.addEventListener('touchend', handleDragEnd);
     window.addEventListener('resize', onWinResize);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', onWinResize);
+    }
     widgetDragCleanup = function () {
       window.removeEventListener('mousemove', onWinMouseMove);
       window.removeEventListener('touchmove', onWinTouchMove);
       window.removeEventListener('mouseup', handleDragEnd);
       window.removeEventListener('touchend', handleDragEnd);
       window.removeEventListener('resize', onWinResize);
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', onWinResize);
+      }
     };
 
     // Attach Event Listeners
     var minimizeBtn = container.querySelector('#cp-btn-minimize');
     var closeBtn = container.querySelector('#cp-btn-close');
+    var miniExpandBtn = container.querySelector('#cp-mini-expand-btn');
     var miniSaveBtn = container.querySelector('#cp-mini-save-btn');
+    var miniSniperBtn = container.querySelector('#cp-mini-sniper-btn');
+    var tabSaver = container.querySelector('#cp-tab-saver');
+    var tabSniper = container.querySelector('#cp-tab-sniper');
+    var saverPane = container.querySelector('#cp-saver-pane');
+    var sniperPane = container.querySelector('#cp-sniper-pane');
+    var sniperTabBadge = container.querySelector('#cp-sniper-tab-badge');
     var toggleTrayBtn = container.querySelector('#cp-toggle-tray');
     var inspectorTray = container.querySelector('#cp-inspector-tray');
     var chevron = container.querySelector('#cp-chevron');
     var saveBtn = container.querySelector('#cp-btn-save');
     var copyLinkBtn = container.querySelector('#cp-copy-link-btn');
+    var photoStripEl = container.querySelector('#cp-photo-strip');
+
+    // Sniper DOM Elements
+    var sniperStage = container.querySelector('#cp-sniper-stage');
+    var sniperImg = container.querySelector('#cp-sniper-img');
+    var sniperMetaPill = container.querySelector('#cp-sniper-meta-pill');
+    var sniperStageMsg = container.querySelector('#cp-sniper-stage-msg');
+    var sniperPrevBtn = container.querySelector('#cp-sniper-prev');
+    var sniperNextBtn = container.querySelector('#cp-sniper-next');
+    var sniperCounter = container.querySelector('#cp-sniper-counter');
+    var sniperGuidesBtn = container.querySelector('#cp-sniper-guides-btn');
+    var sniperZoomBtn = container.querySelector('#cp-sniper-zoom-btn');
+    var sniperFlagBtn = container.querySelector('#cp-sniper-flag-btn');
+    var sniperCopyBtn = container.querySelector('#cp-sniper-copy-btn');
+    var sniperOpenBtn = container.querySelector('#cp-sniper-open-btn');
+    var sniperFeedback = container.querySelector('#cp-sniper-feedback');
+
+    var SNIPER_ZOOM_MODES = ['fit', 'tl', 'tr', 'bl', 'br'];
+    var SNIPER_ZOOM_LABELS = { fit: 'Fit', tl: 'TL 2×', tr: 'TR 2×', bl: 'BL 2×', br: 'BR 2×' };
+    var sniperPhotos = getExtractedPhotos(extracted);
+    var sniperIndex = 0;
+    var sniperZoomIdx = 0;
+    var sniperGuidesOn = true;
+    var sniperFeedbackTimer = null;
+
+    function showSniperFeedback(msg, isErr) {
+      if (!sniperFeedback) return;
+      if (sniperFeedbackTimer) { clearTimeout(sniperFeedbackTimer); sniperFeedbackTimer = null; }
+      sniperFeedback.textContent = msg;
+      sniperFeedback.classList.add('cp-open');
+      sniperFeedback.classList.toggle('cp-error', Boolean(isErr));
+      sniperFeedbackTimer = setTimeout(function () {
+        if (sniperFeedback) sniperFeedback.classList.remove('cp-open');
+      }, 3200);
+    }
+
+    function updateSniperFlagIndicators() {
+      var flagsMap = getFlaggedPhotoMap(currentExtractedData);
+      var flaggedCount = Object.keys(flagsMap).length;
+      if (sniperTabBadge) {
+        sniperTabBadge.textContent = String(flaggedCount);
+        sniperTabBadge.style.display = flaggedCount > 0 ? 'inline-block' : 'none';
+      }
+      if (miniSniperBtn) {
+        miniSniperBtn.classList.toggle('cp-has-flags', flaggedCount > 0);
+      }
+      if (sniperCopyBtn) {
+        sniperCopyBtn.textContent = flaggedCount > 0
+          ? ('Copy Flagged (' + flaggedCount + ')')
+          : 'Copy Photo URL';
+        sniperCopyBtn.disabled = sniperPhotos.length === 0;
+      }
+      var currentUrl = sniperPhotos[sniperIndex] || '';
+      var isFlagged = Boolean(currentUrl && flagsMap[currentUrl]);
+      if (sniperStage) sniperStage.classList.toggle('cp-is-flagged', isFlagged);
+      if (sniperFlagBtn) {
+        sniperFlagBtn.disabled = !currentUrl;
+        sniperFlagBtn.classList.toggle('cp-flagged', isFlagged);
+        sniperFlagBtn.textContent = isFlagged ? 'Flagged ✓' : 'Flag Watermark';
+      }
+    }
+
+    function applySniperZoom() {
+      var mode = SNIPER_ZOOM_MODES[sniperZoomIdx] || 'fit';
+      if (sniperImg) {
+        sniperImg.className = 'cp-sniper-img' + (mode === 'fit' ? '' : (' cp-zoom-' + mode));
+      }
+      if (sniperZoomBtn) {
+        sniperZoomBtn.textContent = SNIPER_ZOOM_LABELS[mode] || 'Fit';
+        sniperZoomBtn.classList.toggle('cp-active', mode !== 'fit');
+      }
+      if (sniperMetaPill) {
+        var dimText = sniperImg && sniperImg.naturalWidth ? (sniperImg.naturalWidth + '×' + sniperImg.naturalHeight + ' • ') : '';
+        sniperMetaPill.textContent = dimText + (SNIPER_ZOOM_LABELS[mode] || 'Fit');
+      }
+    }
+
+    function renderSniperStage() {
+      var total = sniperPhotos.length;
+      if (sniperIndex >= total) sniperIndex = Math.max(0, total - 1);
+      if (sniperCounter) {
+        sniperCounter.textContent = total > 0 ? ((sniperIndex + 1) + ' / ' + total) : '0 / 0';
+      }
+      if (sniperPrevBtn) sniperPrevBtn.disabled = total <= 1;
+      if (sniperNextBtn) sniperNextBtn.disabled = total <= 1;
+      if (sniperOpenBtn) sniperOpenBtn.href = buildSniperWorkspaceUrl(currentExtractedData);
+
+      if (total === 0) {
+        if (sniperImg) {
+          sniperImg.removeAttribute('src');
+          sniperImg.style.display = 'none';
+        }
+        if (sniperStageMsg) {
+          sniperStageMsg.innerHTML = '<span>No listing photos found on this page yet.</span><button type="button" class="cp-sniper-tool-btn" id="cp-sniper-rescan-btn">Rescan Photos</button>';
+          sniperStageMsg.classList.add('cp-open');
+          var rescanBtn = sniperStageMsg.querySelector('#cp-sniper-rescan-btn');
+          if (rescanBtn) {
+            rescanBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              sniperPhotos = getExtractedPhotos(currentExtractedData || extractCurrentListing());
+              renderSniperStage();
+              if (sniperPhotos.length === 0) showSniperFeedback('Still waiting for gallery photos.', true);
+            });
+          }
+        }
+        applySniperZoom();
+        updateSniperFlagIndicators();
+        return;
+      }
+
+      if (sniperStageMsg) sniperStageMsg.classList.remove('cp-open');
+      if (sniperImg) {
+        sniperImg.style.display = 'block';
+        var targetUrl = sniperPhotos[sniperIndex];
+        if (sniperImg.getAttribute('src') !== targetUrl) {
+          sniperImg.src = targetUrl;
+        }
+      }
+      applySniperZoom();
+      updateSniperFlagIndicators();
+    }
+
+    refreshWidgetSniper = function (nextData, resetIdx) {
+      sniperPhotos = getExtractedPhotos(nextData || currentExtractedData);
+      if (resetIdx) sniperIndex = 0;
+      renderSniperStage();
+    };
+
+    switchWidgetMode = function (mode, shouldExpand) {
+      activeMode = mode === 'sniper' ? 'sniper' : 'saver';
+      if (shouldExpand) {
+        container.classList.remove('cp-minimized');
+        isMinimized = false;
+      }
+      var isSniper = activeMode === 'sniper';
+      if (tabSaver) {
+        tabSaver.classList.toggle('cp-tab-active', !isSniper);
+        tabSaver.setAttribute('aria-selected', isSniper ? 'false' : 'true');
+      }
+      if (tabSniper) {
+        tabSniper.classList.toggle('cp-tab-active', isSniper);
+        tabSniper.setAttribute('aria-selected', isSniper ? 'true' : 'false');
+      }
+      if (saverPane) saverPane.classList.toggle('cp-pane-active', !isSniper);
+      if (sniperPane) sniperPane.classList.toggle('cp-pane-active', isSniper);
+      if (isSniper) {
+        refreshWidgetSniper(currentExtractedData, false);
+      }
+      requestAnimationFrame(function () { clampWidgetToViewport(container); });
+    };
+
+    if (sniperImg) {
+      sniperImg.addEventListener('load', function () {
+        if (sniperStageMsg) sniperStageMsg.classList.remove('cp-open');
+        applySniperZoom();
+      });
+      sniperImg.addEventListener('error', function () {
+        if (sniperStageMsg) {
+          sniperStageMsg.innerHTML = '<span>Preview image failed to load.</span>' +
+            '<div style="display:flex;gap:6px"><button type="button" class="cp-sniper-tool-btn" id="cp-sniper-retry-btn">Retry</button>' +
+            (sniperPhotos.length > 1 ? '<button type="button" class="cp-sniper-tool-btn" id="cp-sniper-skip-btn">Next Photo</button>' : '') +
+            '</div>';
+          sniperStageMsg.classList.add('cp-open');
+          var retryBtn = sniperStageMsg.querySelector('#cp-sniper-retry-btn');
+          var skipBtn = sniperStageMsg.querySelector('#cp-sniper-skip-btn');
+          if (retryBtn) {
+            retryBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              var url = sniperPhotos[sniperIndex];
+              if (!url) return;
+              sniperStageMsg.classList.remove('cp-open');
+              sniperImg.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_cp_retry=' + Date.now();
+            });
+          }
+          if (skipBtn) {
+            skipBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              sniperIndex = (sniperIndex + 1) % sniperPhotos.length;
+              renderSniperStage();
+            });
+          }
+        }
+      });
+      sniperImg.addEventListener('click', function () {
+        sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
+        applySniperZoom();
+      });
+    }
+
+    if (sniperPrevBtn) {
+      sniperPrevBtn.addEventListener('click', function () {
+        if (sniperPhotos.length <= 1) return;
+        sniperIndex = (sniperIndex - 1 + sniperPhotos.length) % sniperPhotos.length;
+        sniperZoomIdx = 0;
+        renderSniperStage();
+      });
+    }
+    if (sniperNextBtn) {
+      sniperNextBtn.addEventListener('click', function () {
+        if (sniperPhotos.length <= 1) return;
+        sniperIndex = (sniperIndex + 1) % sniperPhotos.length;
+        sniperZoomIdx = 0;
+        renderSniperStage();
+      });
+    }
+    if (sniperGuidesBtn) {
+      sniperGuidesBtn.addEventListener('click', function () {
+        sniperGuidesOn = !sniperGuidesOn;
+        if (sniperStage) sniperStage.classList.toggle('cp-guides-on', sniperGuidesOn);
+        sniperGuidesBtn.classList.toggle('cp-active', sniperGuidesOn);
+        sniperGuidesBtn.setAttribute('aria-pressed', sniperGuidesOn ? 'true' : 'false');
+      });
+    }
+    if (sniperZoomBtn) {
+      sniperZoomBtn.addEventListener('click', function () {
+        sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
+        applySniperZoom();
+      });
+    }
+    if (sniperFlagBtn) {
+      sniperFlagBtn.addEventListener('click', function () {
+        var url = sniperPhotos[sniperIndex];
+        if (!url) return;
+        var nowFlagged = toggleFlaggedPhoto(currentExtractedData, url);
+        updateSniperFlagIndicators();
+        showSniperFeedback(nowFlagged ? 'Photo flagged for watermark cleanup.' : 'Flag removed.', false);
+      });
+    }
+    if (sniperCopyBtn) {
+      sniperCopyBtn.addEventListener('click', async function () {
+        var flagsMap = getFlaggedPhotoMap(currentExtractedData);
+        var flaggedList = Object.keys(flagsMap);
+        var textToCopy = flaggedList.length > 0 ? flaggedList.join('\n') : (sniperPhotos[sniperIndex] || '');
+        if (!textToCopy) {
+          showSniperFeedback('No photo URL available to copy.', true);
+          return;
+        }
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(textToCopy);
+            showSniperFeedback(flaggedList.length > 0 ? ('Copied ' + flaggedList.length + ' flagged URL(s).') : 'Copied photo URL.', false);
+          } else {
+            showSniperFeedback('Clipboard access unavailable on this page.', true);
+          }
+        } catch (_) {
+          showSniperFeedback('Could not copy to clipboard.', true);
+        }
+      });
+    }
+    if (photoStripEl) {
+      photoStripEl.addEventListener('click', function (e) {
+        var thumb = e.target && e.target.closest && e.target.closest('.cp-photo-thumb');
+        if (!thumb) return;
+        var idx = parseInt(thumb.getAttribute('data-photo-idx'), 10);
+        if (!isNaN(idx)) sniperIndex = idx;
+        sniperZoomIdx = 0;
+        switchWidgetMode('sniper', true);
+      });
+    }
+    if (tabSaver) tabSaver.addEventListener('click', function () { switchWidgetMode('saver', false); });
+    if (tabSniper) tabSniper.addEventListener('click', function () { switchWidgetMode('sniper', false); });
 
     // Folder UI Elements
     var folderPillBtn = container.querySelector('#cp-folder-pill-btn');
@@ -2001,6 +3282,7 @@
         if (folderPillIcon) folderPillIcon.textContent = '📁';
         if (folderPillBtn) folderPillBtn.classList.remove('cp-folder-active');
       }
+      if (sniperOpenBtn) sniperOpenBtn.href = buildSniperWorkspaceUrl(currentExtractedData);
     }
 
     function renderFolderList() {
@@ -2031,7 +3313,7 @@
         var isSel = (selectedId && fId === selectedId) || (!selectedId && selectedName && fName === selectedName);
         var itemIcon = f.icon || (fIsBatch ? '📦' : '📁');
         var itemTitle = fIsBatch ? ('Batch #' + (fBatchId || fName)) : fName;
-        var batchTag = fIsBatch ? ' <span style="font-size:10px;opacity:0.8;color:#a5b4fc">(Batch)</span>' : '';
+        var batchTag = fIsBatch ? ' <span style="font-size:10px;opacity:0.8;color:#7dd3fc">(Batch)</span>' : '';
         html += '<button type="button" class="cp-folder-item ' + (isSel ? 'cp-selected' : '') + '" data-folder-id="' + escapeHtml(fId) + '" data-folder-name="' + escapeHtml(fName) + '" data-folder-desc="' + escapeHtml(fDesc) + '" data-batch-id="' + escapeHtml(fBatchId) + '" data-batch-uuid="' + escapeHtml(fBatchUuid) + '" data-is-disposable="' + (fIsBatch ? 'true' : 'false') + '">' +
           '<div class="cp-folder-item-main">' +
             '<div class="cp-folder-item-name">' + escapeHtml(itemIcon) + ' ' + escapeHtml(itemTitle) + batchTag + '</div>' +
@@ -2202,6 +3484,7 @@
 
     minimizeBtn.addEventListener('click', function (e) {
       e.stopPropagation();
+      closeFolderPopover();
       container.classList.add('cp-minimized');
       isMinimized = true;
       requestAnimationFrame(function () { clampWidgetToViewport(container); });
@@ -2212,11 +3495,18 @@
       removeWidget();
     });
 
-    expandTrigger.addEventListener('click', function () {
-      container.classList.remove('cp-minimized');
-      isMinimized = false;
-      requestAnimationFrame(function () { clampWidgetToViewport(container); });
-    });
+    if (miniExpandBtn) {
+      miniExpandBtn.addEventListener('click', function () {
+        switchWidgetMode('saver', true);
+      });
+    }
+
+    if (miniSniperBtn) {
+      miniSniperBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        switchWidgetMode('sniper', true);
+      });
+    }
 
     toggleTrayBtn.addEventListener('click', function () {
       isExpanded = !isExpanded;
@@ -2246,11 +3536,8 @@
           (currentFolderId || currentFolderName) &&
           (currentFolderId !== (existingState.folderId || '') || currentFolderName !== (existingState.folderName || ''))
         );
-        // If already saved/in-pipeline in this folder, tapping badge expands card so user sees banner & Open Pipeline
         if (existingState && !folderChanged) {
-          container.classList.remove('cp-minimized');
-          isMinimized = false;
-          requestAnimationFrame(function () { clampWidgetToViewport(container); });
+          switchWidgetMode('saver', true);
           return;
         }
         handleSave();
@@ -2265,6 +3552,8 @@
       }
     });
 
+    switchWidgetMode(activeMode, opts.expanded === true);
+    renderSniperStage();
     updateWidgetPosition();
 
     // Sync Default Folder & Revalidate Folders in background
@@ -2401,6 +3690,7 @@
       setSavedState(extracted, {
         status: 'duplicate',
         text: statusLabel,
+        pipelineId: res.property_id || res.id || '',
         folderId: folderId,
         folderName: folderName,
         batchId: resBatchId ? String(resBatchId) : '',
@@ -2438,7 +3728,7 @@
 
     saveBtn.disabled = true;
     saveBtn.innerHTML = '<span class="cp-spinner"></span> <span>Saving to pipeline…</span>';
-    saveBtn.style.background = '#6366f1';
+    saveBtn.style.background = '#0284c7';
 
     try {
       var saveUrl = location.href;
@@ -2668,6 +3958,7 @@
         setSavedState(extracted, {
           status: 'saved',
           text: savedLabel,
+          pipelineId: resp.id || resp.property_id || '',
           folderId: savedFolderId,
           folderName: savedFolderName,
           batchId: savedBatchId ? String(savedBatchId) : '',
@@ -2708,6 +3999,7 @@
         setSavedState(extracted, {
           status: 'duplicate',
           text: dupLabel,
+          pipelineId: resp.id || resp.property_id || '',
           folderId: dupFolderId,
           folderName: dupFolderName,
           batchId: dupBatchId ? String(dupBatchId) : '',
@@ -2808,9 +4100,8 @@
       errorResetTimer = null;
     }
     var miniSaveBtn = document.querySelector('#cp-mini-save-btn');
-    if (IS_MOBILE && activeWidget && activeWidget.classList.contains('cp-minimized')) {
-      activeWidget.classList.remove('cp-minimized');
-      isMinimized = false;
+    if (activeWidget && activeWidget.classList.contains('cp-minimized') && typeof switchWidgetMode === 'function') {
+      switchWidgetMode('saver', true);
     }
     saveBtn.innerHTML = '<span>Failed: ' + escapeHtml(msg) + '</span>';
     saveBtn.style.background = '#dc2626';
@@ -2831,7 +4122,7 @@
       }
       if (btn) {
         btn.innerHTML = buildSaveBtnDefaultHtml();
-        btn.style.background = 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)';
+        btn.style.background = '';
       }
       if (miniBtn && miniBtn.textContent === 'Retry') {
         miniBtn.textContent = 'Save';
@@ -2907,6 +4198,25 @@
             sendResponse({ ok: Boolean(extracted && extracted.address), extracted: extracted || null });
             return true;
           }
+          if (msg.type === 'OPEN_WIDGET_TOOL') {
+            var reqTool = msg.tool === 'sniper' ? 'sniper' : 'saver';
+            if (isDetailPage(location.href)) {
+              if (!activeWidget) {
+                injectWidget(undefined, { initialMode: reqTool, expanded: true });
+              } else if (typeof switchWidgetMode === 'function') {
+                switchWidgetMode(reqTool, true);
+              }
+              sendResponse({ ok: Boolean(activeWidget), mode: reqTool, surface: 'detail' });
+              return true;
+            }
+            if (window.CP_CardEngine && typeof window.CP_CardEngine.openTool === 'function' && isSearchPage(location.href)) {
+              var opened = window.CP_CardEngine.openTool(reqTool);
+              sendResponse({ ok: Boolean(opened), mode: reqTool, surface: 'search' });
+              return true;
+            }
+            sendResponse({ ok: false, unsupported: true });
+            return true;
+          }
           if (msg.type === 'CP_SETTINGS_UPDATED' && window.CP_CardEngine) {
             window.CP_CardEngine.syncSettings(msg.settings);
           }
@@ -2915,7 +4225,31 @@
     } catch (_) {}
   }
 
-  // ── Navigation & Lifecycle Watcher ──────────────────────────
+  // ── Navigation, Hotkeys & Lifecycle Watcher ─────────────────
+  function setupKeyboardShortcuts() {
+    window.addEventListener('keydown', function (e) {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        if (activeWidget && !isSaving) {
+          if (typeof switchWidgetMode === 'function') {
+            switchWidgetMode('saver', true);
+          }
+          handleSave();
+        }
+        return;
+      }
+      if (e.key === 'Escape' && activeWidget && !isMinimized) {
+        var openPopover = activeWidget.querySelector('#cp-folder-popover.cp-open');
+        if (openPopover) {
+          openPopover.classList.remove('cp-open');
+          return;
+        }
+        activeWidget.classList.add('cp-minimized');
+        isMinimized = true;
+      }
+    });
+  }
+
   function hookHistoryMethods() {
     var rawPushState = history.pushState;
     var rawReplaceState = history.replaceState;
@@ -2979,6 +4313,10 @@
     });
     window.addEventListener('resize', scheduleWidgetPositionUpdate);
     window.addEventListener('scroll', scheduleWidgetPositionUpdate, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', scheduleWidgetPositionUpdate);
+      window.visualViewport.addEventListener('scroll', scheduleWidgetPositionUpdate);
+    }
     setInterval(checkUrlChange, 750);
 
     var observer = new MutationObserver(function (records) {
@@ -3012,6 +4350,7 @@
   setupRuntimeListeners();
   syncPageMode();
   setupWatchers();
+  setupKeyboardShortcuts();
   scheduleHydrationRefreshes();
   console.log('[Choice Properties] Live extension UI v' + VERSION + ' active');
 })();

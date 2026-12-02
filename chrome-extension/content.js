@@ -1,5 +1,5 @@
 // ============================================================
-// Choice Properties — Universal Content Script & UI Engine v37.0.0
+// Choice Properties — Universal Content Script & UI Engine v38.0.0
 // Runs securely inside Chrome Extension isolated world on
 // Zillow, Realtor.com, Apartments.com, Redfin, Opendoor,
 // Progress Residential, CJ Real Estate, and Invitation Homes.
@@ -14,7 +14,7 @@
 
   var EDGE_URL = (window.CP_CONFIG && window.CP_CONFIG.EDGE_URL) || 'https://tlfmwetmhthpyrytrcfo.supabase.co/functions/v1/receive-pipeline-import';
   var SECRET   = (window.CP_CONFIG && window.CP_CONFIG.IMPORT_SECRET) || 'cp_import_7Kx3m9P2w5';
-  var VERSION  = '37.0.0';
+  var VERSION  = '38.0.0';
 
   var IS_MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
   var PHOTO_BATCH_SIZE = IS_MOBILE ? 4 : 12;
@@ -24,7 +24,8 @@
   var lastUrl = location.href;
   var activeWidget = null;
   var isExpanded = false;
-  var isMinimized = false;
+  var isMinimized = true;
+  var activeMode = 'saver'; // 'saver' | 'sniper'
   var currentExtractedData = null;
   var renderedListingSignature = '';
   var listingGeneration = 0;
@@ -35,9 +36,14 @@
   var hydrationRefreshTimers = [];
   var errorResetTimer = null;
   var savedListingsState = {};
+  var sniperFlagsState = {};
   var SAVED_STATE_STORAGE_KEY = 'cp_saved_listings_v1';
+  var SNIPER_FLAGS_STORAGE_KEY = 'cp_sniper_flags_v1';
   var WIDGET_POS_KEY = 'cp_widget_pos_v1';
+  var SNIPER_WORKSPACE_URL = 'https://choice-properties-site.pages.dev/admin/watermark-sniper.html';
   var widgetDragCleanup = null;
+  var refreshWidgetSniper = null;
+  var switchWidgetMode = null;
 
   function loadSavedListingsCache() {
     try {
@@ -46,6 +52,15 @@
         var parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           savedListingsState = parsed;
+        }
+      }
+    } catch (_) {}
+    try {
+      var flagsRaw = sessionStorage.getItem(SNIPER_FLAGS_STORAGE_KEY);
+      if (flagsRaw) {
+        var parsedFlags = JSON.parse(flagsRaw);
+        if (parsedFlags && typeof parsedFlags === 'object') {
+          sniperFlagsState = parsedFlags;
         }
       }
     } catch (_) {}
@@ -75,6 +90,47 @@
     var src = data.source || 'listing';
     if (data.source_listing_id) return src + '|' + String(data.source_listing_id) + '@' + scope;
     return src + '|' + canonicalListingPath(data.source_url || data.url || location.href) + '@' + scope;
+  }
+
+  function getSniperListingKey(data) {
+    if (!data) return canonicalListingPath(location.href);
+    var src = data.source || 'listing';
+    if (data.source_listing_id) return src + '|' + String(data.source_listing_id);
+    return src + '|' + canonicalListingPath(data.source_url || data.url || location.href);
+  }
+
+  function getFlaggedPhotoMap(data) {
+    var key = getSniperListingKey(data);
+    var list = Array.isArray(sniperFlagsState[key]) ? sniperFlagsState[key] : [];
+    var map = {};
+    list.forEach(function (u) {
+      if (typeof u === 'string' && u) map[u] = true;
+    });
+    return map;
+  }
+
+  function toggleFlaggedPhoto(data, url) {
+    if (!url) return false;
+    var key = getSniperListingKey(data);
+    var list = Array.isArray(sniperFlagsState[key]) ? sniperFlagsState[key].slice() : [];
+    var idx = list.indexOf(url);
+    var flaggedNow;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      flaggedNow = false;
+    } else {
+      list.push(url);
+      flaggedNow = true;
+    }
+    if (list.length > 0) {
+      sniperFlagsState[key] = list;
+    } else {
+      delete sniperFlagsState[key];
+    }
+    try {
+      sessionStorage.setItem(SNIPER_FLAGS_STORAGE_KEY, JSON.stringify(sniperFlagsState));
+    } catch (_) {}
+    return flaggedNow;
   }
 
   function isSameListing(a, b) {
@@ -107,12 +163,24 @@
     } catch (_) {}
   }
 
+  function buildSniperWorkspaceUrl(extracted) {
+    var saved = getSavedState(extracted);
+    if (saved && saved.pipelineId) {
+      return SNIPER_WORKSPACE_URL + '?property_id=' + encodeURIComponent(String(saved.pipelineId));
+    }
+    var def = getDefaultFolderSync();
+    if (def && def.batch_id) {
+      return SNIPER_WORKSPACE_URL + '?batch=' + encodeURIComponent(String(def.batch_id));
+    }
+    return SNIPER_WORKSPACE_URL + '?scope=public';
+  }
+
   function generateSaveNonce() {
     return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   }
 
   function buildSaveBtnDefaultHtml() {
-    return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>' +
+    return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>' +
       '<span>Save to Pipeline</span>' +
       (IS_MOBILE ? '' : '<span class="cp-hotkey-hint">⌘⇧S</span>');
   }
@@ -122,17 +190,30 @@
     if (!root || !extracted) return;
     var state = getSavedState(extracted);
     var saveBtn = root.querySelector('#cp-btn-save');
+    var miniSaveBtn = root.querySelector('#cp-mini-save-btn');
     var successBox = root.querySelector('#cp-success-box');
     var successText = root.querySelector('#cp-success-text');
     var successBanner = root.querySelector('.cp-success-banner');
     var miniTrigger = root.querySelector('#cp-expand-trigger');
+    var sniperOpenBtn = root.querySelector('#cp-sniper-open-btn');
+
+    if (sniperOpenBtn) {
+      sniperOpenBtn.href = buildSniperWorkspaceUrl(extracted);
+    }
 
     if (!state) {
-      if (forceReapply && saveBtn) {
-        saveBtn.style.display = 'flex';
-        saveBtn.disabled = false;
-        saveBtn.innerHTML = buildSaveBtnDefaultHtml();
-        saveBtn.style.background = '';
+      if (forceReapply) {
+        if (saveBtn) {
+          saveBtn.style.display = 'flex';
+          saveBtn.disabled = false;
+          saveBtn.innerHTML = buildSaveBtnDefaultHtml();
+          saveBtn.style.background = '';
+        }
+        if (miniSaveBtn) {
+          miniSaveBtn.disabled = false;
+          miniSaveBtn.textContent = 'Save';
+          miniSaveBtn.classList.remove('cp-mini-saved', 'cp-mini-duplicate', 'cp-mini-queued');
+        }
         if (successBox) successBox.style.display = 'none';
         if (miniTrigger) miniTrigger.classList.remove('cp-mini-trigger-saved');
       }
@@ -158,10 +239,27 @@
       if (folderChanged && (state.status === 'saved' || state.status === 'duplicate')) {
         saveBtn.style.display = 'flex';
         saveBtn.disabled = false;
-        saveBtn.style.background = 'linear-gradient(135deg, #059669 0%, #4f46e5 100%)';
+        saveBtn.style.background = '#0284c7';
         saveBtn.innerHTML = '<span>Move to ' + escapeHtml(currentFolderName.slice(0, 18)) + '</span>';
       } else {
         saveBtn.style.display = 'none';
+      }
+    }
+
+    if (miniSaveBtn) {
+      miniSaveBtn.disabled = false;
+      miniSaveBtn.classList.remove('cp-mini-saved', 'cp-mini-duplicate', 'cp-mini-queued');
+      if (folderChanged && (state.status === 'saved' || state.status === 'duplicate')) {
+        miniSaveBtn.textContent = 'Move';
+      } else if (state.status === 'queued') {
+        miniSaveBtn.textContent = 'Queued ✓';
+        miniSaveBtn.classList.add('cp-mini-queued');
+      } else if (state.status === 'duplicate') {
+        miniSaveBtn.textContent = 'In Pipeline ✓';
+        miniSaveBtn.classList.add('cp-mini-duplicate');
+      } else {
+        miniSaveBtn.textContent = 'Saved ✓';
+        miniSaveBtn.classList.add('cp-mini-saved');
       }
     }
 
@@ -238,6 +336,33 @@
     ].join('|');
   }
 
+  function getExtractedPhotos(data) {
+    var photos = data ? extractPhotoUrls(data.original_image_urls) : [];
+    if (!photos.length && data && Array.isArray(data.photo_urls)) photos = data.photo_urls;
+    photos = dedupePhotoUrls(photos);
+    if (photos.length > 0) return photos;
+    return collectFallbackDomPhotos();
+  }
+
+  function collectFallbackDomPhotos() {
+    var urls = [];
+    try {
+      var imgs = document.querySelectorAll('img');
+      for (var i = 0; i < imgs.length && urls.length < 30; i++) {
+        var img = imgs[i];
+        if (!img || (img.closest && img.closest('#cp-widget-container, #cp-search-hud, .cp-card-pill-wrap'))) continue;
+        var src = img.currentSrc || img.getAttribute('src') || '';
+        if (!src || !/^https?:\/\//i.test(src)) continue;
+        if (/(?:logo|icon|avatar|badge|sprite|1x1|pixel|favicon)/i.test(src)) continue;
+        var w = img.naturalWidth || img.width || 0;
+        var h = img.naturalHeight || img.height || 0;
+        if (w < 180 || (h > 0 && h < 110)) continue;
+        urls.push(src);
+      }
+    } catch (_) {}
+    return dedupePhotoUrls(urls);
+  }
+
   function updateWidgetSnapshot(data) {
     if (!activeWidget || !data) return;
     var rentStr = 'Rent pending';
@@ -271,7 +396,7 @@
     var typeChip = activeWidget.querySelector('#cp-type-chip');
     var photoStrip = activeWidget.querySelector('#cp-photo-strip');
 
-    if (miniSummary) miniSummary.textContent = rentStr + ' • Choice Import';
+    if (miniSummary) miniSummary.textContent = addressStr + ' • ' + rentStr;
     if (addressLine) {
       addressLine.textContent = addressStr;
       addressLine.title = addressStr;
@@ -284,9 +409,12 @@
     }
     if (typeChip) typeChip.textContent = propType;
     if (photoStrip && photos.length > 0) {
-      photoStrip.innerHTML = photos.slice(0, 5).map(function (u) {
-        return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" alt="thumb" loading="lazy" />';
+      photoStrip.innerHTML = photos.slice(0, 5).map(function (u, idx) {
+        return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" data-photo-idx="' + idx + '" alt="thumb" loading="lazy" />';
       }).join('') + (photos.length > 5 ? '<span class="cp-photo-more">' + photos.length + ' total</span>' : '');
+    }
+    if (typeof refreshWidgetSniper === 'function') {
+      refreshWidgetSniper(data, false);
     }
   }
 
@@ -490,8 +618,8 @@
   function clampWidgetToViewport(el) {
     if (!el || !el._userPositioned) return;
     var rect = el.getBoundingClientRect();
-    var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
-    var vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    var vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth || document.documentElement.clientWidth || 1024;
+    var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || document.documentElement.clientHeight || 768;
     var maxLeft = Math.max(8, vw - rect.width - 8);
     var maxTop = Math.max(8, vh - rect.height - 8);
     el.style.right = 'auto';
@@ -531,7 +659,7 @@
       clampWidgetToViewport(activeWidget);
       return;
     }
-    var bottomOffset = 24;
+    var bottomOffset = 16;
 
     var stickySelectors = [
       '[data-testid="bottom-bar"]',
@@ -550,7 +678,7 @@
         if (rect.height > 20 && rect.top < window.innerHeight && rect.bottom > 0) {
           var barHeight = window.innerHeight - rect.top;
           if (barHeight > 10 && barHeight < 250) {
-            bottomOffset = Math.max(bottomOffset, barHeight + 14);
+            bottomOffset = Math.max(bottomOffset, barHeight + 12);
           }
         }
       }
@@ -604,6 +732,8 @@
 
   // ── Build & Inject Main Widget ──────────────────────────────
   function removeWidget() {
+    refreshWidgetSniper = null;
+    switchWidgetMode = null;
     if (widgetDragCleanup) {
       try { widgetDragCleanup(); } catch (_) {}
       widgetDragCleanup = null;
@@ -615,9 +745,13 @@
     renderedListingSignature = '';
   }
 
-  function injectWidget(extractedOverride) {
+  function injectWidget(extractedOverride, options) {
     removeWidget();
     if (!isDetailPage(location.href)) return;
+
+    var opts = options || {};
+    activeMode = opts.initialMode === 'sniper' ? 'sniper' : 'saver';
+    isMinimized = opts.expanded === true ? false : true;
 
     // Fast Pre-Flight Extraction
     var extracted = extractedOverride || extractCurrentListing();
@@ -626,6 +760,8 @@
 
     var container = document.createElement('div');
     container.id = 'cp-widget-container';
+    if (IS_MOBILE) container.classList.add('cp-mobile-save-compact');
+    if (isMinimized) container.classList.add('cp-minimized');
 
     // Format display attributes
     var rentStr = 'Rent pending';
@@ -663,7 +799,6 @@
     }
 
     // Build Folder State from Instant Cache & Sticky Default
-    var cached = getCachedFolders();
     var defaultFolder = getDefaultFolderSync();
     var isBatchDefault = Boolean(defaultFolder && (defaultFolder.is_disposable_batch || defaultFolder.batch_id));
     var currentFolderLabel = defaultFolder && defaultFolder.name != null && String(defaultFolder.name) !== ''
@@ -671,19 +806,28 @@
       : 'Main Inbox (Default)';
     var currentFolderIcon = isBatchDefault ? '📦' : '📁';
     var isCustomFolderActive = Boolean(defaultFolder && (defaultFolder.id || (defaultFolder.name != null && String(defaultFolder.name) !== '')));
+    var sniperHref = buildSniperWorkspaceUrl(extracted);
 
     container.innerHTML = `
-      <!-- Minimized State Trigger -->
-      <div class="cp-mini-trigger" id="cp-expand-trigger" title="Click to expand Choice Properties importer (Cmd/Ctrl+Shift+S to save)">
-        <div class="cp-logo-icon">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+      <!-- Idle Minimized Dock -->
+      <div class="cp-mini-trigger" id="cp-expand-trigger" title="Choice Properties assistant">
+        <button type="button" class="cp-mini-summary-btn" id="cp-mini-expand-btn" aria-label="Expand Choice assistant">
+          <div class="cp-logo-icon">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+          </div>
+          <span id="cp-mini-summary">${escapeHtml(addressStr)} • ${escapeHtml(rentStr)}</span>
+        </button>
+        <div class="cp-mini-actions">
+          <button type="button" id="cp-mini-save-btn" aria-label="Save this property to the pipeline">Save</button>
+          <button type="button" class="cp-mini-icon-btn" id="cp-mini-sniper-btn" title="Open Watermark Sniper" aria-label="Open Watermark Sniper">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
+          </button>
         </div>
-        <span id="cp-mini-summary">${escapeHtml(rentStr)} • Choice Import</span>
       </div>
 
       <!-- Full Body -->
       <div class="cp-full-body">
-        <div class="cp-header" id="cp-header-bar" title="Drag to move widget anywhere on screen">
+        <div class="cp-header" id="cp-header-bar" title="Drag to move widget">
           <div class="cp-brand">
             <span class="cp-drag-grip" title="Drag to move">
               <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
@@ -695,105 +839,144 @@
             <div class="cp-logo-icon">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
             </div>
-            <span class="cp-brand-title">Choice Properties</span>
+            <span class="cp-brand-title">Choice</span>
+          </div>
+          <div class="cp-mode-switch" role="tablist" aria-label="Choice tools">
+            <button type="button" class="cp-mode-tab cp-tab-active" id="cp-tab-saver" role="tab" aria-selected="true">Saver</button>
+            <button type="button" class="cp-mode-tab" id="cp-tab-sniper" role="tab" aria-selected="false">Sniper <span class="cp-tab-count" id="cp-sniper-tab-badge" style="display:none">0</span></button>
           </div>
           <div class="cp-header-badges">
-            <span class="cp-badge-verified" id="cp-version-badge">Live v${VERSION}</span>
-            <button class="cp-header-btn" id="cp-btn-minimize" title="Minimize widget">_</button>
-            <button class="cp-header-btn" id="cp-btn-close" title="Close widget">×</button>
+            <button type="button" class="cp-header-btn" id="cp-btn-minimize" title="Minimize widget" aria-label="Minimize widget">_</button>
+            <button type="button" class="cp-header-btn" id="cp-btn-close" title="Close widget" aria-label="Close widget">×</button>
           </div>
         </div>
 
         <div class="cp-body">
-          <div class="cp-property-snapshot">
-            <div class="cp-address-line" id="cp-address-line" title="${escapeHtml(addressStr)}">${escapeHtml(addressStr)}</div>
-            <div class="cp-chips-row">
-              <span class="cp-chip cp-chip-price" id="cp-rent-chip">${escapeHtml(rentStr)}</span>
-              <span class="cp-chip" id="cp-specs-chip">${escapeHtml(bedsBaths)}</span>
-              <span class="cp-chip ${photoBadgeClass}" id="cp-photos-chip">${escapeHtml(photoBadgeText)}</span>
-              <span class="cp-chip cp-chip-type" id="cp-type-chip">${escapeHtml(propType)}</span>
-            </div>
+          <!-- Property Saver Pane -->
+          <div class="cp-pane cp-pane-active" id="cp-saver-pane">
+            <div class="cp-property-snapshot">
+              <div class="cp-address-line" id="cp-address-line" title="${escapeHtml(addressStr)}">${escapeHtml(addressStr)}</div>
+              <div class="cp-chips-row">
+                <span class="cp-chip cp-chip-price" id="cp-rent-chip">${escapeHtml(rentStr)}</span>
+                <span class="cp-chip" id="cp-specs-chip">${escapeHtml(bedsBaths)}</span>
+                <span class="cp-chip ${photoBadgeClass}" id="cp-photos-chip">${escapeHtml(photoBadgeText)}</span>
+                <span class="cp-chip cp-chip-type" id="cp-type-chip">${escapeHtml(propType)}</span>
+              </div>
 
-            <!-- Mini Photo Pre-Flight Strip -->
-            ${photoUrls.length > 0 ? `
-              <div class="cp-photo-preview-strip" id="cp-photo-strip">
-                ${photoUrls.slice(0, 5).map(function (u) {
-                  return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" alt="thumb" loading="lazy" />';
+              <!-- Mini Photo Pre-Flight Strip (click any thumbnail to inspect in Watermark Sniper) -->
+              <div class="cp-photo-preview-strip" id="cp-photo-strip" ${photoUrls.length > 0 ? '' : 'style="display:none"'}>
+                ${photoUrls.slice(0, 5).map(function (u, idx) {
+                  return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" data-photo-idx="' + idx + '" alt="thumb" loading="lazy" />';
                 }).join('')}
                 ${photoUrls.length > 5 ? '<span class="cp-photo-more">' + photoUrls.length + ' total</span>' : ''}
               </div>
-            ` : ''}
 
-            <button class="cp-accordion-toggle" id="cp-toggle-tray">
-              <span>View details breakdown</span> <span id="cp-chevron">▾</span>
-            </button>
-            <div class="cp-inspector-tray" id="cp-inspector-tray">
-              <div class="cp-inspector-grid">
-                <div class="cp-inspector-item">Deposit Default: <strong>1x Rent</strong></div>
-                <div class="cp-inspector-item">App Fee Default: <strong>$50</strong></div>
-                <div class="cp-inspector-item">Source Capture: <strong>Full Fidelity ✓</strong></div>
-                <div class="cp-inspector-item">Publish Policy: <strong>Sanitized ✓</strong></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Compact Folder Pill & Auto-Collapsing Popover -->
-          <div class="cp-folder-bar">
-            <button type="button" class="cp-folder-pill-trigger ${isCustomFolderActive ? 'cp-folder-active' : ''}" id="cp-folder-pill-btn" title="Click to switch folder or create a new folder">
-              <div class="cp-folder-pill-left">
-                <span class="cp-folder-pill-icon" id="cp-folder-pill-icon">${currentFolderIcon}</span>
-                <div class="cp-folder-pill-text">
-                  <span class="cp-folder-pill-label">Folder:</span>
-                  <span class="cp-folder-pill-name" id="cp-folder-pill-name">${escapeHtml(currentFolderLabel)}</span>
+              <button type="button" class="cp-accordion-toggle" id="cp-toggle-tray">
+                <span>View details breakdown</span> <span id="cp-chevron">▾</span>
+              </button>
+              <div class="cp-inspector-tray" id="cp-inspector-tray">
+                <div class="cp-inspector-grid">
+                  <div class="cp-inspector-item">Deposit Default: <strong>1x Rent</strong></div>
+                  <div class="cp-inspector-item">App Fee Default: <strong>$50</strong></div>
+                  <div class="cp-inspector-item">Source Capture: <strong>Full Fidelity ✓</strong></div>
+                  <div class="cp-inspector-item">Publish Policy: <strong>Sanitized ✓</strong></div>
                 </div>
               </div>
-              <span class="cp-folder-pill-action" id="cp-folder-pill-action">Change / + New ▾</span>
-            </button>
+            </div>
 
-            <!-- Collapsible Folder Management Popover -->
-            <div class="cp-folder-popover" id="cp-folder-popover">
-              <div class="cp-folder-popover-header">
-                <span class="cp-folder-popover-title">Target Pipeline Folder</span>
-                <button type="button" class="cp-folder-popover-close" id="cp-folder-popover-close" title="Close">×</button>
-              </div>
-
-              <div class="cp-folder-list" id="cp-folder-list"></div>
-
-              <div class="cp-folder-divider"></div>
-
-              <button type="button" class="cp-folder-create-toggle" id="cp-folder-create-toggle">
-                <span>+ Create New Folder</span>
+            <!-- Compact Folder Pill & Auto-Collapsing Popover -->
+            <div class="cp-folder-bar">
+              <button type="button" class="cp-folder-pill-trigger ${isCustomFolderActive ? 'cp-folder-active' : ''}" id="cp-folder-pill-btn" title="Click to switch folder or create a new folder">
+                <div class="cp-folder-pill-left">
+                  <span class="cp-folder-pill-icon" id="cp-folder-pill-icon">${currentFolderIcon}</span>
+                  <div class="cp-folder-pill-text">
+                    <span class="cp-folder-pill-label">Folder:</span>
+                    <span class="cp-folder-pill-name" id="cp-folder-pill-name">${escapeHtml(currentFolderLabel)}</span>
+                  </div>
+                </div>
+                <span class="cp-folder-pill-action" id="cp-folder-pill-action">Change / + New ▾</span>
               </button>
 
-              <div class="cp-folder-create-form" id="cp-folder-create-form">
-                <input type="text" id="cp-new-folder-name" class="cp-folder-input" placeholder="Folder name (e.g. 1, 102, Columbus)" autocomplete="off" />
-                <input type="text" id="cp-new-folder-desc" class="cp-folder-input" placeholder="Description (optional)" autocomplete="off" />
-                <div id="cp-folder-create-err" style="display:none;font-size:11px;color:#fca5a5;background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.3);border-radius:6px;padding:6px 8px;line-height:1.35"></div>
-                <div class="cp-folder-form-actions">
-                  <button type="button" class="cp-folder-btn-cancel" id="cp-folder-btn-cancel">Cancel</button>
-                  <button type="button" class="cp-folder-btn-submit" id="cp-folder-btn-create">Create &amp; Set Default</button>
+              <!-- Collapsible Folder Management Popover -->
+              <div class="cp-folder-popover" id="cp-folder-popover">
+                <div class="cp-folder-popover-header">
+                  <span class="cp-folder-popover-title">Target Pipeline Folder</span>
+                  <button type="button" class="cp-folder-popover-close" id="cp-folder-popover-close" title="Close">×</button>
                 </div>
+
+                <div class="cp-folder-list" id="cp-folder-list"></div>
+
+                <div class="cp-folder-divider"></div>
+
+                <button type="button" class="cp-folder-create-toggle" id="cp-folder-create-toggle">
+                  <span>+ Create New Folder</span>
+                </button>
+
+                <div class="cp-folder-create-form" id="cp-folder-create-form">
+                  <input type="text" id="cp-new-folder-name" class="cp-folder-input" placeholder="Folder name (e.g. 1, 102, Columbus)" autocomplete="off" />
+                  <input type="text" id="cp-new-folder-desc" class="cp-folder-input" placeholder="Description (optional)" autocomplete="off" />
+                  <div id="cp-folder-create-err" style="display:none;font-size:11px;color:#fca5a5;background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.3);border-radius:6px;padding:6px 8px;line-height:1.35"></div>
+                  <div class="cp-folder-form-actions">
+                    <button type="button" class="cp-folder-btn-cancel" id="cp-folder-btn-cancel">Cancel</button>
+                    <button type="button" class="cp-folder-btn-submit" id="cp-folder-btn-create">Create &amp; Set Default</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Main Action Button -->
+            <button type="button" class="cp-save-action-btn" id="cp-btn-save" title="Save to Choice Pipeline (Cmd/Ctrl+Shift+S)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>Save to Pipeline</span>
+              ${IS_MOBILE ? '' : '<span class="cp-hotkey-hint">⌘⇧S</span>'}
+            </button>
+
+            <!-- Success State -->
+            <div class="cp-success-box" id="cp-success-box">
+              <div class="cp-success-banner">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                <span id="cp-success-text">Saved to Choice Pipeline!</span>
+              </div>
+              <div class="cp-success-actions">
+                <a class="cp-btn-secondary" id="cp-copy-link-btn" href="javascript:void(0)">Copy Link</a>
+                <a class="cp-btn-primary-sm" id="cp-open-pipeline-btn" target="_blank" href="https://choice-properties-site.pages.dev/admin/pipeline.html">Open Pipeline ↗</a>
               </div>
             </div>
           </div>
 
-          <!-- Main Action Button with Large Hit Area & Hotkey Hint -->
-          <button class="cp-save-action-btn" id="cp-btn-save" title="Save to Choice Pipeline (Cmd/Ctrl+Shift+S)">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-            <span>Save to Pipeline</span>
-            <span class="cp-hotkey-hint">${IS_MOBILE ? '' : '⌘⇧S'}</span>
-          </button>
+          <!-- Watermark Sniper Pane -->
+          <div class="cp-pane" id="cp-sniper-pane">
+            <div class="cp-sniper-stage cp-guides-on" id="cp-sniper-stage">
+              <img class="cp-sniper-img" id="cp-sniper-img" alt="Watermark inspection preview" referrerpolicy="no-referrer" />
+              <div class="cp-sniper-guides" aria-hidden="true">
+                <div class="cp-sniper-guide-corner cp-guide-tl"></div>
+                <div class="cp-sniper-guide-corner cp-guide-tr"></div>
+                <div class="cp-sniper-guide-corner cp-guide-bl"></div>
+                <div class="cp-sniper-guide-corner cp-guide-br"></div>
+              </div>
+              <span class="cp-sniper-meta-pill" id="cp-sniper-meta-pill">Fit</span>
+              <span class="cp-sniper-flagged-pill">Flagged</span>
+              <div class="cp-sniper-stage-msg" id="cp-sniper-stage-msg"></div>
+            </div>
 
-          <!-- Success State -->
-          <div class="cp-success-box" id="cp-success-box">
-            <div class="cp-success-banner">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
-              <span id="cp-success-text">Saved to Choice Pipeline!</span>
+            <div class="cp-sniper-nav-row">
+              <div class="cp-sniper-nav-group">
+                <button type="button" class="cp-sniper-tool-btn" id="cp-sniper-prev" aria-label="Previous photo">‹</button>
+                <span class="cp-sniper-counter" id="cp-sniper-counter">0 / 0</span>
+                <button type="button" class="cp-sniper-tool-btn" id="cp-sniper-next" aria-label="Next photo">›</button>
+              </div>
+              <div class="cp-sniper-nav-group">
+                <button type="button" class="cp-sniper-tool-btn cp-active" id="cp-sniper-guides-btn" aria-pressed="true">Guides</button>
+                <button type="button" class="cp-sniper-tool-btn" id="cp-sniper-zoom-btn" title="Cycle corner zoom">Fit</button>
+              </div>
             </div>
-            <div class="cp-success-actions">
-              <a class="cp-btn-secondary" id="cp-copy-link-btn" href="javascript:void(0)">Copy Link</a>
-              <a class="cp-btn-primary-sm" id="cp-open-pipeline-btn" target="_blank" href="https://choice-properties-site.pages.dev/admin/pipeline.html">Open Pipeline ↗</a>
+
+            <div class="cp-sniper-actions">
+              <button type="button" class="cp-sniper-flag-btn" id="cp-sniper-flag-btn">Flag Watermark</button>
+              <button type="button" class="cp-btn-secondary" id="cp-sniper-copy-btn">Copy Flagged (0)</button>
+              <a class="cp-btn-primary-sm" id="cp-sniper-open-btn" target="_blank" rel="noopener noreferrer" href="${escapeHtml(sniperHref)}">Choice Sniper ↗</a>
             </div>
+            <div class="cp-sniper-feedback" id="cp-sniper-feedback"></div>
           </div>
         </div>
       </div>
@@ -813,7 +996,7 @@
     var suppressExpandClickUntil = 0;
 
     function handleDragStart(clientX, clientY, target) {
-      if (target && target.closest('.cp-header-btn, input, select, textarea, a')) return false;
+      if (target && target.closest('.cp-header-btn, #cp-mini-save-btn, #cp-mini-sniper-btn, .cp-mode-tab, input, select, textarea, a')) return false;
       isDragging = true;
       movedBeyondThreshold = false;
       dragStartX = clientX;
@@ -840,8 +1023,8 @@
         container._userPositioned = true;
       }
       var rect = container.getBoundingClientRect();
-      var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
-      var vh = window.innerHeight || document.documentElement.clientHeight || 768;
+      var vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth || document.documentElement.clientWidth || 1024;
+      var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || document.documentElement.clientHeight || 768;
       var maxLeft = Math.max(8, vw - rect.width - 8);
       var maxTop = Math.max(8, vh - rect.height - 8);
       container.style.left = Math.min(Math.max(8, initLeft + dx), maxLeft) + 'px';
@@ -917,11 +1100,280 @@
     // Attach Event Listeners
     var minimizeBtn = container.querySelector('#cp-btn-minimize');
     var closeBtn = container.querySelector('#cp-btn-close');
+    var miniExpandBtn = container.querySelector('#cp-mini-expand-btn');
+    var miniSaveBtn = container.querySelector('#cp-mini-save-btn');
+    var miniSniperBtn = container.querySelector('#cp-mini-sniper-btn');
+    var tabSaver = container.querySelector('#cp-tab-saver');
+    var tabSniper = container.querySelector('#cp-tab-sniper');
+    var saverPane = container.querySelector('#cp-saver-pane');
+    var sniperPane = container.querySelector('#cp-sniper-pane');
+    var sniperTabBadge = container.querySelector('#cp-sniper-tab-badge');
     var toggleTrayBtn = container.querySelector('#cp-toggle-tray');
     var inspectorTray = container.querySelector('#cp-inspector-tray');
     var chevron = container.querySelector('#cp-chevron');
     var saveBtn = container.querySelector('#cp-btn-save');
     var copyLinkBtn = container.querySelector('#cp-copy-link-btn');
+    var photoStripEl = container.querySelector('#cp-photo-strip');
+
+    // Sniper DOM Elements
+    var sniperStage = container.querySelector('#cp-sniper-stage');
+    var sniperImg = container.querySelector('#cp-sniper-img');
+    var sniperMetaPill = container.querySelector('#cp-sniper-meta-pill');
+    var sniperStageMsg = container.querySelector('#cp-sniper-stage-msg');
+    var sniperPrevBtn = container.querySelector('#cp-sniper-prev');
+    var sniperNextBtn = container.querySelector('#cp-sniper-next');
+    var sniperCounter = container.querySelector('#cp-sniper-counter');
+    var sniperGuidesBtn = container.querySelector('#cp-sniper-guides-btn');
+    var sniperZoomBtn = container.querySelector('#cp-sniper-zoom-btn');
+    var sniperFlagBtn = container.querySelector('#cp-sniper-flag-btn');
+    var sniperCopyBtn = container.querySelector('#cp-sniper-copy-btn');
+    var sniperOpenBtn = container.querySelector('#cp-sniper-open-btn');
+    var sniperFeedback = container.querySelector('#cp-sniper-feedback');
+
+    var SNIPER_ZOOM_MODES = ['fit', 'tl', 'tr', 'bl', 'br'];
+    var SNIPER_ZOOM_LABELS = { fit: 'Fit', tl: 'TL 2×', tr: 'TR 2×', bl: 'BL 2×', br: 'BR 2×' };
+    var sniperPhotos = getExtractedPhotos(extracted);
+    var sniperIndex = 0;
+    var sniperZoomIdx = 0;
+    var sniperGuidesOn = true;
+    var sniperFeedbackTimer = null;
+
+    function showSniperFeedback(msg, isErr) {
+      if (!sniperFeedback) return;
+      if (sniperFeedbackTimer) { clearTimeout(sniperFeedbackTimer); sniperFeedbackTimer = null; }
+      sniperFeedback.textContent = msg;
+      sniperFeedback.classList.add('cp-open');
+      sniperFeedback.classList.toggle('cp-error', Boolean(isErr));
+      sniperFeedbackTimer = setTimeout(function () {
+        if (sniperFeedback) sniperFeedback.classList.remove('cp-open');
+      }, 3200);
+    }
+
+    function updateSniperFlagIndicators() {
+      var flagsMap = getFlaggedPhotoMap(currentExtractedData);
+      var flaggedCount = Object.keys(flagsMap).length;
+      if (sniperTabBadge) {
+        sniperTabBadge.textContent = String(flaggedCount);
+        sniperTabBadge.style.display = flaggedCount > 0 ? 'inline-block' : 'none';
+      }
+      if (miniSniperBtn) {
+        miniSniperBtn.classList.toggle('cp-has-flags', flaggedCount > 0);
+      }
+      if (sniperCopyBtn) {
+        sniperCopyBtn.textContent = flaggedCount > 0
+          ? ('Copy Flagged (' + flaggedCount + ')')
+          : 'Copy Photo URL';
+        sniperCopyBtn.disabled = sniperPhotos.length === 0;
+      }
+      var currentUrl = sniperPhotos[sniperIndex] || '';
+      var isFlagged = Boolean(currentUrl && flagsMap[currentUrl]);
+      if (sniperStage) sniperStage.classList.toggle('cp-is-flagged', isFlagged);
+      if (sniperFlagBtn) {
+        sniperFlagBtn.disabled = !currentUrl;
+        sniperFlagBtn.classList.toggle('cp-flagged', isFlagged);
+        sniperFlagBtn.textContent = isFlagged ? 'Flagged ✓' : 'Flag Watermark';
+      }
+    }
+
+    function applySniperZoom() {
+      var mode = SNIPER_ZOOM_MODES[sniperZoomIdx] || 'fit';
+      if (sniperImg) {
+        sniperImg.className = 'cp-sniper-img' + (mode === 'fit' ? '' : (' cp-zoom-' + mode));
+      }
+      if (sniperZoomBtn) {
+        sniperZoomBtn.textContent = SNIPER_ZOOM_LABELS[mode] || 'Fit';
+        sniperZoomBtn.classList.toggle('cp-active', mode !== 'fit');
+      }
+      if (sniperMetaPill) {
+        var dimText = sniperImg && sniperImg.naturalWidth ? (sniperImg.naturalWidth + '×' + sniperImg.naturalHeight + ' • ') : '';
+        sniperMetaPill.textContent = dimText + (SNIPER_ZOOM_LABELS[mode] || 'Fit');
+      }
+    }
+
+    function renderSniperStage() {
+      var total = sniperPhotos.length;
+      if (sniperIndex >= total) sniperIndex = Math.max(0, total - 1);
+      if (sniperCounter) {
+        sniperCounter.textContent = total > 0 ? ((sniperIndex + 1) + ' / ' + total) : '0 / 0';
+      }
+      if (sniperPrevBtn) sniperPrevBtn.disabled = total <= 1;
+      if (sniperNextBtn) sniperNextBtn.disabled = total <= 1;
+      if (sniperOpenBtn) sniperOpenBtn.href = buildSniperWorkspaceUrl(currentExtractedData);
+
+      if (total === 0) {
+        if (sniperImg) {
+          sniperImg.removeAttribute('src');
+          sniperImg.style.display = 'none';
+        }
+        if (sniperStageMsg) {
+          sniperStageMsg.innerHTML = '<span>No listing photos found on this page yet.</span><button type="button" class="cp-sniper-tool-btn" id="cp-sniper-rescan-btn">Rescan Photos</button>';
+          sniperStageMsg.classList.add('cp-open');
+          var rescanBtn = sniperStageMsg.querySelector('#cp-sniper-rescan-btn');
+          if (rescanBtn) {
+            rescanBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              sniperPhotos = getExtractedPhotos(currentExtractedData || extractCurrentListing());
+              renderSniperStage();
+              if (sniperPhotos.length === 0) showSniperFeedback('Still waiting for gallery photos.', true);
+            });
+          }
+        }
+        applySniperZoom();
+        updateSniperFlagIndicators();
+        return;
+      }
+
+      if (sniperStageMsg) sniperStageMsg.classList.remove('cp-open');
+      if (sniperImg) {
+        sniperImg.style.display = 'block';
+        var targetUrl = sniperPhotos[sniperIndex];
+        if (sniperImg.getAttribute('src') !== targetUrl) {
+          sniperImg.src = targetUrl;
+        }
+      }
+      applySniperZoom();
+      updateSniperFlagIndicators();
+    }
+
+    refreshWidgetSniper = function (nextData, resetIdx) {
+      sniperPhotos = getExtractedPhotos(nextData || currentExtractedData);
+      if (resetIdx) sniperIndex = 0;
+      renderSniperStage();
+    };
+
+    switchWidgetMode = function (mode, shouldExpand) {
+      activeMode = mode === 'sniper' ? 'sniper' : 'saver';
+      if (shouldExpand) {
+        container.classList.remove('cp-minimized');
+        isMinimized = false;
+      }
+      var isSniper = activeMode === 'sniper';
+      if (tabSaver) {
+        tabSaver.classList.toggle('cp-tab-active', !isSniper);
+        tabSaver.setAttribute('aria-selected', isSniper ? 'false' : 'true');
+      }
+      if (tabSniper) {
+        tabSniper.classList.toggle('cp-tab-active', isSniper);
+        tabSniper.setAttribute('aria-selected', isSniper ? 'true' : 'false');
+      }
+      if (saverPane) saverPane.classList.toggle('cp-pane-active', !isSniper);
+      if (sniperPane) sniperPane.classList.toggle('cp-pane-active', isSniper);
+      if (isSniper) {
+        refreshWidgetSniper(currentExtractedData, false);
+      }
+      requestAnimationFrame(function () { clampWidgetToViewport(container); });
+    };
+
+    if (sniperImg) {
+      sniperImg.addEventListener('load', function () {
+        if (sniperStageMsg) sniperStageMsg.classList.remove('cp-open');
+        applySniperZoom();
+      });
+      sniperImg.addEventListener('error', function () {
+        if (sniperStageMsg) {
+          sniperStageMsg.innerHTML = '<span>Preview image failed to load.</span>' +
+            '<div style="display:flex;gap:6px"><button type="button" class="cp-sniper-tool-btn" id="cp-sniper-retry-btn">Retry</button>' +
+            (sniperPhotos.length > 1 ? '<button type="button" class="cp-sniper-tool-btn" id="cp-sniper-skip-btn">Next Photo</button>' : '') +
+            '</div>';
+          sniperStageMsg.classList.add('cp-open');
+          var retryBtn = sniperStageMsg.querySelector('#cp-sniper-retry-btn');
+          var skipBtn = sniperStageMsg.querySelector('#cp-sniper-skip-btn');
+          if (retryBtn) {
+            retryBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              var url = sniperPhotos[sniperIndex];
+              if (!url) return;
+              sniperStageMsg.classList.remove('cp-open');
+              sniperImg.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_cp_retry=' + Date.now();
+            });
+          }
+          if (skipBtn) {
+            skipBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              sniperIndex = (sniperIndex + 1) % sniperPhotos.length;
+              renderSniperStage();
+            });
+          }
+        }
+      });
+      sniperImg.addEventListener('click', function () {
+        sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
+        applySniperZoom();
+      });
+    }
+
+    if (sniperPrevBtn) {
+      sniperPrevBtn.addEventListener('click', function () {
+        if (sniperPhotos.length <= 1) return;
+        sniperIndex = (sniperIndex - 1 + sniperPhotos.length) % sniperPhotos.length;
+        sniperZoomIdx = 0;
+        renderSniperStage();
+      });
+    }
+    if (sniperNextBtn) {
+      sniperNextBtn.addEventListener('click', function () {
+        if (sniperPhotos.length <= 1) return;
+        sniperIndex = (sniperIndex + 1) % sniperPhotos.length;
+        sniperZoomIdx = 0;
+        renderSniperStage();
+      });
+    }
+    if (sniperGuidesBtn) {
+      sniperGuidesBtn.addEventListener('click', function () {
+        sniperGuidesOn = !sniperGuidesOn;
+        if (sniperStage) sniperStage.classList.toggle('cp-guides-on', sniperGuidesOn);
+        sniperGuidesBtn.classList.toggle('cp-active', sniperGuidesOn);
+        sniperGuidesBtn.setAttribute('aria-pressed', sniperGuidesOn ? 'true' : 'false');
+      });
+    }
+    if (sniperZoomBtn) {
+      sniperZoomBtn.addEventListener('click', function () {
+        sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
+        applySniperZoom();
+      });
+    }
+    if (sniperFlagBtn) {
+      sniperFlagBtn.addEventListener('click', function () {
+        var url = sniperPhotos[sniperIndex];
+        if (!url) return;
+        var nowFlagged = toggleFlaggedPhoto(currentExtractedData, url);
+        updateSniperFlagIndicators();
+        showSniperFeedback(nowFlagged ? 'Photo flagged for watermark cleanup.' : 'Flag removed.', false);
+      });
+    }
+    if (sniperCopyBtn) {
+      sniperCopyBtn.addEventListener('click', async function () {
+        var flagsMap = getFlaggedPhotoMap(currentExtractedData);
+        var flaggedList = Object.keys(flagsMap);
+        var textToCopy = flaggedList.length > 0 ? flaggedList.join('\n') : (sniperPhotos[sniperIndex] || '');
+        if (!textToCopy) {
+          showSniperFeedback('No photo URL available to copy.', true);
+          return;
+        }
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(textToCopy);
+            showSniperFeedback(flaggedList.length > 0 ? ('Copied ' + flaggedList.length + ' flagged URL(s).') : 'Copied photo URL.', false);
+          } else {
+            showSniperFeedback('Clipboard access unavailable on this page.', true);
+          }
+        } catch (_) {
+          showSniperFeedback('Could not copy to clipboard.', true);
+        }
+      });
+    }
+    if (photoStripEl) {
+      photoStripEl.addEventListener('click', function (e) {
+        var thumb = e.target && e.target.closest && e.target.closest('.cp-photo-thumb');
+        if (!thumb) return;
+        var idx = parseInt(thumb.getAttribute('data-photo-idx'), 10);
+        if (!isNaN(idx)) sniperIndex = idx;
+        sniperZoomIdx = 0;
+        switchWidgetMode('sniper', true);
+      });
+    }
+    if (tabSaver) tabSaver.addEventListener('click', function () { switchWidgetMode('saver', false); });
+    if (tabSniper) tabSniper.addEventListener('click', function () { switchWidgetMode('sniper', false); });
 
     // Folder UI Elements
     var folderPillBtn = container.querySelector('#cp-folder-pill-btn');
@@ -965,6 +1417,7 @@
         if (folderPillIcon) folderPillIcon.textContent = '📁';
         if (folderPillBtn) folderPillBtn.classList.remove('cp-folder-active');
       }
+      if (sniperOpenBtn) sniperOpenBtn.href = buildSniperWorkspaceUrl(currentExtractedData);
     }
 
     function renderFolderList() {
@@ -995,7 +1448,7 @@
         var isSel = (selectedId && fId === selectedId) || (!selectedId && selectedName && fName === selectedName);
         var itemIcon = f.icon || (fIsBatch ? '📦' : '📁');
         var itemTitle = fIsBatch ? ('Batch #' + (fBatchId || fName)) : fName;
-        var batchTag = fIsBatch ? ' <span style="font-size:10px;opacity:0.8;color:#a5b4fc">(Batch)</span>' : '';
+        var batchTag = fIsBatch ? ' <span style="font-size:10px;opacity:0.8;color:#7dd3fc">(Batch)</span>' : '';
         html += '<button type="button" class="cp-folder-item ' + (isSel ? 'cp-selected' : '') + '" data-folder-id="' + escapeHtml(fId) + '" data-folder-name="' + escapeHtml(fName) + '" data-folder-desc="' + escapeHtml(fDesc) + '" data-batch-id="' + escapeHtml(fBatchId) + '" data-batch-uuid="' + escapeHtml(fBatchUuid) + '" data-is-disposable="' + (fIsBatch ? 'true' : 'false') + '">' +
           '<div class="cp-folder-item-main">' +
             '<div class="cp-folder-item-name">' + escapeHtml(itemIcon) + ' ' + escapeHtml(itemTitle) + batchTag + '</div>' +
@@ -1169,6 +1622,7 @@
 
     minimizeBtn.addEventListener('click', function (e) {
       e.stopPropagation();
+      closeFolderPopover();
       container.classList.add('cp-minimized');
       isMinimized = true;
       requestAnimationFrame(function () { clampWidgetToViewport(container); });
@@ -1179,11 +1633,42 @@
       removeWidget();
     });
 
-    expandTrigger.addEventListener('click', function () {
-      container.classList.remove('cp-minimized');
-      isMinimized = false;
-      requestAnimationFrame(function () { clampWidgetToViewport(container); });
-    });
+    if (miniExpandBtn) {
+      miniExpandBtn.addEventListener('click', function () {
+        switchWidgetMode('saver', true);
+      });
+    }
+
+    if (miniSniperBtn) {
+      miniSniperBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        switchWidgetMode('sniper', true);
+      });
+    }
+
+    if (miniSaveBtn) {
+      miniSaveBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var existingState = currentExtractedData ? getSavedState(currentExtractedData) : null;
+        var currentDef = getDefaultFolderSync();
+        var currentFolderId = currentDef && currentDef.id ? String(currentDef.id) : '';
+        var currentFolderName = currentDef && currentDef.name != null ? String(currentDef.name) : '';
+        var currentIsBatch = Boolean(currentDef && (currentDef.is_disposable_batch || currentDef.batch_id));
+        var stateIsBatch = Boolean(existingState && (existingState.isDisposableBatch || existingState.batchId));
+        var folderChanged = Boolean(
+          existingState &&
+          !currentIsBatch &&
+          !stateIsBatch &&
+          (currentFolderId || currentFolderName) &&
+          (currentFolderId !== (existingState.folderId || '') || currentFolderName !== (existingState.folderName || ''))
+        );
+        if (existingState && !folderChanged) {
+          switchWidgetMode('saver', true);
+          return;
+        }
+        handleSave();
+      });
+    }
 
     toggleTrayBtn.addEventListener('click', function () {
       isExpanded = !isExpanded;
@@ -1206,6 +1691,8 @@
       }
     });
 
+    switchWidgetMode(activeMode, opts.expanded === true);
+    renderSniperStage();
     updateWidgetPosition();
 
     // Sync Default Folder & Revalidate Folders in background (0ms UI latency)
@@ -1252,23 +1739,6 @@
           renderFolderList();
         }
       } catch (e) {}
-    })();
-
-    // Live Cloud Metadata Sync
-    (async function syncWidgetVersion() {
-      try {
-        var metaRes = await fetch('https://choice-properties-site.pages.dev/extension-meta.json?_t=' + Date.now(), { cache: 'no-store' });
-        if (metaRes.ok) {
-          var meta = await metaRes.json();
-          if (meta && meta.version) {
-            var badge = container.querySelector('#cp-version-badge');
-            if (badge) {
-              badge.textContent = 'Verified v' + meta.version;
-              badge.title = 'Live Cloud Sync Connected';
-            }
-          }
-        }
-      } catch (err) {}
     })();
 
     // Restore saved/duplicate state if known in session, else check pipeline quietly
@@ -1360,6 +1830,7 @@
       setSavedState(extracted, {
         status: 'duplicate',
         text: statusLabel,
+        pipelineId: res.property_id || res.id || '',
         folderId: folderId,
         folderName: folderName,
         batchId: resBatchId ? String(resBatchId) : '',
@@ -1378,11 +1849,17 @@
       errorResetTimer = null;
     }
     var saveBtn = document.querySelector('#cp-btn-save');
+    var miniSaveBtn = document.querySelector('#cp-mini-save-btn');
     var successBox = document.querySelector('#cp-success-box');
     var successText = document.querySelector('#cp-success-text');
 
     if (!saveBtn) return;
     isSaving = true;
+    if (miniSaveBtn) {
+      miniSaveBtn.disabled = true;
+      miniSaveBtn.classList.remove('cp-mini-saved', 'cp-mini-duplicate', 'cp-mini-queued');
+      miniSaveBtn.textContent = 'Saving…';
+    }
 
     // Auto-collapse folder popover if open when clicking Save
     var openPopover = document.querySelector('#cp-folder-popover.cp-open');
@@ -1392,7 +1869,7 @@
 
     saveBtn.disabled = true;
     saveBtn.innerHTML = '<span class="cp-spinner"></span> <span>Saving to pipeline…</span>';
-    saveBtn.style.background = '#6366f1';
+    saveBtn.style.background = '#0284c7';
 
     try {
       var extracted = currentExtractedData;
@@ -1588,7 +2065,7 @@
         isSaving = false;
       } else if (resp && resp.ok) {
         try {
-          if (chrome && chrome.runtime && chrome.runtime.sendMessage) {
+          if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
             chrome.runtime.sendMessage({ type: 'SAVED' });
           }
         } catch (_) {}
@@ -1624,6 +2101,7 @@
         setSavedState(extracted, {
           status: 'saved',
           text: savedLabel,
+          pipelineId: resp.id || resp.property_id || '',
           folderId: savedFolderId,
           folderName: savedFolderName,
           batchId: savedBatchId ? String(savedBatchId) : '',
@@ -1664,6 +2142,7 @@
         setSavedState(extracted, {
           status: 'duplicate',
           text: dupLabel,
+          pipelineId: resp.id || resp.property_id || '',
           folderId: dupFolderId,
           folderName: dupFolderName,
           batchId: dupBatchId ? String(dupBatchId) : '',
@@ -1686,7 +2165,7 @@
     var lastResponse = null;
     var bridgeError = null;
 
-    if (chrome && chrome.runtime && chrome.runtime.sendMessage) {
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
       for (var attempt = 0; attempt < 2; attempt++) {
         try {
           lastResponse = await new Promise(function (resolve) {
@@ -1749,20 +2228,39 @@
 
   function setError(msg) {
     var saveBtn = document.querySelector('#cp-btn-save');
+    var miniSaveBtn = document.querySelector('#cp-mini-save-btn');
     if (!saveBtn) return;
     if (errorResetTimer) {
       clearTimeout(errorResetTimer);
       errorResetTimer = null;
     }
+    if (activeWidget && activeWidget.classList.contains('cp-minimized') && typeof switchWidgetMode === 'function') {
+      switchWidgetMode('saver', true);
+    }
     saveBtn.innerHTML = '<span>Failed: ' + escapeHtml(msg) + '</span>';
     saveBtn.style.background = '#dc2626';
     saveBtn.disabled = false;
+    if (miniSaveBtn) {
+      miniSaveBtn.disabled = false;
+      miniSaveBtn.classList.remove('cp-mini-saved', 'cp-mini-duplicate', 'cp-mini-queued');
+      miniSaveBtn.textContent = 'Retry';
+      miniSaveBtn.title = msg;
+    }
     errorResetTimer = setTimeout(function () {
       errorResetTimer = null;
       var btn = document.querySelector('#cp-btn-save');
-      if (btn && !getSavedState(currentExtractedData)) {
+      var miniBtn = document.querySelector('#cp-mini-save-btn');
+      if (getSavedState(currentExtractedData)) {
+        if (activeWidget) applySavedStateToWidget(activeWidget, currentExtractedData);
+        return;
+      }
+      if (btn) {
         btn.innerHTML = buildSaveBtnDefaultHtml();
-        btn.style.background = 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)';
+        btn.style.background = '';
+      }
+      if (miniBtn && miniBtn.textContent === 'Retry') {
+        miniBtn.textContent = 'Save';
+        miniBtn.title = '';
       }
     }, 4000);
   }
@@ -1833,6 +2331,25 @@
             sendResponse({ ok: Boolean(extracted && extracted.address), extracted: extracted || null });
             return true;
           }
+          if (msg.type === 'OPEN_WIDGET_TOOL') {
+            var reqTool = msg.tool === 'sniper' ? 'sniper' : 'saver';
+            if (isDetailPage(location.href)) {
+              if (!activeWidget) {
+                injectWidget(undefined, { initialMode: reqTool, expanded: true });
+              } else if (typeof switchWidgetMode === 'function') {
+                switchWidgetMode(reqTool, true);
+              }
+              sendResponse({ ok: Boolean(activeWidget), mode: reqTool, surface: 'detail' });
+              return true;
+            }
+            if (window.CP_CardEngine && typeof window.CP_CardEngine.openTool === 'function' && isSearchPage(location.href)) {
+              var opened = window.CP_CardEngine.openTool(reqTool);
+              sendResponse({ ok: Boolean(opened), mode: reqTool, surface: 'search' });
+              return true;
+            }
+            sendResponse({ ok: false, unsupported: true });
+            return true;
+          }
           if (msg.type === 'CP_SETTINGS_UPDATED' && window.CP_CardEngine) {
             window.CP_CardEngine.syncSettings(msg.settings);
           }
@@ -1841,18 +2358,30 @@
     } catch (_) {}
   }
 
-  // ── Global Hotkeys Hook (Cmd/Ctrl+Shift+S) ───────────────────
+  // ── Global Hotkeys Hook (Cmd/Ctrl+Shift+S & Escape) ──────────
   function setupGlobalHotkeys() {
     window.addEventListener('keydown', function (e) {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 's' || e.key === 'S')) {
         e.preventDefault();
         if (activeWidget && !isSaving) {
-          if (isMinimized) {
+          if (typeof switchWidgetMode === 'function') {
+            switchWidgetMode('saver', true);
+          } else if (isMinimized) {
             activeWidget.classList.remove('cp-minimized');
             isMinimized = false;
           }
           handleSave();
         }
+        return;
+      }
+      if (e.key === 'Escape' && activeWidget && !isMinimized) {
+        var openPopover = activeWidget.querySelector('#cp-folder-popover.cp-open');
+        if (openPopover) {
+          openPopover.classList.remove('cp-open');
+          return;
+        }
+        activeWidget.classList.add('cp-minimized');
+        isMinimized = true;
       }
     });
   }
@@ -1908,6 +2437,10 @@
     window.addEventListener('popstate', onUrlChange);
     window.addEventListener('resize', updateWidgetPosition);
     window.addEventListener('scroll', updateWidgetPosition, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', updateWidgetPosition);
+      window.visualViewport.addEventListener('scroll', updateWidgetPosition);
+    }
 
     var observer = new MutationObserver(function (records) {
       var pageChanged = records.some(function (record) {

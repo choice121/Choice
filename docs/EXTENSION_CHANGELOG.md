@@ -4,6 +4,15 @@ All modifications, extractor enhancements, and UI upgrades to the Choice Propert
 
 ---
 
+## [v38.0.0] - 2026-12-01
+### Unified Minimal Floating Dock & Independent Watermark Sniper Widget (Chrome & Orion)
+- **Minimal Idle Floating Dock (`chrome-extension/content.js`, `.pages-orion/live-content.js`, `src/extractors/shared-card-engine.js`, `content.css`)**: Both the detail-page assistant (`#cp-widget-container`) and the Zillow search/Favorites HUD (`#cp-search-hud`) now start minimized as a compact floating pill dock on desktop Chrome and mobile Orion, omitting glowing status dots and header version clutter while keeping instant 1-tap `Save` / `Save All` and direct Watermark Sniper (`#cp-mini-sniper-btn` / `#cp-hud-mini-sniper`) access right at idle.
+- **Independent Watermark Sniper Inspector (Detail + Search/Favorites Cards)**: Added a built-in Watermark Sniper workflow inside the shared panel (`Sniper` mode tab + direct crosshair launch) featuring crisp corner-watermark guides, `Fit` and `2×` corner zooms (`TL 2×`, `TR 2×`, `BL 2×`, `BR 2×`), photo navigation, per-listing watermark flagging (`sessionStorage`), flagged URL clipboard copy, broken-image `Retry` / `Next Photo` and 0-photo `Rescan` error recovery, plus deep-linking into `admin/watermark-sniper.html` (`?batch=XXXX`, `?property_id=<id>`, or `?scope=public`).
+- **Context-Aware & Responsive Ergonomics**: Preserves all Zillow/8-portal extraction rules, batch/folder selection, duplicate/`active_on_site` guards, `$50` app fee & `1x` deposit defaults, and lossless pipeline syncing; adds `Escape` collapse, `visualViewport` clamping, scrollable mobile sheets (`76dvh` max-height), and `>= 44px` touch targets on iPhone Orion.
+- **Streamlined Popups (`chrome-extension/popup.html|js`, `.pages-orion/popup.html|js`)**: Replaced static multi-step text walls with context-aware `Property Saver` and `Watermark Sniper` quick launchers and compact `Saver Defaults` toggles.
+
+---
+
 ## [v37.0.0] - 2026-11-22
 ### Multi-Batch Private Placement Reuse, Active-Only Site Guard & Geo/Spec Enrichment Fixes
 - **Unlimited Private Placement Reuse Across Batches & Folders (`20261122000001_allow_multi_folder_and_private_placement_reuse.sql`, `receive-pipeline-import`, `shared-card-engine.js`, `content.js`, `.pages-orion/live-content.js`)**: Updated `idx_pipeline_batch_source_listing` to scope per `COALESCE(batch_id, folder_id::text, '__manual_inbox__')` and updated `check_listing`, `check_listings_batch`, `import`, and `import_batch` so the same property can be staged independently in multiple regular folders and 4-digit batches with separate enrichments.

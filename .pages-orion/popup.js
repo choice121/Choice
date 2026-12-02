@@ -1,6 +1,6 @@
 // ============================================================
-// Import to Choice Properties — Popup Script v2.1
-// Orion-compatible: handles missing chrome APIs gracefully.
+// Choice Properties Assistant — Orion Popup Script
+// Orion-compatible: supports both chrome.* and browser.* APIs.
 // ============================================================
 
 (async function () {
@@ -8,7 +8,6 @@
     const EXTENSION_API = (typeof chrome !== 'undefined' && chrome.tabs) ? chrome :
       ((typeof browser !== 'undefined' && browser.tabs) ? browser : null);
 
-    // Query the active tab to see context
     let tab = null;
     try {
       if (EXTENSION_API && EXTENSION_API.tabs && EXTENSION_API.tabs.query) {
@@ -17,38 +16,39 @@
       }
     } catch (_) {}
 
-    const isSupportedListing = tab && tab.url && (
-      /zillow\.com\/(?:homedetails\/|.*_zpid|b\/|community\/)/i.test(tab.url) ||
-      /realtor\.com\/realestateandhomes-detail\//i.test(tab.url) ||
-      /apartments\.com\/[^/]+\/[^/]+/i.test(tab.url) ||
-      /redfin\.com\/[^/]+\/[^/]+\/[^/]+\/[^/]+\/[^/]+/i.test(tab.url) ||
-      /opendoor\.com\/(?:homes|properties|listings)\//i.test(tab.url) ||
-      /opendoor\.com\/[^/]+\/[^/]+/i.test(tab.url) ||
-      /rentprogress\.com\/(?:houses-for-rent|homes|properties|rental-homes|property-details)\//i.test(tab.url) ||
-      /invitationhomes\.com\/(?:property|homes-for-rent|houses-for-rent)\//i.test(tab.url) ||
-      /(?:cjproperties\.org|cjrealestate\.com|appfolio\.com)\/[^/]+/i.test(tab.url)
-    );
-    const isFavoritesPage = !isSupportedListing && tab && tab.url &&
-      /zillow\.com\/(?:myzillow\/(?:favorites|saved-?homes|lists|saved)|favorites|saved-?homes)(?:[/?#]|$)/i.test(tab.url) &&
-      !/_zpid|\/homedetails\//i.test(tab.url);
-    const isSearchGrid = isFavoritesPage || (!isSupportedListing && tab && tab.url &&
-      /zillow\.com\/(?:homes|for_rent|rentals|houses|apartments|myzillow\/savedhomes|search)/i.test(tab.url) &&
-      !/_zpid|\/homedetails\//i.test(tab.url));
+    const url = (tab && tab.url) || '';
+    const isSupportedListing = Boolean(url && (
+      /zillow\.com\/(?:homedetails\/|.*_zpid|b\/|community\/)/i.test(url) ||
+      /realtor\.com\/realestateandhomes-detail\//i.test(url) ||
+      /apartments\.com\/[^/]+\/[^/]+/i.test(url) ||
+      /redfin\.com\/[^/]+\/[^/]+\/[^/]+\/[^/]+\/[^/]+/i.test(url) ||
+      /opendoor\.com\/(?:homes|properties|listings)\//i.test(url) ||
+      /opendoor\.com\/[^/]+\/[^/]+/i.test(url) ||
+      /rentprogress\.com\/(?:houses-for-rent|homes|properties|rental-homes|property-details)\//i.test(url) ||
+      /invitationhomes\.com\/(?:property|homes-for-rent|houses-for-rent)\//i.test(url) ||
+      /(?:cjproperties\.org|cjrealestate\.com|appfolio\.com)\/[^/]+/i.test(url)
+    ));
+    const isFavoritesPage = !isSupportedListing && Boolean(url &&
+      /zillow\.com\/(?:myzillow\/(?:favorites|saved-?homes|lists|saved)|favorites|saved-?homes)(?:[/?#]|$)/i.test(url) &&
+      !/_zpid|\/homedetails\//i.test(url));
+    const isSearchGrid = isFavoritesPage || (!isSupportedListing && Boolean(url &&
+      /zillow\.com\/(?:homes|for_rent|rentals|houses|apartments|myzillow\/savedhomes|search)/i.test(url) &&
+      !/_zpid|\/homedetails\//i.test(url)));
+    const isSupportedPage = isSupportedListing || isSearchGrid;
 
-    const countEl   = document.getElementById('session-count');
-    const pillEl    = document.getElementById('page-pill');
-    const rowEl     = document.getElementById('status-row');
-    const tipDef    = document.getElementById('tip-default');
-    const tipOn     = document.getElementById('tip-on-listing');
-    const tipSearch = document.getElementById('tip-on-search');
-    const queueRow  = document.getElementById('queue-row');
-    const queueCount = document.getElementById('queue-count');
-    const queueError = document.getElementById('queue-error');
-    const flushBtn  = document.getElementById('flush-btn');
-    const exportBtn = document.getElementById('export-queue-btn');
+    const countEl     = document.getElementById('session-count');
+    const pillEl      = document.getElementById('page-pill');
+    const rowEl       = document.getElementById('status-row');
+    const contextNote = document.getElementById('context-note');
+    const openSaver   = document.getElementById('btn-open-saver');
+    const openSniper  = document.getElementById('btn-open-sniper');
+    const queueRow    = document.getElementById('queue-row');
+    const queueCount  = document.getElementById('queue-count');
+    const queueError  = document.getElementById('queue-error');
+    const flushBtn    = document.getElementById('flush-btn');
+    const exportBtn   = document.getElementById('export-queue-btn');
     const versionPill = document.getElementById('ext-version-pill');
 
-    // Authoritative installed manifest version
     if (versionPill && EXTENSION_API && EXTENSION_API.runtime && EXTENSION_API.runtime.getManifest) {
       try {
         const manifest = EXTENSION_API.runtime.getManifest();
@@ -58,7 +58,6 @@
       } catch (_) {}
     }
 
-    // Get session count from badge (fallback to "—" if API not available)
     let count = 0;
     try {
       if (EXTENSION_API && EXTENSION_API.action && EXTENSION_API.action.getBadgeText) {
@@ -66,27 +65,26 @@
         count = parseInt(badgeText, 10) || 0;
       }
     } catch (_) {}
-    countEl.textContent = count > 0 ? String(count) : '0';
+    if (countEl) countEl.textContent = count > 0 ? String(count) : '0';
 
-    // Queue status
     try {
       if (EXTENSION_API && EXTENSION_API.storage && EXTENSION_API.storage.local) {
         const data = await EXTENSION_API.storage.local.get({ cp_queue: [] });
         const queue = data.cp_queue || [];
-        if (queue.length > 0) {
+        if (queue.length > 0 && queueRow) {
           queueRow.style.display = 'flex';
-          queueCount.textContent = String(queue.length);
-          flushBtn.disabled = false;
+          if (queueCount) queueCount.textContent = String(queue.length);
+          if (flushBtn) flushBtn.disabled = false;
           const lastError = queue.map(item => item && item._last_error).filter(Boolean).pop();
           if (queueError && lastError) {
             queueError.textContent = String(lastError).slice(0, 140);
             queueError.style.display = 'block';
           }
-        } else {
+        } else if (queueRow) {
           queueRow.style.display = 'none';
         }
 
-        flushBtn.addEventListener('click', async () => {
+        flushBtn?.addEventListener('click', async () => {
           flushBtn.disabled = true;
           flushBtn.textContent = 'Syncing…';
           try {
@@ -99,37 +97,65 @@
           try {
             const latest = await EXTENSION_API.storage.local.get({ cp_queue: [] });
             const blob = new Blob([JSON.stringify(latest.cp_queue || [], null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
+            const objUrl = URL.createObjectURL(blob);
             const link = document.createElement('a');
-            link.href = url;
+            link.href = objUrl;
             link.download = 'choice-properties-import-queue.json';
             link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
           } catch (_) {}
         });
       }
     } catch (_) {}
 
-    if (isSupportedListing) {
-      pillEl.textContent = '✓ On supported listing';
-      pillEl.className = 'pill';
-      rowEl.className = 'status-row on-listing';
-      tipDef.style.display = 'none';
-      tipOn.style.display  = 'block';
-      if (tipSearch) tipSearch.style.display = 'none';
-    } else if (isSearchGrid) {
-      pillEl.textContent = isFavoritesPage ? '✓ On Zillow Favorites' : '✓ On Zillow search grid';
-      pillEl.className = 'pill';
-      rowEl.className = 'status-row on-listing';
-      tipDef.style.display = 'none';
-      tipOn.style.display  = 'none';
-      if (tipSearch) tipSearch.style.display = 'block';
-    } else {
-      pillEl.textContent = 'Not on listing';
-      pillEl.className = 'pill inactive';
+    async function launchWidgetTool(tool) {
+      if (isSupportedPage && tab && tab.id && EXTENSION_API && EXTENSION_API.tabs && EXTENSION_API.tabs.sendMessage) {
+        try {
+          const resp = await EXTENSION_API.tabs.sendMessage(tab.id, { type: 'OPEN_WIDGET_TOOL', tool });
+          if (resp && resp.ok) {
+            window.close();
+            return;
+          }
+        } catch (_) {}
+      }
+      if (tool === 'sniper' && EXTENSION_API && EXTENSION_API.tabs && EXTENSION_API.tabs.create) {
+        EXTENSION_API.tabs.create({ url: 'https://choice-properties-site.pages.dev/admin/watermark-sniper.html?scope=public' });
+        window.close();
+      } else if (contextNote) {
+        contextNote.textContent = 'Refresh the listing page once to connect the dock.';
+      }
     }
 
-    // ── Settings toggles ──────────────────────────────────────
+    if (isSupportedListing) {
+      if (pillEl) { pillEl.textContent = 'Listing ready'; pillEl.className = 'pill'; }
+      if (rowEl) rowEl.className = 'status-card on-listing';
+      if (contextNote) contextNote.textContent = 'Expand Property Saver or inspect photos in Watermark Sniper.';
+      if (openSaver) openSaver.style.display = 'inline-flex';
+      if (openSniper) {
+        openSniper.classList.remove('full-span');
+        openSniper.textContent = 'Watermark Sniper';
+      }
+    } else if (isSearchGrid) {
+      if (pillEl) { pillEl.textContent = isFavoritesPage ? 'Favorites ready' : 'Search ready'; pillEl.className = 'pill'; }
+      if (rowEl) rowEl.className = 'status-card on-listing';
+      if (contextNote) contextNote.textContent = 'Save cards directly or inspect card photos in Watermark Sniper.';
+      if (openSaver) openSaver.style.display = 'inline-flex';
+      if (openSniper) {
+        openSniper.classList.remove('full-span');
+        openSniper.textContent = 'Watermark Sniper';
+      }
+    } else {
+      if (pillEl) { pillEl.textContent = 'Unsupported page'; pillEl.className = 'pill inactive'; }
+      if (openSaver) openSaver.style.display = 'none';
+      if (openSniper) {
+        openSniper.classList.add('full-span');
+        openSniper.textContent = 'Watermark Sniper ↗';
+      }
+    }
+
+    openSaver?.addEventListener('click', () => launchWidgetTool('saver'));
+    openSniper?.addEventListener('click', () => launchWidgetTool('sniper'));
+
     try {
       const DEFAULT_SETTINGS = {
         offlineQueue: true,
