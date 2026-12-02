@@ -23,7 +23,7 @@ Step 1: Deep Manual Verification & Structured Field Population
   • `garage_spaces`: Exact integer (1, 2) and `parking` description (e.g., "Attached 2-Car Garage").
   • `appliances` & `amenities`: Full JSON arrays itemizing every appliance and amenity.
   • Bathroom Decimal Precision: Exact decimals (1.5, 2.5). Never round down half-baths.
-  • Architectural Classification: Attached multi-story is TOWNHOUSE; half-duplex is DUPLEX; standalone is SINGLE_FAMILY.
+  • Architectural Classification: Verify and pick the correct property type directly from Zillow/source facts (SINGLE_FAMILY, TOWNHOUSE, DUPLEX, APARTMENT); if the pipeline has a mismatch, correct it before publishing.
 
 Step 2: Individual AI Description Rewriting & Platform Invariants
 - Fully rewrite each property description individually using the original source description as your narrative foundation.
