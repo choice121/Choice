@@ -335,67 +335,28 @@ interface VariantOption {
 const NORMAL_OPENINGS: VariantOption[] = [
   {
     id: 'op_norm_1',
-    render: () => 'Hello! Hope everything is going smoothly on your end.',
+    render: () =>
+      'Thank you for your patience while we reviewed your requirements and carefully put these rental options together.',
   },
   {
     id: 'op_norm_2',
-    render: () => 'Hi there — we appreciate you reaching out to Choice Properties.',
+    render: () =>
+      'Thank you for sharing your preferences with us while we carefully prepared your rental options.',
   },
   {
     id: 'op_norm_3',
-    render: () => 'Hello, and thank you for connecting with our team at Choice Properties.',
+    render: () =>
+      'Thank you for giving us the opportunity to review your requirements and put these properties together for you.',
   },
   {
     id: 'op_norm_4',
-    render: () => 'Hi there! We are glad to follow up with you today.',
+    render: () =>
+      'Thank you for your patience as we carefully reviewed what you are looking for in your next home.',
   },
   {
     id: 'op_norm_5',
-    render: () => 'Greetings from the Choice Properties leasing team.',
-  },
-  {
-    id: 'op_norm_6',
-    render: () => 'Hello! Thank you for sharing what you are looking for in your next rental.',
-  },
-  {
-    id: 'op_norm_7',
-    render: () => 'Hi there — appreciate your inquiry with Choice Properties.',
-  },
-  {
-    id: 'op_norm_8',
-    render: () => 'Hello and welcome! Our leasing team is happy to help with your home search.',
-  },
-  {
-    id: 'op_norm_9',
-    render: () => 'Hi! Thanks for getting in touch with Choice Properties regarding available rentals.',
-  },
-  {
-    id: 'op_norm_10',
-    render: () => 'Hello there — we have an update ready for your home search.',
-  },
-  {
-    id: 'op_norm_11',
-    render: () => 'Hi there, thank you for reaching out to us as you explore your rental options.',
-  },
-  {
-    id: 'op_norm_12',
-    render: () => 'Hello! It is great connecting with you through Choice Properties.',
-  },
-  {
-    id: 'op_norm_13',
-    render: () => 'Hi there! Thank you for giving Choice Properties a chance to help with your move.',
-  },
-  {
-    id: 'op_norm_14',
-    render: () => 'Hello — glad to send over fresh rental options from Choice Properties today.',
-  },
-  {
-    id: 'op_norm_15',
-    render: () => 'Hi! Hope your week is going well as you narrow down your next place.',
-  },
-  {
-    id: 'op_norm_16',
-    render: () => 'Hello from Choice Properties — thanks for letting us assist with your rental search.',
+    render: () =>
+      'Thank you for taking the time to share your housing needs while our team prepared these options.',
   },
 ];
 
@@ -403,195 +364,50 @@ const LATE_OPENINGS: VariantOption[] = [
   {
     id: 'op_late_1',
     render: () =>
-      'Hello! Thank you so much for your patience while we followed up — we apologize for the delayed response.',
+      'We sincerely apologize for the delay in getting these rental options over to you, and we appreciate your patience.',
   },
   {
     id: 'op_late_2',
     render: () =>
-      'Hi there — please accept our sincere apologies for the wait getting back to you, and thank you for hanging tight.',
+      'Please accept our sincere apologies for the delay in getting these property options over to you, and thank you for your patience.',
   },
   {
     id: 'op_late_3',
     render: () =>
-      'Hello, and we are truly sorry for the late reply on our end. We appreciate your patience while we put everything together.',
+      'We sincerely apologize for the wait in delivering these rental options, and we truly appreciate your patience.',
   },
   {
     id: 'op_late_4',
     render: () =>
-      'Hi there! We apologize for taking longer than usual to respond and greatly appreciate you bearing with us.',
+      'Apologies for the delay in getting these options across to you today, and thank you very much for your patience.',
   },
   {
     id: 'op_late_5',
     render: () =>
-      'Hello — thank you kindly for waiting on our response, and sorry for the delay in getting this over to you.',
-  },
-  {
-    id: 'op_late_6',
-    render: () =>
-      'Hi! Sorry for the delayed follow-up on your inquiry — we truly appreciate your patience while we finalized these options.',
-  },
-  {
-    id: 'op_late_7',
-    render: () =>
-      'Hello there — we appreciate your patience with the wait on our reply and apologize for not reaching out sooner.',
-  },
-  {
-    id: 'op_late_8',
-    render: () =>
-      'Hi there, thank you for bearing with the delay on our end. We wanted to make sure everything was ready before replying.',
-  },
-  {
-    id: 'op_late_9',
-    render: () =>
-      'Hello! Apologies for the late response — thank you for giving our team a bit of extra time to prepare your list.',
-  },
-  {
-    id: 'op_late_10',
-    render: () =>
-      'Hi there — sorry to keep you waiting on our end, and thank you very much for your patience.',
-  },
-  {
-    id: 'op_late_11',
-    render: () =>
-      'Hello! We truly appreciate your patience while we caught up — apologies for the late reply from our team.',
-  },
-  {
-    id: 'op_late_12',
-    render: () =>
-      'Hi there — sorry for the delay on our reply today, and thank you for giving us time to get these homes lined up.',
-  },
-  {
-    id: 'op_late_13',
-    render: () =>
-      'Hello, and please accept our apology for the delayed response. Thank you for waiting while we pulled these options together.',
-  },
-  {
-    id: 'op_late_14',
-    render: () =>
-      'Hi! Thank you for bearing with us on the wait — sorry our follow-up took longer than intended.',
+      'We apologize for the delayed response in sending these rental selections over, and we appreciate you bearing with us.',
   },
 ];
 
 const CURATED_LEADS: VariantOption[] = [
   {
     id: 'cur_1',
-    render: ({ marketPhrase, countPhrase }) => {
-      const m = marketPhrase ? ` in ${marketPhrase}` : '';
-      const c = countPhrase ? ` (${countPhrase})` : '';
-      return `We put together a curated selection of rental homes${m}${c} tailored to what you are looking for. You can browse the complete collection using your private link below:`;
-    },
+    render: () =>
+      "We've carefully reviewed and curated a selection of rental properties based on the preferences you shared.",
   },
   {
     id: 'cur_2',
-    render: ({ marketPhrase }) => {
-      const m = marketPhrase ? ` across ${marketPhrase}` : '';
-      return `Our team compiled a tailored lineup of available properties${m} for you to explore at your own pace. Open your personalized collection right here:`;
-    },
+    render: () =>
+      "We've carefully reviewed your requirements and curated a selection of rental properties that closely aligns with the preferences you shared.",
   },
   {
     id: 'cur_3',
-    render: ({ marketPhrase, countPhrase }) => {
-      const desc = countPhrase ? `a handpicked group of ${countPhrase}` : 'a handpicked set of homes';
-      const m = marketPhrase ? ` around ${marketPhrase}` : '';
-      return `Ready for you below is ${desc}${m} selected specifically with your search criteria in mind:`;
-    },
+    render: () =>
+      "Our team has carefully reviewed your preferences and curated a selection of rental properties tailored to your needs.",
   },
   {
     id: 'cur_4',
-    render: ({ marketPhrase }) => {
-      const m = marketPhrase ? ` in the ${marketPhrase} area` : '';
-      return `We have assembled a private collection of rental listings${m} so you can compare layouts, photos, and monthly pricing in one place:`;
-    },
-  },
-  {
-    id: 'cur_5',
-    render: ({ marketPhrase, countPhrase }) => {
-      const m = marketPhrase ? ` for ${marketPhrase}` : '';
-      const c = countPhrase ? ` featuring ${countPhrase}` : '';
-      return `Here is your dedicated Choice Properties link${m}${c}, organized so you can walk through each listing directly:`;
-    },
-  },
-  {
-    id: 'cur_6',
-    render: ({ marketPhrase }) => {
-      const m = marketPhrase ? ` in ${marketPhrase}` : '';
-      return `We pulled together a focused set of homes${m} matching your preferences and placed them into a single private link for easy viewing:`;
-    },
-  },
-  {
-    id: 'cur_7',
-    render: ({ marketPhrase, countPhrase }) => {
-      const item = countPhrase ? `${countPhrase}` : 'rental options';
-      const m = marketPhrase ? ` around ${marketPhrase}` : '';
-      return `Your curated ${item}${m} are ready to view. Tap the link below to open the full gallery and property summaries:`;
-    },
-  },
-  {
-    id: 'cur_8',
-    render: ({ marketPhrase }) => {
-      const m = marketPhrase ? ` throughout ${marketPhrase}` : '';
-      return `To make comparing homes simpler, we grouped a custom selection of residences${m} together for you at the link below:`;
-    },
-  },
-  {
-    id: 'cur_9',
-    render: ({ marketPhrase, countPhrase }) => {
-      const m = marketPhrase ? ` in ${marketPhrase}` : '';
-      const countNote = countPhrase ? ` — including ${countPhrase}` : '';
-      return `We gathered a tailored shortlist of available rentals${m}${countNote} and placed everything inside your private viewing link:`;
-    },
-  },
-  {
-    id: 'cur_10',
-    render: ({ marketPhrase }) => {
-      const m = marketPhrase ? ` across the ${marketPhrase} market` : '';
-      return `Below is a personalized collection of homes${m} curated by our team for you to explore whenever you have a moment:`;
-    },
-  },
-  {
-    id: 'cur_11',
-    render: ({ marketPhrase, countPhrase }) => {
-      const c = countPhrase ? ` (${countPhrase})` : '';
-      const m = marketPhrase ? ` around ${marketPhrase}` : '';
-      return `We organized a private lineup of rental residences${m}${c} so you can look through photos and floor plans together:`;
-    },
-  },
-  {
-    id: 'cur_12',
-    render: ({ marketPhrase }) => {
-      const m = marketPhrase ? ` within ${marketPhrase}` : '';
-      return `You can now view all of your matched home options${m} through the single private link prepared below:`;
-    },
-  },
-  {
-    id: 'cur_13',
-    render: ({ marketPhrase, countPhrase }) => {
-      const c = countPhrase ? ` of ${countPhrase}` : '';
-      const m = marketPhrase ? ` near ${marketPhrase}` : '';
-      return `We prepared a custom showcase${c}${m} built around your search details — open it anytime right here:`;
-    },
-  },
-  {
-    id: 'cur_14',
-    render: ({ marketPhrase }) => {
-      const m = marketPhrase ? ` in ${marketPhrase}` : '';
-      return `Everything we selected${m} is grouped neatly into one private viewing page for your convenience:`;
-    },
-  },
-  {
-    id: 'cur_15',
-    render: ({ marketPhrase, countPhrase }) => {
-      const c = countPhrase ? `${countPhrase}` : 'rental homes';
-      const m = marketPhrase ? ` located across ${marketPhrase}` : '';
-      return `Here are the ${c}${m} we set aside for your search, ready inside your dedicated collection link:`;
-    },
-  },
-  {
-    id: 'cur_16',
-    render: ({ marketPhrase }) => {
-      const m = marketPhrase ? ` in ${marketPhrase}` : '';
-      return `Take a look inside the private rental folder we curated${m} — every property summary and gallery is linked below:`;
-    },
+    render: () =>
+      "We've reviewed the details you provided and put together a curated selection of rental properties matching your preferences.",
   },
 ];
 
@@ -599,169 +415,35 @@ const PLEASE_NOTE_VARIANTS: VariantOption[] = [
   {
     id: 'pn_1',
     render: () =>
-      'PLEASE NOTE: Take a few minutes to personally look over each home in the link so we can focus on assisting you with the properties that genuinely match your needs.',
+      'PLEASE NOTE: The properties in this selection have been carefully and personally reviewed and handpicked to closely match your specific requirements and rental preferences. Each listing has been selected based on its alignment with your housing needs and the respective property\'s requirements.',
   },
   {
     id: 'pn_2',
     render: () =>
-      'PLEASE NOTE: Be sure to review the listings yourself first—knowing which homes truly appeal to you allows our team to support you with the right options.',
+      'PLEASE NOTE: Each property in this selection has been carefully and personally reviewed and handpicked to closely match your specific requirements and rental preferences. Every listing has been selected based on how well it aligns with your housing needs and the respective property\'s requirements.',
   },
   {
     id: 'pn_3',
     render: () =>
-      'PLEASE NOTE: We kindly ask that you go through the properties personally so we can give you accurate help on the homes that actually fit what you want.',
-  },
-  {
-    id: 'pn_4',
-    render: () =>
-      'PLEASE NOTE: Please spend a moment reviewing the selection on your own first. That way, we can assist you cleanly with the specific homes that suit your household best.',
-  },
-  {
-    id: 'pn_5',
-    render: () =>
-      'PLEASE NOTE: Make sure to inspect the homes directly through the link above—personal review helps our team guide you toward residences that genuinely align with your goals.',
-  },
-  {
-    id: 'pn_6',
-    render: () =>
-      'PLEASE NOTE: Please take time to check out each listing personally before deciding next steps, so our team can assist you meaningfully with properties that truly fit.',
-  },
-  {
-    id: 'pn_7',
-    render: () =>
-      'PLEASE NOTE: Review the homes at your own pace first so you can tell which layouts and locations work best for you—we want to help you move forward on options that genuinely fit.',
-  },
-  {
-    id: 'pn_8',
-    render: () =>
-      'PLEASE NOTE: Kindly look through every listing yourself—once you have seen the photos and details firsthand, we can assist much more effectively with the right fit.',
-  },
-  {
-    id: 'pn_9',
-    render: () =>
-      'PLEASE NOTE: Take an unhurried look through the curated homes so you know firsthand which ones match your lifestyle and budget, allowing us to assist you appropriately.',
-  },
-  {
-    id: 'pn_10',
-    render: () =>
-      'PLEASE NOTE: Please go over the collection personally—reviewing the details yourself ensures we focus our support on the homes that truly work for you.',
-  },
-  {
-    id: 'pn_11',
-    render: () =>
-      'PLEASE NOTE: Before deciding on any next steps, please check out each listing yourself so our leasing team can assist you around your top choices.',
-  },
-  {
-    id: 'pn_12',
-    render: () =>
-      'PLEASE NOTE: Kindly take a moment to inspect the photos, pricing, and layouts firsthand so we can help you effectively with homes that really match.',
-  },
-  {
-    id: 'pn_13',
-    render: () =>
-      'PLEASE NOTE: Doing a quick personal walkthrough of the listings first lets our team tailor our support to the properties that genuinely interest you.',
-  },
-  {
-    id: 'pn_14',
-    render: () =>
-      'PLEASE NOTE: Be sure to look over the details and photos for each house personally—knowing your real preferences helps us assist you properly.',
-  },
-  {
-    id: 'pn_15',
-    render: () =>
-      'PLEASE NOTE: Take your time going through every home in that link personally so we can give focused assistance on your strongest matches.',
-  },
-  {
-    id: 'pn_16',
-    render: () =>
-      'PLEASE NOTE: We always recommend reviewing the listings directly first; once you confirm which residences fit best, we can assist cleanly from there.',
+      'PLEASE NOTE: Every home in this selection has been personally evaluated and handpicked to closely match your specific preferences and housing requirements, ensuring strong alignment with your needs.',
   },
 ];
 
-// Each variant strictly covers BOTH:
-// (1) Applying directly via the listing on Choice Properties website
-// (2) Reaching out with questions / assistance, including help toward tours/viewings
-// WITHOUT guaranteeing tours, promising approval, quoting deposits, or requiring prior contact.
 const ACTION_PATHS_VARIANTS: VariantOption[] = [
   {
     id: 'act_1',
     render: () =>
-      'Whenever a home stands out as a great match, you can submit your rental application directly on that listing through the Choice Properties website. If you have questions first or want help coordinating next steps—including viewing or tour arrangements once your review is underway—feel free to message our team anytime.',
+      'Take your time to browse the available properties and review their details. If you find a property that suits your needs, you can proceed with the application directly through the listing or contact us if you need further information, have any questions, or would like assistance with the next steps, including arranging a viewing or property tour where applicable.',
   },
   {
     id: 'act_2',
     render: () =>
-      'If you spot a residence you are ready to pursue, you are welcome to apply right from its listing page on the Choice Properties site. Should any questions come up, or if you would like guidance on next steps toward scheduling a tour or viewing, simply reply back to us here.',
+      'Please take your time to explore the available properties and review their details. If you find one that meets your needs, you may proceed with the application directly through its listing. Alternatively, you can contact us for further information, answers to your questions, or assistance with the next steps, including arranging a viewing or property tour where applicable.',
   },
   {
     id: 'act_3',
     render: () =>
-      'Once you find a property that feels right, you can move forward by completing an application directly on the listing page at Choice Properties. Prefer to talk through details first? Reach out anytime—we are glad to answer questions and help coordinate viewing or tour next steps.',
-  },
-  {
-    id: 'act_4',
-    render: () =>
-      'To pursue any home in this collection, you can apply directly inside the listing on our Choice Properties website. You are also always welcome to contact us with questions about a property or to get assistance with touring and viewing steps.',
-  },
-  {
-    id: 'act_5',
-    render: () =>
-      'See one that catches your eye? You can start your application directly from the listing on Choice Properties whenever you are ready. Or, if you would like answers to any questions or support around viewing and tour options first, just reach out to our team.',
-  },
-  {
-    id: 'act_6',
-    render: () =>
-      'When a home checks your boxes, go ahead and apply straight through that property listing on the Choice Properties platform. If you would rather ask questions beforehand or need help understanding how viewing and tour coordination works, our team is happy to assist.',
-  },
-  {
-    id: 'act_7',
-    render: () =>
-      'You can submit your application directly through the listing on the Choice Properties website as soon as a home feels like the right fit. Alternatively, message us whenever you need clarification, property guidance, or assistance with next steps for a viewing or tour.',
-  },
-  {
-    id: 'act_8',
-    render: () =>
-      'Ready to take action on one of these homes? Applying takes place directly on the listing via Choice Properties. And if you need help along the way—whether checking home details or navigating viewing and tour steps—do not hesitate to connect with us.',
-  },
-  {
-    id: 'act_9',
-    render: () =>
-      'Should a listing match what you need, you can proceed straight to the application on its Choice Properties listing page. If anything is unclear or you want assistance regarding property questions and viewing or tour steps, please reach out anytime.',
-  },
-  {
-    id: 'act_10',
-    render: () =>
-      'Feel free to apply directly through any listing page on Choice Properties once you find a home you like. Whenever you want extra support—from general questions to help navigating next steps for tours and viewings—our leasing team is right here for you.',
-  },
-  {
-    id: 'act_11',
-    render: () =>
-      'If one of these residences feels like the right match, you can complete an application directly on its Choice Properties listing page. Have questions first or want assistance preparing for a viewing or tour? Just write us back anytime.',
-  },
-  {
-    id: 'act_12',
-    render: () =>
-      'Whenever you discover a home you love, go ahead and submit your application straight from that property page on Choice Properties. Should you need clarification or help with viewing and tour arrangements first, our team is happy to help.',
-  },
-  {
-    id: 'act_13',
-    render: () =>
-      'You are welcome to start an application right inside any listing on the Choice Properties website as soon as a home stands out. If you would like more details beforehand or assistance navigating tour and viewing steps, simply contact us.',
-  },
-  {
-    id: 'act_14',
-    render: () =>
-      'Once a property checks all your boxes, applying happens directly on that listing via Choice Properties. And whenever questions come up—or if you want help coordinating next steps toward a tour or viewing—please message us anytime.',
-  },
-  {
-    id: 'act_15',
-    render: () =>
-      'Found a residence that fits what you want? You can apply straight on the Choice Properties listing page at your convenience. Reach out to our team too if you need property answers or support around viewing and tour steps.',
-  },
-  {
-    id: 'act_16',
-    render: () =>
-      'Any time you are ready to move ahead on a house, simply submit your rental application directly from its page on Choice Properties. Prefer to ask questions first or review viewing and tour steps with someone? Connect with us anytime.',
+      'Feel free to take your time browsing the properties and reviewing their details. Should you find a home that fits your requirements, you can submit your application directly via the listing, or reach out to us for questions and help coordinating next steps such as a viewing or tour.',
   },
 ];
 
@@ -769,82 +451,17 @@ const TECH_HELP_VARIANTS: VariantOption[] = [
   {
     id: 'tech_1',
     render: () =>
-      'If the link fails to load, displays blank, or gives you any trouble opening on your device, let us know right away so we can troubleshoot or send a fresh copy.',
+      "If you experience any difficulty opening the link, accessing the listings, or navigating your property selection, please let us know. We'll be happy to assist you.",
   },
   {
     id: 'tech_2',
     render: () =>
-      'Should you run into any technical issue opening the link or viewing the photos, just message us back and we will promptly get it working for you.',
+      'Should you encounter any difficulty opening the link, accessing the listings, or navigating your selection, please reach out to us. We\'ll be glad to provide assistance.',
   },
   {
     id: 'tech_3',
     render: () =>
-      'Having any difficulty getting the link to load properly on your phone or computer? Reach out immediately and our team will gladly assist.',
-  },
-  {
-    id: 'tech_4',
-    render: () =>
-      'If anything prevents the collection link from opening cleanly on your screen, reply to let us know so we can help resolve it quickly.',
-  },
-  {
-    id: 'tech_5',
-    render: () =>
-      'Should the page fail to open or show an error when you tap the link, tell us right away—we will make sure you get smooth access.',
-  },
-  {
-    id: 'tech_6',
-    render: () =>
-      'If you notice any loading glitch or technical hiccup when opening your link, simply drop us a quick note and we will sort it out for you.',
-  },
-  {
-    id: 'tech_7',
-    render: () =>
-      'In case the link does not open as expected on your browser or phone, message us right away so we can help fix access.',
-  },
-  {
-    id: 'tech_8',
-    render: () =>
-      'Let us know immediately if you run into any loading or display issue with the link so our team can resend or assist right away.',
-  },
-  {
-    id: 'tech_9',
-    render: () =>
-      'If the link appears broken or unresponsive on your device at any point, please notify us promptly and we will take care of it.',
-  },
-  {
-    id: 'tech_10',
-    render: () =>
-      'Should you experience any technical difficulty accessing the homes through that URL, reach right back out so we can assist immediately.',
-  },
-  {
-    id: 'tech_11',
-    render: () =>
-      'If the page stalls, fails to render, or shows an access hiccup on your phone, just reply so our team can resend a clean link.',
-  },
-  {
-    id: 'tech_12',
-    render: () =>
-      'Encountering a blank screen or trouble opening the gallery link? Message us right away and we will troubleshoot access promptly.',
-  },
-  {
-    id: 'tech_13',
-    render: () =>
-      'Should anything block the collection from loading smoothly on your device, let us know immediately so we can get it resolved.',
-  },
-  {
-    id: 'tech_14',
-    render: () =>
-      'If that link acts up or refuses to open cleanly in your browser, please reply right back and we will fix it for you.',
-  },
-  {
-    id: 'tech_15',
-    render: () =>
-      'Let us know right away if you experience any technical issue loading photos or viewing the page, and we will help immediately.',
-  },
-  {
-    id: 'tech_16',
-    render: () =>
-      'Having trouble loading the residences through your browser? Drop us a quick reply so our team can assist right away.',
+      "If you run into any trouble opening the link or viewing your property selection, simply let us know and we'll gladly assist you right away.",
   },
 ];
 
