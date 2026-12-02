@@ -213,12 +213,21 @@ Deno.serve(async (req: Request) => {
 
   // Fully executed email to primary tenant AND all additional adults
   try {
+    const creditNum = app.holding_fee_paid === true
+      ? Math.max(0, Number(app.holding_fee_credit_amount ?? app.holding_fee_amount ?? 0) || 0)
+      : 0;
+    const grossMoveIn = Number(app.move_in_costs) || ((Number(app.monthly_rent) || 0) + (Number(app.security_deposit) || 0));
+    const netBalance = grossMoveIn > 0 && creditNum > 0
+      ? Math.max(0, Math.round((grossMoveIn - creditNum) * 100) / 100)
+      : undefined;
     const leaseData = (app.lease_start_date || app.monthly_rent || app.move_in_costs) ? {
-      startDate:  app.lease_start_date || undefined,
-      endDate:    app.lease_end_date   || undefined,
-      rent:       app.monthly_rent     || undefined,
-      deposit:    app.security_deposit || undefined,
-      moveInCost: app.move_in_costs    || undefined,
+      startDate:         app.lease_start_date || undefined,
+      endDate:           app.lease_end_date   || undefined,
+      rent:              app.monthly_rent     || undefined,
+      deposit:           app.security_deposit || undefined,
+      moveInCost:        app.move_in_costs    || (grossMoveIn > 0 ? grossMoveIn : undefined),
+      reservationCredit: creditNum > 0 ? creditNum : undefined,
+      remainingBalance:  netBalance,
     } : undefined;
 
     const recipients: Array<{ email: string; firstName: string }> = [];

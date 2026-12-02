@@ -96,16 +96,28 @@ function buildMoveInBreakdownHtml(app: Record<string, unknown>): string {
   }
 
   const total = rows.reduce((s, r) => s + r.amount, 0);
+  const rawCredit = app.holding_fee_paid === true
+    ? Math.max(0, Number(app.holding_fee_credit_amount ?? app.holding_fee_amount ?? 0) || 0)
+    : 0;
+  const reservationCredit = rawCredit > 0 ? Math.min(total, rawCredit) : 0;
+  const remainingBalance = Math.max(0, Math.round((total - reservationCredit) * 100) / 100);
   const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const body = rows.map(r =>
     `<tr><td style="padding:4px 8px;border-bottom:1px solid #eee;">${escape(r.label)}</td>` +
     `<td style="padding:4px 8px;border-bottom:1px solid #eee;text-align:right;">${fmtMoney(r.amount)}</td></tr>`
   ).join('');
+  const creditRow = reservationCredit > 0
+    ? `<tr><td style="padding:5px 8px;border-bottom:1px solid #eee;color:#166534;">Less Verified Reservation Deposit Credit (100%)</td>` +
+      `<td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:right;color:#166534;font-weight:bold;">-${fmtMoney(reservationCredit)}</td></tr>` +
+      `<tr><td style="padding:6px 8px;font-weight:bold;border-top:2px solid #166534;">Remaining Balance Due at Move-In</td>` +
+      `<td style="padding:6px 8px;font-weight:bold;border-top:2px solid #166534;text-align:right;">${fmtMoney(remainingBalance)}</td></tr>`
+    : '';
   return (
     `<table style="border-collapse:collapse;width:100%;font-size:12px;margin:6px 0 10px;">` +
       `<tbody>${body}` +
-        `<tr><td style="padding:6px 8px;font-weight:bold;border-top:2px solid #333;">Total Due at Move-In</td>` +
+        `<tr><td style="padding:6px 8px;font-weight:bold;border-top:2px solid #333;">${reservationCredit > 0 ? 'Gross Move-In Costs' : 'Total Due at Move-In'}</td>` +
         `<td style="padding:6px 8px;font-weight:bold;border-top:2px solid #333;text-align:right;">${fmtMoney(total)}</td></tr>` +
+        creditRow +
       `</tbody>` +
     `</table>`
   );
@@ -145,6 +157,13 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
   // so templates can reference them with simple {{ var }} substitution.
   const moveInTotal       = computeMoveInTotal(app);
   const moveInBreakdownHtml = buildMoveInBreakdownHtml(app);
+  const rawCredit = app.holding_fee_paid === true
+    ? Math.max(0, Number(app.holding_fee_credit_amount ?? app.holding_fee_amount ?? 0) || 0)
+    : 0;
+  const reservationCredit = moveInTotal != null ? Math.min(moveInTotal, rawCredit) : rawCredit;
+  const remainingMoveInBalance = moveInTotal != null
+    ? Math.max(0, Math.round((moveInTotal - reservationCredit) * 100) / 100)
+    : null;
 
   const utilities         = normalizeUtilityMatrix(app.utility_responsibilities);
   const utilityTableHtml  = renderUtilityMatrixHtml(utilities);
@@ -248,6 +267,10 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
     proration_explanation:   prorationExplanation,
     move_in_breakdown_html:  moveInBreakdownHtml,
     move_in_total:           moveInTotal != null ? fmtMoney(moveInTotal) : '',
+    holding_fee_amount:        app.holding_fee_amount != null ? fmtMoney(app.holding_fee_amount) : '',
+    holding_fee_credit_amount: reservationCredit > 0 ? fmtMoney(reservationCredit) : '',
+    reservation_credit:        reservationCredit > 0 ? fmtMoney(reservationCredit) : '',
+    remaining_move_in_balance: remainingMoveInBalance != null ? fmtMoney(remainingMoveInBalance) : '',
 
     // ---------- Phase 07 — utility responsibility matrix ----------
     utility_table_html:      utilityTableHtml,

@@ -62,20 +62,33 @@
       rows.push(['Cleaning fee' + refLabel, cleaning]);
     }
 
+    const resPaid = app.holding_fee_paid === true;
+    const resCredit = resPaid ? (num(app.holding_fee_credit_amount) || num(app.holding_fee_amount) || 0) : 0;
+
     let body;
     if (rows.length === 0) {
       const legacy = num(app.move_in_costs);
       if (legacy == null) {
         body = '<div class="text-sm muted">No itemized financials set yet. Click "Generate &amp; send lease" to enter them.</div>';
       } else {
+        const netLegacy = resCredit > 0 ? Math.max(0, legacy - resCredit) : legacy;
         body =
           '<div class="text-sm muted" style="margin-bottom:6px">Legacy lease (no itemized breakdown). Single move-in lump sum:</div>'+
-          '<div class="row-flex between" style="font-weight:700;border-top:2px solid var(--border);padding-top:6px">'+
-            '<span>Total due at move-in</span><span>'+fmtMoney(legacy)+'</span>'+
+          '<div class="row-flex between text-sm" style="padding:4px 0;border-bottom:1px solid var(--border)">'+
+            '<span class="muted">Gross move-in charges</span><span class="text-strong">'+fmtMoney(legacy)+'</span>'+
+          '</div>'+
+          (resCredit > 0
+            ? '<div class="row-flex between text-sm" style="padding:4px 0;border-bottom:1px solid var(--border);color:var(--success)">'+
+                '<span>Verified reservation deposit credit (100%)</span><span class="text-strong">-'+fmtMoney(resCredit)+'</span>'+
+              '</div>'
+            : '')+
+          '<div class="row-flex between" style="font-weight:700;border-top:2px solid var(--border);padding-top:6px;margin-top:4px">'+
+            '<span>'+(resCredit > 0 ? 'Remaining balance due at move-in' : 'Total due at move-in')+'</span><span>'+fmtMoney(netLegacy)+'</span>'+
           '</div>';
       }
     } else {
       const total = rows.reduce((s, r) => s + r[1], 0);
+      const netBalance = resCredit > 0 ? Math.max(0, total - resCredit) : total;
       const recurring = (num(app.pet_rent) || 0) + (num(app.parking_fee) || 0);
       const recurringLine = recurring > 0
         ? '<div class="row-flex between text-xs muted" style="margin-top:8px">'+
@@ -87,8 +100,16 @@
           '<span class="muted">'+S.esc(label)+'</span><span class="text-strong">'+fmtMoney(amt)+'</span>'+
         '</div>'
       ).join('') +
+      (resCredit > 0
+        ? '<div class="row-flex between text-sm" style="padding:6px 0;border-bottom:1px solid var(--border);font-weight:600">'+
+            '<span>Gross move-in charges</span><span>'+fmtMoney(total)+'</span>'+
+          '</div>'+
+          '<div class="row-flex between text-sm" style="padding:6px 0;border-bottom:1px solid var(--border);color:var(--success);font-weight:600">'+
+            '<span>Verified reservation deposit credit (100%)</span><span>-'+fmtMoney(resCredit)+'</span>'+
+          '</div>'
+        : '') +
       '<div class="row-flex between" style="margin-top:8px;font-weight:700;border-top:2px solid var(--accent);padding-top:6px">'+
-        '<span>Total due at move-in</span><span>'+fmtMoney(total)+'</span>'+
+        '<span>'+(resCredit > 0 ? 'Remaining balance due at move-in' : 'Total due at move-in')+'</span><span>'+fmtMoney(netBalance)+'</span>'+
       '</div>' + recurringLine;
     }
 

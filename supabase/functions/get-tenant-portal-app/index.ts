@@ -19,7 +19,7 @@ const FULL_APP_SELECT =
   'application_payment_state,payment_provider,payment_transaction_ref,payment_card_brand,payment_card_last4,' +
   'payment_failure_code,payment_failure_reason,payment_attempts_count,payment_assistance_required,' +
   'payment_amount_recorded,payment_method_recorded,payment_notes,' +
-  'holding_fee_requested,holding_fee_amount,holding_fee_due_date,holding_fee_paid,holding_fee_paid_at,' +
+  'holding_fee_requested,holding_fee_amount,holding_fee_due_date,holding_fee_paid,holding_fee_paid_at,holding_fee_credit_amount,' +
   'payment_confirmed_at,payment_amount_collected,payment_method_confirmed,' +
   'first_name,last_name,email,property_address,property_id,preferred_language,' +
   'lease_status,lease_sent_date,lease_signed_date,monthly_rent,monthly_income,other_income,' +
@@ -205,6 +205,23 @@ Deno.serve(async (req: Request) => {
 
   const portalUploadToken = await createPortalUploadToken(appId, String(app.email || ''));
 
+  // Pull latest reservation record (safe fields only; never admin notes or tour ID verifications)
+  let reservation: Record<string, unknown> | null = null;
+  try {
+    const { data: resRow } = await supabase
+      .from('property_reservations')
+      .select(
+        'id,status,amount,credit_amount,payment_due_at,holding_period_hours,viewing_period_hours,' +
+        'hold_expires_at,viewing_deadline_at,viewing_status,viewing_scheduled_at,payment_verified_at,' +
+        'payment_instructions,refund_policy,cancellation_terms,expiration_policy,refund_status,updated_at'
+      )
+      .eq('app_id', appId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    reservation = resRow || null;
+  } catch (_) {}
+
   return jsonOk({
     success: true,
     app: enrichedApp,
@@ -214,6 +231,7 @@ Deno.serve(async (req: Request) => {
     receipts: receipts || [],
     transactions: transactions || [],
     credits,
+    reservation,
     portal_upload_token: portalUploadToken,
   });
 });

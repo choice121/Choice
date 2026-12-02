@@ -366,6 +366,14 @@ Deno.serve(async (req: Request) => {
         await supabase.from('leases').update({ signer_snapshots: applicantRowsSafe }).eq('id', leaseId);
       }
     } else console.error('ensureLeaseForApp failed (non-fatal):', ensured.error);
+
+    try {
+      await supabase
+        .from('property_reservations')
+        .update({ status: 'lease_pending', updated_at: new Date().toISOString() })
+        .eq('app_id', app_id)
+        .in('status', ['payment_verified', 'viewing_scheduled', 'viewed']);
+    } catch (_) {}
   }
 
   // 13. Reload + send signing email

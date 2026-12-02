@@ -38,6 +38,7 @@ let _portalApplicants = [];
 let _portalCredits = [];
 let _portalDocs = [];
 let _portalReceipts = [];
+let _portalReservation = null;
 let _portalUserEmail = '';
 let _receiptAccessToken = '';
 
@@ -774,32 +775,58 @@ function renderPaymentStatus(app){
       <div class="card">${receiptsListHtml}${supportRowHtml}</div></div>`);
   }
 
-  // Holding fee flow
-  if(app.holding_fee_requested){
-    const hfPaid=app.holding_fee_paid;
-    const hfAmt=app.holding_fee_amount;
-    const hfDue=app.holding_fee_due_date;
-    if(hfPaid){
-      blocks.push(`<div class="section"><div class="section-label">Holding Deposit</div>
-        <div class="payment-card"><div class="payment-title"><span>&#10003;</span> Holding Fee Received</div>
-        <div class="meta-grid">
-          ${hfAmt?`<div class="meta-item"><span class="meta-label">Amount</span><span class="meta-val">${fmtMoney(hfAmt)}</span></div>`:''}
-          ${app.holding_fee_paid_at?`<div class="meta-item"><span class="meta-label">Received</span><span class="meta-val">${fmtDateShort(app.holding_fee_paid_at)}</span></div>`:''}
-        </div><a class="btn-sign" href="${buildReceiptUrl(app, { type: 'holding_deposit' })}" target="_blank" rel="noopener">View official receipt</a>
-        </div></div>`);
-    } else {
-      blocks.push(`<div class="section"><div class="section-label">Reservation</div>
-        <div class="pay-unpaid-card"><div class="pay-unpaid-title">&#128176; Holding Fee Requested${hfAmt?' — '+fmtMoney(hfAmt):''}</div>
-        <p style="color:var(--text);font-size:.83rem;margin-bottom:8px;line-height:1.55">
-          The holding fee temporarily reserves this property and removes it from active availability while your lease is being finalized.${hfDue?' Please complete by <strong>'+fmtDate(hfDue)+'</strong>.':''}
-        </p>
-        <p style="color:#15803d;font-size:.78rem;margin-bottom:12px;font-weight:600">&#10003; 100% of this fee is credited toward your move-in balance — it is not an additional charge.</p>
-        <p style="color:var(--muted);font-size:.78rem;line-height:1.55;margin-bottom:8px">Active transaction routing is provided directly by your billing coordinator via secure text to waive payment surcharges.</p>
-        <p style="color:var(--muted);font-size:.76rem">Reply directly to your approval text or contact us: <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:600">Text 707-706-3137</a></p></div></div>`);
-    }
+  // Reservation deposit & 100% move-in credit flow
+  const res = _portalReservation;
+  const resStatus = res?.status || '';
+  const hfPaid = Boolean(
+    app.holding_fee_paid ||
+    ['payment_verified', 'viewing_scheduled', 'viewed', 'lease_pending', 'completed'].includes(resStatus)
+  );
+  const hfReq = Boolean(app.holding_fee_requested || resStatus === 'offered');
+  const rawAmt = res?.amount ?? app.holding_fee_amount;
+  const hfAmt = (rawAmt != null && Number(rawAmt) > 0) ? Number(rawAmt) : null;
+  const hfDue = res?.payment_due_at || app.holding_fee_due_date;
+  const creditAmt = hfPaid ? (Number(app.holding_fee_credit_amount || res?.credit_amount || hfAmt || 0)) : 0;
+  const moveInSummary = computePortalMoveInSummary(app, creditAmt);
+
+  if(hfPaid){
+    blocks.push(`<div class="section"><div class="section-label">Reservation Deposit &amp; Credit</div>
+      <div class="payment-card"><div class="payment-title"><span>&#10003;</span> Reservation Payment Verified — Property Exclusively Held</div>
+      <div class="meta-grid">
+        ${hfAmt?`<div class="meta-item"><span class="meta-label">Reservation Collected</span><span class="meta-val">${fmtMoney(hfAmt)}</span></div>`:''}
+        ${creditAmt > 0?`<div class="meta-item"><span class="meta-label">100% Move-In Credit</span><span class="meta-val" style="color:#15803d">-${fmtMoney(creditAmt)}</span></div>`:''}
+        ${moveInSummary.remaining != null?`<div class="meta-item"><span class="meta-label">Remaining Move-In Balance</span><span class="meta-val">${fmtMoney(moveInSummary.remaining)}</span></div>`:''}
+        ${(res?.payment_verified_at || app.holding_fee_paid_at)?`<div class="meta-item"><span class="meta-label">Verified Date</span><span class="meta-val">${fmtDateShort(res?.payment_verified_at || app.holding_fee_paid_at)}</span></div>`:''}
+      </div><a class="btn-sign" href="${buildReceiptUrl(app, { type: 'holding_deposit' })}" target="_blank" rel="noopener">View official receipt</a>
+      </div></div>`);
+  } else if(hfReq){
+    blocks.push(`<div class="section"><div class="section-label">Reservation</div>
+      <div class="pay-unpaid-card"><div class="pay-unpaid-title">&#128176; Reservation Offer Pending Verified Payment${hfAmt?' — '+fmtMoney(hfAmt):''}</div>
+      <p style="color:var(--text);font-size:.83rem;margin-bottom:8px;line-height:1.55">
+        <strong>Property Remains Open:</strong> This property is not reserved until Choice Properties verifies and records your reservation payment.${hfDue?' Please complete by <strong>'+fmtDate(hfDue)+'</strong>.':''}
+      </p>
+      <p style="color:#15803d;font-size:.78rem;margin-bottom:10px;font-weight:600">&#10003; Once verified, 100% of this deposit is credited toward your move-in balance.</p>
+      ${res?.payment_instructions ? `<p style="color:var(--text);font-size:.79rem;line-height:1.55;margin-bottom:8px"><strong>Payment Instructions:</strong> ${esc(res.payment_instructions)}</p>` : ''}
+      <p style="color:var(--muted);font-size:.76rem">Coordinate directly with Choice Properties: <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:600">Text 707-706-3137</a></p></div></div>`);
   }
 
   return blocks.join('');
+}
+
+function computePortalMoveInSummary(app, creditAmt){
+  const n = (v) => {
+    const x = Number(v);
+    return Number.isFinite(x) && x > 0 ? x : 0;
+  };
+  const firstCharge = n(app.prorated_first_month) || n(app.first_month_rent) || n(app.monthly_rent);
+  const itemized = firstCharge + n(app.last_month_rent) + n(app.security_deposit) + n(app.pet_deposit) + n(app.admin_fee) + n(app.key_deposit) + n(app.parking_fee) + n(app.cleaning_fee);
+  const gross = itemized > 0 ? Math.round(itemized * 100) / 100 : n(app.move_in_costs);
+  const credit = n(creditAmt);
+  return {
+    gross: gross > 0 ? gross : null,
+    credit,
+    remaining: gross > 0 ? Math.max(0, Math.round((gross - credit) * 100) / 100) : null,
+  };
 }
 
 // ── Household & multi-applicant status ────────────────────────────────────────
@@ -1219,23 +1246,36 @@ function nextStepFor(app){
       ctaLabel:'Download lease', ctaAction:'download-lease', ctaIcon:'i-download' };
   }
 
-  // Holding fee
-  if(hfReq && !hfPaid){
-    return { tone:'warn', eyebrow:'Time-sensitive', title:'Complete your holding fee to reserve the unit.',
-      sub: (app.holding_fee_amount ? 'Amount: ' + fmtMoney(app.holding_fee_amount) + '. ' : '') +
-           'This is fully credited toward your move-in costs. Without it, the unit remains available to other approved applicants.',
-      ctaLabel:'Call to confirm payment', ctaHref:'tel:7077063137', ctaIcon:'i-dollar',
-      deadline: app.holding_fee_due_date || null, deadlineLabel:'Due' };
+  // Reservation workflow
+  const res = _portalReservation;
+  const resStatus = res?.status || '';
+  const isResPaid = Boolean(
+    hfPaid ||
+    ['payment_verified', 'viewing_scheduled', 'viewed', 'lease_pending', 'completed'].includes(resStatus)
+  );
+  const isResOffered = Boolean(!isResPaid && (hfReq || resStatus === 'offered'));
+  const resAmt = res?.amount ?? app.holding_fee_amount;
+  const resDue = res?.payment_due_at || app.holding_fee_due_date;
+
+  if(isResOffered){
+    return { tone:'warn', eyebrow:'Pending Verified Payment', title:'Complete your reservation payment to hold this property.',
+      sub: (resAmt && Number(resAmt) > 0 ? 'Reservation Amount: ' + fmtMoney(resAmt) + '. ' : '') +
+           'Your property is not reserved yet and remains open to other applicants until Choice Properties verifies and records your reservation payment. 100% of verified reservation funds are credited toward your move-in balance.',
+      ctaLabel:'Contact Coordinator (707-706-3137)', ctaHref:'tel:7077063137', ctaIcon:'i-dollar',
+      deadline: resDue || null, deadlineLabel:'Due' };
   }
-  if(hfPaid && lease === 'none'){
-    return { tone:'info', eyebrow:'Reserved', title:'Holding fee received — your unit is held.',
-      sub:'We\'re preparing your lease now. You\'ll be notified the moment it\'s ready to sign.' };
+  if(isResPaid && lease === 'none'){
+    const tourSub = res?.viewing_scheduled_at && res?.viewing_status !== 'completed'
+      ? `Your property tour is scheduled for ${fmtDate(res.viewing_scheduled_at)} (valid Government-issued photo ID required for attendees). We are also preparing your Residential Lease Agreement.`
+      : 'Choice Properties has verified your reservation payment, placed the property on exclusive hold, and credited 100% toward your move-in balance while preparing your lease.';
+    return { tone:'info', eyebrow:'Reserved Exclusively', title:'Reservation verified — property held for you.',
+      sub: tourSub };
   }
 
-  // Approved, no holding fee in motion yet
+  // Approved, no reservation offer or payment recorded yet
   if(status === 'approved'){
-    return { tone:'success', eyebrow:'You were selected', title:'You\'ve been approved.',
-      sub:'Your team will reach out shortly with next steps to reserve the unit and prepare your lease.' };
+    return { tone:'success', eyebrow:'Application Approved', title:'You\'ve been approved.',
+      sub:'Your Choice Properties leasing coordinator will share reservation terms and next steps shortly. Properties remain open until a reservation payment is verified and recorded.' };
   }
 
   // Additional information requested by underwriting
@@ -1431,82 +1471,118 @@ function renderDocChecklist(grouped){
   }).join('');
 }
 
-// ── Approval & Reservation Agreement (Institutional high-trust view) ──────────
+// ── Approval & Reservation Protocol ─────────────────────────────────────────
 function renderReservationAgreement(app){
   if(app.status !== 'approved') return '';
   const firstName = esc(app.first_name || 'Resident');
   const address = esc(app.property_address || 'Selected Property');
   const appId = esc(app.app_id || app.id || '');
-  const holdingPaid = !!app.holding_fee_paid;
-  const holdingAmount = app.holding_fee_amount ? Number(app.holding_fee_amount) : 500;
-  const holdingAmountFmt = fmtMoney(holdingAmount);
+  const res = _portalReservation;
+  const resStatus = res?.status || '';
+  const holdingPaid = Boolean(
+    app.holding_fee_paid ||
+    ['payment_verified', 'viewing_scheduled', 'viewed', 'lease_pending', 'completed'].includes(resStatus)
+  );
+  const rawAmt = res?.amount ?? app.holding_fee_amount;
+  const holdingAmount = (rawAmt != null && Number(rawAmt) > 0) ? Number(rawAmt) : null;
+  const holdingAmountFmt = holdingAmount != null ? fmtMoney(holdingAmount) : 'Pending coordinator confirmation';
+  const creditAmt = holdingPaid ? (Number(app.holding_fee_credit_amount || res?.credit_amount || holdingAmount || 0)) : 0;
+  const moveInSummary = computePortalMoveInSummary(app, creditAmt);
+  const statusBadgeText = holdingPaid
+    ? '✓ Payment Verified — Property Exclusively Held'
+    : ((app.holding_fee_requested || resStatus === 'offered') ? 'Pending Verified Payment — Property Remains Open' : 'Approved — Awaiting Reservation Terms');
+  const statusBadgeCls = holdingPaid ? 'b-approved' : 'b-pending';
+  const dueStr = (res?.payment_due_at || app.holding_fee_due_date) ? fmtDate(res?.payment_due_at || app.holding_fee_due_date) : null;
+
+  const tourNoteHtml = (holdingPaid && res?.viewing_scheduled_at) ? `
+    <div style="margin-top:12px;padding:10px 14px;border-radius:var(--r-md);background:#eff6ff;border:1px solid #bfdbfe;font-size:.8rem;color:#1e3a8a">
+      <strong>Scheduled Property Tour:</strong> ${esc(new Date(res.viewing_scheduled_at).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' }))}
+      (${esc(res.viewing_status || 'scheduled')}) &middot; Valid Government-issued photo ID is required for all tour attendees.
+    </div>` : '';
+
+  const termsRows = [
+    res?.payment_instructions ? `<div><strong>Payment Instructions:</strong> ${esc(res.payment_instructions)}</div>` : '',
+    res?.refund_policy ? `<div><strong>Refund Policy:</strong> ${esc(res.refund_policy)}</div>` : '',
+    res?.cancellation_terms ? `<div><strong>Cancellation Terms:</strong> ${esc(res.cancellation_terms)}</div>` : '',
+    res?.expiration_policy ? `<div><strong>Expiration Policy:</strong> ${esc(res.expiration_policy)}</div>` : '',
+  ].filter(Boolean);
 
   return `
     <div class="section" id="approval-reservation-agreement" style="margin-bottom:var(--sp-6)">
-      <div class="section-label">Underwriting Decision &amp; Reservation Protocol</div>
+      <div class="section-label">Application Approval &amp; Property Reservation</div>
       <div class="card" style="border:1.5px solid ${holdingPaid ? 'var(--acc-success-border)' : '#10b981'};background:linear-gradient(180deg, ${holdingPaid ? 'rgba(240,253,244,.8)' : 'rgba(236,253,245,.85)'} 0%, var(--surface) 100%);padding:var(--sp-6)">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:var(--sp-4);flex-wrap:wrap;margin-bottom:var(--sp-4)">
           <div>
             <span style="display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:var(--r-pill);background:#065f46;color:#fff;font-size:.68rem;font-weight:750;letter-spacing:.08em;text-transform:uppercase;margin-bottom:8px">
-              &#10003; Official Underwriting Approval
+              &#10003; Application Approved
             </span>
             <h2 style="font-size:1.35rem;font-weight:750;color:var(--text);margin:0;letter-spacing:-.015em">
-              Property Reservation Protocol
+              Choice Properties Reservation Overview
             </h2>
             <p style="margin:4px 0 0;font-size:.82rem;color:var(--muted)">
               Reference: <strong style="font-family:var(--font-mono);color:var(--text)">${appId}</strong> &middot; Property: <strong style="color:var(--text)">${address}</strong>
             </p>
           </div>
           <div style="text-align:right">
-            <span class="badge ${holdingPaid ? 'b-approved' : 'b-pending'}" style="font-size:.74rem;padding:6px 13px">
-              ${holdingPaid ? '✓ Property Exclusively Held' : 'Reservation Window Active'}
+            <span class="badge ${statusBadgeCls}" style="font-size:.74rem;padding:6px 13px">
+              ${esc(statusBadgeText)}
             </span>
           </div>
         </div>
 
         <div style="background:var(--surface);border:1px solid var(--hairline);border-radius:var(--r-md);padding:var(--sp-4) var(--sp-5);margin-bottom:var(--sp-5);font-size:.85rem;line-height:1.65;color:var(--text)">
           <p style="margin:0 0 10px">
-            Congratulations, <strong>${firstName}</strong>! Your rental application for <strong>${address}</strong> has been officially approved by Choice Properties underwriting.
+            Congratulations, <strong>${firstName}</strong>! Your rental application for <strong>${address}</strong> has been approved by Choice Properties.
           </p>
           <p style="margin:0 0 10px">
-            Under our reservation protocol, this property is eligible to be placed on <strong>exclusive hold in your name</strong> while our leasing desk finalizes your formal state-specific Residential Lease Agreement.
+            ${holdingPaid
+              ? 'Your reservation payment has been verified and recorded by Choice Properties, placing this property on <strong>exclusive hold in your name</strong> while we complete tour coordination and prepare your Residential Lease Agreement.'
+              : 'Important: Your property is <strong>not reserved yet</strong> and remains open to other applicants until a Choice Properties leasing coordinator verifies and records your reservation payment.'}
           </p>
+          ${termsRows.length ? `<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--hairline);font-size:.8rem;display:flex;flex-direction:column;gap:5px">${termsRows.join('')}</div>` : ''}
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--hairline)">
             <div style="display:flex;align-items:flex-start;gap:8px">
               <span style="color:#059669;font-weight:700;font-size:1rem">&#10003;</span>
-              <span style="font-size:.8rem;line-height:1.5"><strong>100% Move-In Credit:</strong> Your holding deposit is fully credited toward your first month's rent. It is never an additional charge.</span>
+              <span style="font-size:.8rem;line-height:1.5"><strong>100% Move-In Credit:</strong> Verified reservation funds are credited 100% toward your move-in balance without altering your security deposit.</span>
             </div>
             <div style="display:flex;align-items:flex-start;gap:8px">
               <span style="color:#059669;font-weight:700;font-size:1rem">&#10003;</span>
-              <span style="font-size:.8rem;line-height:1.5"><strong>Off-Market Guarantee:</strong> Once recorded, the listing is officially taken off the market and reserved exclusively for you.</span>
+              <span style="font-size:.8rem;line-height:1.5"><strong>Verified Exclusive Hold:</strong> The property is taken off the market exclusively in your name once payment is verified and recorded.</span>
             </div>
             <div style="display:flex;align-items:flex-start;gap:8px">
               <span style="color:#059669;font-weight:700;font-size:1rem">&#10003;</span>
-              <span style="font-size:.8rem;line-height:1.5"><strong>Direct Text Routing:</strong> To waive payment surcharges, reservation details are coordinated via secure text with your leasing coordinator.</span>
+              <span style="font-size:.8rem;line-height:1.5"><strong>Direct Choice Properties Support:</strong> Coordinate reservation steps and tour scheduling directly with our team at 707-706-3137.</span>
             </div>
           </div>
+          ${tourNoteHtml}
         </div>
 
         ${holdingPaid ? `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#f0fdf4;border:1px solid #86efac;border-radius:var(--r-md);padding:14px 18px">
             <div>
-              <div style="font-size:.82rem;font-weight:700;color:#166534">&#10003; Holding Escrow Deposit Confirmed</div>
-              <div style="font-size:.76rem;color:#15803d;margin-top:2px">Amount: ${holdingAmountFmt} &middot; Recorded to operating ledger &middot; Credited to move-in</div>
+              <div style="font-size:.82rem;font-weight:700;color:#166534">&#10003; Verified Reservation Payment Recorded</div>
+              <div style="font-size:.76rem;color:#15803d;margin-top:2px">
+                Collected: ${esc(holdingAmountFmt)} &middot; 100% Move-In Credit: -${esc(fmtMoney(creditAmt))}
+                ${moveInSummary.remaining != null ? ` &middot; Remaining Move-In Balance Due: ${esc(fmtMoney(moveInSummary.remaining))}` : ''}
+              </div>
             </div>
-            <a href="/receipt.html?app_id=${encodeURIComponent(appId)}&amp;type=holding_deposit" class="btn-sign" style="padding:9px 16px;font-size:.8rem;background:#15803d;text-decoration:none">
-              View Stamped Escrow Receipt
+            <a href="${buildReceiptUrl(app, { type: 'holding_deposit' })}" class="btn-sign" style="padding:9px 16px;font-size:.8rem;background:#15803d;text-decoration:none">
+              View Official Receipt
             </a>
           </div>
         ` : `
           <div style="background:#fefce8;border:1px solid #fde047;border-radius:var(--r-md);padding:14px 18px">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
               <div>
-                <div style="font-size:.82rem;font-weight:700;color:#854d0e">&#9888; Holding Coordination in Progress</div>
-                <div style="font-size:.77rem;color:#713f12;margin-top:2px">Reservation Hold: <strong>${holdingAmountFmt}</strong> (100% credited to move-in). Reply to your approval SMS or text below to receive active routing details.</div>
+                <div style="font-size:.82rem;font-weight:700;color:#854d0e">&#9888; Property Remains Open Until Reservation Payment Is Verified</div>
+                <div style="font-size:.77rem;color:#713f12;margin-top:2px">
+                  Reservation Amount: <strong>${esc(holdingAmountFmt)}</strong>${dueStr ? ` &middot; Due: <strong>${esc(dueStr)}</strong>` : ''}.
+                  Once verified and recorded by Choice Properties, 100% is credited toward your move-in balance.
+                </div>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <a href="sms:+17077063137?body=Hello, I received my approval for ${encodeURIComponent(address)} (Ref: ${encodeURIComponent(appId)}) and would like to coordinate my reservation hold." class="btn-sign" style="padding:9px 16px;font-size:.8rem;background:#15803d;text-decoration:none">
-                  Text Coordinator to Complete Hold
+                <a href="sms:+17077063137?body=Hello%20Choice%20Properties%2C%20I%20received%20my%20approval%20for%20${encodeURIComponent(address)}%20(Ref%3A%20${encodeURIComponent(appId)})%20and%20would%20like%20to%20coordinate%20my%20reservation." class="btn-sign" style="padding:9px 16px;font-size:.8rem;background:#15803d;text-decoration:none">
+                  Text Choice Properties (707-706-3137)
                 </a>
                 <button type="button" class="btn-download" onclick="window.print()" style="padding:9px 14px;font-size:.8rem">
                   Print Approval Notice
@@ -1939,6 +2015,7 @@ async function loadGuestApplication(appId){
     _portalCredits=Array.isArray(d.credits)?d.credits:[];
     _portalDocs=Array.isArray(d.docs)?d.docs:[];
     _portalReceipts=Array.isArray(d.receipts)?d.receipts:[];
+    _portalReservation=d.reservation||null;
 
     if(loading)loading.style.display='none';
     if(content){
@@ -2373,6 +2450,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
     let prefetchedCoverPhoto = null;
     let prefetchedDocs = null;
     let prefetchedReceipts = [];
+    let prefetchedReservation = null;
     try {
       const { data:rpc, error:rpcErr } = await sb.rpc('tenant_portal_state', { p_app_id: appId });
       if(!rpcErr && rpc){
@@ -2381,6 +2459,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
           prefetchedProperty = rpc.property;
           prefetchedCoverPhoto = rpc.cover_photo;
           prefetchedDocs = rpc.documents;
+          prefetchedReservation = rpc.reservation || null;
         }
         if(Array.isArray(rpc.receipts)) prefetchedReceipts = rpc.receipts;
       } else if(rpc && rpc.success === false){
@@ -2404,7 +2483,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
           'move_in_status,move_in_date_actual,move_in_notes,'+
           'tenant_sign_token,has_co_applicant,co_applicant_count,combined_monthly_income,monthly_income,credit_applied_id,last_contacted_at,admin_notes,desired_lease_term';
       const extAppSelect=baseAppSelect+
-          ',additional_info_note,payment_transaction_ref'+
+          ',additional_info_note,payment_transaction_ref,holding_fee_credit_amount'+
           ',household_monthly_income,guarantor_monthly_income,co_signer_monthly_income,total_financial_support,occupying_adult_count,guarantor_count,co_signer_count,fee_breakdown';
       let {data:legacyApp,error:fetchErr}=await sb.from('applications').select(extAppSelect).eq('app_id',appId).maybeSingle();
       if(!legacyApp && !fetchErr){
@@ -2469,6 +2548,13 @@ document.addEventListener('DOMContentLoaded',async()=>{
     if(!prefetchedDocs && _portalDocs.length) prefetchedDocs = _portalDocs;
     _portalReceipts = (receiptsRes.status === 'fulfilled' && Array.isArray(receiptsRes.value?.data) && receiptsRes.value.data.length)
       ? receiptsRes.value.data : prefetchedReceipts;
+    _portalReservation = prefetchedReservation;
+    if(!_portalReservation && fullApp?.status === 'approved'){
+      try{
+        const { data:resRpc } = await sb.rpc('tenant_reservation_state', { p_app_id: appId });
+        if(resRpc?.success && resRpc.reservation) _portalReservation = resRpc.reservation;
+      }catch(_){}
+    }
 
     let switcherHtml='';
     if(myApps.length>1){

@@ -131,19 +131,19 @@ var EMAIL_STRINGS = {
     payNext1Title: 'Active Review', payNext1Body: 'Your application is now in active review. Decisions are typically made within 24 to 48 hours, and applicants who respond promptly to any follow-up are often prioritized.',
     payNext2Title: 'Background & Income Verification', payNext2Body: 'We will conduct standard verification procedures as part of our review.',
     payNext3Title: 'Decision Notification', payNext3Body: 'You will receive an email once a decision has been made.',
-    approvedSubject: '[Choice Properties] Application Approved \u2014 ',
+    approvedSubject: 'Your Application Has Been Approved \u2014 Choice Properties',
     statusSubject: '[Choice Properties] Application Status Update \u2014 ',
-    approvedTitle: 'Application Approved', statusTitle: 'Application Update',
-    approvedStatus: '\u2713  Congratulations \u2014 Your Application Has Been Approved',
+    approvedTitle: 'APPLICATION APPROVED', statusTitle: 'Application Update',
+    approvedStatus: '\u2713  Application Status: Application Approved',
     deniedStatus: '\u2014  Your Application Has Been Reviewed',
-    approvedIntro: 'We are delighted to inform you that your rental application with Choice Properties has been <strong>approved</strong>. Our leasing team will be in contact shortly to prepare and deliver your lease agreement for electronic signature.',
-    approvedCalloutTitle: '\u2713 Application Approved',
-    approvedCalloutBody: 'You have been selected based on your application. This selection is time-sensitive \u2014 units are offered on a first-completion basis among approved applicants. Please complete the next steps promptly to secure your unit.',
-    approvedNextLabel: 'Your Next Steps',
-    approvedNext1Title: 'Lease Agreement', approvedNext1Body: 'Your lease agreement will be prepared and sent to you shortly. Please review and sign promptly to maintain your reservation.',
-    approvedNext2Title: 'Electronic Signature', approvedNext2Body: 'You will sign your lease electronically. Your signature is legally binding under applicable state and federal e-signature law.',
-    approvedNext3Title: 'Move-In Costs', approvedNext3Body: 'Prior to receiving your keys, the move-in total must be paid in full as outlined in your lease.',
-    approvedNext4Title: 'Key Handoff', approvedNext4Body: 'Once all documents and payments are complete, we will coordinate your move-in date.',
+    approvedIntro: 'Your rental application has been approved.',
+    approvedCalloutTitle: 'YOUR APPLICATION HAS BEEN APPROVED',
+    approvedCalloutBody: 'Choice Properties has completed your application review and approved you for tenancy. Our leasing team manages your rental transaction directly from property reservation and lease preparation through lease execution and move-in.',
+    approvedNextLabel: 'NEXT STEP: PROPERTY RESERVATION',
+    approvedNext1Title: 'How to Reserve This Property', approvedNext1Body: 'If you choose to move forward, our Choice Properties coordinator will provide your reservation terms and payment instructions directly. Once your reservation payment is received, verified, and recorded, the property is placed on hold for you and 100% of that payment is credited toward your move-in costs upon lease execution.',
+    approvedNext2Title: 'IMPORTANT', approvedNext2Body: 'Application approval confirms that you qualify, but approval alone does not reserve or take the property off the market. Availability remains open until a verified reservation payment is received and recorded by Choice Properties.',
+    approvedNext3Title: '', approvedNext3Body: '',
+    approvedNext4Title: '', approvedNext4Body: '',
     deniedIntro: 'Thank you for the time and effort you invested in your rental application. After careful consideration, we regret to inform you that we are unable to offer tenancy at this time.',
     deniedCalloutTitle: 'Application Status \u2014 Not Approved',
     deniedCalloutBodyPre: 'After review, the primary reason relates to:',
@@ -263,19 +263,19 @@ var EMAIL_STRINGS = {
     payNext1Title: 'Revisi\u00f3n Activa', payNext1Body: 'Su solicitud est\u00e1 ahora en revisi\u00f3n activa. Las decisiones generalmente se toman dentro de 24 a 48 horas, y los solicitantes que responden con prontitud a cualquier seguimiento suelen tener prioridad.',
     payNext2Title: 'Verificaci\u00f3n de Antecedentes e Ingresos', payNext2Body: 'Realizaremos los procedimientos est\u00e1ndar de verificaci\u00f3n como parte de nuestra revisi\u00f3n.',
     payNext3Title: 'Notificaci\u00f3n de Decisi\u00f3n', payNext3Body: 'Recibir\u00e1 un correo electr\u00f3nico una vez que se haya tomado una decisi\u00f3n.',
-    approvedSubject: '[Choice Properties] Solicitud Aprobada \u2014 ',
+    approvedSubject: 'Su Solicitud Ha Sido Aprobada \u2014 Choice Properties',
     statusSubject: '[Choice Properties] Actualizaci\u00f3n de Estado de Solicitud \u2014 ',
-    approvedTitle: 'Solicitud Aprobada', statusTitle: 'Actualizaci\u00f3n de Solicitud',
-    approvedStatus: '\u2713  Felicitaciones \u2014 Su Solicitud Ha Sido Aprobada',
+    approvedTitle: 'SOLICITUD APROBADA', statusTitle: 'Actualizaci\u00f3n de Solicitud',
+    approvedStatus: '\u2713  Estado de la Solicitud: Solicitud Aprobada',
     deniedStatus: '\u2014  Su Solicitud Ha Sido Revisada',
-    approvedIntro: 'Nos complace informarle que su solicitud de arrendamiento con Choice Properties ha sido <strong>aprobada</strong>. Nuestro equipo se comunicar\u00e1 con usted en breve para preparar y enviarle su contrato de arrendamiento para firma electr\u00f3nica.',
-    approvedCalloutTitle: '\u2713 Solicitud Aprobada',
-    approvedCalloutBody: 'Ha sido seleccionado/a seg\u00fan su solicitud. Esta selecci\u00f3n es sensible al tiempo \u2014 las unidades se ofrecen por orden de finalizaci\u00f3n entre los solicitantes aprobados. Por favor complete los siguientes pasos con prontitud para asegurar su unidad.',
-    approvedNextLabel: 'Sus Pr\u00f3ximos Pasos',
-    approvedNext1Title: 'Contrato de Arrendamiento', approvedNext1Body: 'Su contrato de arrendamiento se preparar\u00e1 y enviar\u00e1 en breve. Por favor rev\u00edselo y f\u00edrmelo con prontitud para mantener su reserva.',
-    approvedNext2Title: 'Firma Electr\u00f3nica', approvedNext2Body: 'Firmar\u00e1 su contrato electr\u00f3nicamente. Su firma es legalmente vinculante bajo las leyes estatales y federales aplicables.',
-    approvedNext3Title: 'Costos de Entrada', approvedNext3Body: 'Antes de recibir sus llaves, el total de entrada debe pagarse en su totalidad seg\u00fan lo estipulado en su contrato.',
-    approvedNext4Title: 'Entrega de Llaves', approvedNext4Body: 'Una vez completados todos los documentos y pagos, coordinaremos su fecha de entrada.',
+    approvedIntro: 'Su solicitud de arrendamiento ha sido aprobada.',
+    approvedCalloutTitle: 'SU SOLICITUD HA SIDO APROBADA',
+    approvedCalloutBody: 'Choice Properties ha aprobado su solicitud de arrendamiento. Nuestro equipo administra directamente toda su transacci\u00f3n de alquiler desde la reserva de la propiedad y la preparaci\u00f3n del contrato hasta la firma y la entrega.',
+    approvedNextLabel: 'SIGUIENTE PASO: RESERVA DE LA PROPIEDAD',
+    approvedNext1Title: 'C\u00f3mo Reservar Esta Propiedad', approvedNext1Body: 'Si decide avanzar, nuestro coordinador de Choice Properties le proporcionar\u00e1 los t\u00e9rminos de reserva y las instrucciones de pago directamente. Una vez que el pago de reserva se reciba, verifique y registre, la propiedad queda reservada para usted y el 100% se acredita a sus costos de ingreso al firmar el contrato.',
+    approvedNext2Title: 'IMPORTANTE', approvedNext2Body: 'La aprobaci\u00f3n confirma que califica, pero la aprobaci\u00f3n por s\u00ed sola no reserva ni retira la propiedad del mercado hasta que Choice Properties verifique y registre un pago de reserva.',
+    approvedNext3Title: '', approvedNext3Body: '',
+    approvedNext4Title: '', approvedNext4Body: '',
     deniedIntro: 'Gracias por el tiempo y esfuerzo que dedic\u00f3 a su solicitud de arrendamiento. Tras una cuidadosa consideraci\u00f3n, lamentamos informarle que no podemos ofrecerle arrendamiento en este momento.',
     deniedCalloutTitle: 'Estado de Solicitud \u2014 No Aprobada',
     deniedCalloutBodyPre: 'Tras la revisi\u00f3n, la raz\u00f3n principal se relaciona con:',
@@ -761,15 +761,25 @@ function sendStatusUpdate(to, cc, d, cfg) {
   var lang = d.preferred_language || 'en';
   var dashLink = cfg.dashboardUrl + '/tenant/portal.html?app_id=' + d.app_id;
   var isApproved = d.status === 'approved';
+  var fullName = esc((d.applicant_name || (String(d.first_name || '') + ' ' + String(d.last_name || '')).trim() || d.first_name || 'Applicant'));
+  var propAddr = esc(d.property_address || d.propertyAddress || d.property || '');
   var body = isApproved
-    ? '<p class="intro-text">' + t('approvedIntro', lang) + '</p><div class="callout green"><h4>' + t('approvedCalloutTitle', lang) + '</h4><p>' + t('approvedCalloutBody', lang) + '</p></div><div class="section"><div class="section-label">' + t('approvedNextLabel', lang) + '</div><ul class="steps-list"><li><span class="step-num">1</span><span><strong>' + t('approvedNext1Title', lang) + '</strong> \u2014 ' + t('approvedNext1Body', lang) + '</span></li><li><span class="step-num">2</span><span><strong>' + t('approvedNext2Title', lang) + '</strong> \u2014 ' + t('approvedNext2Body', lang) + '</span></li><li><span class="step-num">3</span><span><strong>' + t('approvedNext3Title', lang) + '</strong> \u2014 ' + t('approvedNext3Body', lang) + '</span></li><li><span class="step-num">4</span><span><strong>' + t('approvedNext4Title', lang) + '</strong> \u2014 ' + t('approvedNext4Body', lang) + '</span></li></ul></div>'
+    ? '<p class="intro-text">' + t('approvedIntro', lang) + '</p>' +
+      '<div class="section"><div class="section-label">PROPERTY DETAILS</div><table class="info-table">' +
+      '<tr><td>Property</td><td><strong>' + propAddr + '</strong></td></tr>' +
+      '<tr><td>Applicant</td><td>' + fullName + '</td></tr>' +
+      '<tr><td>Application Reference</td><td style="font-family:monospace;">' + esc(d.app_id) + '</td></tr>' +
+      '</table></div>' +
+      '<div class="section"><div class="section-label">' + t('approvedCalloutTitle', lang) + '</div><div class="callout green"><p>' + t('approvedCalloutBody', lang) + '</p></div></div>' +
+      '<div class="section"><div class="section-label">' + t('approvedNextLabel', lang) + '</div><div class="callout"><h4>' + t('approvedNext1Title', lang) + '</h4><p>' + t('approvedNext1Body', lang) + '</p></div></div>' +
+      '<div class="section"><div class="section-label">' + t('approvedNext2Title', lang) + '</div><div class="callout amber"><p>' + t('approvedNext2Body', lang) + '</p></div></div>'
     : '<p class="intro-text">' + t('deniedIntro', lang) + '</p><div class="callout red"><h4>' + t('deniedCalloutTitle', lang) + '</h4><p>' + (d.reason ? t('deniedCalloutBodyPre', lang) + ' <strong>' + esc(d.reason) + '</strong>. ' + t('deniedCalloutBodyPost', lang) : t('deniedCalloutBodyNone', lang)) + '</p></div><div class="section"><div class="section-label">' + t('lookingAheadLabel', lang) + '</div><ul class="steps-list"><li><span class="step-num">1</span><span><strong>' + t('deniedNext1Title', lang) + '</strong> \u2014 ' + t('deniedNext1Body', lang) + '</span></li><li><span class="step-num">2</span><span><strong>' + t('deniedNext2Title', lang) + '</strong> \u2014 ' + t('deniedNext2Body', lang) + '</span></li></ul></div>';
   send(to, cc,
-    (isApproved ? t('approvedSubject', lang) : t('statusSubject', lang)) + d.app_id,
+    isApproved ? t('approvedSubject', lang) : (t('statusSubject', lang) + d.app_id),
     wrap(isApproved ? t('approvedTitle', lang) : t('statusTitle', lang), d.app_id, lang,
       '<div class="status-line ' + (isApproved ? 'status-approved' : 'status-denied') + '">' + (isApproved ? t('approvedStatus', lang) : t('deniedStatus', lang)) + '</div>' +
-      '<div class="email-body"><p class="greeting">' + t('dear', lang) + ' ' + esc(d.first_name) + ',</p>' + body +
-      '<div class="cta-wrap"><a href="' + dashLink + '" class="cta-btn">' + t('viewAppBtn', lang) + '</a></div>' +
+      '<div class="email-body"><p class="greeting">' + (isApproved ? ((lang === 'es' ? '¡Felicitaciones, ' : 'Congratulations, ') + esc(d.first_name) + '!') : (t('dear', lang) + ' ' + esc(d.first_name) + ',')) + '</p>' + body +
+      '<div class="cta-wrap"><a href="' + dashLink + '" class="cta-btn">' + (isApproved ? (lang === 'es' ? 'VER MI SOLICITUD' : 'VIEW MY APPLICATION') : t('viewAppBtn', lang)) + '</a></div>' +
       '<div class="contact-row"><strong>' + t('questions', lang) + '</strong> &nbsp; ' + t('textUs', lang) + ' ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
       '<div class="email-closing"><div class="sign-off">' + t('closingTeam', lang) + '</div></div></div>', cfg), cfg);
 }

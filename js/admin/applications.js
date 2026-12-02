@@ -158,6 +158,7 @@
             ${statusBadge(app.status)}
             ${payBadge(app)}
             ${leaseBadge(app.lease_status)}
+            ${hfPaid ? '<span class="badge b-approved">Property Held Exclusively</span>' : (hfRequested ? '<span class="badge b-pending">Reservation Offer Open</span>' : '')}
             ${app.last_contacted_at ? `<span class="badge b-contacted" title="Contacted by ${S.esc(app.last_contacted_by||'admin')}">Contacted ${S.esc(S.fmtRelative(app.last_contacted_at))}</span>` : ''}
             ${paymentInfo}
           </div>
@@ -179,14 +180,15 @@
         ${isPaid                ? `<button class="btn-act btn-refund" data-action="refund" ${ds}>Refund</button>` : ''}
         ${!isWaived             ? `<button class="btn-act"           data-action="waive"  ${ds}>Waive</button>` : ''}
 
-        ${isApproved && !hfRequested ? `<button class="btn-act btn-hf-send"  data-action="hf-send" ${ds} title="Send holding fee request email and reserve the unit"><svg class="i i-sm"><use href="#i-clock"/></svg> Send holding</button>` : ''}
-        ${hfRequested && !hfPaid     ? `<button class="btn-act btn-hf-paid"  data-action="hf-paid" ${ds} title="Mark holding fee as received and notify applicant"><svg class="i i-sm"><use href="#i-card"/></svg> Mark holding paid</button>` : ''}
-        ${hfPaid                     ? `<button class="btn-act btn-hf-undo"  data-action="hf-undo" ${ds} title="Undo: mark holding fee unpaid"><svg class="i i-sm"><use href="#i-refresh"/></svg> Undo holding paid</button>` : ''}
+        ${isApproved && !hfRequested && !hfPaid ? `<button class="btn-act btn-hf-send"  data-action="hf-send" ${ds} title="Create property reservation offer (property remains open until payment is verified)"><svg class="i i-sm"><use href="#i-clock"/></svg> Create reservation offer</button>` : ''}
+        ${isApproved && hfRequested && !hfPaid  ? `<button class="btn-act btn-hf-paid"  data-action="hf-paid" ${ds} title="Verify &amp; record reservation payment to hold property exclusively"><svg class="i i-sm"><use href="#i-card"/></svg> Verify reservation payment</button>` : ''}
+        ${hfPaid                                ? `<button class="btn-act btn-hf-undo"  data-action="hf-undo" ${ds} title="Cancel / release verified property hold"><svg class="i i-sm"><use href="#i-refresh"/></svg> Release reservation hold</button>` : ''}
+        ${isApproved && !isArchived             ? `<button class="btn-act btn-email" data-action="open-reservation" ${ds} title="Open Reservation Workflow, Tour ID Verification &amp; Admin SMS Templates">Reservation &amp; SMS</button>` : ''}
 
         ${!isArchived ? `<button class="btn-act" data-action="mark-contacted" ${ds} title="Record outreach timestamp"><svg class="i i-sm"><use href="#i-check"/></svg> ${app.last_contacted_at ? 'Contacted' : 'Mark contacted'}</button>` : ''}
         ${!isArchived ? `<button class="btn-act btn-email" data-action="review-summary" ${ds} title="Email full applicant summary for underwriting"><svg class="i i-sm"><use href="#i-mail"/></svg> Review summary</button>` : ''}
         <button class="btn-act btn-email" data-action="resend" ${ds} title="Resend any notification email"><svg class="i i-sm"><use href="#i-mail"/></svg> Resend</button>
-        ${!isArchived ? `<button class="btn-act" data-action="sms-dispatch" data-sms-app-id="${S.esc(app.app_id||app.id)}" data-sms-first-name="${S.esc(app.first_name||name.split(' ')[0])}" data-sms-address="${S.esc(app.property_address||prop)}" data-sms-phone="${S.esc(app.phone||'')}" data-sms-email="${S.esc(app.email||'')}" data-sms-method="${S.esc(app.primary_payment_method||'preferred method')}" data-sms-fee="${S.esc(String(appFeeNum))}" data-sms-sign-token="${S.esc(app.tenant_sign_token||'')}" title="Prepare a stage-specific tenant text"><i class="fas fa-comment-sms" aria-hidden="true"></i> Quick SMS</button>` : ''}
+        ${!isArchived ? `<button class="btn-act" data-action="sms-dispatch" data-sms-app-id="${S.esc(app.app_id||app.id)}" data-sms-first-name="${S.esc(app.first_name||name.split(' ')[0])}" data-sms-address="${S.esc(app.property_address||prop)}" data-sms-phone="${S.esc(app.phone||'')}" data-sms-email="${S.esc(app.email||'')}" data-sms-method="${S.esc(app.primary_payment_method||'preferred method')}" data-sms-fee="${S.esc(String(appFeeNum))}" data-sms-sign-token="${S.esc(app.tenant_sign_token||'')}" data-sms-holding-paid="${hfPaid ? '1' : '0'}" data-sms-res-amount="${S.esc(String(app.holding_fee_amount||''))}" title="Prepare a stage-specific tenant text"><i class="fas fa-comment-sms" aria-hidden="true"></i> Quick SMS</button>` : ''}
         <button class="btn-act"           data-action="toggle" ${ds}>Details</button>
       </div>
 
@@ -485,7 +487,485 @@
     return parts.join('');
   }
 
-  function renderDetail(app, applicants, docs, credits, storageFiles){
+  function toDatetimeLocalVal(iso){
+    try {
+      const d = iso ? new Date(iso) : new Date(Date.now() + 48 * 3600 * 1000);
+      if(isNaN(d.getTime())) return '';
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    } catch { return ''; }
+  }
+
+  function buildAdminSmsTemplates(app, resState){
+    const appId = app.app_id || app.id || '';
+    const firstName = (app.first_name || '').trim() || 'there';
+    const address = app.property_address || 'your property';
+    const res = resState?.reservation || null;
+    const ledger = resState?.ledger || {};
+    const prop = resState?.property || null;
+    const portalUrl = `${window.location.origin}/tenant/portal.html?app_id=${encodeURIComponent(appId)}`;
+
+    const rawAmt = res?.amount ?? app.holding_fee_amount ?? prop?.default_reservation_amount;
+    const amtNum = rawAmt != null && Number(rawAmt) > 0 ? Number(rawAmt) : null;
+    const amtText = amtNum != null ? fmtMoney(amtNum) : '[Reservation Amount — Confirm Terms First]';
+    const dueText = res?.payment_due_at ? new Date(res.payment_due_at).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' }) : '[Payment Deadline — Confirm Terms First]';
+    const instructionsText = (res?.payment_instructions || '').trim() || 'Coordinate direct payment routing with your Choice Properties leasing coordinator.';
+    const refundText = (res?.refund_policy || '').trim() || '100% credited toward move-in upon lease execution; handled per Choice Properties reservation terms.';
+    const cancelText = (res?.cancellation_terms || '').trim() || 'Written notice required prior to lease execution per reservation terms.';
+    const expText = (res?.expiration_policy || '').trim() || `Holding window (${res?.holding_period_hours || 48}h) begins once payment is verified.`;
+
+    const isVerified = Boolean(
+      ledger.is_payment_verified ||
+      app.holding_fee_paid === true ||
+      (res && ['payment_verified', 'viewing_scheduled', 'viewed', 'lease_pending', 'completed'].includes(String(res.status || '')))
+    );
+
+    const verifiedAmtText = ledger.reservation_collected > 0 ? fmtMoney(ledger.reservation_collected) : amtText;
+    const remainingText = ledger.remaining_move_in_balance != null
+      ? fmtMoney(ledger.remaining_move_in_balance)
+      : 'calculated after move-in schedule is finalized';
+    const nextStepText = res?.viewing_scheduled_at
+      ? `Your property tour is scheduled for ${new Date(res.viewing_scheduled_at).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' })}.`
+      : 'Our Choice Properties team is coordinating your property tour and preparing your Residential Lease Agreement.';
+
+    const tourLine = res?.viewing_scheduled_at
+      ? `\nScheduled Tour Window: ${new Date(res.viewing_scheduled_at).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' })}\n`
+      : '\nPlease let us know your preferred tour date and time window.\n';
+
+    return {
+      isPaymentVerified: isVerified,
+      hasConfiguredOffer: Boolean(res && amtNum != null),
+      renderedTerms: {
+        amount: amtNum,
+        payment_due_at: res?.payment_due_at || null,
+        holding_period_hours: res?.holding_period_hours || null,
+        viewing_period_hours: res?.viewing_period_hours || null,
+        is_payment_verified: isVerified,
+      },
+      templates: {
+        approval_instructions: {
+          key: 'approval_instructions',
+          label: 'Application Approved – Reservation Instructions',
+          locked: false,
+          body:
+            `Hello ${firstName}, congratulations! Your rental application for ${address} (Ref: ${appId}) has been approved by Choice Properties.\n\n` +
+            `Important: This property is NOT reserved yet and remains open to other applicants until your reservation payment is verified and recorded by Choice Properties.\n\n` +
+            `Reservation Terms:\n` +
+            `• Reservation Amount: ${amtText}\n` +
+            `• Payment Due By: ${dueText}\n` +
+            `• Payment Instructions: ${instructionsText}\n` +
+            `• Refund Policy: ${refundText}\n` +
+            `• Cancellation Terms: ${cancelText}\n` +
+            `• Expiration Policy: ${expText}\n\n` +
+            `100% of your verified reservation deposit is credited toward your move-in balance. Reply here or view your portal: ${portalUrl}`,
+        },
+        reservation_confirmed: {
+          key: 'reservation_confirmed',
+          label: 'Reservation Confirmed – Property Secured',
+          locked: !isVerified,
+          body:
+            `Hello ${firstName}, Choice Properties has verified and recorded your reservation payment of ${verifiedAmtText} for ${address} (Ref: ${appId}).\n\n` +
+            `This home is now placed on exclusive hold for you with Choice Properties. 100% of your reservation deposit (${verifiedAmtText}) is credited toward your move-in balance (remaining move-in balance due: ${remainingText}).\n\n` +
+            `Next Steps: ${nextStepText}\n` +
+            `View your receipt and live status in your portal: ${portalUrl}`,
+        },
+        tour_scheduling: {
+          key: 'tour_scheduling',
+          label: 'Property Tour – Scheduling Instructions',
+          locked: false,
+          body:
+            `Hello ${firstName}, Choice Properties is ready to schedule your property tour for ${address} (Ref: ${appId}).` +
+            `${tourLine}\n` +
+            `Tour Verification Policy: Valid Government-issued photo ID is required for all tour attendees and will be verified by our leasing coordinator at check-in.\n\n` +
+            `Reply to this message or text our Choice Properties leasing coordinator at 707-706-3137 to confirm your tour window and attendees.`,
+        },
+      },
+    };
+  }
+
+  function renderReservationWorkflowHtml(app, resState){
+    if(app.status !== 'approved') return '';
+    const dbId = String(app.id);
+    const appId = String(app.app_id || app.id);
+    const res = resState?.reservation || null;
+    const prop = resState?.property || null;
+    const ledger = resState?.ledger || {};
+    const hold = resState?.property_active_hold || null;
+    const verifications = Array.isArray(resState?.tour_verifications) ? resState.tour_verifications : [];
+    const resStatus = res?.status || 'none';
+    const isVerified = Boolean(
+      ledger.is_payment_verified ||
+      app.holding_fee_paid === true ||
+      ['payment_verified', 'viewing_scheduled', 'viewed', 'lease_pending', 'completed'].includes(resStatus)
+    );
+    const isOpenHold = ['payment_verified', 'viewing_scheduled', 'viewed', 'lease_pending'].includes(resStatus);
+    const isConflictingHold = Boolean(hold && hold.app_id && hold.app_id !== appId);
+
+    const statusMeta = ({
+      none:              { cls:'b-res-none',      label:'No Reservation Offer Yet' },
+      offered:           { cls:'b-res-open',      label:'Unverified Offer · Property NOT Held' },
+      payment_verified:  { cls:'b-res-held',      label:'Payment Verified · Property Exclusively Held' },
+      viewing_scheduled: { cls:'b-res-held',      label:'Tour Scheduled · Property Held' },
+      viewed:            { cls:'b-res-held',      label:'Tour Completed · Property Held' },
+      lease_pending:     { cls:'b-res-held',      label:'Lease Pending · Property Held' },
+      completed:         { cls:'b-approved',      label:'Completed & Credited to Lease' },
+      cancelled:         { cls:'b-res-cancelled', label:'Cancelled / Released' },
+      expired:           { cls:'b-res-cancelled', label:'Expired' },
+    })[resStatus] || { cls:'b-res-none', label:resStatus };
+
+    const defaultAmt = res?.amount ?? app.holding_fee_amount ?? prop?.default_reservation_amount ?? '';
+    const defaultDue = toDatetimeLocalVal(res?.payment_due_at || app.holding_fee_due_date);
+    const defaultTourDt = toDatetimeLocalVal(res?.viewing_scheduled_at || new Date(Date.now() + 24 * 3600 * 1000).toISOString());
+    const applicantFullName = ((app.first_name || '') + ' ' + (app.last_name || '')).trim();
+    const methods = ['Zelle', 'Cash App', 'Venmo', 'PayPal', 'Apple Pay', 'Chime', 'Debit / Credit Card', 'Bank Transfer / ACH', 'Money Order / Check', 'Other'];
+    const preMethod = res?.payment_method || app.holding_fee_payment_method || 'Zelle';
+
+    return `
+      <div class="res-panel" id="res-panel-${S.esc(dbId)}">
+        <div class="res-header">
+          <div>
+            <div class="res-title">Property Reservation, Credit Ledger &amp; Tour ID Verification</div>
+            <div class="res-sub">
+              Property Status: <strong>${S.esc(prop?.status || '—')}</strong>
+              ${prop?.default_reservation_amount ? ` · Property Default Hold: <strong>${fmtMoney(prop.default_reservation_amount)}</strong>` : ' · No hardcoded default amount (configure per property)'}
+            </div>
+          </div>
+          <div class="res-badge-row">
+            <span class="badge ${statusMeta.cls}">${S.esc(statusMeta.label)}</span>
+            <button type="button" class="btn-act" data-action="res-refresh" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}">Refresh</button>
+          </div>
+        </div>
+
+        ${isConflictingHold ? `
+          <div class="pay-detail-alert pay-detail-alert--fail">
+            <strong>Active Verified Hold on Another Application:</strong> Application <strong style="font-family:monospace">${S.esc(hold.app_id)}</strong> currently holds this property (${S.esc(hold.status)}) until ${fmtDate(hold.hold_expires_at)}. Only one verified hold is permitted per property.
+          </div>` : ''}
+
+        ${resStatus === 'offered' && !isVerified ? `
+          <div class="pay-detail-alert pay-detail-alert--verify">
+            <strong>Property Remains Open:</strong> An offer of <strong>${fmtMoney(res.amount)}</strong> is awaiting verified payment (due ${res.payment_due_at ? new Date(res.payment_due_at).toLocaleString() : '—'}). Payment proof alone does NOT reserve or pause this property until an admin verifies and records payment below.
+          </div>` : ''}
+
+        ${isVerified ? `
+          <div class="pay-detail-alert pay-detail-alert--info" style="background:rgba(34,197,94,.09);border-color:rgba(34,197,94,.3);color:#86efac">
+            <strong>Verified Payment Recorded (${fmtMoney(res?.amount ?? app.holding_fee_amount)}):</strong>
+            ${S.esc(res?.payment_method || app.holding_fee_payment_method || 'Verified')} · Ref: <strong style="font-family:monospace">${S.esc(res?.payment_transaction_ref || app.holding_fee_transaction_ref || '—')}</strong>
+            ${res?.hold_expires_at ? ` · Hold until ${new Date(res.hold_expires_at).toLocaleString()}` : ''}
+            ${res?.verified_by_email ? ` · Verified by ${S.esc(res.verified_by_email)}` : ''}
+          </div>` : ''}
+
+        <div class="res-subbox">
+          <div class="res-subbox-title">
+            <span>Financial &amp; Move-In Credit Ledger (100% Move-In Credit · Zero Deposit Alteration)</span>
+          </div>
+          <div class="res-ledger">
+            <div class="res-ledger-cell"><div class="k">Monthly Rent</div><div class="v">${fmtMoney(ledger.monthly_rent ?? app.monthly_rent)}</div></div>
+            <div class="res-ledger-cell"><div class="k">Security Deposit (Unchanged)</div><div class="v">${fmtMoney(ledger.security_deposit ?? app.security_deposit)}</div></div>
+            <div class="res-ledger-cell"><div class="k">Gross Move-In Costs</div><div class="v">${ledger.gross_move_in != null ? fmtMoney(ledger.gross_move_in) : 'Pending'}</div></div>
+            <div class="res-ledger-cell"><div class="k">Reservation Collected</div><div class="v">${isVerified ? fmtMoney(ledger.reservation_collected) : '$0.00'}</div></div>
+            <div class="res-ledger-cell is-credit"><div class="k">100% Move-In Credit</div><div class="v">${isVerified ? ('-' + fmtMoney(ledger.credited_toward_move_in)) : '$0.00'}</div></div>
+            <div class="res-ledger-cell"><div class="k">Remaining Move-In Balance</div><div class="v">${ledger.remaining_move_in_balance != null ? fmtMoney(ledger.remaining_move_in_balance) : '—'}</div></div>
+          </div>
+        </div>
+
+        ${!isVerified ? `
+        <div class="res-subbox">
+          <div class="res-subbox-title"><span>Step 1 · Create or Update Reservation Offer (Does Not Hold Property)</span></div>
+          <div class="res-form-grid">
+            <div class="res-field">
+              <label for="res-amt-${S.esc(dbId)}">Reservation Amount ($) *</label>
+              <input id="res-amt-${S.esc(dbId)}" type="number" step="0.01" min="1" value="${S.esc(defaultAmt !== '' ? String(defaultAmt) : '')}" placeholder="Enter property reservation amount">
+            </div>
+            <div class="res-field">
+              <label for="res-due-${S.esc(dbId)}">Payment Deadline *</label>
+              <input id="res-due-${S.esc(dbId)}" type="datetime-local" value="${S.esc(defaultDue)}">
+            </div>
+            <div class="res-field">
+              <label for="res-hold-hrs-${S.esc(dbId)}">Holding Period (hours)</label>
+              <input id="res-hold-hrs-${S.esc(dbId)}" type="number" min="1" value="${S.esc(String(res?.holding_period_hours || 48))}">
+            </div>
+            <div class="res-field">
+              <label for="res-view-hrs-${S.esc(dbId)}">Viewing Period (hours)</label>
+              <input id="res-view-hrs-${S.esc(dbId)}" type="number" min="1" value="${S.esc(String(res?.viewing_period_hours || 48))}">
+            </div>
+            <div class="res-field res-field-full">
+              <label for="res-instr-${S.esc(dbId)}">Payment Instructions (Shown in Portal &amp; SMS)</label>
+              <textarea id="res-instr-${S.esc(dbId)}" placeholder="e.g. Coordinate Zelle/ACH payment instructions directly with Choice Properties leasing coordinator.">${S.esc(res?.payment_instructions || '')}</textarea>
+            </div>
+            <div class="res-field">
+              <label for="res-refund-pol-${S.esc(dbId)}">Documented Refund Policy</label>
+              <textarea id="res-refund-pol-${S.esc(dbId)}" placeholder="e.g. 100% credited to move-in; refunded in full if property is unavailable.">${S.esc(res?.refund_policy || '')}</textarea>
+            </div>
+            <div class="res-field">
+              <label for="res-cancel-pol-${S.esc(dbId)}">Documented Cancellation Terms</label>
+              <textarea id="res-cancel-pol-${S.esc(dbId)}" placeholder="e.g. Written cancellation required before lease execution.">${S.esc(res?.cancellation_terms || '')}</textarea>
+            </div>
+            <div class="res-field res-field-full">
+              <label for="res-exp-pol-${S.esc(dbId)}">Documented Expiration Policy</label>
+              <textarea id="res-exp-pol-${S.esc(dbId)}" placeholder="e.g. Offer expires automatically if payment is not verified by deadline.">${S.esc(res?.expiration_policy || '')}</textarea>
+            </div>
+          </div>
+          <label class="res-check-inline">
+            <input type="checkbox" id="res-save-def-${S.esc(dbId)}">
+            <span>Save amount &amp; terms as default for this property</span>
+          </label>
+          <div class="res-actions-row">
+            <button type="button" class="btn-act btn-email" data-action="res-save-offer" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}">${resStatus === 'offered' ? 'Update Reservation Offer' : 'Create Reservation Offer'}</button>
+          </div>
+        </div>` : ''}
+
+        ${resStatus === 'offered' ? `
+        <div class="res-subbox">
+          <div class="res-subbox-title"><span>Step 2 · Verify &amp; Record Reservation Payment (Locks Property Exclusively)</span></div>
+          <div class="res-form-grid">
+            <div class="res-field">
+              <label for="res-ver-amt-${S.esc(dbId)}">Verified Amount ($)</label>
+              <input id="res-ver-amt-${S.esc(dbId)}" type="number" step="0.01" min="1" value="${S.esc(String(res.amount))}">
+            </div>
+            <div class="res-field">
+              <label for="res-ver-method-${S.esc(dbId)}">Payment Method *</label>
+              <select id="res-ver-method-${S.esc(dbId)}">
+                ${methods.map(m => `<option value="${S.esc(m)}" ${preMethod===m?'selected':''}>${S.esc(m)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="res-field">
+              <label for="res-ver-ref-${S.esc(dbId)}">Transaction / Verification Ref *</label>
+              <input id="res-ver-ref-${S.esc(dbId)}" type="text" placeholder="e.g. ZEL-884219">
+            </div>
+            <div class="res-field">
+              <label for="res-ver-proof-${S.esc(dbId)}">Payment Proof URL (Optional)</label>
+              <input id="res-ver-proof-${S.esc(dbId)}" type="url" placeholder="https://...">
+            </div>
+          </div>
+          <label class="res-check-inline">
+            <input type="checkbox" id="res-ver-email-${S.esc(dbId)}" checked>
+            <span>Send Reservation Payment Confirmed email + receipt to applicant</span>
+          </label>
+          <div class="res-actions-row">
+            <button type="button" class="btn-act btn-approve" data-action="res-verify-payment" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}">Verify Payment &amp; Place Property on Hold</button>
+          </div>
+        </div>` : ''}
+
+        ${isVerified ? `
+        <div class="res-subbox">
+          <div class="res-subbox-title">
+            <span>Step 3 · Property Tour Scheduling &amp; Attendee Government ID Verification</span>
+            <span class="badge ${res?.viewing_status === 'completed' ? 'b-approved' : 'b-pending'}">Tour: ${S.esc(res?.viewing_status || 'pending')}</span>
+          </div>
+          <div class="res-form-grid">
+            <div class="res-field">
+              <label for="res-tour-dt-${S.esc(dbId)}">Scheduled Tour Date/Time</label>
+              <input id="res-tour-dt-${S.esc(dbId)}" type="datetime-local" value="${S.esc(defaultTourDt)}">
+            </div>
+            <div class="res-field">
+              <label for="res-tour-notes-${S.esc(dbId)}">Tour Coordination Notes</label>
+              <input id="res-tour-notes-${S.esc(dbId)}" type="text" value="${S.esc(res?.viewing_notes || '')}" placeholder="e.g. Meet Choice Properties coordinator at front door">
+            </div>
+          </div>
+          <div class="res-actions-row">
+            <button type="button" class="btn-act btn-email" data-action="res-schedule-tour" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}">${res?.viewing_scheduled_at ? 'Update Tour Schedule' : 'Schedule Property Tour'}</button>
+          </div>
+
+          <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+            <div class="res-subbox-title"><span>Tour Attendee Government ID Verification (Required Before Completing Tour)</span></div>
+            <div class="res-form-grid">
+              <div class="res-field">
+                <label for="idv-name-${S.esc(dbId)}">Attendee Full Name *</label>
+                <input id="idv-name-${S.esc(dbId)}" type="text" value="${S.esc(applicantFullName)}">
+              </div>
+              <div class="res-field">
+                <label for="idv-email-${S.esc(dbId)}">Attendee Email</label>
+                <input id="idv-email-${S.esc(dbId)}" type="email" value="${S.esc(app.email || '')}">
+              </div>
+              <div class="res-field">
+                <label for="idv-phone-${S.esc(dbId)}">Attendee Phone</label>
+                <input id="idv-phone-${S.esc(dbId)}" type="tel" value="${S.esc(app.phone || '')}">
+              </div>
+              <div class="res-field">
+                <label for="idv-type-${S.esc(dbId)}">Government ID Type *</label>
+                <select id="idv-type-${S.esc(dbId)}">
+                  <option value="Driver License">Driver License</option>
+                  <option value="State ID">State ID</option>
+                  <option value="Passport">Passport</option>
+                  <option value="Military ID">Military ID</option>
+                  <option value="Other">Other Government ID</option>
+                </select>
+              </div>
+              <div class="res-field">
+                <label for="idv-last4-${S.esc(dbId)}">ID Ref Last 4 Chars *</label>
+                <input id="idv-last4-${S.esc(dbId)}" type="text" maxlength="4" placeholder="e.g. 4829">
+              </div>
+              <div class="res-field">
+                <label for="idv-status-${S.esc(dbId)}">Verification Decision *</label>
+                <select id="idv-status-${S.esc(dbId)}">
+                  <option value="verified">Verified</option>
+                  <option value="pending">Pending Check-In</option>
+                  <option value="denied">Denied</option>
+                  <option value="exception_approved">Exception Approved (Audited)</option>
+                </select>
+              </div>
+              <div class="res-field res-field-full">
+                <label for="idv-exc-${S.esc(dbId)}">Exception Reason (Required if Exception Approved) / Notes</label>
+                <input id="idv-exc-${S.esc(dbId)}" type="text" placeholder="Optional notes, or mandatory explanation (>= 5 chars) for an audited ID exception">
+              </div>
+            </div>
+            <div class="res-actions-row">
+              <button type="button" class="btn-act btn-approve" data-action="res-verify-attendee" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}">Record Attendee ID Verification</button>
+            </div>
+          </div>
+
+          ${verifications.length ? `
+            <div style="margin-top:10px">
+              ${verifications.map(v => `
+                <div class="res-tour-row">
+                  <div>
+                    <strong>${S.esc(v.attendee_name)}</strong>
+                    <span class="muted"> · ${S.esc(v.government_id_type)}${v.id_reference_last4 ? ' ••••' + S.esc(v.id_reference_last4) : ''}</span>
+                    ${v.verified_by_email ? `<div class="text-xs muted">Reviewed by ${S.esc(v.verified_by_email)}${v.verified_at ? ' · ' + fmtDate(v.verified_at) : ''}</div>` : ''}
+                    ${v.exception_reason ? `<div class="text-xs" style="color:#fbbf24">Exception: ${S.esc(v.exception_reason)}</div>` : ''}
+                  </div>
+                  <span class="badge ${v.verification_status === 'verified' ? 'b-approved' : (v.verification_status === 'denied' ? 'b-denied' : 'b-pending')}">${S.esc(v.verification_status)}</span>
+                </div>`).join('')}
+            </div>` : '<div class="text-xs muted" style="margin-top:8px">No tour attendee Government ID verifications recorded yet.</div>'}
+
+          ${res?.viewing_status !== 'completed' && resStatus !== 'completed' ? `
+            <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+              <div class="res-form-grid">
+                <div class="res-field">
+                  <label for="tour-complete-notes-${S.esc(dbId)}">Completion Notes</label>
+                  <input id="tour-complete-notes-${S.esc(dbId)}" type="text" placeholder="Outcome of property tour">
+                </div>
+                <div class="res-field">
+                  <label for="tour-complete-exc-${S.esc(dbId)}">Audited Exception Reason (only if no verified ID)</label>
+                  <input id="tour-complete-exc-${S.esc(dbId)}" type="text" placeholder="Leave blank when attendee ID is verified above">
+                </div>
+              </div>
+              <div class="res-actions-row">
+                <button type="button" class="btn-act btn-approve" data-action="res-complete-tour" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}">Mark Property Tour Completed</button>
+              </div>
+            </div>` : ''}
+        </div>` : ''}
+
+        ${(resStatus === 'offered' || isOpenHold) ? `
+        <div class="res-subbox">
+          <div class="res-subbox-title"><span>Cancel / Release Reservation</span></div>
+          <div class="res-form-grid">
+            <div class="res-field">
+              <label for="res-cancel-reason-${S.esc(dbId)}">Cancellation / Release Reason *</label>
+              <input id="res-cancel-reason-${S.esc(dbId)}" type="text" placeholder="e.g. Applicant withdrew or deadline missed">
+            </div>
+            <div class="res-field">
+              <label for="res-refund-status-${S.esc(dbId)}">Refund Status</label>
+              <select id="res-refund-status-${S.esc(dbId)}">
+                <option value="none">None (Unpaid / N/A)</option>
+                <option value="pending">Pending Refund</option>
+                <option value="refunded">Refunded</option>
+                <option value="forfeited">Forfeited per Terms</option>
+                <option value="credited">Credited</option>
+              </select>
+            </div>
+          </div>
+          <div class="res-actions-row">
+            <button type="button" class="btn-act btn-deny" data-action="res-cancel" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}">Cancel &amp; Release Property Hold</button>
+          </div>
+        </div>` : ''}
+      </div>`;
+  }
+
+  function renderAdminSmsPanelHtml(app, resState, activeTplKey){
+    if(app.status !== 'approved') return '';
+    const dbId = String(app.id);
+    const appId = String(app.app_id || app.id);
+    const bundle = buildAdminSmsTemplates(app, resState);
+    const tpls = bundle.templates;
+    const selectedKey = (activeTplKey && tpls[activeTplKey] && !tpls[activeTplKey].locked)
+      ? activeTplKey
+      : 'approval_instructions';
+    const currentTpl = tpls[selectedKey];
+    const phone = app.phone || '';
+    const digits = String(phone).replace(/[^+\d]/g, '');
+    const logs = Array.isArray(resState?.communication_logs) ? resState.communication_logs : [];
+    const providerNote = resState?.sms_provider_status?.note ||
+      'Automated outbound carrier SMS delivery is not configured. Use Copy Message or Open Messages App; all admin actions are logged.';
+
+    return `
+      <div class="sms-admin-box" id="sms-admin-box-${S.esc(dbId)}">
+        <div class="res-header">
+          <div>
+            <div class="res-title">Application Approval &amp; Reservation Communications</div>
+            <div class="res-sub">Admin-only SMS templates · Direct Choice Properties coordination · Every copy/open action is logged</div>
+          </div>
+          <div class="res-badge-row">
+            <span class="badge ${bundle.isPaymentVerified ? 'b-res-held' : 'b-res-open'}">${bundle.isPaymentVerified ? 'Verified Payment · Confirmed SMS Unlocked' : 'Unverified · Confirmed SMS Locked'}</span>
+            <button type="button" class="btn-act" data-action="sms-refresh" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}">Refresh Logs</button>
+          </div>
+        </div>
+
+        <div class="sms-provider-note">${S.esc(providerNote)}</div>
+
+        <div class="sms-template-tabs" role="tablist">
+          ${Object.values(tpls).map(t => `
+            <button type="button"
+              class="sms-template-tab ${t.key === selectedKey ? 'active' : ''} ${t.locked ? 'is-locked' : ''}"
+              data-action="sms-select-tpl"
+              data-id="${S.esc(dbId)}"
+              data-app-id="${S.esc(appId)}"
+              data-tpl-key="${S.esc(t.key)}"
+              ${t.locked ? 'aria-disabled="true" title="Locked until reservation payment is verified and recorded"' : ''}>
+              ${t.locked ? '&#128274; ' : ''}${S.esc(t.label)}
+            </button>`).join('')}
+        </div>
+
+        ${!bundle.isPaymentVerified ? `
+          <div class="sms-lock-banner">
+            <strong>Locked Template Notice:</strong> "Reservation Confirmed – Property Secured" is locked until a verified reservation payment is recorded above.
+          </div>` : ''}
+
+        <div class="res-form-grid" style="margin-bottom:8px">
+          <div class="res-field">
+            <label for="sms-admin-phone-${S.esc(dbId)}">Applicant Phone</label>
+            <input id="sms-admin-phone-${S.esc(dbId)}" class="sms-admin-phone-input" data-id="${S.esc(dbId)}" type="tel" value="${S.esc(phone)}" placeholder="(555) 123-4567">
+          </div>
+          <div class="res-field">
+            <label>Selected Template</label>
+            <input type="text" readonly value="${S.esc(currentTpl.label)}">
+          </div>
+        </div>
+
+        <label for="sms-admin-body-${S.esc(dbId)}" style="display:block;font-size:.69rem;font-weight:600;color:var(--muted);margin-bottom:4px">SMS Message Preview &amp; Editor</label>
+        <textarea id="sms-admin-body-${S.esc(dbId)}" class="sms-textarea sms-admin-body-input" data-id="${S.esc(dbId)}" maxlength="1600">${S.esc(currentTpl.body)}</textarea>
+
+        <div class="res-actions-row" style="justify-content:space-between">
+          <span class="text-xs muted" id="sms-admin-count-${S.esc(dbId)}">${currentTpl.body.length} characters</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn-act btn-approve" data-action="sms-copy-tpl" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}" data-tpl-key="${S.esc(selectedKey)}" data-tpl-label="${S.esc(currentTpl.label)}">Copy Message (Log)</button>
+            <a id="sms-admin-open-${S.esc(dbId)}" class="btn-act btn-email" style="text-decoration:none${digits ? '' : ';opacity:.5;pointer-events:none'}" href="${digits ? ('sms:' + S.esc(digits) + '?body=' + encodeURIComponent(currentTpl.body)) : '#'}" data-action="sms-open-app" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}" data-tpl-key="${S.esc(selectedKey)}" data-tpl-label="${S.esc(currentTpl.label)}">Open Messages App (Log)</a>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+          <div class="res-subbox-title"><span>Communication Audit Log (${logs.length})</span></div>
+          ${logs.length ? `
+            <div class="sms-history-list">
+              ${logs.slice(0, 8).map(l => `
+                <div class="sms-history-item">
+                  <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                    <strong>${S.esc(l.template_label || l.template_key)}</strong>
+                    <span class="badge ${l.delivery_status === 'blocked' || l.delivery_status === 'failed' ? 'b-denied' : 'b-approved'}">${S.esc(l.delivery_status)}</span>
+                  </div>
+                  <div class="text-xs muted" style="margin-top:2px">
+                    ${l.created_at ? new Date(l.created_at).toLocaleString() : '—'}
+                    ${l.recipient_phone ? ' · ' + S.esc(l.recipient_phone) : ''}
+                    ${l.actor_email ? ' · by ' + S.esc(l.actor_email) : ''}
+                  </div>
+                  ${l.error_message ? `<div class="text-xs" style="color:#fca5a5;margin-top:2px">${S.esc(l.error_message)}</div>` : ''}
+                </div>`).join('')}
+            </div>` : '<div class="text-xs muted">No SMS template actions logged for this application yet.</div>'}
+        </div>
+      </div>`;
+  }
+
+  function renderDetail(app, applicants, docs, credits, storageFiles, resState){
     const rules = getRules();
     const isPaid = app.payment_status === 'paid';
     const hfPaid = !!app.holding_fee_paid;
@@ -703,6 +1183,9 @@
         </div>
       </div>
 
+      ${renderReservationWorkflowHtml(app, resState)}
+      ${renderAdminSmsPanelHtml(app, resState)}
+
       <div class="detail-section">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
           <div class="detail-section-title" style="margin-bottom:0">Documents &amp; Verification</div>
@@ -731,16 +1214,22 @@
       panel.classList.add('open');
       if(chev) chev.classList.add('open');
       if(panel.dataset.loaded) return;
+    } else {
+      panel.classList.add('open');
+      if(chev) chev.classList.add('open');
     }
     panel.dataset.loaded = '1';
     const app = _allData.find(a => String(a.id) === String(id));
     if(!app) return;
     const appId = app.app_id || app.id;
-    const [applicantsRes, docsRes, creditsRes, storageFiles] = await Promise.all([
+    const [applicantsRes, docsRes, creditsRes, storageFiles, resStateRes] = await Promise.all([
       CP.Applications.getApplicants(appId),
       CP.Applications.getDocuments(appId),
       CP.Applications.getCreditsForEmail(app.email),
       listAllAppStorageFiles(appId),
+      app.status === 'approved'
+        ? CP.Applications.manageReservation('get_state', { app_id: appId })
+        : Promise.resolve({ ok: false, data: null }),
     ]);
     let applicants = applicantsRes.ok ? applicantsRes.data : [];
     if(!applicants.length && app.has_co_applicant){
@@ -774,9 +1263,13 @@
     }
     const docs = docsRes.ok ? docsRes.data : [];
     const credits = creditsRes.ok ? creditsRes.data : [];
-    _detailState.set(String(id), { app, applicants, docs, credits, storageFiles: storageFiles || [] });
+    const resState = resStateRes && resStateRes.ok ? resStateRes.data : null;
+    if(resState?.app){
+      Object.assign(app, resState.app);
+    }
+    _detailState.set(String(id), { app, applicants, docs, credits, storageFiles: storageFiles || [], resState, activeSmsKey: 'approval_instructions' });
     const inner = document.getElementById('detail-inner-' + id);
-    if(inner) inner.innerHTML = renderDetail(app, applicants, docs, credits, storageFiles || []);
+    if(inner) inner.innerHTML = renderDetail(app, applicants, docs, credits, storageFiles || [], resState);
   }
 
   // ───── Load + stats ─────
@@ -1197,84 +1690,351 @@
     await loadApps();
   }
 
-  // ───── Holding fee ─────
+  // ───── Holding / Reservation Workflow ─────
   async function openHoldingSendSheet(dbId, appId, name){
-    const due = new Date(); due.setDate(due.getDate() + 2);
+    const app = _allData.find(a => String(a.id) === String(dbId));
+    const due = new Date(Date.now() + 48 * 3600 * 1000);
     const dueStr = due.toISOString().slice(0,10);
+    const curAmt = app?.holding_fee_amount ? String(app.holding_fee_amount) : '';
     const data = await S.formSheet({
-      title: 'Send holding fee request · ' + name,
-      submit: 'Send request',
+      title: 'Create reservation offer · ' + name,
+      submit: 'Create Offer',
       fields: [
-        { name:'fee_amount', label:'Holding fee amount ($)', type:'number', placeholder:'e.g. 500.00' },
-        { name:'due_date',   label:'Due by', type:'date', value: dueStr, help:'Typically 24–48 hours from now.' }
+        { name:'fee_amount', label:'Property reservation amount ($)', type:'number', value:curAmt, placeholder:'Enter property reservation amount' },
+        { name:'due_date',   label:'Payment deadline', type:'date', value: dueStr, help:'Property remains OPEN to other applicants until reservation payment is verified.' },
+        { name:'payment_instructions', label:'Payment instructions', type:'textarea', rows:2, placeholder:'Coordinate Zelle / ACH / payment routing with Choice Properties coordinator.' },
+        { name:'refund_policy', label:'Documented refund policy', type:'textarea', rows:2, placeholder:'100% credited to move-in upon lease execution.' }
       ]
     });
     if(!data) return;
-    const fee_amount = data.fee_amount ? parseFloat(data.fee_amount) : null;
-    const due_date   = data.due_date || null;
-    if(!fee_amount || fee_amount <= 0){ S.toast('Enter a holding fee amount.', 'error'); return; }
-    try {
-      const session = await CP.Auth.getSession();
-      const token = session?.access_token || CONFIG.SUPABASE_ANON_KEY;
-      const body = { app_id: appId, type:'holding_fee_request', fee_amount, due_date };
-      const res = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/send-email', {
-        method:'POST',
-        headers:{ 'Content-Type':'application/json', 'apikey': CONFIG.SUPABASE_ANON_KEY, 'Authorization':'Bearer ' + token },
-        body: JSON.stringify(body)
-      });
-      const json = await res.json().catch(() => ({}));
-      if(!res.ok || json.success === false){
-        S.toast('Holding fee request failed: ' + (json.error||res.statusText), 'error');
-        return;
-      }
-      S.toast('Holding fee request sent.', 'success');
-      await loadApps();
-    } catch(e){ S.toast('Error: ' + e.message, 'error'); }
+    const amount = data.fee_amount ? parseFloat(data.fee_amount) : null;
+    const dueIso = data.due_date ? new Date(data.due_date + 'T23:59:59').toISOString() : null;
+    if(!amount || amount <= 0){ S.toast('Enter a valid reservation amount greater than zero.', 'error'); return; }
+    if(!dueIso){ S.toast('Select a valid payment deadline.', 'error'); return; }
+    const res = await CP.Applications.manageReservation('create_offer', {
+      app_id: appId,
+      amount,
+      payment_due_at: dueIso,
+      holding_period_hours: 48,
+      viewing_period_hours: 48,
+      payment_instructions: (data.payment_instructions || '').trim() || undefined,
+      refund_policy: (data.refund_policy || '').trim() || undefined,
+    });
+    if(!res.ok){
+      S.toast('Could not create reservation offer: ' + (res.error || 'Error'), 'error');
+      return;
+    }
+    S.toast('Reservation offer created. Property stays open until payment is verified.', 'success');
+    await loadApps();
+    await toggleDetail(dbId, true);
   }
 
   async function markHoldingPaid(dbId, appId, name){
-    const ok2 = await S.confirm({ title:'Mark holding fee as paid?', message:'This confirms the holding fee for ' + name + ' and emails the applicant.', ok:'Mark paid' });
-    if(!ok2) return;
-    try {
-      const session = await CP.Auth.getSession();
-      const token = session?.access_token || CONFIG.SUPABASE_ANON_KEY;
-      const body = { app_id: appId, type:'holding_fee_received' };
-      const res = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/send-email', {
-        method:'POST',
-        headers:{ 'Content-Type':'application/json', 'apikey': CONFIG.SUPABASE_ANON_KEY, 'Authorization':'Bearer ' + token },
-        body: JSON.stringify(body)
-      });
-      const json = await res.json().catch(() => ({}));
-      if(!res.ok || json.success === false){
-        S.toast('Could not mark holding paid: ' + (json.error||res.statusText), 'error');
-        return;
-      }
-      S.toast('Holding fee marked paid.', 'success');
-      await loadApps();
-    } catch(e){ S.toast('Error: ' + e.message, 'error'); }
+    const app = _allData.find(a => String(a.id) === String(dbId));
+    const amtStr = app?.holding_fee_amount ? String(app.holding_fee_amount) : '';
+    const data = await S.formSheet({
+      title: 'Verify & record reservation payment · ' + name,
+      submit: 'Verify Payment & Hold Property',
+      fields: [
+        { name:'amount', label:'Verified reservation payment amount ($)', type:'number', value: amtStr, required:true, placeholder:'Exact offer amount' },
+        { name:'payment_method', label:'Payment method', type:'select', value:'Zelle', options:[
+          { value:'Zelle', label:'Zelle' },
+          { value:'Cash App', label:'Cash App' },
+          { value:'Venmo', label:'Venmo' },
+          { value:'PayPal', label:'PayPal' },
+          { value:'Apple Pay', label:'Apple Pay' },
+          { value:'Chime', label:'Chime' },
+          { value:'Debit / Credit Card', label:'Debit / Credit Card' },
+          { value:'Bank Transfer / ACH', label:'Bank Transfer / ACH' },
+          { value:'Money Order / Check', label:'Money Order / Check' },
+          { value:'Other', label:'Other' },
+        ]},
+        { name:'transaction_ref', label:'Transaction / verification reference', required:true, placeholder:'e.g. ZEL-884219' },
+        { name:'send_email', type:'checkbox', label:'Email', checkLabel:'Send Reservation Payment Confirmed email + receipt to applicant', value:true },
+      ]
+    });
+    if(!data) return;
+    const amount = parseFloat(data.amount);
+    const txRef = (data.transaction_ref || '').trim();
+    if(!amount || amount <= 0 || !txRef){
+      S.toast('Verified amount and transaction reference are required.', 'error');
+      return;
+    }
+    const res = await CP.Applications.manageReservation('verify_payment', {
+      app_id: appId,
+      amount,
+      payment_method: data.payment_method,
+      transaction_ref: txRef,
+      send_email: !!data.send_email,
+    });
+    if(!res.ok){
+      S.toast('Verification failed: ' + (res.error || 'Error'), 'error');
+      return;
+    }
+    S.toast('Reservation payment verified. Property placed on exclusive hold.', 'success');
+    await loadApps();
+    await toggleDetail(dbId, true);
   }
 
-  async function undoHoldingPaid(dbId){
-    const ok2 = await S.confirm({ title:'Undo holding fee paid?', message:'Reverts the holding fee to "requested but unpaid". No email is sent.', ok:'Undo' });
-    if(!ok2) return;
-    const { error } = await CP.sb().from('applications')
-      .update({ holding_fee_paid:false, holding_fee_paid_at:null, updated_at: new Date().toISOString() })
-      .eq('id', dbId);
-    if(error){ S.toast('Error: ' + error.message, 'error'); return; }
-    S.toast('Holding fee marked unpaid.');
+  async function undoHoldingPaid(dbId, appId){
+    const data = await S.formSheet({
+      title: 'Release reservation hold?',
+      submit: 'Cancel & Release Hold',
+      danger: true,
+      fields: [
+        { name:'reason', label:'Cancellation / release reason', required:true, placeholder:'e.g. Applicant requested release or refund issued' },
+        { name:'refund_status', label:'Refund status', type:'select', value:'pending', options:[
+          { value:'pending', label:'Pending Refund' },
+          { value:'refunded', label:'Refunded' },
+          { value:'forfeited', label:'Forfeited per Terms' },
+          { value:'credited', label:'Credited' },
+          { value:'none', label:'None' },
+        ]}
+      ]
+    });
+    if(!data) return;
+    const targetAppId = appId || (_allData.find(a => String(a.id) === String(dbId))?.app_id);
+    const res = await CP.Applications.manageReservation('cancel_or_expire', {
+      app_id: targetAppId,
+      reason: (data.reason || 'Released by admin').trim(),
+      refund_status: data.refund_status || 'pending',
+    });
+    if(!res.ok){ S.toast('Error: ' + (res.error || 'Could not release hold'), 'error'); return; }
+    S.toast('Reservation cancelled and property availability restored.', 'success');
     await loadApps();
+    await toggleDetail(dbId, true);
+  }
+
+  function applyReservationStateToCard(dbId, resState, activeSmsKey){
+    if(!resState) return;
+    const state = _detailState.get(String(dbId)) || {};
+    const app = _allData.find(a => String(a.id) === String(dbId)) || state.app;
+    if(!app) return;
+    if(resState.app) Object.assign(app, resState.app);
+    state.app = app;
+    state.resState = resState;
+    if(activeSmsKey) state.activeSmsKey = activeSmsKey;
+    _detailState.set(String(dbId), state);
+    const inner = document.getElementById('detail-inner-' + dbId);
+    if(inner){
+      inner.innerHTML = renderDetail(app, state.applicants || [], state.docs || [], state.credits || [], state.storageFiles || [], resState);
+      if(state.activeSmsKey && state.activeSmsKey !== 'approval_instructions'){
+        selectInlineSmsTemplate(dbId, state.activeSmsKey);
+      }
+    }
+  }
+
+  function selectInlineSmsTemplate(dbId, tplKey){
+    const state = _detailState.get(String(dbId));
+    if(!state || !state.app) return;
+    const bundle = buildAdminSmsTemplates(state.app, state.resState);
+    const tpl = bundle.templates[tplKey];
+    if(!tpl) return;
+    if(tpl.locked){
+      S.toast('Reservation Confirmed SMS is locked until the reservation payment is verified and recorded.', 'warn');
+      return;
+    }
+    state.activeSmsKey = tplKey;
+    const box = document.getElementById('sms-admin-box-' + dbId);
+    if(!box) return;
+    box.outerHTML = renderAdminSmsPanelHtml(state.app, state.resState, tplKey);
+  }
+
+  function syncInlineSmsLinks(dbId){
+    const phoneEl = document.getElementById('sms-admin-phone-' + dbId);
+    const bodyEl = document.getElementById('sms-admin-body-' + dbId);
+    const linkEl = document.getElementById('sms-admin-open-' + dbId);
+    const countEl = document.getElementById('sms-admin-count-' + dbId);
+    if(!bodyEl) return;
+    const digits = (phoneEl ? phoneEl.value : '').replace(/[^+\d]/g, '');
+    if(countEl) countEl.textContent = `${bodyEl.value.length} characters`;
+    if(linkEl){
+      linkEl.href = digits ? `sms:${digits}?body=${encodeURIComponent(bodyEl.value)}` : '#';
+      linkEl.style.opacity = digits ? '1' : '.5';
+      linkEl.style.pointerEvents = digits ? 'auto' : 'none';
+    }
+  }
+
+  async function handleSaveResOffer(dbId, appId){
+    const amount = parseFloat(document.getElementById('res-amt-' + dbId)?.value || '');
+    const dueRaw = document.getElementById('res-due-' + dbId)?.value || '';
+    const holdHrs = parseInt(document.getElementById('res-hold-hrs-' + dbId)?.value || '48', 10);
+    const viewHrs = parseInt(document.getElementById('res-view-hrs-' + dbId)?.value || '48', 10);
+    const instr = (document.getElementById('res-instr-' + dbId)?.value || '').trim();
+    const refundPol = (document.getElementById('res-refund-pol-' + dbId)?.value || '').trim();
+    const cancelTerms = (document.getElementById('res-cancel-pol-' + dbId)?.value || '').trim();
+    const expPol = (document.getElementById('res-exp-pol-' + dbId)?.value || '').trim();
+    const saveDef = !!document.getElementById('res-save-def-' + dbId)?.checked;
+    if(!Number.isFinite(amount) || amount <= 0){ S.toast('Enter a valid reservation amount greater than zero.', 'error'); return; }
+    if(!dueRaw){ S.toast('Select a future payment deadline.', 'error'); return; }
+    const dueDate = new Date(dueRaw);
+    if(isNaN(dueDate.getTime())){ S.toast('Invalid payment deadline.', 'error'); return; }
+    const res = await CP.Applications.manageReservation('create_offer', {
+      app_id: appId,
+      amount,
+      payment_due_at: dueDate.toISOString(),
+      holding_period_hours: holdHrs,
+      viewing_period_hours: viewHrs,
+      payment_instructions: instr || null,
+      refund_policy: refundPol || null,
+      cancellation_terms: cancelTerms || null,
+      expiration_policy: expPol || null,
+      save_as_property_default: saveDef,
+    });
+    if(!res.ok){ S.toast('Could not save offer: ' + (res.error || 'Error'), 'error'); return; }
+    S.toast('Reservation offer saved. Property remains open until payment is verified.', 'success');
+    applyReservationStateToCard(dbId, res.data);
+  }
+
+  async function handleVerifyResPayment(dbId, appId){
+    const amount = parseFloat(document.getElementById('res-ver-amt-' + dbId)?.value || '');
+    const method = document.getElementById('res-ver-method-' + dbId)?.value || '';
+    const txRef = (document.getElementById('res-ver-ref-' + dbId)?.value || '').trim();
+    const proofUrl = (document.getElementById('res-ver-proof-' + dbId)?.value || '').trim();
+    const sendEmail = !!document.getElementById('res-ver-email-' + dbId)?.checked;
+    if(!Number.isFinite(amount) || amount <= 0){ S.toast('Enter a valid verified amount.', 'error'); return; }
+    if(!method || !txRef){ S.toast('Payment method and transaction reference are required.', 'error'); return; }
+    const ok2 = await S.confirm({
+      title: 'Verify & record reservation payment?',
+      message: `Confirming ${fmtMoney(amount)} via ${method} (Ref: ${txRef}) will place this property on exclusive hold and credit 100% toward move-in.`,
+      ok: 'Verify & Lock Property',
+    });
+    if(!ok2) return;
+    const res = await CP.Applications.manageReservation('verify_payment', {
+      app_id: appId,
+      amount,
+      payment_method: method,
+      transaction_ref: txRef,
+      payment_proof_url: proofUrl || null,
+      send_email: sendEmail,
+    });
+    if(!res.ok){ S.toast('Verification failed: ' + (res.error || 'Error'), 'error'); return; }
+    S.toast('Reservation payment verified and property held exclusively.', 'success');
+    applyReservationStateToCard(dbId, res.data);
+  }
+
+  async function handleCancelRes(dbId, appId){
+    const reason = (document.getElementById('res-cancel-reason-' + dbId)?.value || '').trim();
+    const refundStatus = document.getElementById('res-refund-status-' + dbId)?.value || 'none';
+    if(!reason){ S.toast('Enter a cancellation/release reason.', 'error'); return; }
+    const ok2 = await S.confirm({
+      title: 'Cancel & release reservation?',
+      message: 'If this property was paused for this reservation, availability will be restored automatically.',
+      ok: 'Cancel & Release',
+      danger: true,
+    });
+    if(!ok2) return;
+    const res = await CP.Applications.manageReservation('cancel_or_expire', {
+      app_id: appId,
+      reason,
+      refund_status: refundStatus,
+    });
+    if(!res.ok){ S.toast('Cancel failed: ' + (res.error || 'Error'), 'error'); return; }
+    S.toast('Reservation released.', 'success');
+    applyReservationStateToCard(dbId, res.data);
+  }
+
+  async function handleScheduleTour(dbId, appId){
+    const rawDt = document.getElementById('res-tour-dt-' + dbId)?.value || '';
+    const notes = (document.getElementById('res-tour-notes-' + dbId)?.value || '').trim();
+    if(!rawDt){ S.toast('Select a tour date and time.', 'error'); return; }
+    const dt = new Date(rawDt);
+    if(isNaN(dt.getTime())){ S.toast('Invalid tour date/time.', 'error'); return; }
+    const res = await CP.Applications.manageReservation('schedule_tour', {
+      app_id: appId,
+      scheduled_at: dt.toISOString(),
+      notes: notes || null,
+    });
+    if(!res.ok){ S.toast('Could not schedule tour: ' + (res.error || 'Error'), 'error'); return; }
+    S.toast('Property tour scheduled.', 'success');
+    applyReservationStateToCard(dbId, res.data);
+  }
+
+  async function handleVerifyTourAttendee(dbId, appId){
+    const attendeeName = (document.getElementById('idv-name-' + dbId)?.value || '').trim();
+    const attendeeEmail = (document.getElementById('idv-email-' + dbId)?.value || '').trim();
+    const attendeePhone = (document.getElementById('idv-phone-' + dbId)?.value || '').trim();
+    const idType = document.getElementById('idv-type-' + dbId)?.value || '';
+    const idLast4 = (document.getElementById('idv-last4-' + dbId)?.value || '').trim();
+    const status = document.getElementById('idv-status-' + dbId)?.value || 'verified';
+    const exc = (document.getElementById('idv-exc-' + dbId)?.value || '').trim();
+    if(!attendeeName || !idType){ S.toast('Attendee name and Government ID type are required.', 'error'); return; }
+    if(status === 'verified' && !idLast4){ S.toast('Enter the last 4 characters of the Government ID reference.', 'error'); return; }
+    if(status === 'exception_approved' && exc.length < 5){ S.toast('Document an exception reason of at least 5 characters.', 'error'); return; }
+    const res = await CP.Applications.manageReservation('verify_tour_attendee', {
+      app_id: appId,
+      attendee_name: attendeeName,
+      attendee_email: attendeeEmail || null,
+      attendee_phone: attendeePhone || null,
+      government_id_type: idType,
+      id_reference_last4: idLast4 || null,
+      verification_status: status,
+      exception_reason: status === 'exception_approved' ? exc : null,
+      notes: status !== 'exception_approved' && exc ? exc : null,
+    });
+    if(!res.ok){ S.toast('ID verification error: ' + (res.error || 'Error'), 'error'); return; }
+    S.toast('Tour attendee Government ID verification recorded.', 'success');
+    applyReservationStateToCard(dbId, res.data);
+  }
+
+  async function handleCompleteTour(dbId, appId){
+    const viewingNotes = (document.getElementById('tour-complete-notes-' + dbId)?.value || '').trim();
+    const exceptionReason = (document.getElementById('tour-complete-exc-' + dbId)?.value || '').trim();
+    const res = await CP.Applications.manageReservation('complete_tour', {
+      app_id: appId,
+      viewing_notes: viewingNotes || null,
+      exception_reason: exceptionReason || null,
+    });
+    if(!res.ok){ S.toast('Cannot complete tour: ' + (res.error || 'Error'), 'error'); return; }
+    S.toast('Property tour marked completed.', 'success');
+    applyReservationStateToCard(dbId, res.data);
+  }
+
+  async function handleLogSmsAction(dbId, appId, tplKey, tplLabel, deliveryAction){
+    const state = _detailState.get(String(dbId)) || {};
+    const phone = (document.getElementById('sms-admin-phone-' + dbId)?.value || '').trim();
+    const bodyEl = document.getElementById('sms-admin-body-' + dbId);
+    const body = (bodyEl?.value || '').trim();
+    if(!body){ S.toast('SMS message body cannot be empty.', 'error'); return; }
+    if(deliveryAction === 'copied'){
+      try {
+        await navigator.clipboard.writeText(body);
+        S.toast('SMS template copied and logged for audit.', 'success');
+      } catch {
+        if(bodyEl){ bodyEl.focus(); bodyEl.select(); document.execCommand('copy'); }
+        S.toast('SMS template copied and logged.', 'success');
+      }
+    }
+    const bundle = state.app ? buildAdminSmsTemplates(state.app, state.resState) : { renderedTerms: {} };
+    const res = await CP.Applications.manageReservation('log_or_send_sms', {
+      app_id: appId,
+      template_key: tplKey,
+      template_label: tplLabel,
+      recipient_phone: phone || null,
+      message_body: body,
+      rendered_terms: bundle.renderedTerms,
+      delivery_action: deliveryAction,
+    });
+    if(!res.ok){
+      S.toast(res.error || 'Could not log SMS action.', 'error');
+      return;
+    }
+    if(deliveryAction === 'opened_sms_app'){
+      S.toast('Messages app opened and action logged for audit.', 'success');
+    }
+    applyReservationStateToCard(dbId, res.data, tplKey);
   }
 
   // ───── Resend notification ─────
   const RESEND_TYPE_DESC = {
     under_review: 'Notifies the applicant their application is actively Under Review with our underwriting team.',
     additional_info_required: 'Requests additional documents or verification details from the applicant and links them directly to their portal.',
-    approved: 'Sends the full approval email with congratulations, next steps, and a link to the tenant portal.',
+    approved: 'Sends the Choice Properties Application Approved email with property details and portal link.',
     denied: 'Sends the Not Approved decision update email with a courteous note and reapplication credit details.',
     waitlisted: 'Notifies the applicant they are on the active waitlist and will be contacted if a unit becomes available.',
     payment_confirmed: 'Confirms receipt of the application fee and lets the applicant know their file is now in active review (24–48h target).',
-    holding_fee_request: 'Asks the selected applicant to complete the holding fee — reserves the unit and removes it from active availability. Time-sensitive (24–48h).',
-    holding_fee_received: 'Confirms holding fee received — the unit is reserved for the applicant while the lease is finalized.',
+    holding_fee_request: 'Asks the selected applicant to complete the holding fee within the documented reservation window.',
+    holding_fee_received: 'Confirms verified reservation payment received — the property is placed on hold while the lease is finalized.',
     lease_ready: 'Notifies the applicant their lease is ready and provides a link to e-sign.',
     lease_signing_reminder: 'Friendly 48-hour reminder that the lease is awaiting their signature.',
     lease_fully_executed: 'Congratulatory email confirming both parties have signed — lease is fully executed.',
@@ -1308,24 +2068,30 @@
     const email = details.email || 'your email address';
     const method = details.method || 'preferred method';
     const feeLabel = fmtFeeShort(details.fee != null ? details.fee : 50);
-    const portalUrl = `${window.location.origin}/tenant/portal.html?app=${encodeURIComponent(appId)}`;
+    const holdingPaid = details.holdingPaid === true;
+    const resAmountLabel = details.resAmount && Number(details.resAmount) > 0
+      ? fmtMoney(Number(details.resAmount))
+      : '[Reservation Amount — Confirm Terms in Admin Panel]';
+    const portalUrl = `${window.location.origin}/tenant/portal.html?app_id=${encodeURIComponent(appId)}`;
     const signingUrl = details.signToken
       ? `${window.location.origin}/lease-sign.html?token=${encodeURIComponent(details.signToken)}`
       : portalUrl;
     const templates = {
-      intake: `Hello ${firstName}, this is the Choice Properties Leasing Desk regarding your rental application for ${address} (Ref: #${appId}).\n\nWe received your application with ${method} listed as your preferred payment method for the ${feeLabel} application fee. A coordinator can finalize your fee arrangement here via text so we can begin underwriting review.\n\nTrack your live status anytime in your portal:\n${portalUrl}\n\nNote: We also emailed your confirmation to ${email} (check spam/promotions if not visible).`,
-      fee: `Hello ${firstName}, your ${feeLabel} application screening fee for ${address} has been received and verified.\n\nYour official stamped corporate ledger receipt has been generated. You can access your file and view your receipt directly in your resident portal here:\n${portalUrl}\n\nYour full file is now with our underwriting department. We have also emailed a copy of your receipt to ${email} (please check your spam/junk folder if not visible).`,
-      approved: `Congratulations ${firstName}! Your rental application for ${address} has been officially APPROVED by Choice Properties underwriting.\n\nUnder our reservation protocol, this property is eligible to be held exclusively in your name while we prepare your lease documents. Your holding deposit is 100% credited toward your move-in balance.\n\nPlease review your Approval & Reservation Agreement here:\n${portalUrl}\n\nWe also sent your official approval packet to ${email}. Please check your inbox and spam folder. Reply to this text to coordinate your reservation holding details.`,
-      holding: `Great news ${firstName}! Your reservation holding deposit for ${address} has been verified and posted to your account ledger.\n\nThe home is now officially off the market and secured for your upcoming move-in! Your stamped receipt is now available in your portal:\n${portalUrl}\n\nOur leasing team is currently preparing your official Residential Lease Agreement. We have also emailed your receipt to ${email} (please check spam if needed).`,
-      lease: `Hello ${firstName}, your official Residential Lease Agreement for ${address} is prepared and ready for electronic signature!\n\nPlease review and execute your agreement securely using your signing link:\n${signingUrl}\n\nA direct signing copy was also dispatched to ${email}. Because this contains formal legal contracts, some email providers filter it—please inspect your spam, junk, or promotions folder. Feel free to text me here once signed!`,
-      executed: `Welcome home, ${firstName}! Your lease for ${address} has been fully countersigned and finalized by Choice Properties management.\n\nYour complete, executed legal lease package and initial move-in orientation guide are now available in your resident portal:\n${portalUrl}\n\nWe also emailed your executed documents to ${email} (check your spam folder if not in primary inbox). Our move-in coordination team will reach out with your key handover protocol as your move-in date approaches!`,
-      handover: `Hello ${firstName}, today is your official move-in day for ${address}!\n\nYour electronic lockbox / keypad access code is: [ENTER_CODE]\n(Code activates at 9:00 AM local time).\n\nPlease remember to complete your 48-Hour Move-In Condition Checklist in your portal to document initial property condition and protect your deposit:\n${portalUrl}\n\nFull move-in packet and emergency maintenance contacts have been emailed to ${email} (check spam if needed). Welcome to Choice Properties!`,
+      intake: `Hello ${firstName}, this is the Choice Properties Leasing Desk regarding your rental application for ${address} (Ref: #${appId}).\n\nWe received your application with ${method} listed as your preferred payment method for the ${feeLabel} application fee. A Choice Properties coordinator can finalize your fee arrangement here via text so we can begin underwriting review.\n\nTrack your live status anytime in your portal:\n${portalUrl}\n\nNote: We also emailed your confirmation to ${email} (check spam/promotions if not visible).`,
+      fee: `Hello ${firstName}, your ${feeLabel} application screening fee for ${address} has been received and verified by Choice Properties.\n\nYour official stamped receipt has been generated. You can access your file and view your receipt directly in your resident portal here:\n${portalUrl}\n\nYour full file is now with our underwriting department. We have also emailed a copy of your receipt to ${email} (please check your spam/junk folder if not visible).`,
+      approved: `Hello ${firstName}, congratulations! Your rental application for ${address} (Ref: ${appId}) has been approved by Choice Properties.\n\nImportant: This property is NOT reserved yet and remains open until your reservation payment (${resAmountLabel}) is verified and recorded.\n\n100% of your verified reservation deposit is credited toward your move-in balance. Review your application and reservation details here:\n${portalUrl}\n\nReply to this message or text 707-706-3137 to coordinate your reservation.`,
+      holding: holdingPaid
+        ? `Hello ${firstName}, Choice Properties has verified and recorded your reservation payment (${resAmountLabel}) for ${address} (Ref: ${appId}).\n\nThis home is now placed on exclusive hold for you, and 100% of your reservation deposit is credited toward your move-in balance.\n\nView your receipt and live status in your portal:\n${portalUrl}\n\nOur Choice Properties team is coordinating your tour and preparing your Residential Lease Agreement.`
+        : `LOCKED TEMPLATE: Reservation payment has NOT been verified and recorded for ${appId}. Verify payment first in the application detail Reservation panel before confirming any hold.`,
+      lease: `Hello ${firstName}, your official Residential Lease Agreement for ${address} is prepared by Choice Properties and ready for electronic signature!\n\nPlease review and execute your agreement securely using your signing link:\n${signingUrl}\n\nA direct signing copy was also dispatched to ${email}. Please check your spam or promotions folder if needed.`,
+      executed: `Welcome home, ${firstName}! Your lease for ${address} has been fully countersigned and finalized by Choice Properties.\n\nYour executed lease package and move-in orientation guide are now available in your resident portal:\n${portalUrl}\n\nWe also emailed your executed documents to ${email}.`,
+      handover: `Hello ${firstName}, today is your official move-in day for ${address} with Choice Properties!\n\nYour electronic lockbox / keypad access code is: [ENTER_CODE]\n(Code activates at 9:00 AM local time).\n\nPlease complete your 48-Hour Move-In Condition Checklist in your portal:\n${portalUrl}\n\nFull move-in packet has been emailed to ${email}.`,
     };
     const stages = [
       ['intake', 'Stage 1 · New application'],
       ['fee', 'Stage 2 · Application fee received'],
-      ['approved', 'Stage 3 · Approved'],
-      ['holding', 'Stage 4 · Holding payment received'],
+      ['approved', 'Stage 3 · Approved – Reservation Instructions'],
+      ['holding', holdingPaid ? 'Stage 4 · Reservation Confirmed – Property Secured' : 'Stage 4 · Reservation Confirmed (LOCKED — Unpaid)'],
       ['lease', 'Stage 5 · Lease ready to sign'],
       ['executed', 'Stage 6 · Lease fully executed'],
       ['handover', 'Stage 7 · Key handover'],
@@ -1632,7 +2398,23 @@
     S.on('review-doc',   (t) => reviewDocument(t.dataset.docId, t.dataset.review, t.dataset.dbId));
     S.on('hf-send',      (t) => openHoldingSendSheet(t.dataset.id, t.dataset.appId, t.dataset.name));
     S.on('hf-paid',      (t) => markHoldingPaid(t.dataset.id, t.dataset.appId, t.dataset.name));
-    S.on('hf-undo',      (t) => undoHoldingPaid(t.dataset.id));
+    S.on('hf-undo',      (t) => undoHoldingPaid(t.dataset.id, t.dataset.appId));
+    S.on('open-reservation', async (t) => {
+      await toggleDetail(t.dataset.id, true);
+      const target = document.getElementById('res-panel-' + t.dataset.id);
+      if(target) target.scrollIntoView({ behavior:'smooth', block:'start' });
+    });
+    S.on('res-refresh',  (t) => toggleDetail(t.dataset.id, true));
+    S.on('sms-refresh',  (t) => toggleDetail(t.dataset.id, true));
+    S.on('res-save-offer',     (t) => handleSaveResOffer(t.dataset.id, t.dataset.appId));
+    S.on('res-verify-payment', (t) => handleVerifyResPayment(t.dataset.id, t.dataset.appId));
+    S.on('res-cancel',         (t) => handleCancelRes(t.dataset.id, t.dataset.appId));
+    S.on('res-schedule-tour',  (t) => handleScheduleTour(t.dataset.id, t.dataset.appId));
+    S.on('res-verify-attendee',(t) => handleVerifyTourAttendee(t.dataset.id, t.dataset.appId));
+    S.on('res-complete-tour',  (t) => handleCompleteTour(t.dataset.id, t.dataset.appId));
+    S.on('sms-select-tpl',     (t) => selectInlineSmsTemplate(t.dataset.id, t.dataset.tplKey));
+    S.on('sms-copy-tpl',       (t) => handleLogSmsAction(t.dataset.id, t.dataset.appId, t.dataset.tplKey, t.dataset.tplLabel, 'copied'));
+    S.on('sms-open-app',       (t) => handleLogSmsAction(t.dataset.id, t.dataset.appId, t.dataset.tplKey, t.dataset.tplLabel, 'opened_sms_app'));
     S.on('docs',         (t) => loadDocs(t.dataset.id, t.dataset.appId));
     S.on('save-notes',   (t) => saveNotes(t.dataset.id));
     S.on('download-doc', (t) => downloadDoc(t.dataset.path, t.dataset.bucket));
@@ -1646,8 +2428,14 @@
       method:t.dataset.smsMethod,
       fee:t.dataset.smsFee ? Number(t.dataset.smsFee) : 50,
       signToken:t.dataset.smsSignToken,
+      holdingPaid:t.dataset.smsHoldingPaid === '1',
+      resAmount:t.dataset.smsResAmount ? Number(t.dataset.smsResAmount) : null,
     }));
     S.on('reload-apps',  () => loadApps());
+    document.getElementById('apps-list')?.addEventListener('input', (e) => {
+      const inp = e.target.closest('.sms-admin-phone-input,.sms-admin-body-input');
+      if(inp && inp.dataset.id) syncInlineSmsLinks(inp.dataset.id);
+    });
     // Bulk-action handlers (Batch B #4)
     S.on('bulk-status',  (t) => bulkSetStatus(t.dataset.set));
     S.on('bulk-pay',     () => bulkMarkPaid());

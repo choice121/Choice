@@ -34,6 +34,7 @@ const FIELDS_FROM_APP = [
   'monthly_rent','security_deposit','move_in_costs',
   'first_month_rent','last_month_rent','pet_deposit','pet_rent','admin_fee',
   'key_deposit','parking_fee','cleaning_fee','cleaning_fee_refundable',
+  'holding_fee_amount','holding_fee_credit_amount',
   'rent_due_day_of_month','rent_proration_method','prorated_first_month',
   'utility_responsibilities',
   'lease_landlord_name','lease_landlord_address',

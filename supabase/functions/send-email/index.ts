@@ -136,7 +136,7 @@ Deno.serve(async (req: Request) => {
   // ── Build subject + html per type ──────────────────────────────────────────
 
   if (type === 'approved') {
-    smsDispatchStage = 'approved';
+    const fullName = `${app.first_name || ''} ${app.last_name || ''}`.trim();
     subject = 'Your Application Has Been Approved — Choice Properties';
     html    = statusUpdateHtml(
       app_id,
@@ -147,6 +147,7 @@ Deno.serve(async (req: Request) => {
       prop,
       app.property_name || undefined,
       stateCode,
+      fullName,
     );
 
   } else if (type === 'denied') {
@@ -240,13 +241,30 @@ Deno.serve(async (req: Request) => {
     await supabase.from('applications').update(update).eq('app_id', app_id);
 
   } else if (type === 'holding_fee_received') {
-    subject = `\u{2713} Holding Fee Confirmed — ${prop.split(',')[0]} | Choice Properties (Ref: ${app_id})`;
-    const holdingUpdate: Record<string, unknown> = {
-      holding_fee_paid:    true,
-      holding_fee_paid_at: app.holding_fee_paid_at || now,
-      updated_at:          now,
+    subject = `\u{2713} Reservation Payment Confirmed — ${prop.split(',')[0]} | Choice Properties (Ref: ${app_id})`;
+    const paidAmount = Number(body.fee_amount ?? app.holding_fee_amount ?? 0);
+    if (!Number.isFinite(paidAmount) || paidAmount <= 0) {
+      return jsonErr(400, 'Reservation amount must be greater than zero before confirming payment.');
+    }
+    const creditAmount = Number(app.holding_fee_credit_amount ?? paidAmount) || paidAmount;
+    const numVal = (v: unknown): number => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? n : 0;
     };
-    if (body.fee_amount != null) holdingUpdate.holding_fee_amount = body.fee_amount;
+    const firstCharge = numVal(app.prorated_first_month) || numVal(app.first_month_rent) || numVal(app.monthly_rent);
+    const itemizedGross = firstCharge + numVal(app.last_month_rent) + numVal(app.security_deposit) + numVal(app.pet_deposit) + numVal(app.admin_fee) + numVal(app.key_deposit) + numVal(app.parking_fee) + numVal(app.cleaning_fee);
+    const grossMoveIn = itemizedGross > 0 ? itemizedGross : numVal(app.move_in_costs);
+    const remainingBalance = grossMoveIn > 0 ? Math.max(0, Math.round((grossMoveIn - creditAmount) * 100) / 100) : undefined;
+
+    const holdingUpdate: Record<string, unknown> = {
+      holding_fee_paid:          true,
+      holding_fee_paid_at:       app.holding_fee_paid_at || now,
+      holding_fee_amount:        paidAmount,
+      holding_fee_credit_amount: creditAmount,
+      updated_at:                now,
+    };
+    if (body.payment_method) holdingUpdate.holding_fee_payment_method = body.payment_method;
+    if (body.transaction_ref) holdingUpdate.holding_fee_transaction_ref = body.transaction_ref;
     const { error: holdingUpdateError } = await supabase.from('applications').update(holdingUpdate).eq('app_id', app_id);
     if (holdingUpdateError) return jsonErr(500, `Could not record holding payment: ${holdingUpdateError.message}`);
     Object.assign(app, holdingUpdate);
@@ -267,8 +285,8 @@ Deno.serve(async (req: Request) => {
       prop,
       portalLink,
       message,
-      body.fee_amount ?? app.holding_fee_amount,
-      undefined,
+      paidAmount,
+      remainingBalance,
       app_id,
       holdingReceiptUrl,
       holdingReceipt.receipt_number,
@@ -276,11 +294,11 @@ Deno.serve(async (req: Request) => {
 
     // Phase 4A — admin review summary
     sendAdminReview    = true;
-    adminReviewSubject = `Holding Fee Received — Generate Lease for ${name} ${app.last_name || ''}`.trim();
+    adminReviewSubject = `Reservation Payment Verified — Generate Lease for ${name} ${app.last_name || ''}`.trim();
     adminReviewHtml    = adminReviewSummaryHtml(
       app.first_name || '', app.last_name || '', app.email || '',
       app.phone || '', prop, app_id,
-      body.fee_amount ?? app.holding_fee_amount,
+      paidAmount,
       appWithApplicants,
     );
 
@@ -349,11 +367,18 @@ Deno.serve(async (req: Request) => {
 
   } else if (type === 'move_in_prep') {
     subject = `Your Move-In Guide — ${prop.split(',')[0]} | Choice Properties (Ref: ${app_id})`;
+    const creditNum = app.holding_fee_paid === true
+      ? Math.max(0, Number(app.holding_fee_credit_amount ?? app.holding_fee_amount ?? 0) || 0)
+      : 0;
+    const grossMoveIn = Number(app.move_in_costs) || ((Number(app.monthly_rent) || 0) + (Number(app.security_deposit) || 0));
+    const netRemaining = grossMoveIn > 0 && creditNum > 0 ? Math.max(0, Math.round((grossMoveIn - creditNum) * 100) / 100) : undefined;
     const leaseData = (app.monthly_rent || app.security_deposit || app.move_in_costs || app.lease_start_date) ? {
-      rent:       app.monthly_rent     || undefined,
-      deposit:    app.security_deposit || undefined,
-      moveInCost: app.move_in_costs    || undefined,
-      startDate:  app.lease_start_date || undefined,
+      rent:              app.monthly_rent     || undefined,
+      deposit:           app.security_deposit || undefined,
+      moveInCost:        app.move_in_costs    || (grossMoveIn > 0 ? grossMoveIn : undefined),
+      reservationCredit: creditNum > 0 ? creditNum : undefined,
+      remainingBalance:  netRemaining,
+      startDate:         app.lease_start_date || undefined,
     } : undefined;
     html = moveInPrepHtml(name, prop, message, app_id, leaseData);
 

@@ -641,7 +641,8 @@ export function statusUpdateHtml(
   dashboardLink: string,
   propertyAddress: string,
   propertyName?: string,
-  propertyState?: string): string {
+  propertyState?: string,
+  applicantFullName?: string): string {
   const portal = dashboardLink || getDirectTenantPortalUrl(appId);
   const isApproved = status === 'approved';
   const isWaitlisted = status === 'waitlisted';
@@ -649,38 +650,110 @@ export function statusUpdateHtml(
   const isInfoRequired = status === 'additional_info_required';
   const propertyLabel = propertyName || propertyAddress;
   const safeFirstName = escapeHtml(firstName);
+  const safeFullName = escapeHtml((applicantFullName && applicantFullName.trim()) ? applicantFullName.trim() : firstName);
+  const safeAppId = escapeHtml(appId);
   const safePropertyLabel = escapeHtml(propertyLabel);
   const safeReason = escapeHtml(reason);
   const safePortal = escapeHtml(portal);
-  const eSignText = getESignText(propertyState || 'MI');
+  void propertyState;
 
-  const pageTitle = isApproved
-    ? 'Application Approved'
-    : isWaitlisted
-      ? 'You\'ve Been Waitlisted'
-      : isUnderReview
-        ? 'Application Under Review'
-        : isInfoRequired
-          ? 'Additional Information Required'
-          : 'Application Update';
+  if (isApproved) {
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Application Approved — Choice Properties</title>
+  <style>${EMAIL_BASE_CSS}</style>
+</head>
+<body>
+<div class="email-wrapper">
+  <div class="email-header">
+    <div class="header-brand" style="text-transform:uppercase;letter-spacing:1.2px;">CHOICE PROPERTIES</div>
+    <div class="header-sub" style="text-transform:uppercase;letter-spacing:1px;font-weight:600;">NATIONWIDE RENTAL MARKETPLACE</div>
+    <div class="header-title" style="text-transform:uppercase;letter-spacing:0.6px;color:#166534;">APPLICATION APPROVED</div>
+    ${safeAppId ? `<div class="header-ref">Reference: ${safeAppId}</div>` : ''}
+  </div>
+  <div class="status-line status-approved">&#x2713; &nbsp; Application Status: Application Approved</div>
+  <div class="email-body">
+    <p class="greeting">Congratulations, ${safeFirstName}!</p>
+    <p class="intro-text">Your rental application has been approved.</p>
 
-  const bannerClass = isApproved
-    ? 'status-approved'
-    : (isWaitlisted || isUnderReview)
-      ? 'status-lease'
+    <div class="section">
+      <div class="section-label">PROPERTY DETAILS</div>
+      <table class="info-table">
+        <tr><td>Property</td><td><strong>${safePropertyLabel || 'Selected Choice Properties Listing'}</strong></td></tr>
+        <tr><td>Applicant</td><td>${safeFullName}</td></tr>
+        ${safeAppId ? `<tr><td>Application Reference</td><td style="font-family:monospace;">${safeAppId}</td></tr>` : ''}
+      </table>
+    </div>
+
+    <div class="section">
+      <div class="section-label">YOUR APPLICATION HAS BEEN APPROVED</div>
+      <div class="callout green" style="margin:0;">
+        <h4>&#x2713; Approved by Choice Properties</h4>
+        <p>Choice Properties has completed your application review and approved you for tenancy. Our leasing team manages your rental transaction directly&mdash;from property reservation and lease preparation through lease execution and move-in coordination.</p>
+      </div>
+    </div>
+
+    ${safeReason ? `<div class="callout"><p>${safeReason}</p></div>` : ''}
+
+    <div class="section">
+      <div class="section-label">NEXT STEP: PROPERTY RESERVATION</div>
+      <div class="callout" style="margin:0;">
+        <h4>How to Reserve This Property</h4>
+        <p style="margin-bottom:8px;">If you choose to move forward, our Choice Properties leasing coordinator will provide your written reservation terms and payment instructions directly.</p>
+        <p style="margin-bottom:0;">Once a reservation payment is received, verified, and recorded by Choice Properties, the property is placed on hold exclusively for you while your lease is prepared, and 100% of that verified reservation payment is credited toward your move-in costs upon lease execution.</p>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-label">IMPORTANT</div>
+      <div class="callout amber" style="margin:0;">
+        <h4>Availability Notice</h4>
+        <p>Application approval confirms that you qualify, but <strong>approval alone does not reserve or take the property off the market</strong>. Availability remains open to other applicants until a verified reservation payment is received and recorded by Choice Properties.</p>
+      </div>
+    </div>
+
+    <div class="cta-wrap">
+      <a href="${safePortal}" class="cta-btn">VIEW MY APPLICATION</a>
+    </div>
+
+    ${CONTACT_ROW}
+
+    <div class="email-closing">
+      <p class="closing-text">We look forward to assisting you with your next steps at Choice Properties.</p>
+      <div class="sign-off">Choice Properties Leasing Team</div>
+      <div class="sign-company">choicepropertyofficial1@gmail.com</div>
+    </div>
+  </div>
+  ${EMAIL_FOOTER}
+</div>
+</body>
+</html>`;
+  }
+
+  const pageTitle = isWaitlisted
+    ? 'You\'ve Been Waitlisted'
+    : isUnderReview
+      ? 'Application Under Review'
       : isInfoRequired
-        ? 'status-pending'
-        : 'status-denied';
+        ? 'Additional Information Required'
+        : 'Application Update';
 
-  const bannerText = isApproved
-    ? '&#x2713; &nbsp; Congratulations — Your Application Has Been Approved'
-    : isWaitlisted
-      ? '&#x23F3; &nbsp; You Have Been Added to the Waitlist'
-      : isUnderReview
-        ? '&#x1F50D; &nbsp; Your Application Is Now Under Review'
-        : isInfoRequired
-          ? '&#x26A0; &nbsp; Action Requested — Additional Information Required'
-          : '&mdash; &nbsp; Application Decision: Not Approved';
+  const bannerClass = (isWaitlisted || isUnderReview)
+    ? 'status-lease'
+    : isInfoRequired
+      ? 'status-pending'
+      : 'status-denied';
+
+  const bannerText = isWaitlisted
+    ? '&#x23F3; &nbsp; You Have Been Added to the Waitlist'
+    : isUnderReview
+      ? '&#x1F50D; &nbsp; Your Application Is Now Under Review'
+      : isInfoRequired
+        ? '&#x26A0; &nbsp; Action Requested — Additional Information Required'
+        : '&mdash; &nbsp; Application Decision: Not Approved';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -700,31 +773,7 @@ export function statusUpdateHtml(
     <p class="greeting">Dear ${safeFirstName},</p>
     ${propertyLabel ? `<p style="font-size:13px;color:#64748b;margin:-4px 0 16px;">Property: <strong>${safePropertyLabel}</strong></p>` : ''}
 
-    ${isApproved ? `
-    <p class="intro-text">We are delighted to inform you that your rental application with Choice Properties has been <strong>approved</strong>. This decision reflects our confidence in your application, and we look forward to welcoming you as a resident.</p>
-    <div class="callout green">
-      <h4>&#x2713; Application Approved</h4>
-      <p>Your application has met all of our criteria. Our leasing team will be in contact with you shortly to prepare and deliver your lease agreement for electronic signature. Please ensure your phone and email remain accessible.</p>
-    </div>
-    <div class="section">
-      <div class="section-label">Your Next Steps</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Lease Agreement</strong> — Our team will prepare a formal lease agreement and send it to you shortly. Please review it carefully in its entirety before signing.</span></li>
-        <li><span class="step-num">2</span><span><strong>Electronic Signature</strong> — You will sign your lease electronically. Your signature is legally binding under the ${eSignText}.</span></li>
-        <li><span class="step-num">3</span><span><strong>Move-In Costs</strong> — Prior to receiving your keys, the move-in total (first month's rent plus security deposit) must be paid in full. This will be clearly outlined in your lease.</span></li>
-        <li><span class="step-num">4</span><span><strong>Key Handoff</strong> — Once all documents and payments are complete, our team will coordinate your move-in date.</span></li>
-      </ul>
-    </div>
-    <div class="callout amber">
-      <h4>Important — Please Respond Promptly</h4>
-      <p>Approval qualifies you to move forward, but the unit is not yet held in your name. Units are secured on a <strong>first-completion basis</strong> among approved applicants — the next steps (holding fee, then lease signing within 48 hours) are what formally remove this property from the market. Delays may result in the unit being awarded to another approved applicant.</p>
-    </div>
-
-    <div class="callout">
-      <h4>Why We Move Quickly at This Stage</h4>
-      <p style="font-size:13px;color:#555;line-height:1.65;">Approved listings often have multiple qualified applicants. Moving promptly through the holding-fee and signing steps is how we make sure the right unit is secured for the right resident — without leaving anyone in limbo. Our team is available throughout to answer questions before you commit.</p>
-    </div>
-    ` : isUnderReview ? `
+    ${isUnderReview ? `
     <p class="intro-text">Your rental application for <strong>${safePropertyLabel}</strong> is actively <strong>Under Review</strong> by our leasing and underwriting team.</p>
     <div class="callout" style="border-color:#1e40af;">
       <h4>&#x1F50D; Application Under Review</h4>
@@ -797,7 +846,7 @@ export function statusUpdateHtml(
     ${CONTACT_ROW}
 
     <div class="email-closing">
-      <p class="closing-text">${isApproved ? 'Congratulations once more. We look forward to having you as part of the Choice Properties community.' : (isWaitlisted || isUnderReview || isInfoRequired) ? 'Thank you for your prompt attention and patience during review.' : 'Thank you again for your interest in Choice Properties. We wish you all the best.'}</p>
+      <p class="closing-text">${(isWaitlisted || isUnderReview || isInfoRequired) ? 'Thank you for your prompt attention and patience during review.' : 'Thank you again for your interest in Choice Properties. We wish you all the best.'}</p>
       <div class="sign-off">Choice Properties Leasing Team</div>
       <div class="sign-company">choicepropertyofficial1@gmail.com</div>
     </div>
@@ -1266,8 +1315,10 @@ export function leaseFullyExecutedHtml(
   propertyAddress: string,
   portalUrl: string,
   appId?: string,
-  leaseData?: { startDate?: string; endDate?: string; rent?: string | number; deposit?: string | number; moveInCost?: string | number }): string {
+  leaseData?: { startDate?: string; endDate?: string; rent?: string | number; deposit?: string | number; moveInCost?: string | number; reservationCredit?: string | number; remainingBalance?: string | number }): string {
   const portal = appId ? getDirectTenantPortalUrl(appId) : (portalUrl || getDirectTenantPortalUrl());
+  const creditNum = leaseData?.reservationCredit != null ? Number(leaseData.reservationCredit) : 0;
+  const netDue = leaseData?.remainingBalance != null ? leaseData.remainingBalance : leaseData?.moveInCost;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1292,7 +1343,9 @@ export function leaseFullyExecutedHtml(
       ${leaseData?.endDate ? `<div class="financial-row"><span class="f-label">Lease End Date</span><span class="f-value">${leaseData.endDate}</span></div>` : ''}
       ${leaseData?.rent ? `<div class="financial-row"><span class="f-label">Monthly Rent</span><span class="f-value">${formatMoney(leaseData.rent)}</span></div>` : ''}
       ${leaseData?.deposit ? `<div class="financial-row"><span class="f-label">Security Deposit</span><span class="f-value">${formatMoney(leaseData.deposit)}</span></div>` : ''}
-      ${leaseData?.moveInCost ? `<div class="financial-row"><span class="f-label">Move-In Total Due</span><span class="f-value"><strong>${formatMoney(leaseData.moveInCost)}</strong></span></div>` : ''}
+      ${leaseData?.moveInCost ? `<div class="financial-row"><span class="f-label">Gross Move-In Costs</span><span class="f-value">${formatMoney(leaseData.moveInCost)}</span></div>` : ''}
+      ${creditNum > 0 ? `<div class="financial-row"><span class="f-label">Reservation Deposit Credit (100%)</span><span class="f-value" style="color:#166534;">-${formatMoney(creditNum)}</span></div>` : ''}
+      ${netDue != null ? `<div class="financial-row"><span class="f-label">${creditNum > 0 ? 'Remaining Move-In Balance Due' : 'Move-In Total Due'}</span><span class="f-value"><strong>${formatMoney(netDue)}</strong></span></div>` : ''}
       ${appId ? `<div class="financial-row"><span class="f-label">Application ID</span><span class="f-value">${appId}</span></div>` : ''}
       <p style="margin-top:12px;font-size:13px;color:#444444;">Your lease is legally binding. Please retain this email and your lease document for your records.</p>
     </div>
@@ -1300,7 +1353,7 @@ export function leaseFullyExecutedHtml(
     <div class="section">
       <div class="section-label">What Happens Next</div>
       <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Move-In Payment</strong> — Our team will contact you to coordinate your move-in payment${leaseData?.moveInCost ? ` of <strong>${formatMoney(leaseData.moveInCost)}</strong>` : ''}. This must be received in full before key handoff.</span></li>
+        <li><span class="step-num">1</span><span><strong>Move-In Payment</strong> — Our team will contact you to coordinate your ${creditNum > 0 ? 'remaining move-in balance' : 'move-in payment'}${netDue != null ? ` of <strong>${formatMoney(netDue)}</strong>` : ''}. This must be received in full before key handoff.</span></li>
         <li><span class="step-num">2</span><span><strong>Move-In Coordination</strong> — Our team will finalize your move-in date, time, and key handoff logistics with you directly.</span></li>
         <li><span class="step-num">3</span><span><strong>Download Your Lease</strong> — Your fully executed lease is available in your tenant portal. Save a copy for your records.</span></li>
       </ul>
@@ -1391,10 +1444,14 @@ export function moveInPrepHtml(
   propertyAddress: string,
   message?: string,
   appId?: string,
-  leaseData?: { rent?: string | number; deposit?: string | number; moveInCost?: string | number; startDate?: string }): string {
+  leaseData?: { rent?: string | number; deposit?: string | number; moveInCost?: string | number; reservationCredit?: string | number; remainingBalance?: string | number; startDate?: string }): string {
   const portal = getDirectTenantPortalUrl(appId);
   const contactEmail = getContactEmail();
   const moveInTotal = leaseData?.moveInCost || (leaseData?.rent && leaseData?.deposit ? Number(leaseData.rent) + Number(leaseData.deposit) : null);
+  const creditNum = leaseData?.reservationCredit != null ? Number(leaseData.reservationCredit) : 0;
+  const netBalance = leaseData?.remainingBalance != null
+    ? leaseData.remainingBalance
+    : (moveInTotal != null && creditNum > 0 ? Math.max(0, Number(moveInTotal) - creditNum) : moveInTotal);
   const startDate = leaseData?.startDate ? new Date(leaseData.startDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : 'As agreed';
 
   return `<!DOCTYPE html>
@@ -1419,7 +1476,9 @@ export function moveInPrepHtml(
       <p>
         ${leaseData?.rent ? `<strong>First Month's Rent:</strong> ${formatMoney(leaseData.rent)}<br>` : ''}
         ${leaseData?.deposit ? `<strong>Security Deposit:</strong> ${formatMoney(leaseData.deposit)}<br>` : ''}
-        <strong>Total Due:</strong> ${formatMoney(moveInTotal)}<br><br>
+        <strong>Gross Move-In Costs:</strong> ${formatMoney(moveInTotal)}<br>
+        ${creditNum > 0 ? `<strong>Reservation Deposit Credit (100% Applied):</strong> -${formatMoney(creditNum)}<br>` : ''}
+        <strong>${creditNum > 0 ? 'Remaining Balance Due:' : 'Total Due:'}</strong> ${formatMoney(netBalance ?? moveInTotal)}<br><br>
         Our team will contact you to arrange payment. <strong>Do not send money before speaking with us directly.</strong>
       </p>
     </div>

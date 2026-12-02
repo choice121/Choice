@@ -1915,7 +1915,8 @@ async function updateNav() {
     'application_payment_state,payment_provider,payment_transaction_ref,' +
     'payment_card_brand,payment_card_last4,payment_failure_code,payment_failure_reason,' +
     'payment_attempts_count,payment_assistance_required,payment_assistance_requested_at,' +
-    'selected_payment_method,external_payment_reference,payment_submitted_at';
+    'selected_payment_method,external_payment_reference,payment_submitted_at,' +
+    'holding_fee_credit_amount';
 
   const _APPLICANT_BASE_COLS =
     'id,application_id,app_id,applicant_index,applicant_type,is_primary,role,' +
@@ -2337,6 +2338,13 @@ async function updateNav() {
         message,
         sender,
         sender_name: senderName,
+      });
+    },
+
+    async manageReservation(action, payload) {
+      return callEdgeFunction('manage-reservation', {
+        action,
+        ...(payload || {}),
       });
     },
 

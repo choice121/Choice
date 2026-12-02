@@ -109,10 +109,14 @@ export async function issuePaymentReceipt(
 
   const paymentMethodLabel = targetApplicant
     ? ([targetApplicant.payment_card_brand || 'Card', targetApplicant.payment_card_last4 ? `•••• ${targetApplicant.payment_card_last4}` : ''].filter(Boolean).join(' '))
-    : String(app.payment_method_confirmed || app.payment_method_recorded || '');
+    : (isHolding
+        ? String(app.holding_fee_payment_method || '')
+        : String(app.payment_method_confirmed || app.payment_method_recorded || ''));
   const txRefLabel = targetApplicant
     ? String(targetApplicant.payment_transaction_ref || app.payment_transaction_ref || '')
-    : String(app.payment_transaction_ref || app.payment_notes || '');
+    : (isHolding
+        ? String(app.holding_fee_transaction_ref || '')
+        : String(app.payment_transaction_ref || app.payment_notes || ''));
 
   if (!receipt) {
     const baseInsert = {

@@ -576,6 +576,18 @@ Deno.serve(async (req: Request) => {
     return jsonErr(422, 'This property is no longer accepting applications.');
   }
 
+  try { await supabase.rpc('expire_property_reservations'); } catch (_) {}
+  const { data: activeRes } = await supabase
+    .from('property_reservations')
+    .select('id, status')
+    .eq('property_id', submittedPropertyId)
+    .in('status', ['payment_verified', 'viewing_scheduled', 'viewed', 'lease_pending', 'completed'])
+    .limit(1)
+    .maybeSingle();
+  if (activeRes) {
+    return jsonErr(422, 'This property is currently reserved and new applications are paused.');
+  }
+
   if (prop.status === 'private_placement') {
     const shareToken = fv(fields['_share_token']);
     if (shareToken) {

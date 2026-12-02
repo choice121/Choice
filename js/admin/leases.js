@@ -65,6 +65,11 @@
     const sigProgressBadge = (sigSum && sigSum.total > 1)
       ? `<span class="badge ${sigSum.signed === sigSum.total ? 'success' : 'warn'}">${sigSum.signed}/${sigSum.total} signed</span>`
       : '';
+    const resPaid = !!app.holding_fee_paid;
+    const resCredit = resPaid ? Number(app.holding_fee_credit_amount || app.holding_fee_amount || 0) : 0;
+    const grossMoveIn = app.move_in_costs != null ? Number(app.move_in_costs) : null;
+    const remainingMoveIn = (grossMoveIn != null && resCredit > 0) ? Math.max(0, grossMoveIn - resCredit) : null;
+
     return `<div class="card" style="margin-bottom:12px" id="lcard-${S.esc(app.id)}">
       <div class="card-body">
         <div class="row-flex between" style="align-items:flex-start;gap:12px">
@@ -76,6 +81,7 @@
               <span class="badge ${tone}">${S.esc(labelText)}</span>
               ${sigProgressBadge}
               ${isCounter ? '<span class="badge success">Countersigned</span>' : ''}
+              ${resCredit > 0 ? `<span class="badge success">Reservation credited (${S.esc(fmtMoney(resCredit))})</span>` : ''}
               ${coCount > 0 ? `<span class="badge">${coCount > 1 ? '+' + coCount + ' Co-Apps' : 'Co-applicant'}</span>` : ''}
             </div>
           </div>
@@ -90,7 +96,7 @@
           <div><div class="text-xs muted">Lease end</div><div class="text-sm text-strong">${fmtDate(app.lease_end_date)}</div></div>
           <div><div class="text-xs muted">Monthly rent</div><div class="text-sm text-strong">${fmtMoney(app.monthly_rent)}</div></div>
           <div><div class="text-xs muted">Security deposit</div><div class="text-sm text-strong">${fmtMoney(app.security_deposit)}</div></div>
-          <div><div class="text-xs muted">Move-in costs</div><div class="text-sm text-strong">${fmtMoney(app.move_in_costs)}</div></div>
+          <div><div class="text-xs muted">${remainingMoveIn != null ? 'Remaining due (after credit)' : 'Move-in costs'}</div><div class="text-sm text-strong">${remainingMoveIn != null ? fmtMoney(remainingMoveIn) : fmtMoney(app.move_in_costs)}${resCredit > 0 ? `<div class="text-xs" style="color:var(--success);font-weight:600">Credit: -${fmtMoney(resCredit)}</div>` : ''}</div></div>
           <div><div class="text-xs muted">Tenant signed</div><div class="text-sm text-strong">${app.signature_timestamp ? fmtDate(app.signature_timestamp) : 'Not yet'}</div></div>
         </div>
 

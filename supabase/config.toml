@@ -48,6 +48,9 @@ verify_jwt = false
 [functions.job-manager]
 verify_jwt = false
 
+[functions.manage-reservation]
+verify_jwt = true
+
 [functions.nudge-expiring-drafts]
 verify_jwt = false
 
