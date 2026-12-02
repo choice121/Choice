@@ -727,6 +727,7 @@ html, body.sniper-standalone-body {
 /* Pure Image-Only Card (Zero Address, Zero Price, Zero Edge Clutter) */
 .sniper-card {
   position: relative;
+  min-width: 0;
   background: var(--sniper-surface);
   border: 1px solid var(--sniper-border);
   border-radius: var(--sniper-radius-lg);
@@ -1426,27 +1427,29 @@ html, body.sniper-standalone-body {
 
 /* ─── Slide-out Drawer (24h Trash & Staging) ──────────────────────────────── */
 .sniper-sidebar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
   width: 360px;
-  min-width: 360px;
+  max-width: 100%;
   background: var(--sniper-surface);
-  border-left: 1px solid var(--sniper-border);
+  border-left: 1px solid var(--sniper-border-bright);
+  box-shadow: -10px 0 32px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
   height: 100%;
-  flex-shrink: 0;
   z-index: 45;
-  transition: width 0.24s ease, min-width 0.24s ease, transform 0.24s ease, opacity 0.18s ease, margin-right 0.24s ease;
+  transform: translateX(0);
+  opacity: 1;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
 }
 
 .sniper-sidebar.collapsed {
-  width: 0 !important;
-  min-width: 0 !important;
-  border-left-width: 0 !important;
-  overflow: hidden !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-  transform: translateX(100%) !important;
-  margin-right: -360px !important;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transform: translateX(100%);
 }
 
 .sniper-sidebar-tabs {
@@ -2426,6 +2429,7 @@ html, body.sniper-standalone-body {
   /* Sidebar Drawer as Bottom Sheet on Mobile */
   .sniper-sidebar {
     position: fixed;
+    top: auto;
     left: 0;
     right: 0;
     bottom: 0;
@@ -2436,7 +2440,6 @@ html, body.sniper-standalone-body {
     border-left: none;
     border-top: 1px solid var(--sniper-border-bright);
     border-radius: 16px 16px 0 0;
-    margin-right: 0 !important;
   }
 
   .sniper-sidebar.collapsed {
