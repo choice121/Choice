@@ -9,18 +9,13 @@
   // esc, showToast, setupScrollTop come from /js/cp-ui.js (window globals).
   const esc = (window.CP && CP.UI && CP.UI.esc) || (s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'));
 
-// CSP-safe image load/error handling (inline onload/onerror blocked by Cloudflare CSP nonce policy)
-document.addEventListener('load', function(e) {
-  if (e.target.tagName === 'IMG') e.target.classList.add('cp-img-loaded');
-}, true);
-document.addEventListener('error', function(e) {
-  var t = e.target;
-  if (t.tagName !== 'IMG') return;
-  t.classList.add('cp-img-loaded');
-  if (t.src !== location.origin + '/assets/placeholder-property.jpg') {
-    t.src = '/assets/placeholder-property.jpg';
-  }
-}, true);
+// Image load/error retries and online auto-recovery are installed globally by /js/cp-ui.js.
+// Keep a lightweight fallback only if cp-ui.js was not loaded.
+if (!window.__CP_IMG_RETRY_BOUND__) {
+  document.addEventListener('load', function(e) {
+    if (e.target && e.target.tagName === 'IMG') e.target.classList.add('cp-img-loaded');
+  }, true);
+}
 
 // ── State ────────────────────────────────────────────────────────────────
 let activeType     = 'all';
@@ -50,6 +45,9 @@ let savedIds       = loadSavedIds();
 let pageProperties = [];
 let activeTargetIds = [];
 let activeShareToken = '';
+let lastFetchFailed = false;
+let _fetchSeq = 0;
+let _renderedFromCache = false;
 const PER_PAGE     = 24;
 
 // ── Admin mode state ───────────────────────────────────────────────────────
@@ -1360,18 +1358,61 @@ async function adminCSVExport() {
     };
     window.addEventListener('popstate', onUrlChange);
     window.addEventListener('hashchange', onUrlChange);
+    window.addEventListener('online', () => {
+      if (lastFetchFailed || _renderedFromCache) {
+        fetchAndRender({ silentRefresh: true });
+      }
+    });
   } catch (err) {
     console.error('Listings boot error:', err);
     renderError(err.message || 'Failed to load listings');
   }
 })();
 
-// ── Core fetch ────────────────────────────────────────────────────────────
-async function fetchAndRender() {
-  if (isLoading) return;
-  isLoading = true;
+function buildListingsCacheKey() {
+  const scope = (isAdminMode && !activeShareToken && !(activeTargetIds && activeTargetIds.length))
+    ? `adm:${adminStatusFilter}:${adminLandlordId || ''}`
+    : `pub:${activeTargetIds.join(',')}`;
+  return `listings:${scope}:t=${activeType}:b=${activeBeds}:mb=${activeMinBaths}:minr=${activeMinRent}:maxr=${activeMaxRent}:mins=${activeMinSqft}:maxs=${activeMaxSqft}:am=${activeAmenity}:la=${activeLaundry}:he=${activeHeating}:pt=${activePetType}:q=${activeSearch}:s=${sortBy}:p=${currentPage}`;
+}
 
-  showSkeletons();
+function setListingsNetNotice(mode, message, withRetry = false) {
+  const listPanel = document.getElementById('listPanel');
+  const grid = document.getElementById('propertyGrid');
+  if (!listPanel || !grid) return;
+  let el = document.getElementById('listingsNetNotice');
+  if (!mode || !message) {
+    if (el) el.remove();
+    return;
+  }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'listingsNetNotice';
+    listPanel.insertBefore(el, grid);
+  }
+  el.className = `cp-net-notice cp-net-notice--${mode}`;
+  el.innerHTML = '';
+  const icon = document.createElement('i');
+  icon.className = mode === 'warn' ? 'fas fa-wifi' : 'fas fa-circle-notch fa-spin';
+  const span = document.createElement('span');
+  span.textContent = message;
+  el.appendChild(icon);
+  el.appendChild(span);
+  if (withRetry) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cp-net-notice-btn';
+    btn.textContent = 'Retry';
+    btn.addEventListener('click', () => fetchAndRender({ forceRefresh: true }));
+    el.appendChild(btn);
+  }
+}
+
+// ── Core fetch ────────────────────────────────────────────────────────────
+async function fetchAndRender(opts = {}) {
+  const seq = ++_fetchSeq;
+  isLoading = true;
+  _renderedFromCache = false;
 
   // Swap min/max rent if user entered them backwards — prevents silent empty results
     if (activeMinRent && activeMaxRent) {
@@ -1387,11 +1428,50 @@ async function fetchAndRender() {
       }
     }
 
+  const useAdmin = isAdminMode && !activeShareToken && !(activeTargetIds && activeTargetIds.length);
+  const canCache = !activeShareToken;
+  const cacheKey = canCache ? buildListingsCacheKey() : '';
+  const cached = (canCache && !opts.forceRefresh && window.CP?.Net?.cacheGet)
+    ? window.CP.Net.cacheGet(cacheKey, 12 * 3600 * 1000)
+    : null;
+
+  if (cached && cached.data && Array.isArray(cached.data.rows)) {
+    _renderedFromCache = true;
+    totalCount = Number(cached.data.total || 0);
+    totalPages = Number(cached.data.total_pages || 1);
+    pageProperties = cached.data.rows;
+    renderProperties(pageProperties);
+    renderPagination();
+    if (currentView === 'map') initMap(pageProperties);
+  } else if (!opts.silentRefresh) {
+    showSkeletons();
+  }
+
+  let slowNoticeTimer = null;
+  if (navigator.onLine === false) {
+    setListingsNetNotice('warn', _renderedFromCache
+      ? 'Offline — showing saved listings. Will update when back online.'
+      : 'Waiting for internet connection…', true);
+  } else if (_renderedFromCache) {
+    slowNoticeTimer = setTimeout(() => {
+      if (seq === _fetchSeq) {
+        setListingsNetNotice('info', 'Weak signal — refreshing latest listings…');
+      }
+    }, 1200);
+  } else {
+    setListingsNetNotice(null);
+    slowNoticeTimer = setTimeout(() => {
+      if (seq === _fetchSeq) {
+        setListingsNetNotice('info', 'Slow connection detected — still loading listings…');
+      }
+    }, 4500);
+  }
+
     try {
     const fetchTimeout = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Request timed out. Please check your connection and try again.')), 10000)
+      setTimeout(() => reject(new Error('Request timed out on slow connection. Please retry.')), 38000)
     );
-    const fetchPromise = (isAdminMode && !activeShareToken && !(activeTargetIds && activeTargetIds.length))
+    const fetchPromise = useAdmin
       ? CP.Properties.getListingsAdmin({
           q:            activeSearch,
           status:       adminStatusFilter,
@@ -1431,15 +1511,25 @@ async function fetchAndRender() {
           per_page:     PER_PAGE,
         });
     const result = await Promise.race([fetchPromise, fetchTimeout]);
+    clearTimeout(slowNoticeTimer);
+    if (seq !== _fetchSeq) return;
 
     if (!result.ok) {
+      lastFetchFailed = true;
       console.error('Failed to load listings:', result.error);
-      const subheadingEl = document.getElementById('listingsSubheading');
-      if (subheadingEl) {
-        subheadingEl.innerHTML = '<span style="color:var(--color-error);font-size:0.9rem;"><i class="fas fa-exclamation-circle"></i> Unable to load listings. Please try again.</span>';
+      if (_renderedFromCache) {
+        setListingsNetNotice('warn', 'Weak connection — showing saved listings.', true);
+        return;
       }
+      setListingsNetNotice(null);
       renderError(result.error);
       return;
+    }
+
+    lastFetchFailed = false;
+    setListingsNetNotice(null);
+    if (canCache && window.CP?.Net?.cacheSet) {
+      window.CP.Net.cacheSet(cacheKey, result.data);
     }
 
     const { rows, total, total_pages } = result.data;
@@ -1472,10 +1562,18 @@ async function fetchAndRender() {
       if (shareCountEl) shareCountEl.textContent = `${total.toLocaleString()} listing${total === 1 ? '' : 's'} in this magic link`;
     }
   } catch (err) {
+    clearTimeout(slowNoticeTimer);
+    if (seq !== _fetchSeq) return;
+    lastFetchFailed = true;
     console.error('fetchAndRender error:', err);
+    if (_renderedFromCache) {
+      setListingsNetNotice('warn', 'Weak connection — showing saved listings.', true);
+      return;
+    }
+    setListingsNetNotice(null);
     renderError(err?.message);
   } finally {
-    isLoading = false;
+    if (seq === _fetchSeq) isLoading = false;
   }
 }
 
@@ -1697,9 +1795,13 @@ function setupGridDelegation() {
     if (!card) return;
     if (!card._preloaded) {
       card._preloaded = true;
-      card.querySelectorAll('.property-card-slide img[loading="lazy"]').forEach(img => {
-        img.loading = 'eager';
-      });
+      const lazyImgs = card.querySelectorAll('.property-card-slide img[loading="lazy"]');
+      const isSlow = window.CP?.Net?.isSlow?.();
+      if (isSlow) {
+        if (lazyImgs[0]) lazyImgs[0].loading = 'eager';
+      } else {
+        lazyImgs.forEach(img => { img.loading = 'eager'; });
+      }
     }
     const id = card.dataset.id;
     if (id && mapMarkers.length) {

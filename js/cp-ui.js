@@ -209,14 +209,145 @@
     return '/property.html?id=' + encodeURIComponent(String(id));
   }
 
-  window.CP.UI = {
-    __v: 2,
+  // --- Network Tier & Resilience Helpers (Weak/Slow Signal Support) ---
+  function getNetworkTier() {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
+    try {
+      var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (!c) return 'fast';
+      if (c.saveData) return 'slow';
+      var eff = String(c.effectiveType || '').toLowerCase();
+      if (eff === 'slow-2g' || eff === '2g') return 'slow';
+      if (eff === '3g') return 'medium';
+      if (typeof c.downlink === 'number' && c.downlink > 0) {
+        if (c.downlink < 0.75) return 'slow';
+        if (c.downlink < 2.2) return 'medium';
+      }
+      if (typeof c.rtt === 'number' && c.rtt > 650) return 'slow';
+      if (typeof c.rtt === 'number' && c.rtt > 300) return 'medium';
+    } catch (_) {}
+    return 'fast';
+  }
+
+  function appendRetryParam(rawUrl, attempt) {
+    if (!rawUrl || /^data:|^blob:/i.test(rawUrl)) return rawUrl;
+    try {
+      var u = new URL(rawUrl, location.origin);
+      u.searchParams.set('_cpr', String(attempt));
+      return u.toString();
+    } catch (_) {
+      var sep = rawUrl.indexOf('?') === -1 ? '?' : '&';
+      return rawUrl.replace(/([?&])_cpr=\d+&?/g, '$1').replace(/[?&]$/, '') + sep + '_cpr=' + attempt;
+    }
+  }
+
+  var _failedImages = new Set();
+
+  function retryImageElement(img, isOnlineRecovery) {
+    if (!img || img.tagName !== 'IMG') return;
+    if (img.dataset.cpManualRetry === '1' || img.classList.contains('sniper-card-img') || img.id === 'zoom-img') return;
+
+    var curSrc = img.getAttribute('src') || '';
+    if (!curSrc && !img.dataset.cpOrigSrc) return;
+    if (curSrc.indexOf('/assets/placeholder-property.jpg') !== -1 && !isOnlineRecovery) return;
+
+    if (!img.dataset.cpOrigSrc) {
+      img.dataset.cpOrigSrc = curSrc;
+      if (img.getAttribute('srcset')) img.dataset.cpOrigSrcset = img.getAttribute('srcset');
+    }
+
+    var attempts = parseInt(img.dataset.cpRetries || '0', 10);
+    if (isOnlineRecovery) attempts = 0;
+
+    var maxRetries = 3;
+    if (attempts < maxRetries && img.dataset.cpOrigSrc) {
+      var nextAttempt = attempts + 1;
+      img.dataset.cpRetries = String(nextAttempt);
+      _failedImages.add(img);
+      var delay = isOnlineRecovery ? (120 + Math.random() * 250) : (Math.min(4500, 750 * Math.pow(2, attempts)) + Math.random() * 250);
+      clearTimeout(Number(img.dataset.cpRetryTimer || 0));
+      var timerId = setTimeout(function () {
+        if (!document.body || !document.body.contains(img)) {
+          _failedImages.delete(img);
+          return;
+        }
+        if (navigator.onLine === false) return; // Wait for 'online' event
+        if (img.dataset.cpOrigSrcset) img.setAttribute('srcset', img.dataset.cpOrigSrcset);
+        img.src = appendRetryParam(img.dataset.cpOrigSrc, nextAttempt);
+      }, delay);
+      img.dataset.cpRetryTimer = String(timerId);
+      return;
+    }
+
+    // All retries exhausted — apply placeholder only for property/public card images
+    var isPropMedia = img.closest('.property-card-img, .map-popup-card, .gallery-main, .gallery-grid, [data-cp-prop-img]') ||
+      (document.body && document.body.dataset.portal === 'public' && !img.closest('.nav-logo, .footer-logo'));
+    img.classList.add('cp-img-loaded');
+    if (isPropMedia && img.getAttribute('src') !== '/assets/placeholder-property.jpg') {
+      img.dataset.cpPlaceholderShown = '1';
+      img.removeAttribute('srcset');
+      img.src = '/assets/placeholder-property.jpg';
+      _failedImages.add(img);
+    }
+  }
+
+  function installResilientImages() {
+    if (window.__CP_IMG_RETRY_BOUND__) return;
+    window.__CP_IMG_RETRY_BOUND__ = true;
+
+    document.addEventListener('load', function (e) {
+      var t = e.target;
+      if (!t || t.tagName !== 'IMG') return;
+      if (t.dataset.cpPlaceholderShown !== '1') {
+        _failedImages.delete(t);
+        delete t.dataset.cpRetries;
+      }
+      t.classList.add('cp-img-loaded');
+    }, true);
+
+    document.addEventListener('error', function (e) {
+      var t = e.target;
+      if (!t || t.tagName !== 'IMG') return;
+      retryImageElement(t, false);
+    }, true);
+
+    window.addEventListener('online', function () {
+      var list = Array.from(_failedImages);
+      list.forEach(function (img) {
+        if (!document.body || !document.body.contains(img)) {
+          _failedImages.delete(img);
+          return;
+        }
+        delete img.dataset.cpPlaceholderShown;
+        img.classList.remove('cp-img-loaded');
+        retryImageElement(img, true);
+      });
+    });
+  }
+
+  function registerServiceWorker() {
+    if (window.__CP_SW_REGISTERED__ || !('serviceWorker' in navigator)) return;
+    window.__CP_SW_REGISTERED__ = true;
+    var doReg = function () {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+    };
+    if (document.readyState === 'complete') doReg();
+    else window.addEventListener('load', doReg, { once: true });
+  }
+
+  installResilientImages();
+  registerServiceWorker();
+
+  window.CP.UI = Object.assign(window.CP.UI || {}, {
+    __v: 3,
     esc: esc, fmtDate: fmtDate, fmtMoney: fmtMoney, fmtPhone: fmtPhone,
     badge: badge, safeAvatar: safeAvatar,
     skeleton: skeleton, empty: empty, toast: toast,
     showToast: showToast, setupScrollTop: setupScrollTop,
-    propertyUrl: propertyUrl
-  };
+    propertyUrl: propertyUrl,
+    getNetworkTier: getNetworkTier,
+    retryImageElement: retryImageElement
+  });
 
   // Expose the legacy public-page helpers as bare globals so existing
   // call-sites in index.html / listings.html / property.html (and the

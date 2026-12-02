@@ -127,9 +127,9 @@
           ' sizes="' + imgSizes + '"' +
           ' loading="' + (i === 0 ? 'eager' : 'lazy') + '"' +
           (i === 0 ? ' fetchpriority="high"' : '') +
+          ' data-cp-prop-img="1"' +
           ' referrerpolicy="no-referrer"' +
-          ' decoding="async"' +
-          ' onerror="this.onerror=null;this.srcset=\'\';this.src=\'/assets/placeholder-property.jpg\';">' +
+          ' decoding="async">' +
         '</div>'
       );
     }).join('');
@@ -253,6 +253,19 @@
     function goTo(n) {
       idx = (n + total) % total;
       slides.style.transform = 'translateX(-' + (idx * 100) + '%)';
+      var activeSlide = slides.children[idx];
+      if (activeSlide) {
+        var activeImg = activeSlide.querySelector('img');
+        if (activeImg && activeImg.loading === 'lazy') activeImg.loading = 'eager';
+      }
+      var isSlow = window.CP && window.CP.Net && window.CP.Net.isSlow && window.CP.Net.isSlow();
+      if (!isSlow) {
+        var nextSlide = slides.children[(idx + 1) % total];
+        if (nextSlide) {
+          var nextImg = nextSlide.querySelector('img');
+          if (nextImg && nextImg.loading === 'lazy') nextImg.loading = 'eager';
+        }
+      }
       // P2-B: Update active dot (buttons are focusable + clickable)
       dots.forEach(function(dot, i) {
         var active = i === idx;

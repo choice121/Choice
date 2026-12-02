@@ -128,6 +128,146 @@ function _ok(data, error) {
   return { ok: true, data: data ?? null, error: null };
 }
 
+// ---- Weak-Network Resilience & Stale-While-Revalidate Cache ----
+const Net = {
+  getTier() {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
+    try {
+      const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (!c) return 'fast';
+      if (c.saveData) return 'slow';
+      const eff = String(c.effectiveType || '').toLowerCase();
+      if (eff === 'slow-2g' || eff === '2g') return 'slow';
+      if (eff === '3g') return 'medium';
+      if (typeof c.downlink === 'number' && c.downlink > 0) {
+        if (c.downlink < 0.75) return 'slow';
+        if (c.downlink < 2.2) return 'medium';
+      }
+      if (typeof c.rtt === 'number' && c.rtt > 650) return 'slow';
+      if (typeof c.rtt === 'number' && c.rtt > 300) return 'medium';
+    } catch (_) {}
+    return 'fast';
+  },
+  isSlow() {
+    const t = Net.getTier();
+    return t === 'slow' || t === 'offline';
+  },
+  isRetryableError(err) {
+    if (!err) return false;
+    const status = Number(err.status || err.statusCode || 0);
+    if (status === 408 || status === 429 || (status >= 500 && status <= 599)) return true;
+    const msg = String(err.message || err.details || err || '').toLowerCase();
+    return (
+      msg.includes('failed to fetch') ||
+      msg.includes('networkerror') ||
+      msg.includes('network error') ||
+      msg.includes('load failed') ||
+      msg.includes('timed out') ||
+      msg.includes('timeout') ||
+      msg.includes('abort') ||
+      msg.includes('connection') ||
+      msg.includes('econnreset') ||
+      msg.includes('temporarily') ||
+      msg.includes('service unavailable') ||
+      msg.includes('gateway')
+    );
+  },
+  async waitIfOffline(maxWaitMs = 4500) {
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) return;
+    await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        window.removeEventListener('online', onUp);
+        resolve();
+      }, maxWaitMs);
+      function onUp() {
+        clearTimeout(timer);
+        resolve();
+      }
+      window.addEventListener('online', onUp, { once: true });
+    });
+  },
+  async retry(fn, opts = {}) {
+    const attempts = Math.max(1, opts.attempts || 3);
+    const baseDelayMs = opts.baseDelayMs || 450;
+    const timeoutMs = opts.timeoutMs || 30000;
+    let lastErr = null;
+    for (let i = 0; i < attempts; i++) {
+      if (i > 0) await Net.waitIfOffline(4500);
+      try {
+        const res = await Promise.race([
+          Promise.resolve().then(() => fn(i)),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('Request timed out on slow connection')), timeoutMs))
+        ]);
+        const resStatus = Number(res?.status || res?.error?.status || 0);
+        const isRetryStatus = resStatus === 408 || resStatus === 429 || (resStatus >= 500 && resStatus <= 599);
+        if (res && typeof res === 'object' && 'error' in res && res.error && (isRetryStatus || Net.isRetryableError(res.error)) && i < attempts - 1) {
+          lastErr = res.error;
+        } else {
+          return res;
+        }
+      } catch (err) {
+        lastErr = err;
+        if (i >= attempts - 1 || !Net.isRetryableError(err)) {
+          throw err;
+        }
+      }
+      const jitter = Math.round(Math.random() * 260);
+      const delay = Math.min(5000, baseDelayMs * Math.pow(2, i)) + jitter;
+      await new Promise((r) => setTimeout(r, delay));
+    }
+    throw lastErr || new Error('Network request failed');
+  },
+  _cachePrefix: 'cp_swr_v1:',
+  cacheGet(key, maxAgeMs = 86400000) {
+    try {
+      const raw = localStorage.getItem(Net._cachePrefix + key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.ts !== 'number') return null;
+      if (maxAgeMs > 0 && (Date.now() - parsed.ts) > maxAgeMs) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  },
+  cacheSet(key, data, maxEntries = 14) {
+    try {
+      const fullKey = Net._cachePrefix + key;
+      const payload = JSON.stringify({ ts: Date.now(), data });
+      // Trim oldest SWR entries if storage grows beyond cap
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(Net._cachePrefix)) keys.push(k);
+      }
+      if (keys.length >= maxEntries && !keys.includes(fullKey)) {
+        const dated = keys.map((k) => {
+          try {
+            const p = JSON.parse(localStorage.getItem(k) || '{}');
+            return { k, ts: Number(p.ts || 0) };
+          } catch (_) { return { k, ts: 0 }; }
+        }).sort((a, b) => a.ts - b.ts);
+        while (dated.length >= maxEntries) {
+          const oldest = dated.shift();
+          if (oldest) localStorage.removeItem(oldest.k);
+        }
+      }
+      localStorage.setItem(fullKey, payload);
+    } catch (_) {
+      // Ignore QuotaExceededError gracefully after freeing oldest cached items
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(Net._cachePrefix)) {
+            localStorage.removeItem(k);
+            break;
+          }
+        }
+      } catch (__) {}
+    }
+  }
+};
+
 // -- Auth helpers ------------------------------------------
 const Auth = {
   async getUser() {
@@ -459,16 +599,24 @@ const Properties = {
     if (filters.share_token || (filters.target_ids && Array.isArray(filters.target_ids) && filters.target_ids.length > 0)) {
       let rows = [];
       if (filters.share_token) {
-        const { data, error } = await sb().functions.invoke('property-share', {
-          body: { action: 'resolve', token: filters.share_token },
-        });
-        if (error) return { ok: false, data: null, error: error.message };
-        rows = Array.isArray(data?.properties) ? data.properties.slice() : [];
+        try {
+          const { data, error } = await Net.retry(() => sb().functions.invoke('property-share', {
+            body: { action: 'resolve', token: filters.share_token },
+          }));
+          if (error) return { ok: false, data: null, error: error.message };
+          rows = Array.isArray(data?.properties) ? data.properties.slice() : [];
+        } catch (err) {
+          return { ok: false, data: null, error: err?.message || String(err) };
+        }
       } else {
         // Legacy ID-only links can resolve public listings, never private ones.
-        const { data, error } = await sb().rpc('get_properties_by_ids', { p_ids: filters.target_ids });
-        if (error) return { ok: false, data: null, error: error.message };
-        rows = (data || []).slice();
+        try {
+          const { data, error } = await Net.retry(() => sb().rpc('get_properties_by_ids', { p_ids: filters.target_ids }));
+          if (error) return { ok: false, data: null, error: error.message };
+          rows = (data || []).slice();
+        } catch (err) {
+          return { ok: false, data: null, error: err?.message || String(err) };
+        }
       }
 
       const propIds = rows.map(r => r.id).filter(Boolean);
@@ -478,16 +626,16 @@ const Properties = {
         const landlordIds = [...new Set(rows.map(r => r.landlord_id).filter(Boolean))];
         try {
           const [photosRes, landlordsRes] = await Promise.all([
-            sb()
+            Net.retry(() => sb()
               .from('property_photos')
               .select('id, property_id, url, file_id, display_order, is_hero, caption, room_label, media_type')
               .in('property_id', propIds)
-              .order('display_order', { ascending: true }),
+              .order('display_order', { ascending: true })),
             landlordIds.length > 0
-              ? sb()
+              ? Net.retry(() => sb()
                   .from('landlords')
                   .select('id, user_id, contact_name, business_name, avatar_url, verified, tagline')
-                  .in('id', landlordIds)
+                  .in('id', landlordIds))
               : Promise.resolve({ data: [] })
           ]);
 
@@ -693,20 +841,24 @@ const Properties = {
     // Pagination
     q = q.range(from, to);
 
-    const { data, error, count } = await q;
-    if (error) return { ok: false, data: null, error: error.message };
-    const total = count ?? 0;
-    return {
-      ok: true,
-      error: null,
-      data: {
-        rows:        (data || []).map(_attachPhotoArrays),
-        total,
-        page,
-        per_page:    PAGE_SIZE,
-        total_pages: Math.ceil(total / PAGE_SIZE),
-      },
-    };
+    try {
+      const { data, error, count } = await Net.retry(() => q);
+      if (error) return { ok: false, data: null, error: error.message };
+      const total = count ?? 0;
+      return {
+        ok: true,
+        error: null,
+        data: {
+          rows:        (data || []).map(_attachPhotoArrays),
+          total,
+          page,
+          per_page:    PAGE_SIZE,
+          total_pages: Math.ceil(total / PAGE_SIZE),
+        },
+      };
+    } catch (err) {
+      return { ok: false, data: null, error: err?.message || String(err) };
+    }
   },
 
   // getListingsAdmin — same shape as getListings but no status='active' constraint.
@@ -765,19 +917,23 @@ const Properties = {
     }
     q = q.range(from, to);
 
-    const { data, error, count } = await q;
-    if (error) return { ok: false, data: null, error: error.message };
-    const total = count ?? 0;
-    return {
-      ok: true, error: null,
-      data: {
-        rows:        (data || []).map(_attachPhotoArrays),
-        total,
-        page,
-        per_page:    PAGE_SIZE,
-        total_pages: Math.ceil(total / PAGE_SIZE),
-      },
-    };
+    try {
+      const { data, error, count } = await Net.retry(() => q);
+      if (error) return { ok: false, data: null, error: error.message };
+      const total = count ?? 0;
+      return {
+        ok: true, error: null,
+        data: {
+          rows:        (data || []).map(_attachPhotoArrays),
+          total,
+          page,
+          per_page:    PAGE_SIZE,
+          total_pages: Math.ceil(total / PAGE_SIZE),
+        },
+      };
+    } catch (err) {
+      return { ok: false, data: null, error: err?.message || String(err) };
+    }
   },
 
   async getAll(filters = {}) {
@@ -788,18 +944,28 @@ const Properties = {
     if (filters.bedrooms !== undefined && filters.bedrooms !== '') q = q.gte('bedrooms', filters.bedrooms);
     if (filters.max_rent)  q = q.lte('monthly_rent', filters.max_rent);
     if (filters.state)     q = q.eq('state', filters.state);
-    const { data, error } = await q;
-    return _ok((data || []).map(_attachPhotoArrays), error);
+    try {
+      const { data, error } = await Net.retry(() => q);
+      return _ok((data || []).map(_attachPhotoArrays), error);
+    } catch (err) {
+      return _ok([], err);
+    }
   },
   async getOne(id) {
     // landlords(*) would 401 once authenticated SELECT is column-restricted (000013).
     // Public landlord card only needs the safe-cols set granted to anon + authenticated.
-    const { data, error } = await sb().from('properties').select('*, landlords(id, user_id, contact_name, business_name, avatar_url, verified, tagline), property_photos(id, url, file_id, display_order, is_hero, caption, room_label, media_type, )').eq('id', id).single();
-    if (data && data.landlords && !data.landlords.avatar_url) {
-      data.landlords.avatar_url = '/assets/avatar-placeholder.svg';
+    try {
+      const { data, error } = await Net.retry(() =>
+        sb().from('properties').select('*, landlords(id, user_id, contact_name, business_name, avatar_url, verified, tagline), property_photos(id, url, file_id, display_order, is_hero, caption, room_label, media_type, )').eq('id', id).single()
+      );
+      if (data && data.landlords && !data.landlords.avatar_url) {
+        data.landlords.avatar_url = '/assets/avatar-placeholder.svg';
+      }
+      if (data) _attachPhotoArrays(data);
+      return _ok(data, error);
+    } catch (err) {
+      return _ok(null, err);
     }
-    if (data) _attachPhotoArrays(data);
-    return _ok(data, error);
   },
   // I-026: NOTE - this method is not currently used by new-listing.html.
   // That page calls generate_property_id() RPC + .insert() directly so it
@@ -2221,7 +2387,7 @@ window.CP_esc = esc;
 // dismiss_location_notification RPCs for the hub page and admin dashboard.
 const Locations = {
   async getAll() {
-    const { data, error } = await sb().rpc('get_locations');
+    const { data, error } = await Net.retry(() => sb().rpc('get_locations'));
     return _ok(data || [], error);
   },
   async getNotifications() {
@@ -2241,7 +2407,7 @@ const deleteCascadeBulk = (ids) => Properties.deleteCascadeBulk(ids);
 
 window.CP = Object.assign(window.CP || {}, {
   Applications, HouseholdRules, sb, Auth, Properties, SavedProperties, Inquiries, Landlords, EmailLogs,
-  Locations,
+  Locations, Net,
   buildApplyURL, incrementCounter,
   getSession, getLandlordProfile, requireAuth,
   signIn, signUp, signOut, resetPassword, updateNav,
@@ -2250,6 +2416,7 @@ window.CP = Object.assign(window.CP || {}, {
 });
 window.CP.Properties = Properties;
 window.CP.HouseholdRules = HouseholdRules;
+window.CP.Net = Net;
 window.CP.deleteCascade = deleteCascade;
 window.CP.deleteCascadeBulk = deleteCascadeBulk;
 window.CP.UI = Object.assign(window.CP.UI || {}, UI);
@@ -2277,4 +2444,4 @@ const supabaseProxy = new Proxy({}, {
 });
 
 export { supabaseProxy as supabase, sb };
-export { Properties, HouseholdRules, deleteCascade, deleteCascadeBulk, SavedProperties, buildApplyURL, incrementCounter, getSession, getLandlordProfile, requireAuth, signIn, signUp, signOut, resetPassword, updateNav };
+export { Properties, HouseholdRules, Net, Locations, deleteCascade, deleteCascadeBulk, SavedProperties, buildApplyURL, incrementCounter, getSession, getLandlordProfile, requireAuth, signIn, signUp, signOut, resetPassword, updateNav };

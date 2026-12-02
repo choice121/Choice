@@ -787,6 +787,13 @@ html, body.sniper-standalone-body {
   align-items: center;
   justify-content: center;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+.sniper-grid.edge-contain .sniper-card-media {
+  background-size: contain;
 }
 
 .sniper-card-img {
@@ -987,6 +994,70 @@ html, body.sniper-standalone-body {
   font-size: 0.82rem;
   font-weight: 700;
   color: var(--sniper-zero-title);
+}
+
+.sniper-error-retry-btn {
+  margin-top: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--sniper-border-bright);
+  background: var(--sniper-surface-2);
+  color: var(--sniper-text);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sniper-error-retry-btn:hover {
+  background: var(--sniper-primary);
+  border-color: var(--sniper-primary);
+  color: #fff;
+}
+
+/* ─── Desktop Continuous Stream Footer & Zero-Pagination Rule ─────────────── */
+.sniper-stream-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 18px 8px 26px;
+  margin-top: 10px;
+  color: var(--sniper-text-muted);
+  font-family: var(--sniper-font-mono);
+  font-size: 0.76rem;
+}
+
+.sniper-stream-load-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 7px;
+  border: 1px solid var(--sniper-border-bright);
+  background: var(--sniper-surface-2);
+  color: var(--sniper-text);
+  font-family: var(--sniper-font-sans);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sniper-stream-load-btn:hover {
+  background: var(--sniper-primary);
+  border-color: var(--sniper-primary);
+  color: #fff;
+}
+
+.sniper-stream-sentinel {
+  width: 100%;
+  height: 4px;
+  flex-shrink: 0;
+}
+
+@media (min-width: 901px) {
+  .sniper-pagination-bottom,
+  .sniper-page-size-wrap {
+    display: none !important;
+  }
 }
 
 /* ─── Pagination ─────────────────────────────────────────────────────────── */

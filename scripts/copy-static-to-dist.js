@@ -60,6 +60,7 @@ const filesToCopy = [
   'index.html',
   'config.js',
   'manifest.json',
+  'sw.js',
   'robots.txt',
   'sitemap.xml',
   'sitemap-pages.xml',

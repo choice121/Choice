@@ -26,6 +26,14 @@
     return window.innerWidth <= 900;
   }
 
+  // Register Service Worker so repeat & flaky-signal loads stay fast
+  if('serviceWorker' in navigator && !window.__CP_SW_REGISTERED__){
+    window.__CP_SW_REGISTERED__ = true;
+    const regSw = () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    if(document.readyState === 'complete') regSw();
+    else window.addEventListener('load', regSw, { once: true });
+  }
+
   // ─── Core State ───────────────────────────────────────────────────────────
   let sniperMode = 'public'; // 'public' | 'private'
   let isBatchMode = false;   // true only for explicit batch / magic link / single-property deep-link
@@ -37,9 +45,22 @@
   let totalProperties = 0;
   let totalPages = 1;
 
+  // Desktop Continuous Stream state (Zero Pagination on Desktop)
+  let streamOffset = 0;
+  let streamHasMore = false;
+  let isAppendingChunk = false;
+  let streamLastError = false;
+  let streamSentinelObserver = null;
+  let catalogLoadSeq = 0;
+  let batchLoadSeq = 0;
+  const seenCatalogPropIds = new Set();
+  const seenCatalogPhotoIds = new Set();
+
   let batchPage = 1;
   let batchTotalPages = 1;
   let batchPageSize = isMobileViewport() ? 24 : 36;
+  let batchStreamCount = 36;
+  let batchOrderedItems = [];
 
   let filterState = '';
   let filterCity = '';
@@ -50,8 +71,8 @@
   let filtersOpen = false;
 
   let filterOptions = null;
-  let currentCatalog = [];     // Paginated properties for current page (catalog mode)
-  let currentImages = [];      // All photos belonging to currentCatalog properties
+  let currentCatalog = [];     // Loaded properties (desktop continuous stream or mobile page)
+  let currentImages = [];      // Photos belonging to currentCatalog properties
   const queuedProperties = new Map();
 
   let similarityPrioritized = true;
@@ -91,6 +112,155 @@
   let zoomPanY = 0;
   let zoomEdgeBoost = false;
   let zoomDetailsOpen = false;
+  let zoomLoadSeq = 0;
+
+  // ─── Weak-Signal Network Detection, Retry & SWR Cache ─────────────────────
+  function getNetworkTier(){
+    if(window.CP?.Net?.getTier) return CP.Net.getTier();
+    if(typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
+    try {
+      const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if(!c) return 'fast';
+      if(c.saveData) return 'slow';
+      const eff = String(c.effectiveType || '').toLowerCase();
+      if(eff === 'slow-2g' || eff === '2g') return 'slow';
+      if(eff === '3g') return 'medium';
+      if(typeof c.downlink === 'number' && c.downlink > 0){
+        if(c.downlink < 0.75) return 'slow';
+        if(c.downlink < 2.2) return 'medium';
+      }
+      if(typeof c.rtt === 'number' && c.rtt > 650) return 'slow';
+      if(typeof c.rtt === 'number' && c.rtt > 300) return 'medium';
+    } catch(_){}
+    return 'fast';
+  }
+
+  function isSlowNetwork(){
+    const t = getNetworkTier();
+    return t === 'slow' || t === 'offline';
+  }
+
+  function getDesktopCatalogChunkSize(){
+    const t = getNetworkTier();
+    if(t === 'slow' || t === 'offline') return 8;
+    if(t === 'medium') return 12;
+    return 16;
+  }
+
+  function getDesktopBatchChunkSize(){
+    const t = getNetworkTier();
+    if(t === 'slow' || t === 'offline') return 16;
+    if(t === 'medium') return 24;
+    return 36;
+  }
+
+  function isRetryableErr(err){
+    if(window.CP?.Net?.isRetryableError) return CP.Net.isRetryableError(err);
+    if(!err) return false;
+    const status = Number(err.status || err.statusCode || 0);
+    if(status === 408 || status === 429 || (status >= 500 && status <= 599)) return true;
+    const msg = String(err.message || err.details || err || '').toLowerCase();
+    return msg.includes('failed to fetch') || msg.includes('network') || msg.includes('timed out') || msg.includes('timeout') || msg.includes('load failed') || msg.includes('connection');
+  }
+
+  async function waitIfOffline(maxWaitMs = 4500){
+    if(window.CP?.Net?.waitIfOffline) return CP.Net.waitIfOffline(maxWaitMs);
+    if(typeof navigator === 'undefined' || navigator.onLine !== false) return;
+    await new Promise((resolve) => {
+      const t = setTimeout(() => {
+        window.removeEventListener('online', onUp);
+        resolve();
+      }, maxWaitMs);
+      function onUp(){
+        clearTimeout(t);
+        resolve();
+      }
+      window.addEventListener('online', onUp, { once: true });
+    });
+  }
+
+  async function rpcWithRetry(fn, opts = {}){
+    if(window.CP?.Net?.retry) return CP.Net.retry(fn, { timeoutMs: 32000, attempts: 3, ...opts });
+    const attempts = Math.max(1, opts.attempts || 3);
+    const timeoutMs = opts.timeoutMs || 32000;
+    let lastErr = null;
+    for(let i = 0; i < attempts; i++){
+      if(i > 0) await waitIfOffline(4500);
+      try {
+        const res = await Promise.race([
+          Promise.resolve().then(() => fn(i)),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('Request timed out on slow connection')), timeoutMs))
+        ]);
+        const resStatus = Number(res?.status || res?.error?.status || 0);
+        const isRetryStatus = resStatus === 408 || resStatus === 429 || (resStatus >= 500 && resStatus <= 599);
+        if(res && typeof res === 'object' && 'error' in res && res.error && (isRetryStatus || isRetryableErr(res.error)) && i < attempts - 1){
+          lastErr = res.error;
+        } else {
+          return res;
+        }
+      } catch(err){
+        lastErr = err;
+        if(i >= attempts - 1 || !isRetryableErr(err)) throw err;
+      }
+      const delay = Math.min(5000, 450 * Math.pow(2, i)) + Math.round(Math.random() * 250);
+      await new Promise(r => setTimeout(r, delay));
+    }
+    throw lastErr || new Error('Network request failed');
+  }
+
+  const sniperSWR = {
+    prefix: 'sniper_swr_v1:',
+    get(key, maxAgeMs = 12 * 3600 * 1000){
+      try {
+        const raw = localStorage.getItem(sniperSWR.prefix + key);
+        if(!raw) return null;
+        const parsed = JSON.parse(raw);
+        if(!parsed || typeof parsed.ts !== 'number') return null;
+        if(maxAgeMs > 0 && (Date.now() - parsed.ts) > maxAgeMs) return null;
+        return parsed.data;
+      } catch(_){ return null; }
+    },
+    set(key, data, maxEntries = 10){
+      try {
+        const fullKey = sniperSWR.prefix + key;
+        const keys = [];
+        for(let i = 0; i < localStorage.length; i++){
+          const k = localStorage.key(i);
+          if(k && k.startsWith(sniperSWR.prefix)) keys.push(k);
+        }
+        if(keys.length >= maxEntries && !keys.includes(fullKey)){
+          const dated = keys.map(k => {
+            try { return { k, ts: Number(JSON.parse(localStorage.getItem(k) || '{}').ts || 0) }; }
+            catch(_){ return { k, ts: 0 }; }
+          }).sort((a, b) => a.ts - b.ts);
+          while(dated.length >= maxEntries){
+            const old = dated.shift();
+            if(old) localStorage.removeItem(old.k);
+          }
+        }
+        localStorage.setItem(fullKey, JSON.stringify({ ts: Date.now(), data }));
+      } catch(_){
+        try {
+          for(let i = localStorage.length - 1; i >= 0; i--){
+            const k = localStorage.key(i);
+            if(k && k.startsWith(sniperSWR.prefix)){ localStorage.removeItem(k); break; }
+          }
+        } catch(__){}
+      }
+    }
+  };
+
+  function appendRetryParam(rawUrl, attempt){
+    if(!rawUrl || /^data:|^blob:/i.test(rawUrl)) return rawUrl;
+    try {
+      const u = new URL(rawUrl, location.origin);
+      u.searchParams.set('_cpr', String(attempt));
+      return u.toString();
+    } catch(_){
+      const sep = rawUrl.indexOf('?') === -1 ? '?' : '&';
+      return rawUrl.replace(/([?&])_cpr=\d+&?/g, '$1').replace(/[?&]$/, '') + sep + '_cpr=' + attempt;
+    }
+  }
 
   // ─── Image URL Helpers ────────────────────────────────────────────────────
   function getThumbUrl(rawUrl, size = 'medium'){
@@ -105,6 +275,15 @@
       return CONFIG.img(rawUrl, size === 'compact' ? 'thumb' : 'medium');
     }
     return rawUrl;
+  }
+
+  function getLqipUrl(rawUrl){
+    if(!rawUrl || typeof rawUrl !== 'string') return '';
+    if(rawUrl.includes('ik.imagekit.io')){
+      const clean = rawUrl.replace(/\?tr=[^&]+/, '').split('?')[0];
+      return clean + '?tr=w-24,bl-6,q-30,f-webp';
+    }
+    return '';
   }
 
   function getSmallThumb(rawUrl){
@@ -197,7 +376,113 @@
     if(bar) bar.style.display = isPaging ? 'block' : 'none';
   }
 
-  // ─── Lazy Image Hydration ─────────────────────────────────────────────────
+  // ─── Prioritized Concurrency-Limited Lazy Image Queue ─────────────────────
+  const failedSniperImages = new Set();
+
+  const SniperImageQueue = {
+    pending: [],
+    active: 0,
+    maxConcurrent(){
+      const t = getNetworkTier();
+      if(t === 'slow' || t === 'offline') return 3;
+      if(t === 'medium') return 6;
+      return 10;
+    },
+    clearPending(){
+      SniperImageQueue.pending.forEach(t => {
+        if(t.img) delete t.img.dataset.sniperQueued;
+      });
+      SniperImageQueue.pending.length = 0;
+    },
+    enqueue(img, priority = true){
+      if(!img || !document.body.contains(img)) return;
+      if(img.dataset.hydrated === '1' && img.classList.contains('is-loaded')) return;
+      const baseSrc = img.dataset.src;
+      if(!baseSrc) return;
+      if(img.dataset.sniperQueued === '1') return;
+      img.dataset.sniperQueued = '1';
+
+      const task = { img, baseSrc, attempts: Number(img.dataset.sniperAttempts || 0) };
+      if(priority) SniperImageQueue.pending.unshift(task);
+      else SniperImageQueue.pending.push(task);
+      SniperImageQueue.pump();
+    },
+    pump(){
+      const cap = SniperImageQueue.maxConcurrent();
+      while(SniperImageQueue.active < cap && SniperImageQueue.pending.length > 0){
+        const task = SniperImageQueue.pending.shift();
+        if(!task || !task.img || !document.body.contains(task.img)){
+          continue;
+        }
+        SniperImageQueue.active++;
+        SniperImageQueue.runTask(task);
+      }
+    },
+    runTask(task){
+      const { img, baseSrc } = task;
+      const mediaWrap = img.closest('.sniper-card-media-wrap');
+      const fallback = img.nextElementSibling;
+      let settled = false;
+
+      const finish = () => {
+        if(settled) return;
+        settled = true;
+        SniperImageQueue.active = Math.max(0, SniperImageQueue.active - 1);
+        delete img.dataset.sniperQueued;
+        SniperImageQueue.pump();
+      };
+
+      const onLoad = () => {
+        img.removeEventListener('error', onError);
+        img.dataset.hydrated = '1';
+        img.style.display = 'block';
+        img.classList.add('is-loaded');
+        if(mediaWrap) mediaWrap.classList.remove('is-loading');
+        if(fallback) fallback.style.display = 'none';
+        failedSniperImages.delete(img);
+        delete img.dataset.sniperAttempts;
+        finish();
+      };
+
+      const onError = () => {
+        img.removeEventListener('load', onLoad);
+        const attempts = Number(img.dataset.sniperAttempts || 0);
+        if(attempts < 3 && document.body.contains(img)){
+          const nextAttempt = attempts + 1;
+          img.dataset.sniperAttempts = String(nextAttempt);
+          failedSniperImages.add(img);
+          finish();
+          const delay = Math.min(4500, 750 * Math.pow(2, attempts)) + Math.round(Math.random() * 250);
+          setTimeout(() => {
+            if(!document.body.contains(img)) return;
+            if(navigator.onLine === false) return; // 'online' handler recovers automatically
+            SniperImageQueue.enqueue(img, true);
+          }, delay);
+          return;
+        }
+
+        // All automatic retries exhausted — show clean Retry action without breaking layout
+        failedSniperImages.add(img);
+        if(mediaWrap) mediaWrap.classList.remove('is-loading');
+        img.style.display = 'none';
+        if(fallback) fallback.style.display = 'flex';
+        finish();
+      };
+
+      img.addEventListener('load', onLoad, { once: true });
+      img.addEventListener('error', onError, { once: true });
+      img.dataset.hydrated = '1';
+      img.style.display = 'block';
+      if(fallback) fallback.style.display = 'none';
+
+      const attemptNum = Number(img.dataset.sniperAttempts || 0);
+      img.src = attemptNum > 0 ? appendRetryParam(baseSrc, attemptNum) : baseSrc;
+      if(img.complete && img.naturalWidth > 0){
+        onLoad();
+      }
+    }
+  };
+
   function resetGridImageObserver(){
     if(gridImageObserver){
       gridImageObserver.disconnect();
@@ -207,65 +492,62 @@
 
   function releaseGridImages(){
     resetGridImageObserver();
+    SniperImageQueue.clearPending();
+    failedSniperImages.clear();
     const grid = document.getElementById('sniper-grid');
     if(!grid) return;
     grid.querySelectorAll('img.sniper-card-img').forEach(img => img.removeAttribute('src'));
   }
 
-  function hydrateLazyImage(img){
-    if(!img || img.dataset.hydrated === '1') return;
-    const srcUrl = img.dataset.src;
-    if(!srcUrl) return;
-    img.dataset.hydrated = '1';
-    const mediaWrap = img.closest('.sniper-card-media-wrap');
-    img.addEventListener('load', () => {
-      img.classList.add('is-loaded');
-      if(mediaWrap) mediaWrap.classList.remove('is-loading');
-    }, { once: true });
-    img.addEventListener('error', () => {
-      if(mediaWrap) mediaWrap.classList.remove('is-loading');
-      img.style.display = 'none';
-      if(img.nextElementSibling) img.nextElementSibling.style.display = 'flex';
-    }, { once: true });
-    img.src = srcUrl;
-    if(img.complete && img.naturalWidth > 0){
-      img.classList.add('is-loaded');
-      if(mediaWrap) mediaWrap.classList.remove('is-loading');
-    }
+  function hydrateLazyImage(img, priority = true){
+    SniperImageQueue.enqueue(img, priority);
   }
 
-  function bindLazyGridImages(container){
-    resetGridImageObserver();
+  function bindLazyGridImages(container, opts = {}){
+    if(!opts.append){
+      resetGridImageObserver();
+    }
     if(!container) return;
-    const imgs = container.querySelectorAll('img[data-src]');
+    const imgs = container.querySelectorAll('img[data-src]:not([data-observed="1"])');
     if(!imgs.length) return;
     const viewport = document.getElementById('sniper-grid-viewport');
     if(!('IntersectionObserver' in window)){
-      imgs.forEach(hydrateLazyImage);
+      imgs.forEach(img => {
+        img.dataset.observed = '1';
+        hydrateLazyImage(img, false);
+      });
       return;
     }
-    gridImageObserver = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if(entry.isIntersecting){
-          const img = entry.target;
-          gridImageObserver.unobserve(img);
-          hydrateLazyImage(img);
-        }
+    if(!gridImageObserver){
+      const marginPx = isSlowNetwork()
+        ? (isMobileViewport() ? '240px 0px' : '280px 0px')
+        : (isMobileViewport() ? '360px 0px' : '640px 0px');
+      gridImageObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if(entry.isIntersecting){
+            const img = entry.target;
+            gridImageObserver.unobserve(img);
+            hydrateLazyImage(img, true);
+          }
+        });
+      }, {
+        root: viewport || null,
+        rootMargin: marginPx,
+        threshold: 0.01
       });
-    }, {
-      root: viewport || null,
-      rootMargin: isMobileViewport() ? '320px 0px' : '500px 0px',
-      threshold: 0.01
+    }
+    imgs.forEach(img => {
+      img.dataset.observed = '1';
+      gridImageObserver.observe(img);
     });
-    imgs.forEach(img => gridImageObserver.observe(img));
   }
 
   // ─── Filter Options & Metrics ─────────────────────────────────────────────
   async function loadFilterOptions(){
     try {
-      const { data, error } = await CP.sb().rpc('get_watermark_sniper_filter_options', {
+      const { data, error } = await rpcWithRetry(() => CP.sb().rpc('get_watermark_sniper_filter_options', {
         p_status: catalogStatus
-      });
+      }));
       if(error) throw error;
       if(!data) return;
 
@@ -340,26 +622,127 @@
     });
   }
 
-  // ─── Catalog Mode Loader (Public + All Private Placements) ────────────────
-  async function loadPage(pageIndex, opts = {}){
-    if(pageIndex < 1) pageIndex = 1;
-    currentPage = pageIndex;
+  // ─── Catalog Mode Loader (Desktop Continuous Stream + Mobile Paged) ───────
+  function buildCatalogSWRKey(){
+    return `cat:${catalogStatus}:s=${filterState}:c=${filterCity}:t=${filterType}:co=${filterCompliance}:d=${filterDate}:q=${searchQuery ? searchQuery.trim() : ''}`;
+  }
 
-    if(!opts.preserveScroll){
-      const vp = document.getElementById('sniper-grid-viewport');
-      if(vp) vp.scrollTo({ top: 0, behavior: 'auto' });
+  function hydrateCatalogPhotos(rows, phRows){
+    const propMap = new Map(rows.map(r => [r.id, r]));
+    const allPhotos = [];
+    if(Array.isArray(phRows)){
+      const grouped = new Map();
+      phRows.forEach(ph => {
+        if(!grouped.has(ph.property_id)) grouped.set(ph.property_id, []);
+        const prop = propMap.get(ph.property_id) || {};
+        grouped.get(ph.property_id).push({
+          ...ph,
+          address: prop.address || '',
+          city: prop.city || '',
+          state: prop.state || '',
+          zip: prop.zip || '',
+          monthly_rent: prop.monthly_rent || null,
+          status: prop.status || catalogStatus,
+          property: prop,
+          urlSignature: extractUrlSignature(ph.url)
+        });
+      });
+      rows.forEach(r => {
+        const list = grouped.get(r.id) || [];
+        r.photos = list;
+        if(list.length > 0 && !r.photo_url){
+          r.photo_url = list[0].url;
+          r.photo_id = list[0].id;
+          r.photo_file_id = list[0].file_id;
+        }
+        allPhotos.push(...list);
+      });
+    } else {
+      rows.forEach(r => {
+        const u = r.photo_url || r.cover_url;
+        if(u){
+          const ph = {
+            id: r.photo_id || r.id,
+            property_id: r.id,
+            url: u,
+            file_id: r.photo_file_id || null,
+            display_order: 1,
+            is_hero: true,
+            watermark_status: r.has_flagged_photo ? 'flagged' : 'clean',
+            address: r.address || '',
+            city: r.city || '',
+            state: r.state || '',
+            zip: r.zip || '',
+            monthly_rent: r.monthly_rent || null,
+            status: r.status || catalogStatus,
+            property: r,
+            urlSignature: extractUrlSignature(u)
+          };
+          r.photos = [ph];
+          allPhotos.push(ph);
+        } else {
+          r.photos = [];
+        }
+      });
+    }
+    return allPhotos;
+  }
+
+  function syncStreamFooter(){
+    const footer = document.getElementById('sniper-stream-footer');
+    const status = document.getElementById('sniper-stream-status');
+    const btn = document.getElementById('sniper-stream-load-btn');
+    if(!footer || !status || !btn) return;
+
+    if(isMobileViewport()){
+      footer.style.display = 'none';
+      return;
     }
 
-    const showInitial = !opts.silent && currentCatalog.length === 0;
-    if(showInitial){
-      setLoading(true, `Loading ${catalogStatus === 'private_placement' ? 'private placement' : 'public'} photos…`);
-    } else if(!opts.silent){
-      setPagingState(true);
+    if(isBatchMode){
+      const total = batchOrderedItems.length;
+      if(total === 0){
+        footer.style.display = 'none';
+        return;
+      }
+      footer.style.display = 'flex';
+      if(batchStreamCount < total){
+        status.textContent = `Showing ${batchStreamCount.toLocaleString()} of ${total.toLocaleString()} · Scroll for more`;
+        btn.textContent = 'Load More';
+        btn.style.display = 'inline-flex';
+      } else {
+        status.textContent = `All ${total.toLocaleString()} items loaded`;
+        btn.style.display = 'none';
+      }
+      return;
     }
 
-    const offset = (currentPage - 1) * pageSize;
+    if(currentCatalog.length === 0){
+      footer.style.display = 'none';
+      return;
+    }
+
+    footer.style.display = 'flex';
+    if(streamLastError){
+      status.textContent = 'Weak connection paused stream · ';
+      btn.textContent = 'Retry';
+      btn.style.display = 'inline-flex';
+    } else if(isAppendingChunk){
+      status.textContent = 'Loading more photos…';
+      btn.style.display = 'none';
+    } else if(streamHasMore){
+      status.textContent = `Loaded ${currentImages.length.toLocaleString()} photos · ${currentCatalog.length.toLocaleString()} of ${totalProperties.toLocaleString()} listings`;
+      btn.textContent = 'Load More';
+      btn.style.display = 'inline-flex';
+    } else {
+      status.textContent = `All ${currentCatalog.length.toLocaleString()} listings (${currentImages.length.toLocaleString()} photos) loaded`;
+      btn.style.display = 'none';
+    }
+  }
+
+  async function fetchCatalogSlice(limit, offset){
     const rpcParams = {
-      p_limit: pageSize,
+      p_limit: limit,
       p_offset: offset,
       p_state: filterState || null,
       p_city: filterCity || null,
@@ -371,110 +754,219 @@
       p_search: searchQuery ? searchQuery.trim() : null,
       p_status: catalogStatus
     };
+    const { data, error } = await rpcWithRetry(() => CP.sb().rpc('get_watermark_sniper_catalog', rpcParams));
+    if(error) throw error;
+    const rows = Array.isArray(data) ? data : [];
+    const propIds = rows.map(r => r.id).filter(Boolean);
+    let phRows = null;
+    if(propIds.length > 0){
+      const phRes = await rpcWithRetry(() => CP.sb()
+        .from('property_photos')
+        .select('id, property_id, url, file_id, display_order, is_hero, watermark_status')
+        .in('property_id', propIds)
+        .order('display_order', { ascending: true })
+        .order('created_at', { ascending: true })
+        .limit(2500));
+      if(!phRes.error && Array.isArray(phRes.data)) phRows = phRes.data;
+    }
+    const allPhotos = hydrateCatalogPhotos(rows, phRows);
+    return { rows, allPhotos };
+  }
+
+  async function appendNextCatalogChunk(){
+    if(isMobileViewport() || isBatchMode || !streamHasMore || isAppendingChunk) return;
+    isAppendingChunk = true;
+    streamLastError = false;
+    const seqAtStart = catalogLoadSeq;
+    syncStreamFooter();
+    setPagingState(true);
+
+    const chunkLimit = getDesktopCatalogChunkSize();
+    try {
+      const { rows } = await fetchCatalogSlice(chunkLimit, streamOffset);
+      if(seqAtStart !== catalogLoadSeq || isBatchMode) return;
+
+      streamOffset += rows.length;
+      if(rows.length > 0 && rows[0].total_count != null){
+        totalProperties = Number(rows[0].total_count || totalProperties);
+      }
+
+      const freshRows = [];
+      const freshPhotos = [];
+      rows.forEach(r => {
+        if(!r || !r.id || seenCatalogPropIds.has(r.id)) return;
+        seenCatalogPropIds.add(r.id);
+        const keptPhotos = [];
+        (Array.isArray(r.photos) ? r.photos : []).forEach(ph => {
+          if(ph && ph.id && !seenCatalogPhotoIds.has(ph.id)){
+            seenCatalogPhotoIds.add(ph.id);
+            keptPhotos.push(ph);
+            freshPhotos.push(ph);
+          }
+        });
+        r.photos = keptPhotos;
+        freshRows.push(r);
+      });
+
+      if(freshRows.length > 0){
+        currentCatalog.push(...freshRows);
+        currentImages.push(...freshPhotos);
+        renderCatalogGrid({ append: true, props: freshRows });
+      }
+
+      streamHasMore = rows.length >= chunkLimit && streamOffset < totalProperties;
+      updateLiveMetrics();
+      updateStagePageButtonState();
+      recalculateSimilarities();
+      syncMobileHeaderState();
+
+      // If Deep Edge Zoom is open, refresh counter & Next button availability
+      if(zoomOpen && zoomActivePhoto){
+        const stream = getActivePhotoStream();
+        const curIdx = stream.findIndex(p => p.id === zoomActivePhoto.id);
+        const counterEl = document.getElementById('zoom-counter');
+        if(counterEl && curIdx >= 0){
+          counterEl.textContent = `${curIdx + 1} / ${stream.length}${streamHasMore ? '+' : ''}`;
+        }
+        const atEnd = curIdx === -1 || curIdx >= stream.length - 1;
+        ['zoom-btn-next', 'zoom-mob-next'].forEach(id => {
+          const b = document.getElementById(id);
+          if(b) b.disabled = atEnd;
+        });
+      }
+    } catch(err){
+      if(seqAtStart !== catalogLoadSeq) return;
+      streamLastError = true;
+      console.warn('[watermark-sniper] Stream append error:', err);
+      toastSafe('Weak connection paused loading — tap Retry below grid', 'warning', 3200);
+    } finally {
+      if(seqAtStart === catalogLoadSeq){
+        isAppendingChunk = false;
+        setPagingState(false);
+        syncStreamFooter();
+      }
+    }
+  }
+
+  function ensureStreamFillViewport(){
+    if(isMobileViewport() || isBatchMode || !streamHasMore || isAppendingChunk) return;
+    const vp = document.getElementById('sniper-grid-viewport');
+    const sentinel = document.getElementById('sniper-stream-sentinel');
+    if(!vp || !sentinel) return;
+    const vpRect = vp.getBoundingClientRect();
+    const sRect = sentinel.getBoundingClientRect();
+    if(sRect.top - vpRect.bottom < 700){
+      appendNextCatalogChunk();
+    }
+  }
+
+  async function loadPage(pageIndex, opts = {}){
+    if(pageIndex < 1) pageIndex = 1;
+    const isDeskStream = !isMobileViewport();
+    const seq = ++catalogLoadSeq;
+    currentPage = isDeskStream ? 1 : pageIndex;
+    isAppendingChunk = false;
+    streamLastError = false;
+
+    if(!opts.preserveScroll){
+      const vp = document.getElementById('sniper-grid-viewport');
+      if(vp) vp.scrollTo({ top: 0, behavior: 'auto' });
+    }
+
+    const effectiveLimit = isDeskStream ? getDesktopCatalogChunkSize() : pageSize;
+    const offset = isDeskStream ? 0 : (currentPage - 1) * pageSize;
+    const swrKey = (isDeskStream || currentPage === 1) ? buildCatalogSWRKey() : '';
+    let renderedCache = false;
+
+    // Instant Paint from SWR Cache so weak/slow connections open immediately
+    if(swrKey && !opts.forceRefresh && currentCatalog.length === 0){
+      const cached = sniperSWR.get(swrKey, 12 * 3600 * 1000);
+      if(cached && Array.isArray(cached.rows) && cached.rows.length > 0){
+        renderedCache = true;
+        seenCatalogPropIds.clear();
+        seenCatalogPhotoIds.clear();
+        cached.rows.forEach(r => { if(r?.id) seenCatalogPropIds.add(r.id); });
+        const cachedPhotos = hydrateCatalogPhotos(cached.rows, null);
+        cachedPhotos.forEach(ph => { if(ph?.id) seenCatalogPhotoIds.add(ph.id); });
+        currentCatalog = cached.rows;
+        currentImages = cachedPhotos;
+        totalProperties = Number(cached.totalProperties || cached.rows.length);
+        totalPages = Math.max(1, Math.ceil(totalProperties / pageSize));
+        streamOffset = cached.rows.length;
+        streamHasMore = isDeskStream && streamOffset < totalProperties;
+        updateLiveMetrics();
+        renderCatalogGrid();
+        updateCatalogPaginationControls();
+        updateStagePageButtonState();
+        syncStreamFooter();
+      }
+    }
+
+    const showInitial = !opts.silent && !renderedCache && currentCatalog.length === 0;
+    if(showInitial){
+      setLoading(true, `Loading ${catalogStatus === 'private_placement' ? 'private placement' : 'public'} photos…`);
+    } else if(!opts.silent){
+      setPagingState(true);
+    }
 
     try {
-      const { data, error } = await CP.sb().rpc('get_watermark_sniper_catalog', rpcParams);
-      if(error) throw error;
+      const { rows, allPhotos } = await fetchCatalogSlice(effectiveLimit, offset);
+      if(seq !== catalogLoadSeq || isBatchMode) return;
 
-      const rows = Array.isArray(data) ? data : [];
-      if(rows.length === 0 && currentPage > 1){
+      if(!isDeskStream && rows.length === 0 && currentPage > 1){
         currentPage = 1;
         return loadPage(1, opts);
       }
 
+      seenCatalogPropIds.clear();
+      seenCatalogPhotoIds.clear();
+      rows.forEach(r => { if(r?.id) seenCatalogPropIds.add(r.id); });
+      allPhotos.forEach(ph => { if(ph?.id) seenCatalogPhotoIds.add(ph.id); });
+
       currentCatalog = rows;
+      currentImages = allPhotos;
       totalProperties = rows.length > 0 ? Number(rows[0].total_count || 0) : 0;
       totalPages = Math.max(1, Math.ceil(totalProperties / pageSize));
+      streamOffset = rows.length;
+      streamHasMore = isDeskStream && rows.length >= effectiveLimit && streamOffset < totalProperties;
 
-      // Fetch ALL photos for the visible page's properties so All Photos mode works in Catalog too
-      const propIds = rows.map(r => r.id).filter(Boolean);
-      const propMap = new Map(rows.map(r => [r.id, r]));
-      let allPhotos = [];
-
-      if(propIds.length > 0){
-        const { data: phRows, error: phErr } = await CP.sb()
-          .from('property_photos')
-          .select('id, property_id, url, file_id, display_order, is_hero, watermark_status')
-          .in('property_id', propIds)
-          .order('display_order', { ascending: true })
-          .order('created_at', { ascending: true })
-          .limit(2500);
-
-        if(!phErr && Array.isArray(phRows)){
-          // Group preserving listing order from currentCatalog
-          const grouped = new Map();
-          phRows.forEach(ph => {
-            if(!grouped.has(ph.property_id)) grouped.set(ph.property_id, []);
-            const prop = propMap.get(ph.property_id) || {};
-            grouped.get(ph.property_id).push({
-              ...ph,
-              address: prop.address || '',
-              city: prop.city || '',
-              state: prop.state || '',
-              zip: prop.zip || '',
-              monthly_rent: prop.monthly_rent || null,
-              status: prop.status || catalogStatus,
-              property: prop,
-              urlSignature: extractUrlSignature(ph.url)
-            });
-          });
-
-          rows.forEach(r => {
-            const list = grouped.get(r.id) || [];
-            r.photos = list;
-            if(list.length > 0 && !r.photo_url){
-              r.photo_url = list[0].url;
-              r.photo_id = list[0].id;
-              r.photo_file_id = list[0].file_id;
-            }
-            allPhotos.push(...list);
-          });
-        } else {
-          // Fallback to cover photo from catalog RPC
-          rows.forEach(r => {
-            const u = r.photo_url || r.cover_url;
-            if(u){
-              const ph = {
-                id: r.photo_id || r.id,
-                property_id: r.id,
-                url: u,
-                file_id: r.photo_file_id || null,
-                display_order: 1,
-                is_hero: true,
-                watermark_status: r.has_flagged_photo ? 'flagged' : 'clean',
-                address: r.address || '',
-                city: r.city || '',
-                state: r.state || '',
-                zip: r.zip || '',
-                monthly_rent: r.monthly_rent || null,
-                status: r.status || catalogStatus,
-                property: r,
-                urlSignature: extractUrlSignature(u)
-              };
-              r.photos = [ph];
-              allPhotos.push(ph);
-            } else {
-              r.photos = [];
-            }
-          });
-        }
+      if(swrKey){
+        // Save compact snapshot (strip cyclic photo.property backref for JSON safety)
+        const slimRows = rows.map(r => ({
+          ...r,
+          photos: Array.isArray(r.photos) ? r.photos.map(ph => {
+            const { property: _drop, ...rest } = ph;
+            return rest;
+          }) : []
+        }));
+        sniperSWR.set(swrKey, { rows: slimRows, totalProperties });
       }
 
-      currentImages = allPhotos;
       updateLiveMetrics();
       renderCatalogGrid();
       updateCatalogPaginationControls();
       updateStagePageButtonState();
       recalculateSimilarities();
       syncMobileHeaderState();
+      syncStreamFooter();
+      setTimeout(ensureStreamFillViewport, 120);
 
     } catch(err){
+      if(seq !== catalogLoadSeq) return;
       console.error('[watermark-sniper] Catalog load error:', err);
-      toastSafe('Failed to load listings: ' + (err.message || 'Network error'), 'error', 4000);
-      renderGridEmpty('Unable to load listings. Check your connection and retry.');
+      if(renderedCache){
+        streamLastError = true;
+        syncStreamFooter();
+        toastSafe('Weak connection — showing cached photos', 'warning', 3500);
+      } else {
+        toastSafe('Failed to load listings: ' + (err.message || 'Network error'), 'error', 4000);
+        renderGridEmpty('Unable to load listings. Check your connection and retry.');
+      }
     } finally {
-      setLoading(false);
-      setPagingState(false);
+      if(seq === catalogLoadSeq){
+        setLoading(false);
+        setPagingState(false);
+      }
     }
   }
 
@@ -489,9 +981,13 @@
       if(photosEl) photosEl.textContent = `${batchPhotos.length.toLocaleString()} photos`;
       if(sepEl) sepEl.style.display = '';
     } else {
-      const pagePhotoCount = currentImages.length;
+      const photoCount = currentImages.length;
       if(totalEl) totalEl.textContent = `${totalProperties.toLocaleString()} listings`;
-      if(photosEl) photosEl.textContent = `${pagePhotoCount.toLocaleString()} photos on page`;
+      if(photosEl){
+        photosEl.textContent = !isMobileViewport()
+          ? `${photoCount.toLocaleString()} photos loaded`
+          : `${photoCount.toLocaleString()} photos on page`;
+      }
       if(sepEl) sepEl.style.display = '';
     }
   }
@@ -526,20 +1022,23 @@
     } else {
       const thumbSize = currentGridDensity === 'large' ? 'large' : (currentGridDensity === 'compact' ? 'compact' : 'medium');
       const thumbUrl = getThumbUrl(photo.url, thumbSize);
+      const lqipUrl = getLqipUrl(photo.url);
+      const lqipBg = lqipUrl ? ` style="background-image:url('${escSafe(lqipUrl)}')"` : '';
       mediaHtml = `
         <div class="sniper-card-media-wrap is-loading" title="Tap to deep-zoom &amp; inspect edges">
-          <div class="sniper-card-media">
-            <img class="sniper-card-img" data-src="${escSafe(thumbUrl)}" alt="" referrerpolicy="no-referrer" decoding="async">
+          <div class="sniper-card-media"${lqipBg}>
+            <img class="sniper-card-img" data-src="${escSafe(thumbUrl)}" data-cp-manual-retry="1" alt="" referrerpolicy="no-referrer" decoding="async">
             <div class="sniper-error-fallback" style="display:none">
               <svg class="sniper-error-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
               <div class="sniper-error-txt">Photo Unavailable</div>
+              <button type="button" class="sniper-error-retry-btn">Retry</button>
             </div>
           </div>
         </div>
       `;
     }
 
-    // 2. Slim Action Bar Directly Below the Photo (Zero address/price/info)
+    // 2. Zero-Space Floating Hover Dock (Hidden unless hovered / focused / long-pressed)
     const hasPhoto = Boolean(photo && photo.url && !isZeroPhoto);
     const showPhotosPill = viewMode === 'houses' && listingPhotoCount > 0;
 
@@ -565,6 +1064,24 @@
         </div>
       </div>
     `;
+
+    // Wire manual Retry button on failed card image
+    const retryImgBtn = card.querySelector('.sniper-error-retry-btn');
+    if(retryImgBtn){
+      retryImgBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const img = card.querySelector('img.sniper-card-img');
+        const mediaWrap = card.querySelector('.sniper-card-media-wrap');
+        const fallback = card.querySelector('.sniper-error-fallback');
+        if(img){
+          img.dataset.sniperAttempts = '0';
+          delete img.dataset.sniperQueued;
+          if(fallback) fallback.style.display = 'none';
+          if(mediaWrap) mediaWrap.classList.add('is-loading');
+          SniperImageQueue.enqueue(img, true);
+        }
+      });
+    }
 
     // Prevent stray clicks on floating action dock padding from triggering zoom
     const actionBar = card.querySelector('.sniper-card-actionbar');
@@ -659,22 +1176,29 @@
     return card;
   }
 
-  // ─── Render Catalog Grid (Public & All Private Placements) ────────────────
-  function renderCatalogGrid(){
+  // ─── Render Catalog Grid (Supports Initial Render & Desktop Append) ────────
+  function renderCatalogGrid(opts = {}){
     const grid = document.getElementById('sniper-grid');
     if(!grid) return;
-    releaseGridImages();
-    grid.innerHTML = '';
+    const isAppend = Boolean(opts.append);
+    const sourceProps = isAppend ? (opts.props || []) : currentCatalog;
 
-    if(currentCatalog.length === 0){
-      renderGridEmpty('No listings match your current filters.');
+    if(!isAppend){
+      releaseGridImages();
+      grid.innerHTML = '';
+      if(sourceProps.length === 0){
+        renderGridEmpty('No listings match your current filters.');
+        syncStreamFooter();
+        return;
+      }
+    } else if(sourceProps.length === 0){
       return;
     }
 
     const frag = document.createDocumentFragment();
 
     if(viewMode === 'houses'){
-      currentCatalog.forEach(prop => {
+      sourceProps.forEach(prop => {
         const photos = Array.isArray(prop.photos) ? prop.photos : [];
         const cover = photos[0] || (prop.photo_url ? {
           id: prop.photo_id || prop.id,
@@ -694,8 +1218,7 @@
         }));
       });
     } else {
-      // All Photos Stream (every photo of every listing on this page)
-      currentCatalog.forEach(prop => {
+      sourceProps.forEach(prop => {
         const photos = Array.isArray(prop.photos) ? prop.photos : [];
         if(photos.length === 0){
           frag.appendChild(buildPhotoCard({
@@ -718,7 +1241,7 @@
     }
 
     grid.appendChild(frag);
-    bindLazyGridImages(grid);
+    bindLazyGridImages(grid, { append: isAppend });
   }
 
   function renderGridEmpty(msg){
@@ -729,15 +1252,22 @@
         <svg style="width:44px;height:44px;opacity:0.3;margin-bottom:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <div style="font-size:1rem;font-weight:700;color:var(--sniper-text);margin-bottom:6px;">No Photos to Display</div>
         <div style="font-size:0.84rem;max-width:380px;margin-bottom:16px;">${escSafe(msg)}</div>
-        <button id="sniper-empty-reset-btn" style="padding:8px 16px;background:var(--sniper-surface-2);border:1px solid var(--sniper-border);border-radius:8px;color:var(--sniper-text);font-size:0.8rem;font-weight:700;cursor:pointer;">Reset Filters</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+          <button id="sniper-empty-retry-btn" style="padding:8px 16px;background:var(--sniper-primary);border:none;border-radius:8px;color:#fff;font-size:0.8rem;font-weight:700;cursor:pointer;">Retry</button>
+          <button id="sniper-empty-reset-btn" style="padding:8px 16px;background:var(--sniper-surface-2);border:1px solid var(--sniper-border);border-radius:8px;color:var(--sniper-text);font-size:0.8rem;font-weight:700;cursor:pointer;">Reset Filters</button>
+        </div>
       </div>
     `;
-    const btn = document.getElementById('sniper-empty-reset-btn');
-    if(btn) btn.addEventListener('click', resetAllFilters);
+    document.getElementById('sniper-empty-retry-btn')?.addEventListener('click', () => {
+      if(isBatchMode) loadBatchMode({ pBatchId: batchId, pShareToken: shareToken, pShareId: shareId, pPropertyId: deepLinkPropertyId, pScope: batchScope, forceRefresh: true });
+      else loadPage(1, { forceRefresh: true });
+    });
+    document.getElementById('sniper-empty-reset-btn')?.addEventListener('click', resetAllFilters);
   }
 
-  // ─── Batch Mode Loader & Renderer (Specific Batch / Magic Link) ───────────
+  // ─── Batch Mode Loader & Renderer (Desktop Continuous Stream + Mobile Paged)
   async function loadBatchMode(opts = {}){
+    const seq = ++batchLoadSeq;
     isBatchMode = true;
     batchId = opts.pBatchId || null;
     shareToken = opts.pShareToken || null;
@@ -747,20 +1277,40 @@
     sniperMode = (batchScope === 'public') ? 'public' : 'private';
     selectedBatchPropId = '';
     batchPage = 1;
+    batchStreamCount = getDesktopBatchChunkSize();
     if(deepLinkPropertyId) viewMode = 'photos';
 
     syncModeStripUI();
     toggleCatalogFilterControls(false);
-    setLoading(true, 'Loading batch photos…');
+
+    const canCache = !shareToken;
+    const batchCacheKey = canCache ? `batch:${batchId || ''}:${shareId || ''}:${deepLinkPropertyId || ''}:${batchScope || ''}` : '';
+    let renderedCache = false;
+    if(canCache && !opts.forceRefresh){
+      const cached = sniperSWR.get(batchCacheKey, 12 * 3600 * 1000);
+      if(cached && cached.ok){
+        renderedCache = true;
+        batchData = cached;
+        batchProperties = Array.isArray(cached.properties) ? cached.properties : [];
+        batchPhotos = Array.isArray(cached.photos) ? cached.photos : [];
+        batchRecoverable = Array.isArray(cached.recoverable) ? cached.recoverable : [];
+        updateLiveMetrics();
+        renderBatchGrid();
+      }
+    }
+
+    if(!renderedCache) setLoading(true, 'Loading batch photos…');
+    else setPagingState(true);
 
     try {
-      const { data, error } = await CP.sb().rpc('get_batch_photos_for_sniper', {
+      const { data, error } = await rpcWithRetry(() => CP.sb().rpc('get_batch_photos_for_sniper', {
         p_batch_id: batchId,
         p_share_token: shareToken,
         p_share_id: shareId,
         p_property_id: deepLinkPropertyId,
         p_scope: batchScope
-      });
+      }));
+      if(seq !== batchLoadSeq || !isBatchMode) return;
       if(error) throw error;
       if(!data || !data.ok) throw new Error(data?.error || 'Could not load batch');
 
@@ -770,6 +1320,7 @@
       batchRecoverable = Array.isArray(data.recoverable) ? data.recoverable : [];
       if(data.batch_id && !batchId) batchId = data.batch_id;
       if(data.share_id && !shareId) shareId = data.share_id;
+      if(canCache) sniperSWR.set(batchCacheKey, data);
 
       const batchPropSelect = document.getElementById('sniper-batch-prop-select');
       if(batchPropSelect){
@@ -799,11 +1350,19 @@
         openZoomLightbox(target, prop);
       }
     } catch(err){
+      if(seq !== batchLoadSeq) return;
       console.error('[watermark-sniper] Batch load error:', err);
-      toastSafe('Failed to load batch: ' + (err.message || 'Unknown error'), 'error', 4500);
-      renderGridEmpty('Unable to load batch photos. Verify admin permissions.');
+      if(renderedCache){
+        toastSafe('Weak connection — showing saved batch photos', 'warning', 3500);
+      } else {
+        toastSafe('Failed to load batch: ' + (err.message || 'Unknown error'), 'error', 4500);
+        renderGridEmpty('Unable to load batch photos. Check connection and retry.');
+      }
     } finally {
-      setLoading(false);
+      if(seq === batchLoadSeq){
+        setLoading(false);
+        setPagingState(false);
+      }
     }
   }
 
@@ -819,6 +1378,47 @@
     return photos;
   }
 
+  function buildBatchCardFromItem(item, propMap, coverMap){
+    if(item.type === 'house'){
+      const cover = coverMap.get(item.prop.id) || null;
+      const cnt = Number(item.prop.photo_count || 0);
+      return buildPhotoCard({ photo: cover, prop: item.prop, isZeroPhoto: !cover || cnt === 0, listingPhotoCount: cnt });
+    }
+    if(item.type === 'zero'){
+      return buildPhotoCard({ photo: null, prop: item.prop, isZeroPhoto: true, listingPhotoCount: 0 });
+    }
+    const prop = propMap.get(item.photo.property_id) || { id: item.photo.property_id, ...item.photo };
+    return buildPhotoCard({
+      photo: item.photo,
+      prop,
+      isZeroPhoto: false,
+      listingPhotoCount: Number(prop.photo_count || 1)
+    });
+  }
+
+  function appendNextBatchChunk(){
+    if(isMobileViewport() || !isBatchMode) return;
+    if(batchStreamCount >= batchOrderedItems.length) return;
+    const grid = document.getElementById('sniper-grid');
+    if(!grid) return;
+
+    const propMap = new Map(batchProperties.map(p => [p.id, p]));
+    const coverMap = new Map();
+    batchPhotos.forEach(ph => {
+      if(!coverMap.has(ph.property_id)) coverMap.set(ph.property_id, ph);
+    });
+
+    const nextEnd = Math.min(batchOrderedItems.length, batchStreamCount + getDesktopBatchChunkSize());
+    const slice = batchOrderedItems.slice(batchStreamCount, nextEnd);
+    batchStreamCount = nextEnd;
+
+    const frag = document.createDocumentFragment();
+    slice.forEach(item => frag.appendChild(buildBatchCardFromItem(item, propMap, coverMap)));
+    grid.appendChild(frag);
+    bindLazyGridImages(grid, { append: true });
+    syncStreamFooter();
+  }
+
   function renderBatchGrid(){
     const grid = document.getElementById('sniper-grid');
     if(!grid) return;
@@ -827,90 +1427,59 @@
 
     const q = searchQuery ? searchQuery.toLowerCase().trim() : '';
     const propMap = new Map(batchProperties.map(p => [p.id, p]));
+    const coverMap = new Map();
+    batchPhotos.forEach(ph => {
+      if(!coverMap.has(ph.property_id)) coverMap.set(ph.property_id, ph);
+    });
 
+    let itemLabel = 'photos';
     if(viewMode === 'houses' && !selectedBatchPropId){
+      itemLabel = 'listings';
       let houses = batchProperties;
       if(q){
         houses = houses.filter(p => `${p.address || ''} ${p.city || ''} ${p.state || ''} ${p.zip || ''} ${p.id || ''}`.toLowerCase().includes(q));
       }
-      batchTotalPages = Math.max(1, Math.ceil(houses.length / batchPageSize));
+      batchOrderedItems = houses.map(prop => ({ type: 'house', prop }));
+    } else {
+      const filteredPhotos = getFilteredBatchPhotos();
+      let zeroProps = batchProperties.filter(p => Number(p.photo_count || 0) === 0);
+      if(selectedBatchPropId) zeroProps = zeroProps.filter(p => p.id === selectedBatchPropId);
+      if(q) zeroProps = zeroProps.filter(p => `${p.address || ''} ${p.city || ''} ${p.state || ''} ${p.zip || ''} ${p.id || ''}`.toLowerCase().includes(q));
+
+      batchOrderedItems = [
+        ...zeroProps.map(prop => ({ type: 'zero', prop })),
+        ...filteredPhotos.map(photo => ({ type: 'photo', photo }))
+      ];
+    }
+
+    if(batchOrderedItems.length === 0){
+      updateBatchPaginationControls(0, itemLabel);
+      renderGridEmpty(itemLabel === 'listings' ? 'No listings match your filter.' : 'No photos match your current filter.');
+      syncMobileHeaderState();
+      syncStreamFooter();
+      return;
+    }
+
+    const isDeskStream = !isMobileViewport();
+    let pageItems;
+    if(isDeskStream){
+      const initChunk = getDesktopBatchChunkSize();
+      batchStreamCount = Math.min(batchOrderedItems.length, Math.max(batchStreamCount || initChunk, initChunk));
+      pageItems = batchOrderedItems.slice(0, batchStreamCount);
+    } else {
+      batchTotalPages = Math.max(1, Math.ceil(batchOrderedItems.length / batchPageSize));
       if(batchPage > batchTotalPages) batchPage = batchTotalPages;
-
-      if(houses.length === 0){
-        updateBatchPaginationControls(0, 'listings');
-        renderGridEmpty('No listings match your filter.');
-        syncMobileHeaderState();
-        return;
-      }
-
+      updateBatchPaginationControls(batchOrderedItems.length, itemLabel);
       const start = (batchPage - 1) * batchPageSize;
-      const pageHouses = houses.slice(start, start + batchPageSize);
-      updateBatchPaginationControls(houses.length, 'listings');
-
-      const coverMap = new Map();
-      batchPhotos.forEach(ph => {
-        if(!coverMap.has(ph.property_id)) coverMap.set(ph.property_id, ph);
-      });
-
-      const frag = document.createDocumentFragment();
-      pageHouses.forEach(prop => {
-        const cover = coverMap.get(prop.id) || null;
-        const cnt = Number(prop.photo_count || 0);
-        frag.appendChild(buildPhotoCard({
-          photo: cover,
-          prop,
-          isZeroPhoto: !cover || cnt === 0,
-          listingPhotoCount: cnt
-        }));
-      });
-      grid.appendChild(frag);
-      bindLazyGridImages(grid);
-      syncMobileHeaderState();
-      return;
+      pageItems = batchOrderedItems.slice(start, start + batchPageSize);
     }
-
-    const filteredPhotos = getFilteredBatchPhotos();
-    let zeroProps = batchProperties.filter(p => Number(p.photo_count || 0) === 0);
-    if(selectedBatchPropId) zeroProps = zeroProps.filter(p => p.id === selectedBatchPropId);
-    if(q) zeroProps = zeroProps.filter(p => `${p.address || ''} ${p.city || ''} ${p.state || ''} ${p.zip || ''} ${p.id || ''}`.toLowerCase().includes(q));
-
-    const combined = [
-      ...zeroProps.map(prop => ({ type: 'zero', prop })),
-      ...filteredPhotos.map(photo => ({ type: 'photo', photo }))
-    ];
-
-    batchTotalPages = Math.max(1, Math.ceil(combined.length / batchPageSize));
-    if(batchPage > batchTotalPages) batchPage = batchTotalPages;
-
-    if(combined.length === 0){
-      updateBatchPaginationControls(0, 'photos');
-      renderGridEmpty('No photos match your current filter.');
-      syncMobileHeaderState();
-      return;
-    }
-
-    const start = (batchPage - 1) * batchPageSize;
-    const pageItems = combined.slice(start, start + batchPageSize);
-    updateBatchPaginationControls(combined.length, 'photos');
 
     const frag = document.createDocumentFragment();
-    pageItems.forEach(item => {
-      if(item.type === 'zero'){
-        frag.appendChild(buildPhotoCard({ photo: null, prop: item.prop, isZeroPhoto: true, listingPhotoCount: 0 }));
-      } else {
-        const prop = propMap.get(item.photo.property_id) || { id: item.photo.property_id, ...item.photo };
-        frag.appendChild(buildPhotoCard({
-          photo: item.photo,
-          prop,
-          isZeroPhoto: false,
-          listingPhotoCount: Number(prop.photo_count || 1)
-        }));
-      }
-    });
-
+    pageItems.forEach(item => frag.appendChild(buildBatchCardFromItem(item, propMap, coverMap)));
     grid.appendChild(frag);
     bindLazyGridImages(grid);
     syncMobileHeaderState();
+    syncStreamFooter();
   }
 
   function isolateBatchProperty(propId){
@@ -1002,6 +1571,7 @@
 
     updateLiveMetrics();
     syncMobileHeaderState();
+    syncStreamFooter();
 
     // 5. Smoothly remove or swap card after 155ms transition
     setTimeout(() => {
@@ -1014,7 +1584,11 @@
         const grid = document.getElementById('sniper-grid');
         if(grid && grid.children.length === 0){
           if(isBatchMode) renderBatchGrid();
+          else if(!isMobileViewport() && streamHasMore) appendNextCatalogChunk();
+          else if(!isMobileViewport()) { renderGridEmpty('No photos match your current filters.'); syncStreamFooter(); }
           else loadPage(currentPage, { silent: true });
+        } else if(!isMobileViewport()){
+          setTimeout(ensureStreamFillViewport, 60);
         }
       }
     }, 155);
@@ -1034,9 +1608,9 @@
     }
 
     // 7. Silent background Supabase RPC + fire-and-forget ImageKit cleanup
-    CP.sb().rpc('delete_single_property_photo', {
+    waitIfOffline(5000).then(() => rpcWithRetry(() => CP.sb().rpc('delete_single_property_photo', {
       p_photo_id: photoId
-    }).then(async ({ data, error }) => {
+    }), { attempts: 1, timeoutMs: 30000 })).then(async ({ data, error }) => {
       if(error || !data || !data.ok){
         throw new Error(error?.message || data?.error || 'Could not delete photo');
       }
@@ -1067,6 +1641,7 @@
       else renderCatalogGrid();
       updateLiveMetrics();
       syncMobileHeaderState();
+      syncStreamFooter();
       toastSafe('Delete failed: ' + (err.message || 'Unknown error'), 'error', 4500);
     }).finally(() => {
       inFlightPhotoDeletes.delete(photoId);
@@ -1093,6 +1668,7 @@
     const prevCatalog = currentCatalog.map(p => ({ ...p, photos: p.photos ? p.photos.slice() : [] }));
     const prevImages = currentImages.slice();
     const prevTotalProps = totalProperties;
+    const prevStreamOffset = streamOffset;
     const removedWasQueued = queuedProperties.get(propId) || null;
 
     // 3. Optimistic smoky fade-out across ALL cards of this listing
@@ -1115,15 +1691,20 @@
       if(opt) opt.remove();
       if(selectedBatchPropId === propId) selectedBatchPropId = '';
     } else {
+      const hadProp = currentCatalog.some(p => p.id === propId);
       removedPhotoCount = currentImages.filter(p => p.property_id === propId).length;
       currentCatalog = currentCatalog.filter(p => p.id !== propId);
       currentImages = currentImages.filter(p => p.property_id !== propId);
       totalProperties = Math.max(0, totalProperties - 1);
+      if(hadProp && !isMobileViewport()){
+        streamOffset = Math.max(0, streamOffset - 1);
+      }
     }
 
     updateLiveMetrics();
     updateStagePageButtonState();
     syncMobileHeaderState();
+    syncStreamFooter();
 
     // 5. Clean DOM after 155ms smoky exit (no tab switch, no modal, no loading overlay)
     setTimeout(() => {
@@ -1131,7 +1712,11 @@
       const grid = document.getElementById('sniper-grid');
       if(grid && grid.children.length === 0){
         if(isBatchMode) renderBatchGrid();
+        else if(!isMobileViewport() && streamHasMore) appendNextCatalogChunk();
+        else if(!isMobileViewport()) { renderGridEmpty('No listings match your current filters.'); syncStreamFooter(); }
         else loadPage(currentPage, { silent: true, preserveScroll: true });
+      } else if(!isMobileViewport()){
+        setTimeout(ensureStreamFillViewport, 60);
       }
     }, 155);
 
@@ -1148,10 +1733,10 @@
     }
 
     // 7. Silent background archive & delete RPC (24h restorable + Undo toast)
-    CP.sb().rpc('archive_and_delete_property', {
+    waitIfOffline(5000).then(() => rpcWithRetry(() => CP.sb().rpc('archive_and_delete_property', {
       p_property_id: propId,
       p_reason: 'Watermark sniper instant moderation'
-    }).then(({ data, error }) => {
+    }), { attempts: 1, timeoutMs: 30000 })).then(({ data, error }) => {
       if(error || !data || !data.ok){
         throw new Error(error?.message || data?.error || 'Could not delete listing');
       }
@@ -1171,6 +1756,7 @@
       currentCatalog = prevCatalog;
       currentImages = prevImages;
       totalProperties = prevTotalProps;
+      streamOffset = prevStreamOffset;
       if(removedWasQueued) queuedProperties.set(propId, removedWasQueued);
       renderQueue();
       if(isBatchMode) renderBatchGrid();
@@ -1178,6 +1764,7 @@
       updateLiveMetrics();
       updateStagePageButtonState();
       syncMobileHeaderState();
+      syncStreamFooter();
       toastSafe('Listing delete failed: ' + (err.message || 'Unknown error'), 'error', 5000);
     }).finally(() => {
       inFlightPropDeletes.delete(propId);
@@ -1357,6 +1944,55 @@
     }
   }
 
+  function loadFullResForZoom(seq, fullUrl, previewUrl, nextFullUrl, dimsEl, img){
+    let attempt = 0;
+    const maxAttempts = 3;
+
+    function tryNext(){
+      if(!zoomOpen || seq !== zoomLoadSeq) return;
+      const hi = new Image();
+      hi.referrerPolicy = 'no-referrer';
+      hi.decoding = 'async';
+      const targetSrc = attempt > 0 ? appendRetryParam(fullUrl, attempt) : fullUrl;
+
+      hi.onload = async () => {
+        if(!zoomOpen || seq !== zoomLoadSeq) return;
+        try { if(typeof hi.decode === 'function') await hi.decode(); } catch(_){}
+        if(!zoomOpen || seq !== zoomLoadSeq) return;
+        img.src = hi.src;
+        if(dimsEl && hi.naturalWidth > 0){
+          dimsEl.textContent = `${hi.naturalWidth} × ${hi.naturalHeight} · Full-Res`;
+        }
+        if(nextFullUrl && !isSlowNetwork()){
+          const pre = new Image();
+          pre.referrerPolicy = 'no-referrer';
+          pre.decoding = 'async';
+          pre.src = nextFullUrl;
+        }
+      };
+
+      hi.onerror = () => {
+        if(!zoomOpen || seq !== zoomLoadSeq) return;
+        attempt++;
+        if(attempt <= maxAttempts){
+          const delay = Math.min(4000, 600 * Math.pow(2, attempt - 1)) + Math.round(Math.random() * 200);
+          if(dimsEl){
+            dimsEl.textContent = previewUrl ? `Preview · Retrying full-res (${attempt}/${maxAttempts})…` : `Retrying (${attempt}/${maxAttempts})…`;
+          }
+          setTimeout(tryNext, delay);
+        } else if(dimsEl){
+          dimsEl.textContent = (img.complete && img.naturalWidth > 0)
+            ? `${img.naturalWidth} × ${img.naturalHeight} · Preview`
+            : 'Full-res unavailable on weak connection';
+        }
+      };
+
+      hi.src = targetSrc;
+    }
+
+    tryNext();
+  }
+
   function openZoomLightbox(photo, prop = null, opts = {}){
     if(!photo || !photo.url) return;
     const modal = document.getElementById('sniper-zoom-modal');
@@ -1365,6 +2001,7 @@
     const dimsEl = document.getElementById('zoom-dims');
     if(!modal || !img) return;
 
+    const seq = ++zoomLoadSeq;
     zoomOpen = true;
     zoomActivePhoto = photo;
     zoomActiveProperty = prop || findPropertyById(photo.property_id) || {
@@ -1392,11 +2029,12 @@
     // Stream counter & Prev/Next buttons
     const stream = getActivePhotoStream();
     const curIdx = stream.findIndex(p => p.id === photo.id);
+    const hasMoreDeskStream = !isMobileViewport() && !isBatchMode && streamHasMore;
     if(counterEl){
-      counterEl.textContent = curIdx >= 0 ? `${curIdx + 1} / ${stream.length}` : 'Photo';
+      counterEl.textContent = curIdx >= 0 ? `${curIdx + 1} / ${stream.length}${hasMoreDeskStream ? '+' : ''}` : 'Photo';
     }
     const atStart = curIdx <= 0;
-    const atEnd = curIdx === -1 || curIdx >= stream.length - 1;
+    const atEnd = curIdx === -1 || (curIdx >= stream.length - 1 && !hasMoreDeskStream);
     ['zoom-btn-prev', 'zoom-mob-prev'].forEach(id => {
       const b = document.getElementById(id);
       if(b) b.disabled = atStart;
@@ -1422,17 +2060,32 @@
     if(editEl) editEl.href = `/admin/property-detail.html?id=${encodeURIComponent(zoomActiveProperty.id)}${isPriv ? '&from_status=private_placement' : ''}${shareToken ? '#share=' + encodeURIComponent(shareToken) : ''}`;
     if(isoBtn) isoBtn.style.display = isBatchMode ? 'inline-flex' : 'none';
 
-    // Load full-resolution original uncropped photo
-    if(dimsEl) dimsEl.textContent = 'Loading full-res…';
+    // Progressive Display: Paint cached grid thumbnail at 0ms, then upgrade seamlessly to Full-Res
+    const thumbSize = currentGridDensity === 'large' ? 'large' : (currentGridDensity === 'compact' ? 'compact' : 'medium');
+    const previewUrl = getThumbUrl(photo.url, thumbSize);
     const fullUrl = getFullResUrl(photo.url);
+    const nextPhoto = (curIdx >= 0 && curIdx + 1 < stream.length) ? stream[curIdx + 1] : null;
+    const nextFullUrl = nextPhoto?.url ? getFullResUrl(nextPhoto.url) : '';
+
     img.onload = () => {
-      if(dimsEl && img.naturalWidth > 0){
-        dimsEl.textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
+      if(seq !== zoomLoadSeq) return;
+      if(dimsEl && img.naturalWidth > 0 && previewUrl === fullUrl){
+        dimsEl.textContent = `${img.naturalWidth} × ${img.naturalHeight} · Full-Res`;
       }
     };
-    img.src = fullUrl;
-    if(img.complete && img.naturalWidth > 0 && dimsEl){
-      dimsEl.textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
+    img.src = previewUrl || fullUrl;
+
+    if(previewUrl && previewUrl !== fullUrl){
+      if(dimsEl) dimsEl.textContent = isSlowNetwork() ? 'Enhancing full-res (slow signal)…' : 'Loading full-res…';
+      loadFullResForZoom(seq, fullUrl, previewUrl, nextFullUrl, dimsEl, img);
+    } else {
+      if(dimsEl) dimsEl.textContent = (img.complete && img.naturalWidth > 0) ? `${img.naturalWidth} × ${img.naturalHeight} · Full-Res` : 'Loading full-res…';
+      if(nextFullUrl && !isSlowNetwork()){
+        const pre = new Image();
+        pre.referrerPolicy = 'no-referrer';
+        pre.decoding = 'async';
+        pre.src = nextFullUrl;
+      }
     }
 
     renderZoomFilmstrip();
@@ -1442,6 +2095,7 @@
   function closeZoomLightbox(){
     const modal = document.getElementById('sniper-zoom-modal');
     const img = document.getElementById('zoom-img');
+    zoomLoadSeq++;
     zoomOpen = false;
     zoomActivePhoto = null;
     zoomActiveProperty = null;
@@ -1450,12 +2104,28 @@
     if(img) img.removeAttribute('src');
   }
 
-  function stepZoomLightbox(delta){
+  async function stepZoomLightbox(delta){
     if(!zoomOpen || !zoomActivePhoto) return;
-    const stream = getActivePhotoStream();
+    let stream = getActivePhotoStream();
     const curIdx = stream.findIndex(p => p.id === zoomActivePhoto.id);
     if(curIdx === -1) return;
     const nextIdx = curIdx + delta;
+
+    // Auto-prefetch next desktop stream chunk as lightbox approaches the end
+    if(delta > 0 && !isMobileViewport()){
+      if(isBatchMode && nextIdx >= stream.length - 4 && batchStreamCount < batchOrderedItems.length){
+        appendNextBatchChunk();
+        stream = getActivePhotoStream();
+      } else if(!isBatchMode && nextIdx >= stream.length - 4 && streamHasMore && !isAppendingChunk){
+        const p = appendNextCatalogChunk();
+        if(nextIdx >= stream.length){
+          await p;
+          if(!zoomOpen) return;
+          stream = getActivePhotoStream();
+        }
+      }
+    }
+
     if(nextIdx < 0 || nextIdx >= stream.length) return;
     const nextPhoto = stream[nextIdx];
     openZoomLightbox(nextPhoto, findPropertyById(nextPhoto.property_id), { preserveBoost: true });
@@ -1596,7 +2266,7 @@
     const select = document.getElementById('sniper-private-source-select');
     if(privateCollectionsCache && !forceRefresh) return privateCollectionsCache;
     try {
-      const { data, error } = await CP.sb().rpc('get_private_placement_batches_for_sniper');
+      const { data, error } = await rpcWithRetry(() => CP.sb().rpc('get_private_placement_batches_for_sniper'));
       if(error) throw error;
       if(!data || !data.ok) throw new Error(data?.error || 'Could not load private placements');
       privateCollectionsCache = data;
@@ -1742,9 +2412,12 @@
     syncModeStripUI();
     if(isBatchMode){
       batchPage = 1;
+      batchStreamCount = getDesktopBatchChunkSize();
       renderBatchGrid();
     } else {
       renderCatalogGrid();
+      syncStreamFooter();
+      setTimeout(ensureStreamFillViewport, 80);
     }
   }
 
@@ -1857,10 +2530,10 @@
 
   async function fetchRecoverableTrash(){
     try {
-      const { data, error } = await CP.sb().rpc('get_recoverable_properties', {
+      const { data, error } = await rpcWithRetry(() => CP.sb().rpc('get_recoverable_properties', {
         p_batch_id: isBatchMode ? batchId : null,
         p_share_id: isBatchMode ? shareId : null
-      });
+      }));
       if(error) throw error;
       if(data && data.ok && Array.isArray(data.items)){
         batchRecoverable = data.items;
@@ -1938,7 +2611,7 @@
 
   async function executeRestoreProperty(recoveryId, address){
     try {
-      const { data, error } = await CP.sb().rpc('restore_archived_property', { p_recovery_id: recoveryId });
+      const { data, error } = await rpcWithRetry(() => CP.sb().rpc('restore_archived_property', { p_recovery_id: recoveryId }), { attempts: 2 });
       if(error) throw error;
       if(!data || !data.ok) throw new Error(data?.error || 'Restore failed');
       privateCollectionsCache = null;
@@ -1992,16 +2665,21 @@
     const btn = document.getElementById('sniper-btn-stage-page');
     const txt = document.getElementById('sniper-stage-page-txt');
     if(!btn || !txt) return;
+    const isMob = isMobileViewport();
     if(currentCatalog.length === 0){
       btn.disabled = true;
-      txt.textContent = 'Stage Page';
+      txt.textContent = isMob ? 'Stage Page' : 'Stage Loaded';
       btn.classList.remove('all-staged');
       return;
     }
     btn.disabled = false;
     const allStaged = currentCatalog.every(p => queuedProperties.has(p.id));
     btn.classList.toggle('all-staged', allStaged);
-    txt.textContent = allStaged ? 'Unstage Page' : `Stage Page (${currentCatalog.length})`;
+    if(allStaged){
+      txt.textContent = isMob ? 'Unstage Page' : 'Unstage Loaded';
+    } else {
+      txt.textContent = isMob ? `Stage Page (${currentCatalog.length})` : `Stage Loaded (${currentCatalog.length})`;
+    }
   }
 
   function renderQueue(){
@@ -2118,9 +2796,9 @@
     const btn = document.getElementById('sniper-btn-scan');
     if(btn) btn.disabled = true;
     try {
-      const { data, error } = await CP.sb().rpc('scan_watermark_sniper_system', {
+      const { data, error } = await rpcWithRetry(() => CP.sb().rpc('scan_watermark_sniper_system', {
         p_status: catalogStatus
-      });
+      }), { timeoutMs: 36000 });
       if(error) throw error;
       scannedViolations = Array.isArray(data) ? data : [];
       const badge = document.getElementById('sniper-scan-badge');
@@ -2201,10 +2879,10 @@
     let succeeded = 0;
     try {
       for(const id of ids){
-        const { data, error } = await CP.sb().rpc('archive_and_delete_property', {
+        const { data, error } = await rpcWithRetry(() => CP.sb().rpc('archive_and_delete_property', {
           p_property_id: id,
           p_reason: 'Watermark sniper bulk staging deletion'
-        });
+        }), { attempts: 2, timeoutMs: 28000 });
         if(!error && data?.ok){
           succeeded++;
           queuedProperties.delete(id);
@@ -2259,7 +2937,8 @@
 
   function syncMobileControlsPlacement(force = false){
     const isMob = isMobileViewport();
-    if(!force && isMob === lastLayoutIsMobile) return;
+    const layoutChanged = !force && isMob !== lastLayoutIsMobile;
+    if(!force && !layoutChanged) return;
     lastLayoutIsMobile = isMob;
 
     const topbarLeft = document.querySelector('.sniper-topbar-left');
@@ -2283,6 +2962,24 @@
       if(toggleMobileControlsRef) toggleMobileControlsRef(false);
     }
     syncMobileHeaderState();
+    updateLiveMetrics();
+    updateStagePageButtonState();
+    syncStreamFooter();
+
+    if(layoutChanged){
+      if(isBatchMode){
+        renderBatchGrid();
+      } else if(!isMob){
+        if(currentPage !== 1) loadPage(1, { preserveScroll: true });
+        else {
+          streamHasMore = streamOffset < totalProperties;
+          syncStreamFooter();
+          setTimeout(ensureStreamFillViewport, 100);
+        }
+      } else {
+        loadPage(1);
+      }
+    }
   }
 
   function switchSidebarTab(tabName){
@@ -2506,13 +3203,29 @@
       if(e.key === 'Enter') handleJump();
     });
 
-    // 5. Scroll To Top + Dismiss Touch-Revealed Hover Dock
+    // 5. Scroll To Top, Continuous Desktop Infinite Stream & Dismiss Touch Hover Dock
     const gridViewport = document.getElementById('sniper-grid-viewport');
     const scrollTopBtn = document.getElementById('sniper-scroll-top-btn');
+    const streamLoadBtn = document.getElementById('sniper-stream-load-btn');
+    const streamSentinel = document.getElementById('sniper-stream-sentinel');
+
+    if(streamLoadBtn){
+      streamLoadBtn.addEventListener('click', () => {
+        streamLastError = false;
+        if(isBatchMode) appendNextBatchChunk();
+        else appendNextCatalogChunk();
+      });
+    }
+
     if(gridViewport){
       gridViewport.addEventListener('scroll', () => {
         if(scrollTopBtn) scrollTopBtn.style.display = gridViewport.scrollTop > 360 ? 'inline-flex' : 'none';
         document.querySelectorAll('.sniper-card.is-hover-revealed').forEach(el => el.classList.remove('is-hover-revealed'));
+
+        if(!isMobileViewport() && (gridViewport.scrollHeight - gridViewport.scrollTop - gridViewport.clientHeight) < 900){
+          if(isBatchMode) appendNextBatchChunk();
+          else if(streamHasMore && !isAppendingChunk && !streamLastError) appendNextCatalogChunk();
+        }
       }, { passive: true });
       gridViewport.addEventListener('click', () => {
         document.querySelectorAll('.sniper-card.is-hover-revealed').forEach(el => el.classList.remove('is-hover-revealed'));
@@ -2522,6 +3235,21 @@
           gridViewport.scrollTo({ top: 0, behavior: isMobileViewport() ? 'auto' : 'smooth' });
         });
       }
+    }
+
+    if(streamSentinel && 'IntersectionObserver' in window){
+      if(streamSentinelObserver) streamSentinelObserver.disconnect();
+      streamSentinelObserver = new IntersectionObserver((entries) => {
+        if(entries.some(e => e.isIntersecting) && !isMobileViewport()){
+          if(isBatchMode) appendNextBatchChunk();
+          else if(streamHasMore && !isAppendingChunk && !streamLastError) appendNextCatalogChunk();
+        }
+      }, {
+        root: gridViewport || null,
+        rootMargin: '1100px 0px',
+        threshold: 0.01
+      });
+      streamSentinelObserver.observe(streamSentinel);
     }
 
     // 6. Scan, Trash, Staging & Modals
@@ -2700,10 +3428,10 @@
         return;
       }
 
-      if(e.key === 'ArrowLeft' || e.key === 'PageUp'){
+      if((e.key === 'ArrowLeft' || e.key === 'PageUp') && isMobileViewport()){
         if(isBatchMode && batchPage > 1) goToBatchPage(batchPage - 1);
         else if(!isBatchMode && currentPage > 1) loadPage(currentPage - 1);
-      } else if(e.key === 'ArrowRight' || e.key === 'PageDown'){
+      } else if((e.key === 'ArrowRight' || e.key === 'PageDown') && isMobileViewport()){
         if(isBatchMode && batchPage < batchTotalPages) goToBatchPage(batchPage + 1);
         else if(!isBatchMode && currentPage < totalPages) loadPage(currentPage + 1);
       } else if(e.key === '1'){
@@ -2789,6 +3517,35 @@
         document.documentElement.requestFullscreen().catch(() => {});
       }
     } catch(_){}
+
+    window.addEventListener('online', () => {
+      // 1. Recover any images that dropped during poor connectivity
+      const imgs = Array.from(failedSniperImages);
+      failedSniperImages.clear();
+      imgs.forEach(img => {
+        if(!img || !document.body.contains(img) || img.classList.contains('is-loaded')) return;
+        img.dataset.sniperAttempts = '0';
+        delete img.dataset.sniperQueued;
+        const wrap = img.closest('.sniper-card-media-wrap');
+        if(wrap) wrap.classList.add('is-loading');
+        if(img.nextElementSibling) img.nextElementSibling.style.display = 'none';
+        SniperImageQueue.enqueue(img, true);
+      });
+
+      // 2. Resume paused desktop stream or empty initial catalog/batch
+      if(isBatchMode){
+        if(batchProperties.length === 0){
+          loadBatchMode({ pBatchId: batchId, pShareToken: shareToken, pShareId: shareId, pPropertyId: deepLinkPropertyId, pScope: batchScope, forceRefresh: true });
+        }
+      } else {
+        if(currentCatalog.length === 0){
+          loadPage(currentPage, { forceRefresh: true });
+        } else if(streamLastError && !isMobileViewport() && streamHasMore){
+          streamLastError = false;
+          appendNextCatalogChunk();
+        }
+      }
+    });
 
     window.addEventListener('hashchange', () => {
       const r = parseSniperRoute();
