@@ -19,17 +19,37 @@
     autoSkipForSale: true,
     autoSkipDuplicates: true,
     autoSkipProhibited: true,
+    autoUnheartAfterSave: true,
+    mobileLiteMode: false,
     bgTabFallback: false
   };
 
   var HUD_POS_KEY = 'cp_search_hud_pos_v1';
+  var UNHEART_TEMPLATE_KEY = 'cp_zillow_unheart_tpl_v1';
   var MAX_BATCH_CHUNK_ITEMS = 10;
   var MAX_BATCH_CHUNK_BYTES = 1400 * 1024;
 
   function createEngine() {
     var ctx = null;
     var active = false;
-    var settings = Object.assign({}, DEFAULT_SETTINGS);
+
+    function isMobileTouchEnv() {
+      if (ctx && typeof ctx.IS_MOBILE === 'boolean' && ctx.IS_MOBILE) return true;
+      try {
+        var ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+        if (/iPhone|iPad|iPod|Android/i.test(ua)) return true;
+        if (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1) return true;
+      } catch (_) {}
+      return false;
+    }
+
+    function defaultSettingsForEnv() {
+      return Object.assign({}, DEFAULT_SETTINGS, {
+        mobileLiteMode: isMobileTouchEnv()
+      });
+    }
+
+    var settings = defaultSettingsForEnv();
     var prohibitedProfiles = [];
     var prohibitedFetchedAt = 0;
     var batchCheckCache = {}; // key: `${scopeKey}:${zpid}` -> result
@@ -54,27 +74,43 @@
     var hudEscListener = null;
     var scanTimer = null;
     var mutationObserver = null;
+    var intersectionObserver = null;
+    var favUrlPollTimer = null;
+    var lastObservedHref = '';
     var discoveredQueryIds = { hdp: null, scannedAt: 0 };
     var localSessionState = {};
     var bgTabLock = Promise.resolve();
 
-    // Watermark Sniper HUD state
+    // Watermark Sniper HUD state (lazy-mounted on first open)
     var SNIPER_FLAGS_KEY = 'cp_sniper_flags_v1';
     var SNIPER_ZOOM_MODES = ['fit', 'tl', 'tr', 'bl', 'br'];
     var SNIPER_ZOOM_LABELS = { fit: 'Fit', tl: 'TL 2×', tr: 'TR 2×', bl: 'BL 2×', br: 'BR 2×' };
+    var sniperMounted = false;
     var sniperZpid = '';
     var sniperIndex = 0;
     var sniperZoomIdx = 0;
     var sniperGuidesOn = true;
     var sniperFeedbackTimer = null;
 
-    // Favorites discovery state
+    // Favorites discovery & unheart state
     var isFavoritesMode = false;
     var reportedFavoritesTotal = null;
     var favoritesTotalPages = 1;
     var favoritesDiscovering = false;
     var favoritesDiscoveryPromise = null;
     var favoritesDiscoveredForUrl = '';
+    var zillowNetTapInjected = false;
+    var zillowNetTapListenerAttached = false;
+    var capturedUnheartTemplate = null;
+    var unheartTemplateWaiters = [];
+    var pendingUnheartSet = new Set();
+    var unheartedRecently = new Map(); // zpid -> expiresAt
+    var isClearingFavorites = false;
+    var clearProgressDone = 0;
+    var clearProgressTotal = 0;
+    var clearConfirmArmedUntil = 0;
+    var clearConfirmResetTimer = null;
+    var hudToastTimer = null;
 
     function sleep(ms) {
       return new Promise(function (resolve) { setTimeout(resolve, ms); });
@@ -109,24 +145,57 @@
       return ctx.sendRuntimeMessage(msg, timeoutMs || 15000);
     }
 
+    function isLiteMode() {
+      return Boolean(settings.mobileLiteMode);
+    }
+
+    function applyLiteModeClasses() {
+      var lite = isLiteMode();
+      try {
+        if (typeof document !== 'undefined' && document.documentElement) {
+          document.documentElement.classList.toggle('cp-ext-lite-mode', lite);
+        }
+        if (hudEl) {
+          hudEl.classList.toggle('cp-lite-mode', lite);
+        }
+      } catch (_) {}
+    }
+
     async function loadSettings() {
+      var base = defaultSettingsForEnv();
       try {
         var res = await sendBg({ type: 'GET_CARD_SETTINGS' }, 3000);
         if (res && res.ok && res.settings) {
-          settings = Object.assign({}, DEFAULT_SETTINGS, res.settings);
+          settings = Object.assign(base, res.settings);
+          if (typeof res.settings.mobileLiteMode !== 'boolean') {
+            settings.mobileLiteMode = isMobileTouchEnv();
+          }
+          if (typeof res.settings.autoUnheartAfterSave !== 'boolean') {
+            settings.autoUnheartAfterSave = true;
+          }
+          applyLiteModeClasses();
           return;
         }
       } catch (_) {}
       try {
         var raw = localStorage.getItem('cp_card_settings_v1');
         if (raw) {
-          settings = Object.assign({}, DEFAULT_SETTINGS, JSON.parse(raw));
+          var parsed = JSON.parse(raw);
+          settings = Object.assign(base, parsed);
+          if (typeof parsed.mobileLiteMode !== 'boolean') {
+            settings.mobileLiteMode = isMobileTouchEnv();
+          }
+          if (typeof parsed.autoUnheartAfterSave !== 'boolean') {
+            settings.autoUnheartAfterSave = true;
+          }
         }
       } catch (_) {}
+      applyLiteModeClasses();
     }
 
     async function saveSettings(partial) {
       settings = Object.assign({}, settings, partial || {});
+      applyLiteModeClasses();
       try {
         localStorage.setItem('cp_card_settings_v1', JSON.stringify(settings));
       } catch (_) {}
@@ -623,6 +692,9 @@
           other_batches: []
         };
         selectedZpids.delete(zpid);
+        if (isFavoritesMode && settings.autoUnheartAfterSave !== false) {
+          pendingUnheartSet.add(String(zpid));
+        }
         updateCardPill(
           rec,
           resp.duplicate ? 'in_pipeline' : 'saved',
@@ -679,6 +751,22 @@
       }
 
       return batchResp;
+    }
+
+    function drainPendingAutoUnheart() {
+      if (
+        pendingUnheartSet.size > 0 &&
+        pendingBatch.length === 0 &&
+        queue.length === 0 &&
+        activeWorkers === 0 &&
+        !isClearingFavorites &&
+        settings.autoUnheartAfterSave !== false &&
+        isFavoritesMode
+      ) {
+        var toUnheart = Array.from(pendingUnheartSet);
+        pendingUnheartSet.clear();
+        clearFavoritesZpids(toUnheart, { isAuto: true }).catch(function () {});
+      }
     }
 
     async function flushPendingBatch() {
@@ -748,6 +836,8 @@
         }
         updateHudSummary();
       }
+
+      drainPendingAutoUnheart();
     }
 
     function scheduleBatchFlush(immediate) {
@@ -898,6 +988,9 @@
             } else {
               if (pendingBatch.length > 0) {
                 scheduleBatchFlush(true);
+              }
+              if (queue.length === 0 && activeWorkers === 0) {
+                batchFlushPromise.then(drainPendingAutoUnheart, drainPendingAutoUnheart);
               }
               updateHudSummary();
             }
@@ -1151,6 +1244,375 @@
       updateCardPill(rec, computed.kind, computed.label, computed.title);
     }
 
+    function showHudToast(msg, isErr, durationMs) {
+      if (!hudEl) return;
+      var toast = hudEl.querySelector('#cp-hud-toast');
+      if (!toast) return;
+      if (hudToastTimer) {
+        clearTimeout(hudToastTimer);
+        hudToastTimer = null;
+      }
+      toast.textContent = msg;
+      toast.classList.add('cp-open');
+      toast.classList.toggle('cp-error', Boolean(isErr));
+      hudToastTimer = setTimeout(function () {
+        if (toast) toast.classList.remove('cp-open');
+      }, durationMs || 4800);
+    }
+
+    function loadUnheartTemplate() {
+      if (capturedUnheartTemplate && capturedUnheartTemplate.url && capturedUnheartTemplate.body && capturedUnheartTemplate.zpid) {
+        return capturedUnheartTemplate;
+      }
+      try {
+        var raw = sessionStorage.getItem(UNHEART_TEMPLATE_KEY);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && parsed.url && parsed.body && parsed.zpid) {
+            capturedUnheartTemplate = parsed;
+            return parsed;
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function saveUnheartTemplate(tpl) {
+      if (!tpl || !tpl.url || !tpl.body || !tpl.zpid) return;
+      capturedUnheartTemplate = tpl;
+      try {
+        sessionStorage.setItem(UNHEART_TEMPLATE_KEY, JSON.stringify(tpl));
+      } catch (_) {}
+      if (unheartTemplateWaiters.length > 0) {
+        var waiters = unheartTemplateWaiters.splice(0, unheartTemplateWaiters.length);
+        waiters.forEach(function (fn) {
+          try { fn(tpl); } catch (_) {}
+        });
+      }
+    }
+
+    function onWindowNetTapMessage(event) {
+      if (!event || !event.data || event.data.type !== 'CP_ZILLOW_UNHEART_TEMPLATE') return;
+      if (event.source && typeof window !== 'undefined' && event.source !== window) return;
+      if (event.data.template) saveUnheartTemplate(event.data.template);
+    }
+
+    function ensureZillowNetTap() {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return;
+      if (!zillowNetTapListenerAttached) {
+        zillowNetTapListenerAttached = true;
+        window.addEventListener('message', onWindowNetTapMessage);
+      }
+      if (zillowNetTapInjected || document.getElementById('cp-zillow-net-tap-script')) {
+        zillowNetTapInjected = true;
+        return;
+      }
+      var tapUrl = '';
+      try {
+        if (ctx && ctx.getExtensionUrl) tapUrl = ctx.getExtensionUrl('zillow-net-tap.js');
+        else if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL) tapUrl = chrome.runtime.getURL('zillow-net-tap.js');
+        else if (typeof browser !== 'undefined' && browser.runtime && browser.runtime.getURL) tapUrl = browser.runtime.getURL('zillow-net-tap.js');
+      } catch (_) {}
+      if (!tapUrl) return;
+      try {
+        var s = document.createElement('script');
+        s.id = 'cp-zillow-net-tap-script';
+        s.src = tapUrl;
+        s.async = false;
+        (document.documentElement || document.head || document.body).appendChild(s);
+        zillowNetTapInjected = true;
+      } catch (_) {}
+    }
+
+    function substituteZpidInTemplate(tpl, targetZpid) {
+      if (!tpl || !tpl.body || !tpl.zpid) return null;
+      var oldZ = String(tpl.zpid);
+      var newZ = String(targetZpid);
+      var nextUrl = String(tpl.url || '');
+      if (oldZ && nextUrl.indexOf(oldZ) !== -1) {
+        nextUrl = nextUrl.split(oldZ).join(newZ);
+      }
+
+      var nextBody = String(tpl.body);
+      var oldNum = Number(oldZ);
+      var newNum = Number(newZ);
+
+      function replaceJsonNode(node) {
+        if (Array.isArray(node)) return node.map(replaceJsonNode);
+        if (node && typeof node === 'object') {
+          var out = {};
+          Object.keys(node).forEach(function (k) {
+            var v = node[k];
+            if ((k === 'zpid' || k === 'propertyId' || k === 'homeId') && (String(v) === oldZ || v === oldNum)) {
+              out[k] = typeof v === 'number' && !isNaN(newNum) ? newNum : newZ;
+            } else if (Array.isArray(v) && (k === 'zpids' || k === 'propertyIds' || k === 'homeIds')) {
+              out[k] = v.map(function (item) {
+                if (String(item) === oldZ || item === oldNum) {
+                  return typeof item === 'number' && !isNaN(newNum) ? newNum : newZ;
+                }
+                return item;
+              });
+            } else {
+              out[k] = replaceJsonNode(v);
+            }
+          });
+          return out;
+        }
+        if (typeof node === 'string' && node.indexOf(oldZ) !== -1) {
+          return node.split(oldZ).join(newZ);
+        }
+        return node;
+      }
+
+      try {
+        var parsed = JSON.parse(nextBody);
+        nextBody = JSON.stringify(replaceJsonNode(parsed));
+      } catch (_) {
+        nextBody = nextBody.split(oldZ).join(newZ);
+      }
+
+      var nextHeaders = Object.assign({}, tpl.headers || {});
+      if (nextBody.trim().charAt(0) === '{' && !nextHeaders['Content-Type'] && !nextHeaders['content-type']) {
+        nextHeaders['Content-Type'] = 'application/json';
+      }
+      return {
+        url: nextUrl,
+        method: tpl.method || 'POST',
+        headers: nextHeaders,
+        body: nextBody
+      };
+    }
+
+    function findZillowCardHeartButton(zpid) {
+      if (typeof document === 'undefined') return null;
+      var rec = cardRecords.get(String(zpid));
+      var root = (rec && rec.card && rec.card.cardEl && rec.card.cardEl.isConnected) ? rec.card.cardEl : null;
+      if (!root) {
+        var link = document.querySelector('a[href*="' + String(zpid) + '_zpid"]');
+        if (link && link.closest) {
+          root = link.closest('article, li, [data-testid="property-card"], [data-test="property-card"]') || link.parentElement;
+        }
+      }
+      if (!root || !root.querySelectorAll) return null;
+      var buttons = Array.from(root.querySelectorAll('button'));
+      var fallback = null;
+      for (var i = 0; i < buttons.length; i++) {
+        var b = buttons[i];
+        if (!b || (b.closest && b.closest('.cp-card-pill-wrap'))) continue;
+        var label = (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.getAttribute('data-testid') || '') + ' ' + (b.className || '');
+        if (/prev|next|carousel|photo|gallery|slide|share|hide/i.test(label)) continue;
+        if (b.getAttribute('aria-pressed') === 'true' || /remove|unsave|unfavorite|saved|heart|favorite/i.test(label)) {
+          return b;
+        }
+        if (!fallback && b.querySelector && b.querySelector('svg') && /save/i.test(label)) {
+          fallback = b;
+        }
+      }
+      return fallback;
+    }
+
+    async function unheartZpidViaApi(zpid, tpl) {
+      var req = substituteZpidInTemplate(tpl, zpid);
+      if (!req || !req.url) return { ok: false, error: 'No unheart template' };
+      for (var attempt = 0; attempt < 2; attempt++) {
+        var waitNow = last429Until - Date.now();
+        if (waitNow > 0) await sleep(Math.min(waitNow, 9000));
+        try {
+          var res = await fetch(req.url, {
+            method: req.method || 'POST',
+            credentials: 'include',
+            headers: req.headers,
+            body: req.body
+          });
+          if (res.status === 429 || res.status === 403) {
+            registerRateLimitBackoff(6500);
+            if (attempt === 0) continue;
+            return { ok: false, status: res.status };
+          }
+          if (!res.ok) return { ok: false, status: res.status };
+          var bodyJson = await res.json().catch(function () { return null; });
+          if (bodyJson && Array.isArray(bodyJson.errors) && bodyJson.errors.length > 0 && !bodyJson.data) {
+            return { ok: false, error: bodyJson.errors[0].message || 'GraphQL error' };
+          }
+          return { ok: true };
+        } catch (err) {
+          if (attempt === 1) return { ok: false, error: err && err.message ? err.message : 'Network error' };
+          await sleep(200);
+        }
+      }
+      return { ok: false };
+    }
+
+    async function unheartZpidViaDom(zpid) {
+      var btn = findZillowCardHeartButton(zpid);
+      if (!btn) return false;
+      try {
+        btn.click();
+        await sleep(160);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function waitForUnheartTemplate(timeoutMs) {
+      var existing = loadUnheartTemplate();
+      if (existing) return Promise.resolve(existing);
+      return new Promise(function (resolve) {
+        var timer = setTimeout(function () {
+          var idx = unheartTemplateWaiters.indexOf(onGot);
+          if (idx >= 0) unheartTemplateWaiters.splice(idx, 1);
+          resolve(loadUnheartTemplate());
+        }, timeoutMs || 1400);
+        function onGot(tpl) {
+          clearTimeout(timer);
+          resolve(tpl);
+        }
+        unheartTemplateWaiters.push(onGot);
+      });
+    }
+
+    async function bootstrapUnheartTemplate(targetZpids) {
+      ensureZillowNetTap();
+      var existing = loadUnheartTemplate();
+      if (existing) return { template: existing, bootstrappedZpid: null };
+
+      var candidateZpid = null;
+      for (var i = 0; i < targetZpids.length; i++) {
+        if (findZillowCardHeartButton(targetZpids[i])) {
+          candidateZpid = String(targetZpids[i]);
+          break;
+        }
+      }
+      if (!candidateZpid) return { template: null, bootstrappedZpid: null };
+
+      var waitPromise = waitForUnheartTemplate(1400);
+      var clicked = await unheartZpidViaDom(candidateZpid);
+      if (!clicked) return { template: null, bootstrappedZpid: null };
+      var tpl = await waitPromise;
+      return { template: tpl, bootstrappedZpid: candidateZpid };
+    }
+
+    function removeCardRecordAfterUnheart(zpid) {
+      var id = String(zpid);
+      unheartedRecently.set(id, Date.now() + 45000);
+      var rec = cardRecords.get(id);
+      if (rec) {
+        if (rec.wrapEl && rec.wrapEl.remove) {
+          try { rec.wrapEl.remove(); } catch (_) {}
+        }
+        cardRecords.delete(id);
+      }
+      selectedZpids.delete(id);
+      pendingUnheartSet.delete(id);
+      if (reportedFavoritesTotal != null && reportedFavoritesTotal > 0) {
+        reportedFavoritesTotal = Math.max(0, reportedFavoritesTotal - 1);
+      }
+    }
+
+    async function verifyFavoritesRemainingCount() {
+      if (!isFavoritesMode || typeof location === 'undefined') return null;
+      try {
+        var page1Url = buildPaginatedFavoritesUrl(location.href, 1);
+        var res = await fetch(page1Url, {
+          method: 'GET',
+          credentials: 'include',
+          headers: { 'Accept': 'text/html,application/xhtml+xml,*/*' }
+        });
+        if (!res.ok) return null;
+        var html = await res.text();
+        var favData = (global.CP_Extractors && global.CP_Extractors.extractZillowFavoritesData)
+          ? global.CP_Extractors.extractZillowFavoritesData(html, page1Url, null)
+          : null;
+        if (!favData) return null;
+        var remaining = typeof favData.totalCount === 'number'
+          ? favData.totalCount
+          : (Array.isArray(favData.list) ? favData.list.length : null);
+        if (typeof remaining === 'number') {
+          reportedFavoritesTotal = remaining;
+        }
+        return remaining;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function clearFavoritesZpids(zpids, opts) {
+      if (isClearingFavorites) return { removed: 0, failed: 0, verifiedRemaining: null };
+      var unique = Array.from(new Set((zpids || []).map(function (z) { return String(z || '').trim(); }).filter(Boolean)));
+      if (!unique.length) return { removed: 0, failed: 0, verifiedRemaining: null };
+
+      var options = opts || {};
+      isClearingFavorites = true;
+      clearConfirmArmedUntil = 0;
+      clearProgressDone = 0;
+      clearProgressTotal = unique.length;
+      updateHudSummary();
+
+      var removed = 0;
+      var failed = 0;
+
+      try {
+        var boot = await bootstrapUnheartTemplate(unique);
+        var tpl = boot.template;
+        var skippedBoot = boot.bootstrappedZpid;
+        if (skippedBoot) {
+          removeCardRecordAfterUnheart(skippedBoot);
+          removed += 1;
+          clearProgressDone += 1;
+          updateHudSummary();
+        }
+
+        for (var i = 0; i < unique.length; i++) {
+          var id = unique[i];
+          if (id === skippedBoot) continue;
+          var ok = false;
+          if (tpl) {
+            var apiRes = await unheartZpidViaApi(id, tpl);
+            ok = Boolean(apiRes && apiRes.ok);
+          }
+          if (!ok) {
+            ok = await unheartZpidViaDom(id);
+          }
+          if (ok) {
+            removeCardRecordAfterUnheart(id);
+            removed += 1;
+          } else {
+            failed += 1;
+          }
+          clearProgressDone += 1;
+          updateHudSummary();
+          if (i < unique.length - 1) {
+            await sleep(jitterMs(150, 250));
+          }
+        }
+
+        var verified = await verifyFavoritesRemainingCount();
+        if (options.isAuto) {
+          if (removed > 0) {
+            showHudToast('Saved & unhearted ' + removed + ' from Zillow Favorites' + (failed > 0 ? (' (' + failed + ' needed manual unheart)') : '.'), failed > 0);
+          }
+        } else {
+          if (removed > 0 && failed === 0) {
+            var remText = verified === 0
+              ? ' — 0 left on Zillow!'
+              : (typeof verified === 'number' ? (' (' + verified + ' remaining)') : '.');
+            showHudToast('Cleared ' + removed + ' from Zillow Favorites' + remText, false);
+          } else if (removed > 0) {
+            showHudToast('Cleared ' + removed + ' favorite(s); ' + failed + ' could not be removed — tap Clear again or refresh.', true);
+          } else {
+            showHudToast('Could not capture Zillow unsave request yet — tap one heart icon on Zillow once, then retry Clear.', true, 6500);
+          }
+        }
+        return { removed: removed, failed: failed, verifiedRemaining: verified };
+      } finally {
+        isClearingFavorites = false;
+        clearProgressDone = 0;
+        clearProgressTotal = 0;
+        updateHudSummary();
+      }
+    }
+
     function countUnsavedAll() {
       var list = [];
       cardRecords.forEach(function (rec) {
@@ -1165,13 +1627,52 @@
       return list;
     }
 
+    function ensureViewportObserver() {
+      if (typeof IntersectionObserver !== 'function') return null;
+      if (intersectionObserver) return intersectionObserver;
+      intersectionObserver = new IntersectionObserver(function (entries) {
+        if (!active) return;
+        entries.forEach(function (entry) {
+          if (!entry.isIntersecting) return;
+          var cardEl = entry.target;
+          var matchZpid = cardEl && cardEl.getAttribute && cardEl.getAttribute('data-cp-card-zpid');
+          if (!matchZpid) return;
+          var rec = cardRecords.get(matchZpid);
+          if (rec && !rec.offscreen) {
+            injectPillIntoCard(rec);
+          }
+        });
+      }, { rootMargin: '260px 0px' });
+      return intersectionObserver;
+    }
+
+    function isCardNearViewport(cardEl) {
+      if (!cardEl || !cardEl.getBoundingClientRect) return true;
+      try {
+        var r = cardEl.getBoundingClientRect();
+        var vh = (typeof window !== 'undefined' && window.innerHeight) || 900;
+        return r.bottom >= -260 && r.top <= vh + 260;
+      } catch (_) {
+        return true;
+      }
+    }
+
     async function scanAndSyncCards() {
       if (!active || !global.CP_Extractors || !global.CP_Extractors.extractZillowCardRefs) return;
+
+      var now = Date.now();
+      unheartedRecently.forEach(function (exp, k) {
+        if (exp <= now) unheartedRecently.delete(k);
+      });
 
       isFavoritesMode = Boolean(
         global.CP_Extractors.isZillowFavoritesPage &&
         global.CP_Extractors.isZillowFavoritesPage(location.href, document)
       );
+
+      if (isFavoritesMode) {
+        ensureZillowNetTap();
+      }
 
       var searchCache = global.CP_Extractors.extractZillowSearchCache(document, location.href);
       var favData = (isFavoritesMode && global.CP_Extractors.extractZillowFavoritesData)
@@ -1193,6 +1694,7 @@
 
       cards.forEach(function (c) {
         if (!c || !c.zpid) return;
+        if (unheartedRecently.has(String(c.zpid))) return;
         activeSet.add(c.zpid);
         zpids.push(c.zpid);
         var existing = cardRecords.get(c.zpid);
@@ -1205,7 +1707,10 @@
       });
 
       if (favData && Array.isArray(favData.list)) {
-        var addedFromFav = registerFavoritesItems(favData.list);
+        var filteredFavList = favData.list.filter(function (item) {
+          return item && item.zpid && !unheartedRecently.has(String(item.zpid));
+        });
+        var addedFromFav = registerFavoritesItems(filteredFavList);
         addedFromFav.forEach(function (id) {
           activeSet.add(id);
           zpids.push(id);
@@ -1224,8 +1729,20 @@
         }
       });
 
+      var io = isLiteMode() ? ensureViewportObserver() : null;
       cardRecords.forEach(function (rec) {
-        if (!rec.offscreen) injectPillIntoCard(rec);
+        if (rec.offscreen || !rec.card || !rec.card.cardEl) return;
+        if (io) {
+          try {
+            rec.card.cardEl.setAttribute('data-cp-card-zpid', rec.zpid);
+            io.observe(rec.card.cardEl);
+          } catch (_) {}
+          if (isCardNearViewport(rec.card.cardEl)) {
+            injectPillIntoCard(rec);
+          }
+        } else {
+          injectPillIntoCard(rec);
+        }
       });
       updateHudSummary();
 
@@ -1237,7 +1754,10 @@
         ]);
         if (!active) return;
         cardRecords.forEach(function (rec) {
-          if (!rec.offscreen) injectPillIntoCard(rec);
+          if (rec.offscreen || !rec.card || !rec.card.cardEl) return;
+          if (!io || isCardNearViewport(rec.card.cardEl) || rec.wrapEl) {
+            injectPillIntoCard(rec);
+          }
         });
         updateHudSummary();
       }
@@ -1250,10 +1770,11 @@
     function scheduleScan(delay) {
       if (!active) return;
       if (scanTimer) clearTimeout(scanTimer);
+      var defaultDelay = isLiteMode() ? 650 : 300;
       scanTimer = setTimeout(function () {
         scanTimer = null;
         scanAndSyncCards();
-      }, delay == null ? 300 : delay);
+      }, delay == null ? defaultDelay : delay);
     }
 
     function buildHudFolderLabel() {
@@ -1373,6 +1894,43 @@
       }
     }
 
+    function updateHudFavoritesControls(detectedTotal, activeCount) {
+      if (!hudEl) return;
+      var unheartWrap = hudEl.querySelector('#cp-hud-unheart-wrap');
+      var unheartCb = hudEl.querySelector('#cp-hud-auto-unheart');
+      var clearRow = hudEl.querySelector('#cp-hud-fav-clear-row');
+      var clearAllBtn = hudEl.querySelector('#cp-hud-clear-favs');
+      var clearSelBtn = hudEl.querySelector('#cp-hud-clear-selected');
+
+      if (unheartWrap) unheartWrap.style.display = isFavoritesMode ? 'inline-flex' : 'none';
+      if (unheartCb) unheartCb.checked = settings.autoUnheartAfterSave !== false;
+      if (clearRow) clearRow.style.display = isFavoritesMode ? 'flex' : 'none';
+
+      var busy = activeCount > 0 || isClearingFavorites;
+      if (clearAllBtn) {
+        var totalForClear = detectedTotal;
+        var armed = clearConfirmArmedUntil > Date.now();
+        clearAllBtn.disabled = busy || totalForClear === 0;
+        clearAllBtn.classList.toggle('cp-btn-confirm-armed', armed && !busy);
+        if (isClearingFavorites) {
+          clearAllBtn.textContent = 'Clearing Favorites…';
+        } else if (armed && totalForClear > 0) {
+          clearAllBtn.textContent = 'Tap Again to Clear All (' + totalForClear + ')';
+        } else {
+          clearAllBtn.textContent = 'Clear Zillow Favorites (' + totalForClear + ')';
+        }
+      }
+      if (clearSelBtn) {
+        if (isFavoritesMode && selectedZpids.size > 0) {
+          clearSelBtn.style.display = 'inline-flex';
+          clearSelBtn.disabled = busy;
+          clearSelBtn.textContent = 'Unheart Selected (' + selectedZpids.size + ')';
+        } else {
+          clearSelBtn.style.display = 'none';
+        }
+      }
+    }
+
     function updateHudSummary() {
       if (!hudEl) return;
       var unsaved = countUnsavedAll();
@@ -1408,9 +1966,11 @@
         }
       }
       if (miniLabel) {
-        miniLabel.textContent = activeCount > 0
-          ? ('Saving ' + activeCount + '…')
-          : ((isFavoritesMode ? 'Favorites (' : 'Search (') + unsaved.length + ')');
+        miniLabel.textContent = isClearingFavorites
+          ? ('Clearing ' + clearProgressDone + '/' + clearProgressTotal + '…')
+          : activeCount > 0
+            ? ('Saving ' + activeCount + '…')
+            : ((isFavoritesMode ? 'Favorites (' : 'Search (') + unsaved.length + ')');
       }
       if (miniSaveBtn) {
         if (activeCount > 0) {
@@ -1420,19 +1980,20 @@
         } else {
           miniSaveBtn.classList.remove('cp-mini-stop');
           miniSaveBtn.textContent = unsaved.length > 0 ? ('Save All (' + unsaved.length + ')') : 'Saved';
-          miniSaveBtn.disabled = unsaved.length === 0;
+          miniSaveBtn.disabled = unsaved.length === 0 || isClearingFavorites;
         }
       }
       if (saveAllBtn) {
         saveAllBtn.textContent = isFavoritesMode
           ? ('Save All Unsaved (' + unsaved.length + ')')
           : ('Save Unsaved (' + unsaved.length + ')');
-        saveAllBtn.disabled = unsaved.length === 0;
+        saveAllBtn.disabled = unsaved.length === 0 || isClearingFavorites;
       }
       if (saveSelBtn) {
         if (selectedZpids.size > 0) {
           saveSelBtn.style.display = 'inline-flex';
           saveSelBtn.textContent = 'Save Selected (' + selectedZpids.size + ')';
+          saveSelBtn.disabled = isClearingFavorites;
         } else {
           saveSelBtn.style.display = 'none';
         }
@@ -1441,7 +2002,13 @@
         stopBtn.style.display = activeCount > 0 ? 'inline-flex' : 'none';
       }
       if (progWrap && progFill && progText) {
-        if (activeCount > 0 || (stats.totalQueued > 0 && stats.completed < stats.totalQueued)) {
+        if (isClearingFavorites && clearProgressTotal > 0) {
+          progWrap.style.display = 'flex';
+          var clearPct = Math.min(100, Math.round((clearProgressDone / clearProgressTotal) * 100));
+          progFill.style.width = clearPct + '%';
+          progText.textContent = 'Unhearting Zillow Favorites ' + clearProgressDone + '/' + clearProgressTotal +
+            (last429Until > Date.now() ? ' (adaptive backoff…)' : '');
+        } else if (activeCount > 0 || (stats.totalQueued > 0 && stats.completed < stats.totalQueued)) {
           progWrap.style.display = 'flex';
           var pct = stats.totalQueued > 0 ? Math.min(100, Math.round((stats.completed / stats.totalQueued) * 100)) : 0;
           progFill.style.width = pct + '%';
@@ -1451,11 +2018,12 @@
           progWrap.style.display = 'none';
         }
       }
+      updateHudFavoritesControls(detectedTotal, activeCount);
       renderFailedPanel();
       if (failedRecords.size > 0 && activeCount === 0 && hudMinimized) {
         setHudExpandedMode('saver', true);
       }
-      if (hudActiveMode === 'sniper' || hudEl.querySelector('#cp-hud-sniper-listing')) {
+      if (hudActiveMode === 'sniper' && sniperMounted) {
         syncHudSniperSelect();
       }
     }
@@ -1706,7 +2274,7 @@
     }
 
     function syncHudSniperSelect() {
-      if (!hudEl) return;
+      if (!hudEl || !sniperMounted) return;
       var select = hudEl.querySelector('#cp-hud-sniper-listing');
       if (!select) return;
       var optionsHtml = '';
@@ -1739,6 +2307,152 @@
       }
     }
 
+    function ensureHudSniperMounted() {
+      if (!hudEl || sniperMounted) return;
+      var sniperPane = hudEl.querySelector('#cp-hud-sniper-pane');
+      if (!sniperPane) return;
+      sniperPane.innerHTML =
+        '<div class="cp-sniper-select-row">' +
+          '<select id="cp-hud-sniper-listing" class="cp-sniper-select" aria-label="Select property to inspect"></select>' +
+        '</div>' +
+        '<div class="cp-sniper-stage cp-guides-on" id="cp-hud-sniper-stage">' +
+          '<img class="cp-sniper-img" id="cp-hud-sniper-img" alt="Watermark inspection preview" referrerpolicy="no-referrer" />' +
+          '<div class="cp-sniper-guides" aria-hidden="true">' +
+            '<div class="cp-sniper-guide-corner cp-guide-tl"></div>' +
+            '<div class="cp-sniper-guide-corner cp-guide-tr"></div>' +
+            '<div class="cp-sniper-guide-corner cp-guide-bl"></div>' +
+            '<div class="cp-sniper-guide-corner cp-guide-br"></div>' +
+          '</div>' +
+          '<span class="cp-sniper-meta-pill" id="cp-hud-sniper-meta-pill">Fit</span>' +
+          '<span class="cp-sniper-flagged-pill">Flagged</span>' +
+          '<div class="cp-sniper-stage-msg" id="cp-hud-sniper-stage-msg"></div>' +
+        '</div>' +
+        '<div class="cp-sniper-nav-row">' +
+          '<div class="cp-sniper-nav-group">' +
+            '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-prev" aria-label="Previous photo">‹</button>' +
+            '<span class="cp-sniper-counter" id="cp-hud-sniper-counter">0 / 0</span>' +
+            '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-next" aria-label="Next photo">›</button>' +
+          '</div>' +
+          '<div class="cp-sniper-nav-group">' +
+            '<button type="button" class="cp-sniper-tool-btn cp-active" id="cp-hud-sniper-guides-btn" aria-pressed="true">Guides</button>' +
+            '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-zoom-btn" title="Cycle corner zoom">Fit</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="cp-sniper-actions">' +
+          '<button type="button" class="cp-sniper-flag-btn" id="cp-hud-sniper-flag-btn">Flag Watermark</button>' +
+          '<button type="button" class="cp-btn-secondary" id="cp-hud-sniper-copy-btn">Copy Flagged (0)</button>' +
+          '<a class="cp-btn-primary-sm" id="cp-hud-sniper-open-btn" target="_blank" rel="noopener noreferrer" href="' + escapeHtml(buildHudSniperWorkspaceUrl(sniperZpid)) + '">Choice Sniper ↗</a>' +
+        '</div>' +
+        '<div class="cp-sniper-feedback" id="cp-hud-sniper-feedback"></div>';
+
+      sniperMounted = true;
+
+      var hSniperSelect = sniperPane.querySelector('#cp-hud-sniper-listing');
+      var hSniperImg = sniperPane.querySelector('#cp-hud-sniper-img');
+      var hSniperStage = sniperPane.querySelector('#cp-hud-sniper-stage');
+      var hSniperStageMsg = sniperPane.querySelector('#cp-hud-sniper-stage-msg');
+      var hSniperGuidesBtn = sniperPane.querySelector('#cp-hud-sniper-guides-btn');
+      if (hSniperSelect) {
+        hSniperSelect.addEventListener('change', function () {
+          sniperZpid = hSniperSelect.value || '';
+          sniperIndex = 0;
+          sniperZoomIdx = 0;
+          renderHudSniperStage();
+        });
+      }
+      if (hSniperImg) {
+        hSniperImg.addEventListener('load', function () {
+          if (hSniperStageMsg) hSniperStageMsg.classList.remove('cp-open');
+          applyHudSniperZoom();
+        });
+        hSniperImg.addEventListener('error', function () {
+          var photos = collectCardSniperPhotos(sniperZpid);
+          if (!hSniperStageMsg) return;
+          hSniperStageMsg.innerHTML = '<span>Preview image failed to load.</span>' +
+            '<div style="display:flex;gap:6px"><button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-retry">Retry</button>' +
+            (photos.length > 1 ? '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-skip">Next Photo</button>' : '') +
+            '</div>';
+          hSniperStageMsg.classList.add('cp-open');
+          var rBtn = hSniperStageMsg.querySelector('#cp-hud-sniper-retry');
+          var sBtn = hSniperStageMsg.querySelector('#cp-hud-sniper-skip');
+          if (rBtn) {
+            rBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              var u = photos[sniperIndex];
+              if (!u) return;
+              hSniperStageMsg.classList.remove('cp-open');
+              hSniperImg.src = u + (u.indexOf('?') >= 0 ? '&' : '?') + '_cp_retry=' + Date.now();
+            });
+          }
+          if (sBtn) {
+            sBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              sniperIndex = (sniperIndex + 1) % photos.length;
+              renderHudSniperStage();
+            });
+          }
+        });
+        hSniperImg.addEventListener('click', function () {
+          sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
+          applyHudSniperZoom();
+        });
+      }
+      sniperPane.querySelector('#cp-hud-sniper-prev').addEventListener('click', function () {
+        var photos = collectCardSniperPhotos(sniperZpid);
+        if (photos.length <= 1) return;
+        sniperIndex = (sniperIndex - 1 + photos.length) % photos.length;
+        sniperZoomIdx = 0;
+        renderHudSniperStage();
+      });
+      sniperPane.querySelector('#cp-hud-sniper-next').addEventListener('click', function () {
+        var photos = collectCardSniperPhotos(sniperZpid);
+        if (photos.length <= 1) return;
+        sniperIndex = (sniperIndex + 1) % photos.length;
+        sniperZoomIdx = 0;
+        renderHudSniperStage();
+      });
+      if (hSniperGuidesBtn) {
+        hSniperGuidesBtn.addEventListener('click', function () {
+          sniperGuidesOn = !sniperGuidesOn;
+          if (hSniperStage) hSniperStage.classList.toggle('cp-guides-on', sniperGuidesOn);
+          hSniperGuidesBtn.classList.toggle('cp-active', sniperGuidesOn);
+          hSniperGuidesBtn.setAttribute('aria-pressed', sniperGuidesOn ? 'true' : 'false');
+        });
+      }
+      sniperPane.querySelector('#cp-hud-sniper-zoom-btn').addEventListener('click', function () {
+        sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
+        applyHudSniperZoom();
+      });
+      sniperPane.querySelector('#cp-hud-sniper-flag-btn').addEventListener('click', function () {
+        var photos = collectCardSniperPhotos(sniperZpid);
+        var url = photos[sniperIndex];
+        if (!url || !sniperZpid) return;
+        var nowFlagged = toggleCardPhotoFlag(sniperZpid, url);
+        updateHudSniperFlagsUi(photos);
+        showHudSniperFeedback(nowFlagged ? 'Photo flagged for watermark cleanup.' : 'Flag removed.', false);
+      });
+      sniperPane.querySelector('#cp-hud-sniper-copy-btn').addEventListener('click', async function () {
+        var photos = collectCardSniperPhotos(sniperZpid);
+        var flagsMap = sniperZpid ? getCardFlagMap(sniperZpid) : {};
+        var flaggedList = Object.keys(flagsMap);
+        var textToCopy = flaggedList.length > 0 ? flaggedList.join('\n') : (photos[sniperIndex] || '');
+        if (!textToCopy) {
+          showHudSniperFeedback('No photo URL available to copy.', true);
+          return;
+        }
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(textToCopy);
+            showHudSniperFeedback(flaggedList.length > 0 ? ('Copied ' + flaggedList.length + ' flagged URL(s).') : 'Copied photo URL.', false);
+          } else {
+            showHudSniperFeedback('Clipboard access unavailable on this page.', true);
+          }
+        } catch (_) {
+          showHudSniperFeedback('Could not copy to clipboard.', true);
+        }
+      });
+    }
+
     function setHudExpandedMode(mode, expand) {
       if (!hudEl) return;
       hudActiveMode = mode === 'sniper' ? 'sniper' : 'saver';
@@ -1748,6 +2462,9 @@
         hudEl.classList.remove('cp-hud-minimized');
       }
       var isSniper = hudActiveMode === 'sniper';
+      if (isSniper) {
+        ensureHudSniperMounted();
+      }
       var tabSaver = hudEl.querySelector('#cp-hud-tab-saver');
       var tabSniper = hudEl.querySelector('#cp-hud-tab-sniper');
       var saverPane = hudEl.querySelector('#cp-hud-saver-pane');
@@ -2020,6 +2737,7 @@
                 '<label class="cp-hud-chk"><input type="checkbox" id="cp-hud-skip-sale" ' + (settings.autoSkipForSale ? 'checked' : '') + '><span>Skip For-Sale</span></label>' +
                 '<label class="cp-hud-chk"><input type="checkbox" id="cp-hud-skip-dupes" ' + (settings.autoSkipDuplicates ? 'checked' : '') + '><span>Skip In-Batch</span></label>' +
                 '<label class="cp-hud-chk"><input type="checkbox" id="cp-hud-skip-proh" ' + (settings.autoSkipProhibited ? 'checked' : '') + '><span>Skip Blocked</span></label>' +
+                '<label class="cp-hud-chk" id="cp-hud-unheart-wrap" style="display:none"><input type="checkbox" id="cp-hud-auto-unheart" ' + (settings.autoUnheartAfterSave !== false ? 'checked' : '') + '><span>Auto-Unheart</span></label>' +
               '</div>' +
               '<div class="cp-hud-progress" id="cp-hud-progress" style="display:none">' +
                 '<span class="cp-hud-progress-text" id="cp-hud-progress-text">Hydrating…</span>' +
@@ -2038,46 +2756,20 @@
                 '<button type="button" class="cp-hud-btn-secondary" id="cp-hud-save-selected" style="display:none">Save Selected (0)</button>' +
                 '<button type="button" class="cp-hud-btn-stop" id="cp-hud-stop" style="display:none">Stop</button>' +
               '</div>' +
+              '<div class="cp-hud-fav-clear-row" id="cp-hud-fav-clear-row" style="display:none">' +
+                '<button type="button" class="cp-hud-btn-danger-outline" id="cp-hud-clear-favs">Clear Zillow Favorites (0)</button>' +
+                '<button type="button" class="cp-hud-btn-danger-outline" id="cp-hud-clear-selected" style="display:none">Unheart Selected (0)</button>' +
+              '</div>' +
+              '<div class="cp-hud-toast" id="cp-hud-toast"></div>' +
             '</div>' +
-            '<div class="cp-pane" id="cp-hud-sniper-pane">' +
-              '<div class="cp-sniper-select-row">' +
-                '<select id="cp-hud-sniper-listing" class="cp-sniper-select" aria-label="Select property to inspect"></select>' +
-              '</div>' +
-              '<div class="cp-sniper-stage cp-guides-on" id="cp-hud-sniper-stage">' +
-                '<img class="cp-sniper-img" id="cp-hud-sniper-img" alt="Watermark inspection preview" referrerpolicy="no-referrer" />' +
-                '<div class="cp-sniper-guides" aria-hidden="true">' +
-                  '<div class="cp-sniper-guide-corner cp-guide-tl"></div>' +
-                  '<div class="cp-sniper-guide-corner cp-guide-tr"></div>' +
-                  '<div class="cp-sniper-guide-corner cp-guide-bl"></div>' +
-                  '<div class="cp-sniper-guide-corner cp-guide-br"></div>' +
-                '</div>' +
-                '<span class="cp-sniper-meta-pill" id="cp-hud-sniper-meta-pill">Fit</span>' +
-                '<span class="cp-sniper-flagged-pill">Flagged</span>' +
-                '<div class="cp-sniper-stage-msg" id="cp-hud-sniper-stage-msg"></div>' +
-              '</div>' +
-              '<div class="cp-sniper-nav-row">' +
-                '<div class="cp-sniper-nav-group">' +
-                  '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-prev" aria-label="Previous photo">‹</button>' +
-                  '<span class="cp-sniper-counter" id="cp-hud-sniper-counter">0 / 0</span>' +
-                  '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-next" aria-label="Next photo">›</button>' +
-                '</div>' +
-                '<div class="cp-sniper-nav-group">' +
-                  '<button type="button" class="cp-sniper-tool-btn cp-active" id="cp-hud-sniper-guides-btn" aria-pressed="true">Guides</button>' +
-                  '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-zoom-btn" title="Cycle corner zoom">Fit</button>' +
-                '</div>' +
-              '</div>' +
-              '<div class="cp-sniper-actions">' +
-                '<button type="button" class="cp-sniper-flag-btn" id="cp-hud-sniper-flag-btn">Flag Watermark</button>' +
-                '<button type="button" class="cp-btn-secondary" id="cp-hud-sniper-copy-btn">Copy Flagged (0)</button>' +
-                '<a class="cp-btn-primary-sm" id="cp-hud-sniper-open-btn" target="_blank" rel="noopener noreferrer" href="https://choice-properties-site.pages.dev/admin/watermark-sniper.html?scope=public">Choice Sniper ↗</a>' +
-              '</div>' +
-              '<div class="cp-sniper-feedback" id="cp-hud-sniper-feedback"></div>' +
-            '</div>' +
+            '<div class="cp-pane" id="cp-hud-sniper-pane"></div>' +
           '</div>' +
         '</div>';
 
       document.body.appendChild(el);
       hudEl = el;
+      sniperMounted = false;
+      applyLiteModeClasses();
       restoreHudPosition(el);
       hudDragCleanup = attachHudDraggable(el);
       updateHudFolderPill();
@@ -2133,6 +2825,35 @@
         var list = Array.from(selectedZpids);
         if (list.length > 0) enqueueSave(list, true);
       });
+      el.querySelector('#cp-hud-clear-favs').addEventListener('click', async function () {
+        if (isClearingFavorites || !isFavoritesMode) return;
+        if (favoritesDiscoveryPromise) {
+          try { await favoritesDiscoveryPromise; } catch (_) {}
+        }
+        var ids = Array.from(cardRecords.keys());
+        if (!ids.length) return;
+        if (Date.now() > clearConfirmArmedUntil) {
+          clearConfirmArmedUntil = Date.now() + 5000;
+          if (clearConfirmResetTimer) clearTimeout(clearConfirmResetTimer);
+          clearConfirmResetTimer = setTimeout(function () {
+            clearConfirmResetTimer = null;
+            clearConfirmArmedUntil = 0;
+            updateHudSummary();
+          }, 5100);
+          updateHudSummary();
+          return;
+        }
+        if (clearConfirmResetTimer) { clearTimeout(clearConfirmResetTimer); clearConfirmResetTimer = null; }
+        clearConfirmArmedUntil = 0;
+        await clearFavoritesZpids(ids, { isAuto: false });
+      });
+      el.querySelector('#cp-hud-clear-selected').addEventListener('click', async function () {
+        if (isClearingFavorites || !isFavoritesMode) return;
+        var ids = Array.from(selectedZpids);
+        if (ids.length > 0) {
+          await clearFavoritesZpids(ids, { isAuto: false });
+        }
+      });
       el.querySelector('#cp-hud-retry-failed').addEventListener('click', function () {
         var retryIds = Array.from(failedRecords.keys());
         if (retryIds.length > 0) enqueueSave(retryIds, true);
@@ -2148,112 +2869,6 @@
         updateHudSummary();
       });
 
-      // Wire HUD Watermark Sniper events
-      var hSniperSelect = el.querySelector('#cp-hud-sniper-listing');
-      var hSniperImg = el.querySelector('#cp-hud-sniper-img');
-      var hSniperStage = el.querySelector('#cp-hud-sniper-stage');
-      var hSniperStageMsg = el.querySelector('#cp-hud-sniper-stage-msg');
-      var hSniperGuidesBtn = el.querySelector('#cp-hud-sniper-guides-btn');
-      if (hSniperSelect) {
-        hSniperSelect.addEventListener('change', function () {
-          sniperZpid = hSniperSelect.value || '';
-          sniperIndex = 0;
-          sniperZoomIdx = 0;
-          renderHudSniperStage();
-        });
-      }
-      if (hSniperImg) {
-        hSniperImg.addEventListener('load', function () {
-          if (hSniperStageMsg) hSniperStageMsg.classList.remove('cp-open');
-          applyHudSniperZoom();
-        });
-        hSniperImg.addEventListener('error', function () {
-          var photos = collectCardSniperPhotos(sniperZpid);
-          if (!hSniperStageMsg) return;
-          hSniperStageMsg.innerHTML = '<span>Preview image failed to load.</span>' +
-            '<div style="display:flex;gap:6px"><button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-retry">Retry</button>' +
-            (photos.length > 1 ? '<button type="button" class="cp-sniper-tool-btn" id="cp-hud-sniper-skip">Next Photo</button>' : '') +
-            '</div>';
-          hSniperStageMsg.classList.add('cp-open');
-          var rBtn = hSniperStageMsg.querySelector('#cp-hud-sniper-retry');
-          var sBtn = hSniperStageMsg.querySelector('#cp-hud-sniper-skip');
-          if (rBtn) {
-            rBtn.addEventListener('click', function (ev) {
-              ev.stopPropagation();
-              var u = photos[sniperIndex];
-              if (!u) return;
-              hSniperStageMsg.classList.remove('cp-open');
-              hSniperImg.src = u + (u.indexOf('?') >= 0 ? '&' : '?') + '_cp_retry=' + Date.now();
-            });
-          }
-          if (sBtn) {
-            sBtn.addEventListener('click', function (ev) {
-              ev.stopPropagation();
-              sniperIndex = (sniperIndex + 1) % photos.length;
-              renderHudSniperStage();
-            });
-          }
-        });
-        hSniperImg.addEventListener('click', function () {
-          sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
-          applyHudSniperZoom();
-        });
-      }
-      el.querySelector('#cp-hud-sniper-prev').addEventListener('click', function () {
-        var photos = collectCardSniperPhotos(sniperZpid);
-        if (photos.length <= 1) return;
-        sniperIndex = (sniperIndex - 1 + photos.length) % photos.length;
-        sniperZoomIdx = 0;
-        renderHudSniperStage();
-      });
-      el.querySelector('#cp-hud-sniper-next').addEventListener('click', function () {
-        var photos = collectCardSniperPhotos(sniperZpid);
-        if (photos.length <= 1) return;
-        sniperIndex = (sniperIndex + 1) % photos.length;
-        sniperZoomIdx = 0;
-        renderHudSniperStage();
-      });
-      if (hSniperGuidesBtn) {
-        hSniperGuidesBtn.addEventListener('click', function () {
-          sniperGuidesOn = !sniperGuidesOn;
-          if (hSniperStage) hSniperStage.classList.toggle('cp-guides-on', sniperGuidesOn);
-          hSniperGuidesBtn.classList.toggle('cp-active', sniperGuidesOn);
-          hSniperGuidesBtn.setAttribute('aria-pressed', sniperGuidesOn ? 'true' : 'false');
-        });
-      }
-      el.querySelector('#cp-hud-sniper-zoom-btn').addEventListener('click', function () {
-        sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
-        applyHudSniperZoom();
-      });
-      el.querySelector('#cp-hud-sniper-flag-btn').addEventListener('click', function () {
-        var photos = collectCardSniperPhotos(sniperZpid);
-        var url = photos[sniperIndex];
-        if (!url || !sniperZpid) return;
-        var nowFlagged = toggleCardPhotoFlag(sniperZpid, url);
-        updateHudSniperFlagsUi(photos);
-        showHudSniperFeedback(nowFlagged ? 'Photo flagged for watermark cleanup.' : 'Flag removed.', false);
-      });
-      el.querySelector('#cp-hud-sniper-copy-btn').addEventListener('click', async function () {
-        var photos = collectCardSniperPhotos(sniperZpid);
-        var flagsMap = sniperZpid ? getCardFlagMap(sniperZpid) : {};
-        var flaggedList = Object.keys(flagsMap);
-        var textToCopy = flaggedList.length > 0 ? flaggedList.join('\n') : (photos[sniperIndex] || '');
-        if (!textToCopy) {
-          showHudSniperFeedback('No photo URL available to copy.', true);
-          return;
-        }
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(textToCopy);
-            showHudSniperFeedback(flaggedList.length > 0 ? ('Copied ' + flaggedList.length + ' flagged URL(s).') : 'Copied photo URL.', false);
-          } else {
-            showHudSniperFeedback('Clipboard access unavailable on this page.', true);
-          }
-        } catch (_) {
-          showHudSniperFeedback('Could not copy to clipboard.', true);
-        }
-      });
-
       el.querySelector('#cp-hud-skip-sale').addEventListener('change', function (e) {
         saveSettings({ autoSkipForSale: e.target.checked }).then(function () { scheduleScan(20); });
       });
@@ -2262,6 +2877,9 @@
       });
       el.querySelector('#cp-hud-skip-proh').addEventListener('change', function (e) {
         saveSettings({ autoSkipProhibited: e.target.checked }).then(function () { scheduleScan(20); });
+      });
+      el.querySelector('#cp-hud-auto-unheart').addEventListener('change', function (e) {
+        saveSettings({ autoUnheartAfterSave: e.target.checked });
       });
 
       // Folder popover controls
@@ -2357,40 +2975,78 @@
         try { hudDragCleanup(); } catch (_) {}
         hudDragCleanup = null;
       }
+      if (hudToastTimer) {
+        clearTimeout(hudToastTimer);
+        hudToastTimer = null;
+      }
+      if (clearConfirmResetTimer) {
+        clearTimeout(clearConfirmResetTimer);
+        clearConfirmResetTimer = null;
+      }
+      sniperMounted = false;
       if (hudEl) {
         hudEl.remove();
         hudEl = null;
       }
     }
 
+    function getObserverTarget() {
+      if (!isLiteMode() || typeof document === 'undefined') return document.body;
+      return document.querySelector('#grid-search-results, #search-page-list-container, [data-testid="search-page-list-container"], main') || document.body;
+    }
+
+    function attachDomMutationObserver() {
+      if (mutationObserver) {
+        try { mutationObserver.disconnect(); } catch (_) {}
+        mutationObserver = null;
+      }
+      if (typeof document === 'undefined' || !document.body) return;
+      var target = getObserverTarget();
+      if (!target) return;
+      mutationObserver = new MutationObserver(function (records) {
+        if (!active) return;
+        var relevant = records.some(function (r) {
+          if (r.target && r.target.closest && (r.target.closest('#cp-search-hud') || r.target.closest('.cp-card-pill-wrap'))) {
+            return false;
+          }
+          var nodes = Array.from(r.addedNodes || []);
+          return nodes.some(function (n) {
+            return n.nodeType === 1 && !n.closest('#cp-search-hud') && !n.closest('.cp-card-pill-wrap');
+          });
+        });
+        if (relevant) scheduleScan(isLiteMode() ? 850 : 320);
+      });
+      mutationObserver.observe(target, { childList: true, subtree: true });
+    }
+
     async function start(userCtx) {
       ctx = userCtx;
       adaptiveConcurrency = getBaseConcurrency();
       if (active) {
+        applyLiteModeClasses();
         updateHudFolderPill();
         renderHudFolderList();
         scheduleScan(120);
         return;
       }
       active = true;
+      lastObservedHref = typeof location !== 'undefined' ? location.href : '';
       await loadSettings();
       mountHud();
+      attachDomMutationObserver();
 
-      if (document.body && !mutationObserver) {
-        mutationObserver = new MutationObserver(function (records) {
+      if (!favUrlPollTimer && typeof setInterval === 'function' && typeof location !== 'undefined') {
+        favUrlPollTimer = setInterval(function () {
           if (!active) return;
-          var relevant = records.some(function (r) {
-            if (r.target && r.target.closest && (r.target.closest('#cp-search-hud') || r.target.closest('.cp-card-pill-wrap'))) {
-              return false;
-            }
-            var nodes = Array.from(r.addedNodes || []);
-            return nodes.some(function (n) {
-              return n.nodeType === 1 && !n.closest('#cp-search-hud') && !n.closest('.cp-card-pill-wrap');
-            });
-          });
-          if (relevant) scheduleScan(320);
-        });
-        mutationObserver.observe(document.body, { childList: true, subtree: true });
+          if (location.href !== lastObservedHref) {
+            lastObservedHref = location.href;
+            favoritesDiscoveredForUrl = '';
+            favoritesDiscoveryPromise = null;
+            unheartedRecently.clear();
+            attachDomMutationObserver();
+            scheduleScan(140);
+          }
+        }, isLiteMode() ? 1500 : 900);
       }
 
       scheduleScan(100);
@@ -2401,13 +3057,25 @@
       queueStopped = true;
       queue = [];
       pendingBatch = [];
+      pendingUnheartSet.clear();
+      unheartedRecently.clear();
       if (batchFlushTimer) { clearTimeout(batchFlushTimer); batchFlushTimer = null; }
       if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
+      if (favUrlPollTimer) { clearInterval(favUrlPollTimer); favUrlPollTimer = null; }
       if (mutationObserver) {
         mutationObserver.disconnect();
         mutationObserver = null;
       }
-      document.querySelectorAll('.cp-card-pill-wrap').forEach(function (w) { w.remove(); });
+      if (intersectionObserver) {
+        try { intersectionObserver.disconnect(); } catch (_) {}
+        intersectionObserver = null;
+      }
+      if (typeof document !== 'undefined') {
+        document.querySelectorAll('.cp-card-pill-wrap').forEach(function (w) { w.remove(); });
+        if (document.documentElement && !document.getElementById('cp-widget-container')) {
+          document.documentElement.classList.remove('cp-ext-lite-mode');
+        }
+      }
       cardRecords.clear();
       selectedZpids.clear();
       failedRecords.clear();
@@ -2416,6 +3084,8 @@
       favoritesDiscoveredForUrl = '';
       reportedFavoritesTotal = null;
       favoritesTotalPages = 1;
+      isClearingFavorites = false;
+      clearConfirmArmedUntil = 0;
       unmountHud();
     }
 
@@ -2429,21 +3099,25 @@
       },
       refreshCards: function () { scheduleScan(50); },
       syncSettings: function (nextSettings) {
-        settings = Object.assign({}, DEFAULT_SETTINGS, nextSettings || {});
+        settings = Object.assign(defaultSettingsForEnv(), nextSettings || {});
+        applyLiteModeClasses();
         if (hudEl) {
           var s1 = hudEl.querySelector('#cp-hud-skip-sale');
           var s2 = hudEl.querySelector('#cp-hud-skip-dupes');
           var s3 = hudEl.querySelector('#cp-hud-skip-proh');
+          var s4 = hudEl.querySelector('#cp-hud-auto-unheart');
           if (s1) s1.checked = settings.autoSkipForSale;
           if (s2) s2.checked = settings.autoSkipDuplicates;
           if (s3) s3.checked = settings.autoSkipProhibited;
+          if (s4) s4.checked = settings.autoUnheartAfterSave !== false;
         }
+        if (active) attachDomMutationObserver();
         scheduleScan(20);
       },
       syncScope: function () {
         updateHudFolderPill();
         renderHudFolderList();
-        if (hudEl) {
+        if (hudEl && sniperMounted) {
           var openBtn = hudEl.querySelector('#cp-hud-sniper-open-btn');
           if (openBtn) openBtn.href = buildHudSniperWorkspaceUrl(sniperZpid);
         }
@@ -2456,6 +3130,11 @@
         countUnsavedAll: countUnsavedAll,
         registerFavoritesItems: registerFavoritesItems,
         applySubmissionResult: applySubmissionResult,
+        getPendingUnheartZpids: function () { return Array.from(pendingUnheartSet); },
+        clearPendingUnheartZpids: function () { pendingUnheartSet.clear(); },
+        substituteZpidInTemplate: substituteZpidInTemplate,
+        isSniperMounted: function () { return sniperMounted; },
+        isLiteMode: isLiteMode,
         getFailedRecords: function () { return Array.from(failedRecords.values()); },
         clearFailedRecords: function () { failedRecords.clear(); stats.failed = 0; },
         setFavoritesState: function (opts) {

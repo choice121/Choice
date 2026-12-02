@@ -1,5 +1,5 @@
 // ============================================================
-// Choice Properties — Universal Content Script & UI Engine v38.0.0
+// Choice Properties — Universal Content Script & UI Engine v39.0.0
 // Runs securely inside Chrome Extension isolated world on
 // Zillow, Realtor.com, Apartments.com, Redfin, Opendoor,
 // Progress Residential, CJ Real Estate, and Invitation Homes.
@@ -14,24 +14,27 @@
 
   var EDGE_URL = (window.CP_CONFIG && window.CP_CONFIG.EDGE_URL) || 'https://tlfmwetmhthpyrytrcfo.supabase.co/functions/v1/receive-pipeline-import';
   var SECRET   = (window.CP_CONFIG && window.CP_CONFIG.IMPORT_SECRET) || 'cp_import_7Kx3m9P2w5';
-  var VERSION  = '38.0.0';
+  var VERSION  = '39.0.0';
 
-  var IS_MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+  var IS_MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && (navigator.maxTouchPoints || 0) > 1);
   var PHOTO_BATCH_SIZE = IS_MOBILE ? 4 : 12;
   var MAX_PHOTOS = IS_MOBILE ? 25 : 50;
   var MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
+  var LISTING_REFRESH_DELAY = IS_MOBILE ? 850 : 220;
 
   var lastUrl = location.href;
   var activeWidget = null;
   var isExpanded = false;
   var isMinimized = true;
   var activeMode = 'saver'; // 'saver' | 'sniper'
+  var mobileLiteMode = IS_MOBILE;
   var currentExtractedData = null;
   var renderedListingSignature = '';
   var listingGeneration = 0;
   var cachedFolders = [];
   var activeDefaultFolder = null; // { id, name, description } or null for Main Inbox
   var isSaving = false;
+  var positionUpdateScheduled = false;
   var listingRefreshTimer = null;
   var hydrationRefreshTimers = [];
   var errorResetTimer = null;
@@ -42,8 +45,22 @@
   var WIDGET_POS_KEY = 'cp_widget_pos_v1';
   var SNIPER_WORKSPACE_URL = 'https://choice-properties-site.pages.dev/admin/watermark-sniper.html';
   var widgetDragCleanup = null;
+  var detailSniperMounted = false;
+  var ensureDetailSniperMounted = null;
+  var updateSniperFlagIndicatorsFn = null;
   var refreshWidgetSniper = null;
   var switchWidgetMode = null;
+
+  function applyDetailLiteMode() {
+    var lite = Boolean(mobileLiteMode);
+    if (document.documentElement) {
+      var shouldDocLite = lite && (Boolean(activeWidget) || isDetailPage(location.href) || isSearchPage(location.href));
+      document.documentElement.classList.toggle('cp-ext-lite-mode', shouldDocLite);
+    }
+    if (activeWidget) {
+      activeWidget.classList.toggle('cp-lite-mode', lite);
+    }
+  }
 
   function loadSavedListingsCache() {
     try {
@@ -413,8 +430,10 @@
         return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" data-photo-idx="' + idx + '" alt="thumb" loading="lazy" />';
       }).join('') + (photos.length > 5 ? '<span class="cp-photo-more">' + photos.length + ' total</span>' : '');
     }
-    if (typeof refreshWidgetSniper === 'function') {
+    if (detailSniperMounted && activeMode === 'sniper' && typeof refreshWidgetSniper === 'function') {
       refreshWidgetSniper(data, false);
+    } else if (typeof updateSniperFlagIndicatorsFn === 'function') {
+      updateSniperFlagIndicatorsFn();
     }
   }
 
@@ -445,7 +464,7 @@
           injectWidget(next);
         }
       }
-    }, delay == null ? 220 : delay);
+    }, delay == null ? LISTING_REFRESH_DELAY : delay);
   }
 
   function scheduleHydrationRefreshes() {
@@ -687,6 +706,15 @@
     activeWidget.style.bottom = 'max(' + bottomOffset + 'px, env(safe-area-inset-bottom))';
   }
 
+  function scheduleWidgetPositionUpdate() {
+    if (positionUpdateScheduled) return;
+    positionUpdateScheduled = true;
+    requestAnimationFrame(function () {
+      positionUpdateScheduled = false;
+      updateWidgetPosition();
+    });
+  }
+
   // ── Extract Photo URLs Helper ───────────────────────────────
   function extractPhotoUrls(raw) {
     var urls = [];
@@ -732,6 +760,9 @@
 
   // ── Build & Inject Main Widget ──────────────────────────────
   function removeWidget() {
+    detailSniperMounted = false;
+    ensureDetailSniperMounted = null;
+    updateSniperFlagIndicatorsFn = null;
     refreshWidgetSniper = null;
     switchWidgetMode = null;
     if (widgetDragCleanup) {
@@ -741,6 +772,9 @@
     if (activeWidget) {
       activeWidget.remove();
       activeWidget = null;
+    }
+    if (document.documentElement && !isSearchPage(location.href) && !isDetailPage(location.href)) {
+      document.documentElement.classList.remove('cp-ext-lite-mode');
     }
     renderedListingSignature = '';
   }
@@ -761,6 +795,7 @@
     var container = document.createElement('div');
     container.id = 'cp-widget-container';
     if (IS_MOBILE) container.classList.add('cp-mobile-save-compact');
+    if (mobileLiteMode) container.classList.add('cp-lite-mode');
     if (isMinimized) container.classList.add('cp-minimized');
 
     // Format display attributes
@@ -806,7 +841,6 @@
       : 'Main Inbox (Default)';
     var currentFolderIcon = isBatchDefault ? '📦' : '📁';
     var isCustomFolderActive = Boolean(defaultFolder && (defaultFolder.id || (defaultFolder.name != null && String(defaultFolder.name) !== '')));
-    var sniperHref = buildSniperWorkspaceUrl(extracted);
 
     container.innerHTML = `
       <!-- Idle Minimized Dock -->
@@ -944,46 +978,15 @@
             </div>
           </div>
 
-          <!-- Watermark Sniper Pane -->
-          <div class="cp-pane" id="cp-sniper-pane">
-            <div class="cp-sniper-stage cp-guides-on" id="cp-sniper-stage">
-              <img class="cp-sniper-img" id="cp-sniper-img" alt="Watermark inspection preview" referrerpolicy="no-referrer" />
-              <div class="cp-sniper-guides" aria-hidden="true">
-                <div class="cp-sniper-guide-corner cp-guide-tl"></div>
-                <div class="cp-sniper-guide-corner cp-guide-tr"></div>
-                <div class="cp-sniper-guide-corner cp-guide-bl"></div>
-                <div class="cp-sniper-guide-corner cp-guide-br"></div>
-              </div>
-              <span class="cp-sniper-meta-pill" id="cp-sniper-meta-pill">Fit</span>
-              <span class="cp-sniper-flagged-pill">Flagged</span>
-              <div class="cp-sniper-stage-msg" id="cp-sniper-stage-msg"></div>
-            </div>
-
-            <div class="cp-sniper-nav-row">
-              <div class="cp-sniper-nav-group">
-                <button type="button" class="cp-sniper-tool-btn" id="cp-sniper-prev" aria-label="Previous photo">‹</button>
-                <span class="cp-sniper-counter" id="cp-sniper-counter">0 / 0</span>
-                <button type="button" class="cp-sniper-tool-btn" id="cp-sniper-next" aria-label="Next photo">›</button>
-              </div>
-              <div class="cp-sniper-nav-group">
-                <button type="button" class="cp-sniper-tool-btn cp-active" id="cp-sniper-guides-btn" aria-pressed="true">Guides</button>
-                <button type="button" class="cp-sniper-tool-btn" id="cp-sniper-zoom-btn" title="Cycle corner zoom">Fit</button>
-              </div>
-            </div>
-
-            <div class="cp-sniper-actions">
-              <button type="button" class="cp-sniper-flag-btn" id="cp-sniper-flag-btn">Flag Watermark</button>
-              <button type="button" class="cp-btn-secondary" id="cp-sniper-copy-btn">Copy Flagged (0)</button>
-              <a class="cp-btn-primary-sm" id="cp-sniper-open-btn" target="_blank" rel="noopener noreferrer" href="${escapeHtml(sniperHref)}">Choice Sniper ↗</a>
-            </div>
-            <div class="cp-sniper-feedback" id="cp-sniper-feedback"></div>
-          </div>
+          <!-- Watermark Sniper Pane (lazy-mounted on first Sniper open) -->
+          <div class="cp-pane" id="cp-sniper-pane"></div>
         </div>
       </div>
     `;
 
     document.body.appendChild(container);
     activeWidget = container;
+    applyDetailLiteMode();
     restoreWidgetPosition(container);
 
     // ── Draggable Window Controller (Header + Minimized Pill) ──
@@ -1115,24 +1118,24 @@
     var copyLinkBtn = container.querySelector('#cp-copy-link-btn');
     var photoStripEl = container.querySelector('#cp-photo-strip');
 
-    // Sniper DOM Elements
-    var sniperStage = container.querySelector('#cp-sniper-stage');
-    var sniperImg = container.querySelector('#cp-sniper-img');
-    var sniperMetaPill = container.querySelector('#cp-sniper-meta-pill');
-    var sniperStageMsg = container.querySelector('#cp-sniper-stage-msg');
-    var sniperPrevBtn = container.querySelector('#cp-sniper-prev');
-    var sniperNextBtn = container.querySelector('#cp-sniper-next');
-    var sniperCounter = container.querySelector('#cp-sniper-counter');
-    var sniperGuidesBtn = container.querySelector('#cp-sniper-guides-btn');
-    var sniperZoomBtn = container.querySelector('#cp-sniper-zoom-btn');
-    var sniperFlagBtn = container.querySelector('#cp-sniper-flag-btn');
-    var sniperCopyBtn = container.querySelector('#cp-sniper-copy-btn');
-    var sniperOpenBtn = container.querySelector('#cp-sniper-open-btn');
-    var sniperFeedback = container.querySelector('#cp-sniper-feedback');
+    // Lazy Sniper State & DOM References (mounted only when user opens Sniper)
+    var sniperStage = null;
+    var sniperImg = null;
+    var sniperMetaPill = null;
+    var sniperStageMsg = null;
+    var sniperPrevBtn = null;
+    var sniperNextBtn = null;
+    var sniperCounter = null;
+    var sniperGuidesBtn = null;
+    var sniperZoomBtn = null;
+    var sniperFlagBtn = null;
+    var sniperCopyBtn = null;
+    var sniperOpenBtn = null;
+    var sniperFeedback = null;
 
     var SNIPER_ZOOM_MODES = ['fit', 'tl', 'tr', 'bl', 'br'];
     var SNIPER_ZOOM_LABELS = { fit: 'Fit', tl: 'TL 2×', tr: 'TR 2×', bl: 'BL 2×', br: 'BR 2×' };
-    var sniperPhotos = getExtractedPhotos(extracted);
+    var sniperPhotos = [];
     var sniperIndex = 0;
     var sniperZoomIdx = 0;
     var sniperGuidesOn = true;
@@ -1159,6 +1162,7 @@
       if (miniSniperBtn) {
         miniSniperBtn.classList.toggle('cp-has-flags', flaggedCount > 0);
       }
+      if (!detailSniperMounted) return;
       if (sniperCopyBtn) {
         sniperCopyBtn.textContent = flaggedCount > 0
           ? ('Copy Flagged (' + flaggedCount + ')')
@@ -1174,8 +1178,10 @@
         sniperFlagBtn.textContent = isFlagged ? 'Flagged ✓' : 'Flag Watermark';
       }
     }
+    updateSniperFlagIndicatorsFn = updateSniperFlagIndicators;
 
     function applySniperZoom() {
+      if (!detailSniperMounted) return;
       var mode = SNIPER_ZOOM_MODES[sniperZoomIdx] || 'fit';
       if (sniperImg) {
         sniperImg.className = 'cp-sniper-img' + (mode === 'fit' ? '' : (' cp-zoom-' + mode));
@@ -1191,6 +1197,10 @@
     }
 
     function renderSniperStage() {
+      if (!detailSniperMounted) {
+        updateSniperFlagIndicators();
+        return;
+      }
       var total = sniperPhotos.length;
       if (sniperIndex >= total) sniperIndex = Math.max(0, total - 1);
       if (sniperCounter) {
@@ -1235,10 +1245,160 @@
       updateSniperFlagIndicators();
     }
 
+    ensureDetailSniperMounted = function () {
+      if (detailSniperMounted || !sniperPane) return;
+      detailSniperMounted = true;
+      var href = buildSniperWorkspaceUrl(currentExtractedData);
+      sniperPane.innerHTML =
+        '<div class="cp-sniper-stage ' + (sniperGuidesOn ? 'cp-guides-on' : '') + '" id="cp-sniper-stage">' +
+          '<img class="cp-sniper-img" id="cp-sniper-img" alt="Watermark inspection preview" referrerpolicy="no-referrer" />' +
+          '<div class="cp-sniper-guides" aria-hidden="true">' +
+            '<div class="cp-sniper-guide-corner cp-guide-tl"></div>' +
+            '<div class="cp-sniper-guide-corner cp-guide-tr"></div>' +
+            '<div class="cp-sniper-guide-corner cp-guide-bl"></div>' +
+            '<div class="cp-sniper-guide-corner cp-guide-br"></div>' +
+          '</div>' +
+          '<span class="cp-sniper-meta-pill" id="cp-sniper-meta-pill">Fit</span>' +
+          '<span class="cp-sniper-flagged-pill">Flagged</span>' +
+          '<div class="cp-sniper-stage-msg" id="cp-sniper-stage-msg"></div>' +
+        '</div>' +
+        '<div class="cp-sniper-nav-row">' +
+          '<div class="cp-sniper-nav-group">' +
+            '<button type="button" class="cp-sniper-tool-btn" id="cp-sniper-prev" aria-label="Previous photo">‹</button>' +
+            '<span class="cp-sniper-counter" id="cp-sniper-counter">0 / 0</span>' +
+            '<button type="button" class="cp-sniper-tool-btn" id="cp-sniper-next" aria-label="Next photo">›</button>' +
+          '</div>' +
+          '<div class="cp-sniper-nav-group">' +
+            '<button type="button" class="cp-sniper-tool-btn ' + (sniperGuidesOn ? 'cp-active' : '') + '" id="cp-sniper-guides-btn" aria-pressed="' + (sniperGuidesOn ? 'true' : 'false') + '">Guides</button>' +
+            '<button type="button" class="cp-sniper-tool-btn" id="cp-sniper-zoom-btn" title="Cycle corner zoom">Fit</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="cp-sniper-actions">' +
+          '<button type="button" class="cp-sniper-flag-btn" id="cp-sniper-flag-btn">Flag Watermark</button>' +
+          '<button type="button" class="cp-btn-secondary" id="cp-sniper-copy-btn">Copy Flagged (0)</button>' +
+          '<a class="cp-btn-primary-sm" id="cp-sniper-open-btn" target="_blank" rel="noopener noreferrer" href="' + escapeHtml(href) + '">Choice Sniper ↗</a>' +
+        '</div>' +
+        '<div class="cp-sniper-feedback" id="cp-sniper-feedback"></div>';
+
+      sniperStage = sniperPane.querySelector('#cp-sniper-stage');
+      sniperImg = sniperPane.querySelector('#cp-sniper-img');
+      sniperMetaPill = sniperPane.querySelector('#cp-sniper-meta-pill');
+      sniperStageMsg = sniperPane.querySelector('#cp-sniper-stage-msg');
+      sniperPrevBtn = sniperPane.querySelector('#cp-sniper-prev');
+      sniperNextBtn = sniperPane.querySelector('#cp-sniper-next');
+      sniperCounter = sniperPane.querySelector('#cp-sniper-counter');
+      sniperGuidesBtn = sniperPane.querySelector('#cp-sniper-guides-btn');
+      sniperZoomBtn = sniperPane.querySelector('#cp-sniper-zoom-btn');
+      sniperFlagBtn = sniperPane.querySelector('#cp-sniper-flag-btn');
+      sniperCopyBtn = sniperPane.querySelector('#cp-sniper-copy-btn');
+      sniperOpenBtn = sniperPane.querySelector('#cp-sniper-open-btn');
+      sniperFeedback = sniperPane.querySelector('#cp-sniper-feedback');
+
+      if (sniperImg) {
+        sniperImg.addEventListener('load', function () {
+          if (sniperStageMsg) sniperStageMsg.classList.remove('cp-open');
+          applySniperZoom();
+        });
+        sniperImg.addEventListener('error', function () {
+          if (sniperStageMsg) {
+            sniperStageMsg.innerHTML = '<span>Preview image failed to load.</span>' +
+              '<div style="display:flex;gap:6px"><button type="button" class="cp-sniper-tool-btn" id="cp-sniper-retry-btn">Retry</button>' +
+              (sniperPhotos.length > 1 ? '<button type="button" class="cp-sniper-tool-btn" id="cp-sniper-skip-btn">Next Photo</button>' : '') +
+              '</div>';
+            sniperStageMsg.classList.add('cp-open');
+            var retryBtn = sniperStageMsg.querySelector('#cp-sniper-retry-btn');
+            var skipBtn = sniperStageMsg.querySelector('#cp-sniper-skip-btn');
+            if (retryBtn) {
+              retryBtn.addEventListener('click', function (ev) {
+                ev.stopPropagation();
+                var url = sniperPhotos[sniperIndex];
+                if (!url) return;
+                sniperStageMsg.classList.remove('cp-open');
+                sniperImg.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_cp_retry=' + Date.now();
+              });
+            }
+            if (skipBtn) {
+              skipBtn.addEventListener('click', function (ev) {
+                ev.stopPropagation();
+                sniperIndex = (sniperIndex + 1) % sniperPhotos.length;
+                renderSniperStage();
+              });
+            }
+          }
+        });
+        sniperImg.addEventListener('click', function () {
+          sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
+          applySniperZoom();
+        });
+      }
+
+      if (sniperPrevBtn) {
+        sniperPrevBtn.addEventListener('click', function () {
+          if (sniperPhotos.length <= 1) return;
+          sniperIndex = (sniperIndex - 1 + sniperPhotos.length) % sniperPhotos.length;
+          sniperZoomIdx = 0;
+          renderSniperStage();
+        });
+      }
+      if (sniperNextBtn) {
+        sniperNextBtn.addEventListener('click', function () {
+          if (sniperPhotos.length <= 1) return;
+          sniperIndex = (sniperIndex + 1) % sniperPhotos.length;
+          sniperZoomIdx = 0;
+          renderSniperStage();
+        });
+      }
+      if (sniperGuidesBtn) {
+        sniperGuidesBtn.addEventListener('click', function () {
+          sniperGuidesOn = !sniperGuidesOn;
+          if (sniperStage) sniperStage.classList.toggle('cp-guides-on', sniperGuidesOn);
+          sniperGuidesBtn.classList.toggle('cp-active', sniperGuidesOn);
+          sniperGuidesBtn.setAttribute('aria-pressed', sniperGuidesOn ? 'true' : 'false');
+        });
+      }
+      if (sniperZoomBtn) {
+        sniperZoomBtn.addEventListener('click', function () {
+          sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
+          applySniperZoom();
+        });
+      }
+      if (sniperFlagBtn) {
+        sniperFlagBtn.addEventListener('click', function () {
+          var url = sniperPhotos[sniperIndex];
+          if (!url) return;
+          var nowFlagged = toggleFlaggedPhoto(currentExtractedData, url);
+          updateSniperFlagIndicators();
+          showSniperFeedback(nowFlagged ? 'Photo flagged for watermark cleanup.' : 'Flag removed.', false);
+        });
+      }
+      if (sniperCopyBtn) {
+        sniperCopyBtn.addEventListener('click', async function () {
+          var flagsMap = getFlaggedPhotoMap(currentExtractedData);
+          var flaggedList = Object.keys(flagsMap);
+          var textToCopy = flaggedList.length > 0 ? flaggedList.join('\n') : (sniperPhotos[sniperIndex] || '');
+          if (!textToCopy) {
+            showSniperFeedback('No photo URL available to copy.', true);
+            return;
+          }
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(textToCopy);
+              showSniperFeedback(flaggedList.length > 0 ? ('Copied ' + flaggedList.length + ' flagged URL(s).') : 'Copied photo URL.', false);
+            } else {
+              showSniperFeedback('Clipboard access unavailable on this page.', true);
+            }
+          } catch (_) {
+            showSniperFeedback('Could not copy to clipboard.', true);
+          }
+        });
+      }
+    };
+
     refreshWidgetSniper = function (nextData, resetIdx) {
       sniperPhotos = getExtractedPhotos(nextData || currentExtractedData);
       if (resetIdx) sniperIndex = 0;
-      renderSniperStage();
+      if (detailSniperMounted) renderSniperStage();
+      else updateSniperFlagIndicators();
     };
 
     switchWidgetMode = function (mode, shouldExpand) {
@@ -1259,109 +1419,12 @@
       if (saverPane) saverPane.classList.toggle('cp-pane-active', !isSniper);
       if (sniperPane) sniperPane.classList.toggle('cp-pane-active', isSniper);
       if (isSniper) {
+        ensureDetailSniperMounted();
         refreshWidgetSniper(currentExtractedData, false);
       }
       requestAnimationFrame(function () { clampWidgetToViewport(container); });
     };
 
-    if (sniperImg) {
-      sniperImg.addEventListener('load', function () {
-        if (sniperStageMsg) sniperStageMsg.classList.remove('cp-open');
-        applySniperZoom();
-      });
-      sniperImg.addEventListener('error', function () {
-        if (sniperStageMsg) {
-          sniperStageMsg.innerHTML = '<span>Preview image failed to load.</span>' +
-            '<div style="display:flex;gap:6px"><button type="button" class="cp-sniper-tool-btn" id="cp-sniper-retry-btn">Retry</button>' +
-            (sniperPhotos.length > 1 ? '<button type="button" class="cp-sniper-tool-btn" id="cp-sniper-skip-btn">Next Photo</button>' : '') +
-            '</div>';
-          sniperStageMsg.classList.add('cp-open');
-          var retryBtn = sniperStageMsg.querySelector('#cp-sniper-retry-btn');
-          var skipBtn = sniperStageMsg.querySelector('#cp-sniper-skip-btn');
-          if (retryBtn) {
-            retryBtn.addEventListener('click', function (ev) {
-              ev.stopPropagation();
-              var url = sniperPhotos[sniperIndex];
-              if (!url) return;
-              sniperStageMsg.classList.remove('cp-open');
-              sniperImg.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_cp_retry=' + Date.now();
-            });
-          }
-          if (skipBtn) {
-            skipBtn.addEventListener('click', function (ev) {
-              ev.stopPropagation();
-              sniperIndex = (sniperIndex + 1) % sniperPhotos.length;
-              renderSniperStage();
-            });
-          }
-        }
-      });
-      sniperImg.addEventListener('click', function () {
-        sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
-        applySniperZoom();
-      });
-    }
-
-    if (sniperPrevBtn) {
-      sniperPrevBtn.addEventListener('click', function () {
-        if (sniperPhotos.length <= 1) return;
-        sniperIndex = (sniperIndex - 1 + sniperPhotos.length) % sniperPhotos.length;
-        sniperZoomIdx = 0;
-        renderSniperStage();
-      });
-    }
-    if (sniperNextBtn) {
-      sniperNextBtn.addEventListener('click', function () {
-        if (sniperPhotos.length <= 1) return;
-        sniperIndex = (sniperIndex + 1) % sniperPhotos.length;
-        sniperZoomIdx = 0;
-        renderSniperStage();
-      });
-    }
-    if (sniperGuidesBtn) {
-      sniperGuidesBtn.addEventListener('click', function () {
-        sniperGuidesOn = !sniperGuidesOn;
-        if (sniperStage) sniperStage.classList.toggle('cp-guides-on', sniperGuidesOn);
-        sniperGuidesBtn.classList.toggle('cp-active', sniperGuidesOn);
-        sniperGuidesBtn.setAttribute('aria-pressed', sniperGuidesOn ? 'true' : 'false');
-      });
-    }
-    if (sniperZoomBtn) {
-      sniperZoomBtn.addEventListener('click', function () {
-        sniperZoomIdx = (sniperZoomIdx + 1) % SNIPER_ZOOM_MODES.length;
-        applySniperZoom();
-      });
-    }
-    if (sniperFlagBtn) {
-      sniperFlagBtn.addEventListener('click', function () {
-        var url = sniperPhotos[sniperIndex];
-        if (!url) return;
-        var nowFlagged = toggleFlaggedPhoto(currentExtractedData, url);
-        updateSniperFlagIndicators();
-        showSniperFeedback(nowFlagged ? 'Photo flagged for watermark cleanup.' : 'Flag removed.', false);
-      });
-    }
-    if (sniperCopyBtn) {
-      sniperCopyBtn.addEventListener('click', async function () {
-        var flagsMap = getFlaggedPhotoMap(currentExtractedData);
-        var flaggedList = Object.keys(flagsMap);
-        var textToCopy = flaggedList.length > 0 ? flaggedList.join('\n') : (sniperPhotos[sniperIndex] || '');
-        if (!textToCopy) {
-          showSniperFeedback('No photo URL available to copy.', true);
-          return;
-        }
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(textToCopy);
-            showSniperFeedback(flaggedList.length > 0 ? ('Copied ' + flaggedList.length + ' flagged URL(s).') : 'Copied photo URL.', false);
-          } else {
-            showSniperFeedback('Clipboard access unavailable on this page.', true);
-          }
-        } catch (_) {
-          showSniperFeedback('Could not copy to clipboard.', true);
-        }
-      });
-    }
     if (photoStripEl) {
       photoStripEl.addEventListener('click', function (e) {
         var thumb = e.target && e.target.closest && e.target.closest('.cp-photo-thumb');
@@ -1692,7 +1755,7 @@
     });
 
     switchWidgetMode(activeMode, opts.expanded === true);
-    renderSniperStage();
+    updateSniperFlagIndicators();
     updateWidgetPosition();
 
     // Sync Default Folder & Revalidate Folders in background (0ms UI latency)
@@ -2304,6 +2367,15 @@
       apiCreateFolder: apiCreateFolder,
       submitPayload: submitPayload,
       sendRuntimeMessage: sendRuntimeMessageAsync,
+      getExtensionUrl: function (p) {
+        try {
+          return (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL)
+            ? chrome.runtime.getURL(p)
+            : '';
+        } catch (_) {
+          return '';
+        }
+      },
       escapeHtml: escapeHtml
     });
   }
@@ -2350,8 +2422,14 @@
             sendResponse({ ok: false, unsupported: true });
             return true;
           }
-          if (msg.type === 'CP_SETTINGS_UPDATED' && window.CP_CardEngine) {
-            window.CP_CardEngine.syncSettings(msg.settings);
+          if (msg.type === 'CP_SETTINGS_UPDATED') {
+            if (msg.settings && 'mobileLiteMode' in msg.settings) {
+              mobileLiteMode = Boolean(msg.settings.mobileLiteMode);
+              applyDetailLiteMode();
+            }
+            if (window.CP_CardEngine) {
+              window.CP_CardEngine.syncSettings(msg.settings);
+            }
           }
         });
       }
@@ -2435,14 +2513,15 @@
   function setupWatchers() {
     hookHistoryMethods();
     window.addEventListener('popstate', onUrlChange);
-    window.addEventListener('resize', updateWidgetPosition);
-    window.addEventListener('scroll', updateWidgetPosition, { passive: true });
+    window.addEventListener('resize', scheduleWidgetPositionUpdate);
+    window.addEventListener('scroll', scheduleWidgetPositionUpdate, { passive: true });
     if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', updateWidgetPosition);
-      window.visualViewport.addEventListener('scroll', updateWidgetPosition);
+      window.visualViewport.addEventListener('resize', scheduleWidgetPositionUpdate);
+      window.visualViewport.addEventListener('scroll', scheduleWidgetPositionUpdate);
     }
 
     var observer = new MutationObserver(function (records) {
+      if (isSearchPage(location.href) && !isDetailPage(location.href)) return;
       var pageChanged = records.some(function (record) {
         if (record.target.nodeType === 1 && record.target.closest && (
           record.target.closest('#cp-widget-container') ||
@@ -2462,7 +2541,7 @@
       });
       if (!pageChanged) return;
       scheduleListingRefresh();
-      updateWidgetPosition();
+      scheduleWidgetPositionUpdate();
     });
 
     if (document.body) {
@@ -2473,6 +2552,12 @@
   // ── Startup ─────────────────────────────────────────────────
   setupRuntimeListeners();
   syncPageMode();
+  sendRuntimeMessageAsync({ type: 'GET_CARD_SETTINGS' }, 1500).then(function (resp) {
+    if (resp && resp.ok && resp.settings && 'mobileLiteMode' in resp.settings) {
+      mobileLiteMode = Boolean(resp.settings.mobileLiteMode);
+      applyDetailLiteMode();
+    }
+  });
   setupWatchers();
   setupGlobalHotkeys();
   scheduleHydrationRefreshes();

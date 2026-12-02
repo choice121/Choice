@@ -113,6 +113,9 @@ if (rootManifest) {
   rootManifest.permissions = manifest.permissions;
   rootManifest.host_permissions = manifest.host_permissions;
   rootManifest.content_scripts = manifest.content_scripts;
+  if (manifest.web_accessible_resources) {
+    rootManifest.web_accessible_resources = manifest.web_accessible_resources;
+  }
   fs.writeFileSync(ROOT_MANIFEST_PATH, JSON.stringify(rootManifest, null, 2) + '\n', 'utf8');
 }
 

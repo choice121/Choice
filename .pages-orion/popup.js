@@ -157,11 +157,15 @@
     openSniper?.addEventListener('click', () => launchWidgetTool('sniper'));
 
     try {
+      const IS_MOBILE_UI = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+        (/Macintosh/i.test(navigator.userAgent) && (navigator.maxTouchPoints || 0) > 1);
       const DEFAULT_SETTINGS = {
         offlineQueue: true,
         autoSkipForSale: true,
         autoSkipDuplicates: true,
         autoSkipProhibited: true,
+        autoUnheartAfterSave: true,
+        mobileLiteMode: IS_MOBILE_UI,
         bgTabFallback: false
       };
       let s = Object.assign({}, DEFAULT_SETTINGS);
@@ -174,12 +178,16 @@
       const saleToggle = document.getElementById('toggle-skip-for-sale');
       const dupesToggle = document.getElementById('toggle-skip-dupes');
       const prohToggle = document.getElementById('toggle-skip-prohibited');
+      const unheartToggle = document.getElementById('toggle-auto-unheart');
+      const liteToggle = document.getElementById('toggle-lite-mode');
       const bgTabToggle = document.getElementById('toggle-bg-tab');
 
       if (oqToggle) oqToggle.checked = s.offlineQueue !== false;
       if (saleToggle) saleToggle.checked = s.autoSkipForSale !== false;
       if (dupesToggle) dupesToggle.checked = s.autoSkipDuplicates !== false;
       if (prohToggle) prohToggle.checked = s.autoSkipProhibited !== false;
+      if (unheartToggle) unheartToggle.checked = s.autoUnheartAfterSave !== false;
+      if (liteToggle) liteToggle.checked = typeof s.mobileLiteMode === 'boolean' ? s.mobileLiteMode : IS_MOBILE_UI;
       if (bgTabToggle) bgTabToggle.checked = Boolean(s.bgTabFallback);
 
       const save = async () => {
@@ -188,6 +196,8 @@
           autoSkipForSale: saleToggle ? saleToggle.checked : true,
           autoSkipDuplicates: dupesToggle ? dupesToggle.checked : true,
           autoSkipProhibited: prohToggle ? prohToggle.checked : true,
+          autoUnheartAfterSave: unheartToggle ? unheartToggle.checked : true,
+          mobileLiteMode: liteToggle ? liteToggle.checked : IS_MOBILE_UI,
           bgTabFallback: bgTabToggle ? bgTabToggle.checked : false
         };
         try {
@@ -204,7 +214,7 @@
           } catch (_) {}
         }
       };
-      [oqToggle, saleToggle, dupesToggle, prohToggle, bgTabToggle].forEach((el) => {
+      [oqToggle, saleToggle, dupesToggle, prohToggle, unheartToggle, liteToggle, bgTabToggle].forEach((el) => {
         if (el) el.addEventListener('change', save);
       });
     } catch (_) {}

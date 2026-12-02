@@ -54,7 +54,7 @@ Choice Properties is a modern rental listing platform with integrated client por
 ## Key Directories & Components
 
 - `admin/` — Admin management dashboards (Pipeline, Leases, Inspections, Applications, Watermark Sniper, Inquiry Assistant).
-- `chrome-extension/` — Chrome Extension source files (v38.0.0).
+- `chrome-extension/` — Chrome Extension source files (v39.0.0).
 - `lib/` — AI Inquiry Assistant engine, customer memory store, and mobile router.
 - `scripts/` — CLI utilities, policy sync, and extension build scripts.
 - `src/extractors/` — Single source-of-truth extractor & search-card engine (`shared-extractors.js`, `shared-card-engine.js`).

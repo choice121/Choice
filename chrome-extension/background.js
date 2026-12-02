@@ -26,7 +26,10 @@ const SECRET = (typeof window !== 'undefined' && window.CP_CONFIG && window.CP_C
 const MAX_QUEUE_ITEMS = 75;
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
-const IS_MOBILE = typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+const IS_MOBILE = typeof navigator !== 'undefined' && (
+  /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+  (/Macintosh/i.test(navigator.userAgent) && (navigator.maxTouchPoints || 0) > 1)
+);
 const QUEUE_FLUSH_CONCURRENCY = IS_MOBILE ? 2 : 4;
 const PROHIBITED_CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -35,6 +38,8 @@ const DEFAULT_SETTINGS = {
   autoSkipForSale: true,
   autoSkipDuplicates: true,
   autoSkipProhibited: true,
+  autoUnheartAfterSave: true,
+  mobileLiteMode: IS_MOBILE,
   bgTabFallback: false,
 };
 
@@ -280,7 +285,28 @@ async function setCardSettings(next) {
   } catch (_) {}
   try {
     if (chrome.tabs && chrome.tabs.query && chrome.tabs.sendMessage) {
-      const tabs = await chrome.tabs.query({ url: ['https://www.zillow.com/*', 'https://m.zillow.com/*'] });
+      const tabs = await chrome.tabs.query({
+        url: [
+          'https://www.zillow.com/*',
+          'https://m.zillow.com/*',
+          'https://www.realtor.com/*',
+          'https://www.apartments.com/*',
+          'https://www.redfin.com/*',
+          'https://m.redfin.com/*',
+          'https://www.opendoor.com/*',
+          'https://opendoor.com/*',
+          'https://*.rentprogress.com/*',
+          'https://rentprogress.com/*',
+          'https://*.cjproperties.org/*',
+          'https://cjproperties.org/*',
+          'https://*.cjrealestate.com/*',
+          'https://cjrealestate.com/*',
+          'https://appfolio.com/*',
+          'https://*.appfolio.com/*',
+          'https://www.invitationhomes.com/*',
+          'https://invitationhomes.com/*'
+        ]
+      });
       for (const tab of tabs || []) {
         if (tab && tab.id) {
           chrome.tabs.sendMessage(tab.id, { type: 'CP_SETTINGS_UPDATED', settings: merged }, () => {

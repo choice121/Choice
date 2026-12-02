@@ -1730,6 +1730,91 @@
   flex-shrink: 0;
 }
 
+.cp-hud-fav-clear-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cp-hud-btn-danger-outline {
+  flex: 1;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  border-radius: 9px;
+  background: rgba(127, 29, 29, 0.25);
+  color: #fecaca;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.cp-hud-btn-danger-outline:hover:not(:disabled) {
+  background: rgba(185, 28, 28, 0.45);
+  border-color: rgba(248, 113, 113, 0.75);
+}
+
+.cp-hud-btn-danger-outline:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cp-hud-btn-danger-outline.cp-btn-confirm-armed {
+  background: #dc2626;
+  border-color: #f87171;
+  color: #ffffff;
+}
+
+.cp-hud-toast {
+  display: none;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(6, 95, 70, 0.55);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #d1fae5;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.cp-hud-toast.cp-open {
+  display: block;
+}
+
+.cp-hud-toast.cp-error {
+  background: rgba(127, 29, 29, 0.6);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fee2e2;
+}
+
+/* ── Orion Mobile Lite Mode (Global — works even in Desktop Website mode) ── */
+html.cp-ext-lite-mode #cp-widget-container,
+html.cp-ext-lite-mode #cp-search-hud,
+html.cp-ext-lite-mode .cp-card-pill-wrap,
+html.cp-ext-lite-mode .cp-folder-popover,
+#cp-widget-container.cp-lite-mode,
+#cp-search-hud.cp-lite-mode {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48) !important;
+}
+
+html.cp-ext-lite-mode #cp-widget-container,
+html.cp-ext-lite-mode #cp-widget-container *,
+html.cp-ext-lite-mode #cp-search-hud,
+html.cp-ext-lite-mode #cp-search-hud *,
+html.cp-ext-lite-mode .cp-card-pill-wrap,
+html.cp-ext-lite-mode .cp-card-pill-wrap *,
+#cp-widget-container.cp-lite-mode,
+#cp-widget-container.cp-lite-mode *,
+#cp-search-hud.cp-lite-mode,
+#cp-search-hud.cp-lite-mode * {
+  transition: none !important;
+}
+
 /* ── Mobile & iPhone Orion Thumb-First Ergonomics (<= 480px) ── */
 @media (max-width: 480px) {
   #cp-widget-container,
@@ -1805,7 +1890,8 @@
   .cp-btn-primary-sm,
   .cp-hud-btn-primary,
   .cp-hud-btn-secondary,
-  .cp-hud-btn-stop {
+  .cp-hud-btn-stop,
+  .cp-hud-btn-danger-outline {
     min-height: 44px;
   }
 

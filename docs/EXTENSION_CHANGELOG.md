@@ -4,6 +4,13 @@ All modifications, extractor enhancements, and UI upgrades to the Choice Propert
 
 ---
 
+## [v39.0.0] - 2026-12-02
+### 1-Tap Clear Zillow Favorites, Auto-Unheart After Save & Orion Mobile Lite Mode (Chrome & Orion)
+- **Built-In "Clear Zillow Favorites" & Auto-Unheart After Save (`chrome-extension/zillow-net-tap.js`, `.pages-orion/zillow-net-tap.js`, `src/extractors/shared-card-engine.js`)**: Defeats Zillow's broken mobile Favorites delete menu (`"You don't have any off-market or recently sold saved homes."`). On Zillow Favorites pages, saved/already-in-pipeline listings (`resp.ok || resp.duplicate`) are queued and automatically unhearted by default (strictly never on `resp.queued` offline entries, `prohibited`, or errors), while 2-tap `Clear Zillow Favorites (N)`, `Unheart Selected (N)`, and an `Auto-Unheart` toggle (`default ON`) allow instant bulk cleanup using Zillow's authenticated GraphQL/REST request contract with DOM heart-button fallback and live Page 1 verification.
+- **Orion Mobile Lite Mode (`chrome-extension/content.js`, `.pages-orion/live-content.js`, `src/extractors/shared-card-engine.js`, `content.css`, `background.js`, `popup.html|js`)**: Auto-enabled on mobile/touch devices (including iPadOS/Orion "Request Desktop Website" via `Macintosh` + `maxTouchPoints > 1`) and toggleable in the popup (`Mobile Lite Mode`). Lazy-mounts the Watermark Sniper pane only when opened, disables heavy `backdrop-filter` blur & CSS transitions globally via `.cp-ext-lite-mode` / `.cp-lite-mode`, disables detail-widget `MutationObserver` work while browsing Zillow search/Favorites grids, and switches mobile card detection to scoped `IntersectionObserver` (`260px` `rootMargin`) plus throttled `850ms` mutation debouncing and `1500ms` URL polling.
+
+---
+
 ## [v38.0.0] - 2026-12-01
 ### Unified Minimal Floating Dock & Independent Watermark Sniper Widget (Chrome & Orion)
 - **Minimal Idle Floating Dock (`chrome-extension/content.js`, `.pages-orion/live-content.js`, `src/extractors/shared-card-engine.js`, `content.css`)**: Both the detail-page assistant (`#cp-widget-container`) and the Zillow search/Favorites HUD (`#cp-search-hud`) now start minimized as a compact floating pill dock on desktop Chrome and mobile Orion, omitting glowing status dots and header version clutter while keeping instant 1-tap `Save` / `Save All` and direct Watermark Sniper (`#cp-mini-sniper-btn` / `#cp-hud-mini-sniper`) access right at idle.

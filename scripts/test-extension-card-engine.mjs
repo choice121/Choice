@@ -204,5 +204,57 @@ test('applySubmissionResult logs explicit failedRecords on failure and clears on
   assert.strictEqual(failed.length, 0);
 });
 
+test('autoUnheartAfterSave queues ZPID strictly on confirmed saved/duplicate in Favorites mode and never on offline queue or errors', () => {
+  const engine = createEngine();
+  engine.syncSettings({ autoUnheartAfterSave: true });
+  engine._testHooks.setFavoritesState({ isFavoritesMode: true, reportedTotal: 5 });
+
+  // Offline queued -> NEVER unheart
+  const queuedRec = { zpid: '9001', card: { zpid: '9001', address: '9001 Queue Ln' } };
+  assert.strictEqual(engine._testHooks.applySubmissionResult({ rec: queuedRec, zpid: '9001', warnings: [] }, { queued: true }), 'saved');
+  assert.deepStrictEqual(engine._testHooks.getPendingUnheartZpids(), []);
+
+  // Failed -> NEVER unheart
+  const failRec = { zpid: '9002', card: { zpid: '9002', address: '9002 Fail Ln' } };
+  assert.strictEqual(engine._testHooks.applySubmissionResult({ rec: failRec, zpid: '9002', warnings: [] }, { ok: false, error: 'Timeout' }), 'failed');
+  assert.deepStrictEqual(engine._testHooks.getPendingUnheartZpids(), []);
+
+  // Confirmed ok -> queues for auto-unheart
+  const okRec = { zpid: '9003', card: { zpid: '9003', address: '9003 Saved Ln' } };
+  assert.strictEqual(engine._testHooks.applySubmissionResult({ rec: okRec, zpid: '9003', warnings: [] }, { ok: true, id: 'uuid-9003' }), 'saved');
+  assert.deepStrictEqual(engine._testHooks.getPendingUnheartZpids(), ['9003']);
+
+  // Confirmed duplicate -> queues for auto-unheart
+  const dupRec = { zpid: '9004', card: { zpid: '9004', address: '9004 Dup Ln' } };
+  assert.strictEqual(engine._testHooks.applySubmissionResult({ rec: dupRec, zpid: '9004', warnings: [] }, { duplicate: true, id: 'uuid-9004' }), 'saved');
+  assert.deepStrictEqual(engine._testHooks.getPendingUnheartZpids(), ['9003', '9004']);
+
+  // Non-favorites mode -> NEVER queues even when confirmed ok
+  engine._testHooks.clearPendingUnheartZpids();
+  engine._testHooks.setFavoritesState({ isFavoritesMode: false });
+  const searchRec = { zpid: '9005', card: { zpid: '9005', address: '9005 Search Ln' } };
+  assert.strictEqual(engine._testHooks.applySubmissionResult({ rec: searchRec, zpid: '9005', warnings: [] }, { ok: true, id: 'uuid-9005' }), 'saved');
+  assert.deepStrictEqual(engine._testHooks.getPendingUnheartZpids(), []);
+});
+
+test('isSniperMounted starts false (lazy mount) and substituteZpidInTemplate updates URL query and GraphQL JSON payloads', () => {
+  const engine = createEngine();
+  assert.strictEqual(engine._testHooks.isSniperMounted(), false);
+
+  const req = engine._testHooks.substituteZpidInTemplate({
+    zpid: '11111',
+    url: 'https://www.zillow.com/myzillow/api/favorites?zpid=11111&operation=delete',
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ variables: { zpid: 11111, input: { propertyId: '11111' } } })
+  }, '55443322');
+
+  assert.ok(req && req.url.includes('zpid=55443322'));
+  assert.strictEqual(req.url.includes('11111'), false);
+  const parsedBody = JSON.parse(req.body);
+  assert.strictEqual(parsedBody.variables.zpid, 55443322);
+  assert.strictEqual(parsedBody.variables.input.propertyId, '55443322');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail > 0 ? 1 : 0);

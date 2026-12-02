@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Import to Choice Properties",
-  "version": "38.0.0",
+  "version": "39.0.0",
   "description": "Save listings to Choice Properties pipeline with instant live updates.",
   "permissions": [
     "storage",
@@ -94,6 +94,17 @@
         "content.js"
       ],
       "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "zillow-net-tap.js"
+      ],
+      "matches": [
+        "https://www.zillow.com/*",
+        "https://m.zillow.com/*"
+      ]
     }
   ]
 }
