@@ -566,11 +566,50 @@
       </div>
     `;
 
-    // Tap/Click Photo -> Open Deep Edge Zoom Lightbox
+    // Prevent stray clicks on floating action dock padding from triggering zoom
+    const actionBar = card.querySelector('.sniper-card-actionbar');
+    if(actionBar){
+      actionBar.addEventListener('click', (e) => e.stopPropagation());
+    }
+
+    // Tap/Click Photo -> Open Deep Edge Zoom Lightbox (plus smart long-press reveal for touchscreens)
     const mediaWrap = card.querySelector('.sniper-card-media-wrap');
     if(mediaWrap && hasPhoto){
+      let longPressTimer = null;
+      let longPressTriggered = false;
+
+      mediaWrap.addEventListener('touchstart', (e) => {
+        if(e.touches.length !== 1) return;
+        longPressTriggered = false;
+        clearTimeout(longPressTimer);
+        longPressTimer = setTimeout(() => {
+          longPressTriggered = true;
+          document.querySelectorAll('.sniper-card.is-hover-revealed').forEach(el => {
+            if(el !== card) el.classList.remove('is-hover-revealed');
+          });
+          card.classList.toggle('is-hover-revealed');
+          try { if(navigator.vibrate) navigator.vibrate(12); } catch(_){}
+        }, 380);
+      }, { passive: true });
+
+      const cancelLongPress = () => {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      };
+      mediaWrap.addEventListener('touchmove', cancelLongPress, { passive: true });
+      mediaWrap.addEventListener('touchcancel', cancelLongPress, { passive: true });
+      mediaWrap.addEventListener('touchend', cancelLongPress, { passive: true });
+
       mediaWrap.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(longPressTriggered){
+          longPressTriggered = false;
+          return;
+        }
+        if(card.classList.contains('is-hover-revealed')){
+          card.classList.remove('is-hover-revealed');
+          return;
+        }
         openZoomLightbox(photo, prop);
       });
     } else if(mediaWrap && !hasPhoto){
@@ -2467,16 +2506,22 @@
       if(e.key === 'Enter') handleJump();
     });
 
-    // 5. Scroll To Top
+    // 5. Scroll To Top + Dismiss Touch-Revealed Hover Dock
     const gridViewport = document.getElementById('sniper-grid-viewport');
     const scrollTopBtn = document.getElementById('sniper-scroll-top-btn');
-    if(gridViewport && scrollTopBtn){
+    if(gridViewport){
       gridViewport.addEventListener('scroll', () => {
-        scrollTopBtn.style.display = gridViewport.scrollTop > 360 ? 'inline-flex' : 'none';
+        if(scrollTopBtn) scrollTopBtn.style.display = gridViewport.scrollTop > 360 ? 'inline-flex' : 'none';
+        document.querySelectorAll('.sniper-card.is-hover-revealed').forEach(el => el.classList.remove('is-hover-revealed'));
       }, { passive: true });
-      scrollTopBtn.addEventListener('click', () => {
-        gridViewport.scrollTo({ top: 0, behavior: isMobileViewport() ? 'auto' : 'smooth' });
+      gridViewport.addEventListener('click', () => {
+        document.querySelectorAll('.sniper-card.is-hover-revealed').forEach(el => el.classList.remove('is-hover-revealed'));
       });
+      if(scrollTopBtn){
+        scrollTopBtn.addEventListener('click', () => {
+          gridViewport.scrollTo({ top: 0, behavior: isMobileViewport() ? 'auto' : 'smooth' });
+        });
+      }
     }
 
     // 6. Scan, Trash, Staging & Modals
