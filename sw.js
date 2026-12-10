@@ -2,8 +2,8 @@
 // Accelerates repeat loads and recovers gracefully on weak/intermittent signal
 // without reducing image quality or serving stale runtime config/auth data.
 
-const CACHE_STATIC = 'cp-static-v1';
-const CACHE_PAGES = 'cp-pages-v1';
+const CACHE_STATIC = 'cp-static-v2';
+const CACHE_PAGES = 'cp-pages-v2';
 const CACHE_FONTS = 'cp-fonts-v1';
 
 const PRECACHE_URLS = [

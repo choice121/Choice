@@ -190,7 +190,7 @@
       </div>
       <div class="search-field sf-select mv2-search-field mv2-search-field--select">
         <i class="fas fa-bed"></i>
-        <select id="bedroomsFilter" aria-label="Bedrooms">
+        <select id="bedroomsFilter" aria-label="Bedrooms" autocomplete="off">
           <option value="">Any beds</option>
           <option value="0">Studio</option>
           <option value="1">1 Bed</option>
@@ -202,7 +202,7 @@
       
       <div class="search-field sf-select mv2-search-field mv2-search-field--select">
           <i class="fas fa-dollar-sign"></i>
-          <select id="maxRentFilter" aria-label="Max Rent">
+          <select id="maxRentFilter" aria-label="Max Rent" autocomplete="off">
             <option value="">Any price</option>
             <option value="800">Under $800</option>
             <option value="1000">Under $1,000</option>
@@ -256,7 +256,7 @@
           </div>
         <div class="filter-dropdown-row">
           <label>Min Bedrooms</label>
-          <select id="advMinBeds">
+          <select id="advMinBeds" autocomplete="off">
             <option value="">Any</option>
             <option value="0">Studio</option>
             <option value="1">1+</option>
@@ -266,7 +266,7 @@
         </div>
         <div class="filter-dropdown-row">
           <label>Min Bathrooms</label>
-          <select id="advMinBaths">
+          <select id="advMinBaths" autocomplete="off">
             <option value="">Any</option>
             <option value="1">1+</option>
             <option value="1.5">1.5+</option>
@@ -275,23 +275,23 @@
         </div>
         <div class="filter-dropdown-row">
           <label>Min Price</label>
-          <input type="number" id="advMinRent" placeholder="e.g. 800" min="0" step="50">
+          <input type="number" id="advMinRent" placeholder="e.g. 800" min="0" step="50" autocomplete="off">
         </div>
         <div class="filter-dropdown-row">
           <label>Max Price</label>
-          <input type="number" id="advMaxRent" placeholder="e.g. 1500" min="0" step="50">
+          <input type="number" id="advMaxRent" placeholder="e.g. 1500" min="0" step="50" autocomplete="off">
         </div>
         <div class="filter-dropdown-row">
           <label>Min Sqft</label>
-          <input type="number" id="advMinSqft" placeholder="e.g. 900" min="0" step="50">
+          <input type="number" id="advMinSqft" placeholder="e.g. 900" min="0" step="50" autocomplete="off">
         </div>
         <div class="filter-dropdown-row">
           <label>Max Sqft</label>
-          <input type="number" id="advMaxSqft" placeholder="e.g. 2500" min="0" step="50">
+          <input type="number" id="advMaxSqft" placeholder="e.g. 2500" min="0" step="50" autocomplete="off">
         </div>
         <div class="filter-dropdown-row">
           <label>Amenity</label>
-          <select id="advAmenityFilter">
+          <select id="advAmenityFilter" autocomplete="off">
             <option value="">Any</option>
             <option value="garage">Garage</option>
             <option value="central_air">Central A/C</option>
@@ -308,7 +308,7 @@
         </div>
         <div class="filter-dropdown-row">
           <label>Laundry</label>
-          <select id="advLaundryFilter">
+          <select id="advLaundryFilter" autocomplete="off">
             <option value="">Any</option>
             <option value="in-unit">In-Unit W/D</option>
             <option value="hookups">W/D Hookups</option>
@@ -319,7 +319,7 @@
         </div>
         <div class="filter-dropdown-row">
           <label>Heating</label>
-          <select id="advHeatingFilter">
+          <select id="advHeatingFilter" autocomplete="off">
             <option value="">Any</option>
             <option value="gas-forced-air">Gas Forced Air</option>
             <option value="electric">Electric</option>
@@ -329,9 +329,9 @@
             <option value="boiler">Boiler</option>
           </select>
         </div>
-        <div class="filter-dropdown-row">
+        <div class="filter-dropdown-row" id="advPetTypeRow">
           <label>Pet Type</label>
-          <select id="advPetTypeFilter">
+          <select id="advPetTypeFilter" autocomplete="off">
             <option value="">Any</option>
             <option value="Dogs">Dogs</option>
             <option value="Cats">Cats</option>
@@ -368,7 +368,7 @@
           </button>
         </div>
         <div class="listings-sort">
-          <select id="sortSelect" aria-label="Sort by">
+          <select id="sortSelect" aria-label="Sort by" autocomplete="off">
             <option value="newest">Newest</option>
             <option value="price_asc">Price ↑</option>
             <option value="price_desc">Price ↓</option>
