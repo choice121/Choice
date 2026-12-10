@@ -98,10 +98,18 @@ test('Application form preserves manual payment dropdowns AND Nov 15-16 non-paym
   assert.match(applyHtml, /id="primaryPaymentMethod"/);
   assert.match(applyHtml, /id="alternativePaymentMethod"/);
   assert.match(applyHtml, /id="thirdChoicePaymentMethod"/);
-  assert.match(applyHtml, /Venmo/);
-  assert.match(applyHtml, /Zelle/);
   assert.match(applyHtml, /Cash App/);
+  assert.match(applyHtml, /Venmo/);
+  assert.match(applyHtml, /PayPal/);
+  assert.match(applyHtml, /Apple Pay/);
   assert.match(applyHtml, /Chime/);
+  assert.match(applyHtml, /Credit \/ Debit Card/);
+  assert.ok(!/\bZelle\b/i.test(applyHtml), 'apply/index.html must not contain Zelle');
+  const paySection = applyHtml.slice(applyHtml.indexOf('id="paymentPreferencesSection"'), applyHtml.indexOf('id="paymentDuplicateWarning"'));
+  assert.ok(paySection.length > 0, 'paymentPreferencesSection must exist');
+  assert.ok(!paySection.includes('value="Other"'), 'paymentPreferencesSection must not contain Other payment option');
+  assert.ok(!applyHtml.includes('payOptionOther'), 'apply/index.html must not contain payOptionOther');
+  assert.ok(!applyHtml.includes('primaryPaymentOther'), 'apply/index.html must not contain primaryPaymentOther input');
   // Preserved Nov 15-16 features:
   assert.match(applyHtml, /last.?4|ssn/i);
   assert.ok(!applyHtml.includes('/apply/pay'), 'apply/index.html must not reference /apply/pay');
@@ -109,6 +117,7 @@ test('Application form preserves manual payment dropdowns AND Nov 15-16 non-paym
 
   const applyJs = read('apply/js/script.js');
   assert.ok(!applyJs.includes('/apply/pay'), 'apply/js/script.js must not redirect to /apply/pay');
+  assert.ok(!/\bZelle\b/i.test(applyJs), 'apply/js/script.js must not reference Zelle');
   assert.match(applyJs, /Primary Payment Method/);
   assert.match(applyJs, /auto-login|tenant\/portal\.html/);
 });

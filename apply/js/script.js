@@ -1222,30 +1222,13 @@ class RentalApplication {
         return Number.isFinite(num) && num > 0 ? num : 0;
     }
 
-    _syncPaymentMethodUi(clearHiddenOther = false) {
-        const groups = [
-            { selectId: 'primaryPaymentMethod', groupId: 'primaryPaymentOtherGroup', inputId: 'primaryPaymentOther' },
-            { selectId: 'alternativePaymentMethod', groupId: 'alternativePaymentOtherGroup', inputId: 'alternativePaymentOther' },
-            { selectId: 'thirdChoicePaymentMethod', groupId: 'thirdChoicePaymentOtherGroup', inputId: 'thirdChoicePaymentOther' },
-        ];
+    _syncPaymentMethodUi() {
+        const selectIds = ['primaryPaymentMethod', 'alternativePaymentMethod', 'thirdChoicePaymentMethod'];
         const chosen = [];
-        groups.forEach(({ selectId, groupId, inputId }) => {
+        selectIds.forEach((selectId) => {
             const selEl = document.getElementById(selectId);
-            const grpEl = document.getElementById(groupId);
-            const inpEl = document.getElementById(inputId);
             const val = selEl ? selEl.value.trim() : '';
-            if (val && val !== 'Other') chosen.push(val);
-            if (grpEl && inpEl) {
-                const isOther = val === 'Other';
-                grpEl.style.display = isOther ? 'block' : 'none';
-                inpEl.required = isOther;
-                if (!isOther) {
-                    inpEl.classList.remove('is-invalid');
-                    const errEl = grpEl.querySelector('.error-message');
-                    if (errEl) errEl.style.display = 'none';
-                    if (clearHiddenOther) inpEl.value = '';
-                }
-            }
+            if (val) chosen.push(val);
         });
         const dupWarn = document.getElementById('paymentDuplicateWarning');
         if (dupWarn) {
@@ -3720,8 +3703,6 @@ class RentalApplication {
                 primaryPayLabel: 'Preferred Primary Payment Method',
                 selectPayOption: 'Select a payment method...',
                 selectPayOptionOptional: 'None / Optional...',
-                payOptionOther: 'Other (please specify)',
-                paymentOtherSpecifyLabel: 'Please specify payment method',
                 paymentAltBadge: 'Optional — 2nd Choice',
                 paymentAltTitle: 'Alternative / Backup Payment Method',
                 paymentAltSub: 'Helpful if your primary app has transfer limits or temporary issues.',
@@ -4013,8 +3994,6 @@ class RentalApplication {
                 primaryPayLabel: 'Método de Pago Principal Preferido',
                 selectPayOption: 'Seleccionar método de pago...',
                 selectPayOptionOptional: 'Ninguno / Opcional...',
-                payOptionOther: 'Otro (por favor especifique)',
-                paymentOtherSpecifyLabel: 'Por favor especifique el método de pago',
                 paymentAltBadge: 'Opcional — 2.ª Opción',
                 paymentAltTitle: 'Método de Pago Alternativo',
                 paymentAltSub: 'Útil si su aplicación principal tiene límites o inconvenientes temporales.',
@@ -4768,20 +4747,12 @@ class RentalApplication {
             const checkboxes = document.querySelectorAll(`input[name="${name}"]:checked`);
             return Array.from(checkboxes).map(cb => cb.value);
         };
-        const readSelectLabel = (selId, otherId) => {
-            const val = document.getElementById(selId)?.value?.trim() || '';
-            if (!val) return '';
-            if (val === 'Other') {
-                const otherVal = document.getElementById(otherId)?.value?.trim() || '';
-                return otherVal ? `Other: ${otherVal}` : 'Other';
-            }
-            return val;
-        };
+        const readSelectLabel = (selId) => document.getElementById(selId)?.value?.trim() || '';
 
         const contactMethods = getSelectedCheckboxValues('Preferred Contact Method');
-        const primaryPayPref = readSelectLabel('primaryPaymentMethod', 'primaryPaymentOther');
-        const altPayPref = readSelectLabel('alternativePaymentMethod', 'alternativePaymentOther');
-        const thirdPayPref = readSelectLabel('thirdChoicePaymentMethod', 'thirdChoicePaymentOther');
+        const primaryPayPref = readSelectLabel('primaryPaymentMethod');
+        const altPayPref = readSelectLabel('alternativePaymentMethod');
+        const thirdPayPref = readSelectLabel('thirdChoicePaymentMethod');
         const paymentPrefs = [primaryPayPref, altPayPref, thirdPayPref].filter(Boolean);
 
         const email = document.getElementById('email')?.value?.trim() || '';
@@ -6093,9 +6064,9 @@ class RentalApplication {
             ]},
             { id: 5, name: t.summaryPayment, fields: [
                 'Preferred Contact Method', 'Preferred Time', 'Preferred Time Specific',
-                'Primary Payment Method', 'Primary Payment Method Other',
-                'Alternative Payment Method', 'Alternative Payment Method Other',
-                'Third Choice Payment Method', 'Third Choice Payment Method Other'
+                'Primary Payment Method',
+                'Alternative Payment Method',
+                'Third Choice Payment Method'
             ]}
         ];
 
@@ -6391,7 +6362,7 @@ class RentalApplication {
         chk('contactMethodEmail', true);
         chk('timeMorning', true);
         chk('timeAfternoon', true);
-        sel('primaryPaymentMethod', 'Zelle');
+        sel('primaryPaymentMethod', 'Cash App');
         sel('alternativePaymentMethod', 'Venmo');
 
         setTimeout(() => {
@@ -6502,7 +6473,7 @@ class RentalApplication {
                 chk('contactMethodEmail', true);
                 chk('timeMorning', true);
                 chk('timeAfternoon', true);
-                sel('primaryPaymentMethod', 'Zelle');
+                sel('primaryPaymentMethod', 'Cash App');
                 sel('alternativePaymentMethod', 'Venmo');
                 break;
             }

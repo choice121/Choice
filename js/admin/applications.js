@@ -617,8 +617,8 @@
     const defaultDue = toDatetimeLocalVal(res?.payment_due_at || app.holding_fee_due_date);
     const defaultTourDt = toDatetimeLocalVal(res?.viewing_scheduled_at || new Date(Date.now() + 24 * 3600 * 1000).toISOString());
     const applicantFullName = ((app.first_name || '') + ' ' + (app.last_name || '')).trim();
-    const methods = ['Zelle', 'Cash App', 'Venmo', 'PayPal', 'Apple Pay', 'Chime', 'Debit / Credit Card', 'Bank Transfer / ACH', 'Money Order / Check', 'Other'];
-    const preMethod = res?.payment_method || app.holding_fee_payment_method || 'Zelle';
+    const methods = ['Cash App', 'Venmo', 'PayPal', 'Apple Pay', 'Chime', 'Debit / Credit Card', 'Bank Transfer / ACH', 'Money Order / Check'];
+    const preMethod = res?.payment_method || app.holding_fee_payment_method || 'Cash App';
 
     return `
       <div class="res-panel" id="res-panel-${S.esc(dbId)}">
@@ -690,7 +690,7 @@
             </div>
             <div class="res-field res-field-full">
               <label for="res-instr-${S.esc(dbId)}">Payment Instructions (Shown in Portal &amp; SMS)</label>
-              <textarea id="res-instr-${S.esc(dbId)}" placeholder="e.g. Coordinate Zelle/ACH payment instructions directly with Choice Properties leasing coordinator.">${S.esc(res?.payment_instructions || '')}</textarea>
+              <textarea id="res-instr-${S.esc(dbId)}" placeholder="e.g. Coordinate Cash App / ACH payment instructions directly with Choice Properties leasing coordinator.">${S.esc(res?.payment_instructions || '')}</textarea>
             </div>
             <div class="res-field">
               <label for="res-refund-pol-${S.esc(dbId)}">Documented Refund Policy</label>
@@ -730,7 +730,7 @@
             </div>
             <div class="res-field">
               <label for="res-ver-ref-${S.esc(dbId)}">Transaction / Verification Ref *</label>
-              <input id="res-ver-ref-${S.esc(dbId)}" type="text" placeholder="e.g. ZEL-884219">
+              <input id="res-ver-ref-${S.esc(dbId)}" type="text" placeholder="e.g. TXN-884219">
             </div>
             <div class="res-field">
               <label for="res-ver-proof-${S.esc(dbId)}">Payment Proof URL (Optional)</label>
@@ -1581,15 +1581,14 @@
 
     const prefRaw = String(app && app.primary_payment_method || '').trim();
     const mappedPref = prefRaw === 'Credit / Debit Card' ? 'Debit / Credit Card' : prefRaw;
-    const allowedMethods = ['Zelle', 'Cash App', 'Venmo', 'PayPal', 'Apple Pay', 'Chime', 'Debit / Credit Card', 'Bank Transfer / ACH', 'Money Order / Check', 'Other'];
-    const defaultChannel = allowedMethods.includes(mappedPref) ? mappedPref : 'Zelle';
+    const allowedMethods = ['Cash App', 'Venmo', 'PayPal', 'Apple Pay', 'Chime', 'Debit / Credit Card', 'Bank Transfer / ACH', 'Money Order / Check'];
+    const defaultChannel = allowedMethods.includes(mappedPref) ? mappedPref : 'Cash App';
     const data = await S.formSheet({
       title: 'Mark as paid · ' + name,
       submit: 'Mark as paid',
       fields: [
         { name:'amount', label:'Application fee collected (' + fmtMoney(expectedFee) + ' household total)', type:'number', value:expectedStr, placeholder:expectedStr },
         { name:'method', label:'Payment method', type:'select', value:defaultChannel, options:[
-          { value:'Zelle', label:'Zelle' },
           { value:'Cash App', label:'Cash App' },
           { value:'Venmo', label:'Venmo' },
           { value:'PayPal', label:'PayPal' },
@@ -1597,8 +1596,7 @@
           { value:'Chime', label:'Chime' },
           { value:'Debit / Credit Card', label:'Debit / Credit Card' },
           { value:'Bank Transfer / ACH', label:'Bank Transfer / ACH' },
-          { value:'Money Order / Check', label:'Money Order / Check' },
-          { value:'Other', label:'Other' }
+          { value:'Money Order / Check', label:'Money Order / Check' }
         ]},
         { name:'notes', label:'Transaction reference / notes', type:'textarea', rows:2, value:'' },
         { name:'send_email', type:'checkbox', label:'Email', checkLabel:'Send payment confirmation email to applicant', value:true }
@@ -1702,7 +1700,7 @@
       fields: [
         { name:'fee_amount', label:'Property reservation amount ($)', type:'number', value:curAmt, placeholder:'Enter property reservation amount' },
         { name:'due_date',   label:'Payment deadline', type:'date', value: dueStr, help:'Property remains OPEN to other applicants until reservation payment is verified.' },
-        { name:'payment_instructions', label:'Payment instructions', type:'textarea', rows:2, placeholder:'Coordinate Zelle / ACH / payment routing with Choice Properties coordinator.' },
+        { name:'payment_instructions', label:'Payment instructions', type:'textarea', rows:2, placeholder:'Coordinate Cash App / ACH / payment routing with Choice Properties coordinator.' },
         { name:'refund_policy', label:'Documented refund policy', type:'textarea', rows:2, placeholder:'100% credited to move-in upon lease execution.' }
       ]
     });
@@ -1737,8 +1735,7 @@
       submit: 'Verify Payment & Hold Property',
       fields: [
         { name:'amount', label:'Verified reservation payment amount ($)', type:'number', value: amtStr, required:true, placeholder:'Exact offer amount' },
-        { name:'payment_method', label:'Payment method', type:'select', value:'Zelle', options:[
-          { value:'Zelle', label:'Zelle' },
+        { name:'payment_method', label:'Payment method', type:'select', value:'Cash App', options:[
           { value:'Cash App', label:'Cash App' },
           { value:'Venmo', label:'Venmo' },
           { value:'PayPal', label:'PayPal' },
@@ -1747,9 +1744,8 @@
           { value:'Debit / Credit Card', label:'Debit / Credit Card' },
           { value:'Bank Transfer / ACH', label:'Bank Transfer / ACH' },
           { value:'Money Order / Check', label:'Money Order / Check' },
-          { value:'Other', label:'Other' },
         ]},
-        { name:'transaction_ref', label:'Transaction / verification reference', required:true, placeholder:'e.g. ZEL-884219' },
+        { name:'transaction_ref', label:'Transaction / verification reference', required:true, placeholder:'e.g. TXN-884219' },
         { name:'send_email', type:'checkbox', label:'Email', checkLabel:'Send Reservation Payment Confirmed email + receipt to applicant', value:true },
       ]
     });

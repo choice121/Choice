@@ -744,23 +744,26 @@ Deno.serve(async (req: Request) => {
   const screenedAdultCount = feeSummary.screenedAdultCount;
 
   const primaryPaymentMethod = fv(fields['Primary Payment Method'] || fields['primary_payment_method']);
-  const primaryPaymentMethodOther = fv(fields['Primary Payment Method Other'] || fields['primary_payment_method_other']);
   const altPaymentMethod = fv(fields['Alternative Payment Method'] || fields['alternative_payment_method']);
-  const altPaymentMethodOther = fv(fields['Alternative Payment Method Other'] || fields['alternative_payment_method_other']);
   const thirdPaymentMethod = fv(fields['Third Choice Payment Method'] || fields['third_choice_payment_method']);
-  const thirdPaymentMethodOther = fv(fields['Third Choice Payment Method Other'] || fields['third_choice_payment_method_other']);
+
+  const DISALLOWED_PAYMENT_METHODS = new Set(['zelle', 'other']);
+  const isDisallowedPaymentMethod = (m: string) => DISALLOWED_PAYMENT_METHODS.has(m.trim().toLowerCase());
 
   if (!appliedCreditId && enforcedFee > 0 && !primaryPaymentMethod) {
     return jsonErr(400, locale === 'es' ? 'Por favor seleccione un método de pago principal.' : 'Please select a primary payment method.');
   }
-  if (primaryPaymentMethod === 'Other' && !primaryPaymentMethodOther) {
-    return jsonErr(400, locale === 'es' ? 'Por favor especifique su método de pago principal.' : 'Please specify your primary payment method.');
-  }
-  if (altPaymentMethod === 'Other' && !altPaymentMethodOther) {
-    return jsonErr(400, locale === 'es' ? 'Por favor especifique su método de pago alternativo.' : 'Please specify your alternative payment method.');
-  }
-  if (thirdPaymentMethod === 'Other' && !thirdPaymentMethodOther) {
-    return jsonErr(400, locale === 'es' ? 'Por favor especifique su tercera opción de pago.' : 'Please specify your third choice payment method.');
+  if (
+    (primaryPaymentMethod && isDisallowedPaymentMethod(primaryPaymentMethod)) ||
+    (altPaymentMethod && isDisallowedPaymentMethod(altPaymentMethod)) ||
+    (thirdPaymentMethod && isDisallowedPaymentMethod(thirdPaymentMethod))
+  ) {
+    return jsonErr(
+      400,
+      locale === 'es'
+        ? 'Por favor seleccione uno de los métodos de pago disponibles actualmente.'
+        : 'Please select one of the currently supported payment methods.',
+    );
   }
 
   const appId = generateAppId();
@@ -839,11 +842,11 @@ Deno.serve(async (req: Request) => {
     emergency_contact_phone: formattedEmergencyPhone,
     emergency_contact_relationship: fv(fields['Emergency Contact Relationship']) || null,
     primary_payment_method: primaryPaymentMethod || null,
-    primary_payment_method_other: primaryPaymentMethod === 'Other' ? (primaryPaymentMethodOther || null) : null,
+    primary_payment_method_other: null,
     alternative_payment_method: altPaymentMethod || null,
-    alternative_payment_method_other: altPaymentMethod === 'Other' ? (altPaymentMethodOther || null) : null,
+    alternative_payment_method_other: null,
     third_choice_payment_method: thirdPaymentMethod || null,
-    third_choice_payment_method_other: thirdPaymentMethod === 'Other' ? (thirdPaymentMethodOther || null) : null,
+    third_choice_payment_method_other: null,
     has_pets: fBool(fields['Has Pets']),
     pet_details: fv(fields['Pet Details']) || null,
     total_occupants: fNum(fields['Total Occupants']) ?? financials.occupyingAdultCount,

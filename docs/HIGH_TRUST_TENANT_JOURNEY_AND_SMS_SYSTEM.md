@@ -8,7 +8,7 @@
 
 ## 1. Executive Summary & Operational Reality
 
-Choice Properties operates a nationwide rental platform designed to provide a premium, corporate-grade leasing experience while utilizing **direct, dynamic payment coordination** (Zelle, Cash App, PayPal Friends & Family, Venmo, Apple Pay, Chime, Cashier's Check) without static corporate bank accounts or third-party merchant processing gateways.
+Choice Properties operates a nationwide rental platform designed to provide a premium, corporate-grade leasing experience while utilizing **direct, dynamic payment coordination** (Cash App, PayPal Friends & Family, Venmo, Apple Pay, Chime, Cashier's Check) without static corporate bank accounts or third-party merchant processing gateways.
 
 ### The Operational Challenge & Solution
 * **The Reality:** The leasing desk rotates payment accounts/tags dynamically (frequently personal tags or regional account names) and coordinates payments directly via SMS with applicants.
@@ -30,7 +30,7 @@ Per `AGENTS.md` and Choice Properties core policies, any engineer or AI working 
 4. **No Available Date or Move-In Tables:** Never display "Available From", move-in dates, or availability tables on property pages.
 5. **No Smoking Policies:** Never display smoking restrictions or tabs on property pages.
 6. **Pet Policy:** Always pet-friendly.
-7. **No Synthetic or Artificial Brackets:** Do not display misleading tags like `[Zelle] Direct Bank-to-Bank Transfer` on consumer forms.
+7. **No Synthetic or Artificial Brackets:** Do not display misleading tags like `[Cash App] Direct Bank-to-Bank Transfer` on consumer forms.
 8. **Sight-Unseen Remote Leasing:** Do not require video walkthroughs or pre-qualification; trust is established through contractual inspection contingencies and institutional documentation.
 
 ---
@@ -50,7 +50,7 @@ Per `AGENTS.md` and Choice Properties core policies, any engineer or AI working 
 │ STAGE 2: APPLICATION FORM SUBMISSION (/apply/index.html)                               │
 │ • Step 5: "Resident Billing Allocation"                                                │
 │ • Explains: "Direct coordination waives convenience surcharges"                        │
-│ • Collects applicant's active payment services (Cash App, Zelle, PayPal, etc.)         │
+│ • Collects applicant's active payment services (Cash App, Venmo, PayPal, etc.)         │
 └───────────────────────────────────────────┬────────────────────────────────────────────┘
                                             │
                                             ▼
@@ -308,7 +308,7 @@ To ensure receipts can be viewed or printed instantly without edge function depe
 When an administrator clicks **"Record Payment"** in `/admin/applications.html`:
 1. Modal displays:
    * **Target:** `$50.00 Application Fee` OR `$500.00 Holding Deposit`.
-   * **Payment Channel Selector:** `Cash App`, `Zelle`, `PayPal`, `Venmo`, `Apple Pay`, `Chime`, `Cashier's Check`, `Other`.
+   * **Payment Channel Selector:** `Cash App`, `PayPal`, `Venmo`, `Apple Pay`, `Chime`, `Debit / Credit Card`, `Bank Transfer / ACH`, `Money Order / Check`.
    * **Transaction Memo / Confirmation Ref Input:** (e.g., confirmation string from text/screenshot).
 2. On Submit:
    * Writes to `applications` table.
