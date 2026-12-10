@@ -16,7 +16,7 @@ jobs:
     name: Syntax Check & Live Relay Health Monitor
     runs-on: ubuntu-latest
     env:
-      GAS_EMAIL_URL: ${{ secrets.GAS_EMAIL_URL }}
+      GAS_EMAIL_URL: ${{ secrets.GAS_URL || secrets.GAS_EMAIL_URL }}
       GAS_RELAY_SECRET: ${{ secrets.GAS_RELAY_SECRET }}
 
     steps:

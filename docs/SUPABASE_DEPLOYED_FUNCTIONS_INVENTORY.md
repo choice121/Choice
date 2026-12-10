@@ -1,21 +1,21 @@
 # Choice Properties — Supabase Deployed Edge Functions Inventory
 
 > **Supabase Project:** `tlfmwetmhthpyrytrcfo` (`us-east-1`)  
-> **Total Deployed Edge Functions:** `68` (`35` git-tracked in `supabase/functions/` + `33` live-deployed via CLI/Studio)  
-> **Updated:** `2026-11-21` (Phase 10 Unified Admin Control Center, 12-Scenario Live E2E Verification & Clean Rollback)
+> **Total Deployed Edge Functions:** `71` (`38` git-tracked in `supabase/functions/` + `33` live-deployed via CLI/Studio)  
+> **Updated:** `2026-12-10` (Sync inventory with 71 active functions and `supabase/config.toml`)
 
 ---
 
 ## 1. Deployment & `verify_jwt` Policy
 
 1. `.github/workflows/supabase-deploy.yml` parses (`deno cache --no-check`) and deploys every directory inside `supabase/functions/*/` individually whenever changes touch `supabase/functions/**`, `supabase/migrations/**`, `supabase/config.toml`, or the workflow itself.
-2. Because `.github/workflows/supabase-deploy.yml` deploys individually, **`supabase/config.toml` explicitly specifies `verify_jwt = true | false` for all 35 git-tracked Edge Functions**, preventing any unlisted function from defaulting unexpectedly to `verify_jwt = true`.
+2. Because `.github/workflows/supabase-deploy.yml` deploys individually, **`supabase/config.toml` explicitly specifies `verify_jwt = true | false` for all 38 git-tracked Edge Functions**, preventing any unlisted function from defaulting unexpectedly to `verify_jwt = true`.
 3. Live-only functions not stored inside `supabase/functions/` remain undisturbed and active in Supabase during git-triggered CI deployments.
 4. `confirm-card-payment` remains intentionally omitted from `supabase/functions/` (verified by `scripts/test-manual-payment-workflow.mjs`).
 
 ---
 
-## 2. Git-Tracked Edge Functions (`35` — Declared in `supabase/config.toml`)
+## 2. Git-Tracked Edge Functions (`38` — Declared in `supabase/config.toml`)
 
 | Function Slug | Live Version | `verify_jwt` (`config.toml` & Live) | Primary Role |
 |---|---:|:---:|---|
@@ -27,13 +27,16 @@
 | `countersign` | v134 | `true` | Admin/landlord lease countersignature |
 | `download-payment-receipt` | v17 | `false` | Receipt HTML/PDF retrieval |
 | `enrich-description` | v1 | `false` | Phase 7 baseline-preserving description enrichment, Choice sanitization, contradiction checks & `description_enrichment_audit` |
+| `generate-client-message` | v8 | `false` | Client-ready property / placement message generator |
 | `generate-lease` | v137 | `true` | Lease generation & signing link creation |
 | `get-lease` | v98 | `false` | Tenant/co-applicant lease fetch via signing token |
 | `get-tenant-portal-app` | v20 | `false` | Tenant portal application & summary loader |
 | `import-from-url` | v95 | `false` | Admin single-URL listing importer (`admin/pipeline.html`) |
 | `issue-payment-receipt` | v17 | `false` | Manual payment receipt issuer |
 | `job-manager` | v1 | `false` | Phase 9 concurrent multi-AI job orchestration (`register_job`, `claim_next_or_assigned`, `heartbeat`, `report_stage`, `pause_job`, `resume_job`, `reap_stale_leases`, `cleanup_disposable_folder`) |
+| `manage-reservation` | v9 | `true` | Admin/system property reservation lifecycle manager |
 | `nudge-expiring-drafts` | v48 | `false` | Draft reminder mailer |
+| `orchestrate-batch` | v49 | `false` | Multi-stage batch publishing & verification orchestrator |
 | `pipeline-recovery` | v20 | `false` | Stage 1/2 24h recovery archive listing, storage restore & admin/service auth (`admin/pipeline.html`) |
 | `private-placement-registry` | v4 | `false` | Permanent Private-Placement Registry batch lookup & audited expired-link replacement |
 | `property-location` | v27 | `false` | Cached Geoapify nearby places & neighborhood lookup (`js/property.js`) |

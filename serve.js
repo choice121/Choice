@@ -82,11 +82,6 @@ const server = http.createServer((req, res) => {
     cleanUrl = '/property.html';
   }
 
-  // Route /matches/<token> to matches.html shell
-  if (cleanUrl.startsWith('/matches/')) {
-    cleanUrl = '/matches.html';
-  }
-
   // Normalize path and prevent directory traversal
   let safePath = path.normalize(cleanUrl).replace(/^(\.\.[/\\])+/, '');
   let filePath = path.join(PUBLIC_DIR, safePath === '/' ? 'index.html' : safePath);

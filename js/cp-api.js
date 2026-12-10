@@ -956,7 +956,7 @@ const Properties = {
     // Public landlord card only needs the safe-cols set granted to anon + authenticated.
     try {
       const { data, error } = await Net.retry(() =>
-        sb().from('properties').select('*, landlords(id, user_id, contact_name, business_name, avatar_url, verified, tagline), property_photos(id, url, file_id, display_order, is_hero, caption, room_label, media_type, )').eq('id', id).single()
+        sb().from('properties').select('*, landlords(id, user_id, contact_name, business_name, avatar_url, verified, tagline), property_photos(id, url, file_id, display_order, is_hero, caption, room_label, media_type)').eq('id', id).single()
       );
       if (data && data.landlords && !data.landlords.avatar_url) {
         data.landlords.avatar_url = '/assets/avatar-placeholder.svg';

@@ -86,7 +86,6 @@ const filesToCopy = [
   'receipt.html',
   'terms.html',
   'verify-lease.html',
-  'matches.html',
   'count.html',
   'chat.html',
   'setup-credentials.html',

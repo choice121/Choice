@@ -25,6 +25,7 @@ const supabase = createClient(
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
 
+const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const CRON_SECRET   = Deno.env.get('CRON_SECRET') || '';
 const DRAFT_TTL_MS  = 7 * 24 * 60 * 60 * 1000;
 const NUDGE_AFTER_MS = 5 * 24 * 60 * 60 * 1000; // send nudge once draft is 5 days old
@@ -37,6 +38,9 @@ async function verifyAuth(req: Request): Promise<{ ok: boolean; actor: string; e
   }
   const token = (req.headers.get('Authorization') || '').replace('Bearer ', '').trim();
   if (!token) return { ok: false, actor: '', error: 'Missing authorization' };
+  if (SERVICE_ROLE_KEY && token === SERVICE_ROLE_KEY) {
+    return { ok: true, actor: 'cron-service-role' };
+  }
   const { data: { user }, error } = await supabase.auth.getUser(token);
   if (error || !user) return { ok: false, actor: '', error: 'Invalid token' };
   const { data: role } = await supabase
@@ -155,7 +159,8 @@ Deno.serve(async (req: Request) => {
   // Fetch drafts in the 5–6 day window that haven't been nudged yet
   const { data: drafts, error: fetchErr } = await supabase
     .from('draft_applications')
-    .select('id, token, email, created_at, property_fingerprint')
+    .select('token, email, created_at, property_fingerprint')
+    .not('token', 'like', 'custmem:%')
     .lt('created_at', nudgeTo)     // older than 5 days
     .gte('created_at', nudgeFrom)  // not yet past 6 days (cleanup window)
     .is('nudge_sent_at', null)     // not already nudged
@@ -207,7 +212,7 @@ Deno.serve(async (req: Request) => {
 
       try {
         await supabase.from('email_logs').insert({
-          app_id: String(draft.token || draft.id),
+          app_id: String(draft.token),
           type: 'draft_nudge',
           recipient: draft.email as string,
           status: emailRes.ok ? 'sent' : 'failed',
@@ -219,8 +224,8 @@ Deno.serve(async (req: Request) => {
       if (!emailRes.ok) {
         failed++;
         const msg = emailRes.error || 'Email send failed';
-        errors.push(`${draft.id}: ${msg}`);
-        console.error('nudge-expiring-drafts: send failed for', draft.id, msg);
+        errors.push(`${draft.token}: ${msg}`);
+        console.error('nudge-expiring-drafts: send failed for', draft.token, msg);
         continue;
       }
 
@@ -228,19 +233,19 @@ Deno.serve(async (req: Request) => {
       const { error: markErr } = await supabase
         .from('draft_applications')
         .update({ nudge_sent_at: new Date().toISOString() })
-        .eq('id', draft.id);
+        .eq('token', draft.token);
 
       if (markErr) {
-        console.error('nudge-expiring-drafts mark error for', draft.id, JSON.stringify(markErr));
+        console.error('nudge-expiring-drafts mark error for', draft.token, JSON.stringify(markErr));
       }
 
       sent++;
-      console.log('nudge-expiring-drafts: sent nudge (draft:', draft.id, 'hoursLeft:', hoursLeft, ')');
+      console.log('nudge-expiring-drafts: sent nudge (draft:', draft.token, 'hoursLeft:', hoursLeft, ')');
     } catch (err) {
       failed++;
       const msg = err instanceof Error ? err.message : String(err);
-      errors.push(`${draft.id}: ${msg}`);
-      console.error('nudge-expiring-drafts: failed for', draft.id, msg);
+      errors.push(`${draft.token}: ${msg}`);
+      console.error('nudge-expiring-drafts: failed for', draft.token, msg);
     }
   }
 

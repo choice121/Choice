@@ -1,81 +1,85 @@
+import {
+  corsHeaders,
+  jsonResponse,
+  readBody,
+  resolveOrAutoCreate,
+  extractPreferenceUpdates,
+  updateCustomer,
+  addMessage,
+  generateReply,
+} from '../../_lib/assistant-core.js';
+
 export async function onRequestPost(context) {
   try {
-    const req = context.request;
-    const body = await req.json().catch(() => ({}));
+    const { request, env } = context;
+    const body = await readBody(request);
     const incomingText = body.text || body.message || body.rawText || '';
     if (!incomingText) {
-      return new Response(JSON.stringify({ ok: false, error: 'text or message parameter is required' }), {
-        status: 400,
-        headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' }
-      });
+      return jsonResponse({ ok: false, error: 'text or message parameter is required' }, 400);
     }
 
-    const phoneSuffixMatch = incomingText.match(/\((\d{4})\)/);
-    const phone_last4 = phoneSuffixMatch ? phoneSuffixMatch[1] : (body.phone_last4 || '0000');
-    const aliasMatch = incomingText.match(/(?:hi|hello|this is|,)\s+([A-Za-z]+)/i);
-    const alias = aliasMatch ? aliasMatch[1] : (body.alias || 'Valued Renter');
+    const { customer, cleanMessage } = await resolveOrAutoCreate(env, {
+      identifier: body.identifier || body.phone_last4,
+      phone: body.phone,
+      alias: body.alias,
+      messageText: incomingText,
+    });
 
-    const lower = incomingText.toLowerCase();
-    let draft = `Hi ${alias}! Thanks for reaching out to Choice Properties.`;
-    
-    if (lower.includes('voucher') || lower.includes('section 8') || lower.includes('housing choice')) {
-      draft += ` Yes, we gladly accept housing choice vouchers and Section 8 subsidies! Our team will review your income stability and references. The application fee is $50 per adult. Submit your application today at Choice Properties!`;
-    } else if (lower.includes('credit') || lower.includes('eviction') || lower.includes('bad credit') || lower.includes('low credit')) {
-      draft += ` We evaluate all applications holistically based on income stability and rental references rather than strict automated credit score cutoffs. The application fee is $50. Submit your application today at Choice Properties!`;
-    } else if (lower.includes('list my') || lower.includes('landlord') || lower.includes('i own')) {
-      draft += ` We partner with property owners and investors across the region for professional leasing and management. We would love to discuss managing your property. Reach out to our leasing team to get started!`;
-    } else {
-      draft += ` We have beautiful homes available to fit your needs. The application fee is $50 per adult. Please submit your application today at Choice Properties!`;
+    const updates = extractPreferenceUpdates(cleanMessage);
+    if (Object.keys(updates).length > 0) {
+      await updateCustomer(env, customer.id, updates);
     }
 
-    const format = new URL(req.url).searchParams.get('format') || body.format || '';
-    const acceptsText = (req.headers.get('accept') || '').includes('text/plain');
+    await addMessage(env, customer.id, {
+      sender: 'customer',
+      message_text: cleanMessage,
+      channel: body.channel || 'mobile',
+      status: 'received',
+    });
 
+    const replyResult = await generateReply(env, {
+      customerId: customer.id,
+      incomingMessage: cleanMessage,
+    });
+
+    await addMessage(env, customer.id, {
+      sender: 'assistant',
+      message_text: replyResult.draftText,
+      channel: body.channel || 'mobile',
+      status: 'draft',
+    });
+
+    const format = new URL(request.url).searchParams.get('format') || body.format || '';
+    const acceptsText = (request.headers.get('accept') || '').includes('text/plain');
     if (format === 'text' || acceptsText) {
-      return new Response(draft, {
+      return new Response(replyResult.draftText, {
         status: 200,
         headers: {
           'content-type': 'text/plain; charset=utf-8',
-          'access-control-allow-origin': '*'
-        }
+          ...corsHeaders('POST, OPTIONS'),
+        },
       });
     }
 
-    return new Response(JSON.stringify({
+    return jsonResponse({
       ok: true,
-      reply: draft,
+      reply: replyResult.draftText,
       customer: {
-        id: 'cf-worker-cust-' + phone_last4,
-        alias,
-        phone_last4,
-        target_city: 'Target City',
-        target_beds: 3,
-        max_budget: 1800
+        id: customer.id,
+        alias: customer.alias,
+        phone_last4: customer.phone_last4,
+        target_city: updates.target_city ?? customer.target_city,
+        target_beds: updates.target_beds ?? customer.target_beds,
+        max_budget: updates.max_budget ?? customer.max_budget,
       },
-      detectedUpdates: { phone_last4, alias },
-      modelUsed: 'cloudflare-worker-fallback'
-    }, null, 2), {
-      status: 200,
-      headers: {
-        'content-type': 'application/json; charset=utf-8',
-        'access-control-allow-origin': '*'
-      }
+      detectedUpdates: replyResult.detectedUpdates,
+      modelUsed: replyResult.modelUsed,
     });
   } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: err.message }), {
-      status: 500,
-      headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' }
-    });
+    return jsonResponse({ ok: false, error: err.message || 'Internal server error' }, 500);
   }
 }
 
 export async function onRequestOptions() {
-  return new Response(null, {
-    status: 204,
-    headers: {
-      'access-control-allow-origin': '*',
-      'access-control-allow-methods': 'POST, OPTIONS',
-      'access-control-allow-headers': 'content-type, authorization'
-    }
-  });
+  return new Response(null, { status: 204, headers: corsHeaders('POST, OPTIONS') });
 }

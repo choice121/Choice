@@ -119,7 +119,8 @@
   // ─── Hooks ────────────────────────────────────────────────────────
   window.addEventListener('error', function (e) {
     if (!e) return;
-    var msg = e.message || (e.error && e.error.message) || 'unknown';
+    var msg = e.message || (e.error && e.error.message) || '';
+    if (!msg) return; // Ignore opaque/blocked resource load events (img/script blocked by content blockers)
     var src = e.filename || (e.error && e.error.fileName) || '';
     var stk = (e.error && e.error.stack) || '';
     report(msg, src, e.lineno, e.colno, stk);

@@ -691,7 +691,10 @@ function renderProperty(p) {
     // ── End I-059 ─────────────────────────────────────────────
   }
 
-  document.getElementById('breadcrumbCity').textContent = `${p.city}, ${p.state}`;
+  const breadcrumbCityEl = document.getElementById('breadcrumbCity');
+  if (breadcrumbCityEl) {
+    breadcrumbCityEl.textContent = `${p.city}, ${p.state}`;
+  }
   try {
     const usp = new URLSearchParams(window.location.search);
     const fromP = usp.get('from_p') || usp.get('p');

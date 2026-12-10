@@ -6,8 +6,12 @@
  */
 import { CREDENTIALS_CONFIG } from '../credentials-config.mjs';
 
-const url = CREDENTIALS_CONFIG.SUPABASE_URL;
-const key = CREDENTIALS_CONFIG.SUPABASE_API_KEY;
+const url = process.env.SUPABASE_URL || CREDENTIALS_CONFIG.SUPABASE_URL;
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY || CREDENTIALS_CONFIG.SUPABASE_API_KEY;
+if (!key) {
+  console.error('ERROR: SUPABASE_SERVICE_ROLE_KEY environment variable is required.');
+  process.exit(1);
+}
 const headers = {
   'apikey': key,
   'Authorization': 'Bearer ' + key,

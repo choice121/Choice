@@ -21,6 +21,7 @@ const supabase = createClient(
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
 
+const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const CRON_SECRET = Deno.env.get('CRON_SECRET') || '';
 const DRAFT_TTL_DAYS = 7;
 
@@ -31,6 +32,9 @@ async function verifyAuth(req: Request): Promise<{ ok: boolean; actor: string; e
   }
   const token = (req.headers.get('Authorization') || '').replace('Bearer ', '').trim();
   if (!token) return { ok: false, actor: '', error: 'Missing authorization' };
+  if (SERVICE_ROLE_KEY && token === SERVICE_ROLE_KEY) {
+    return { ok: true, actor: 'cron-service-role' };
+  }
   const { data: { user }, error } = await supabase.auth.getUser(token);
   if (error || !user) return { ok: false, actor: '', error: 'Invalid token' };
   const { data: role } = await supabase
@@ -61,6 +65,7 @@ Deno.serve(async (req: Request) => {
   const { count, error: countErr } = await supabase
     .from('draft_applications')
     .select('*', { count: 'exact', head: true })
+    .not('token', 'like', 'custmem:%')
     .lt('created_at', cutoff);
 
   if (countErr) {
@@ -88,6 +93,7 @@ Deno.serve(async (req: Request) => {
   const { error: deleteErr } = await supabase
     .from('draft_applications')
     .delete()
+    .not('token', 'like', 'custmem:%')
     .lt('created_at', cutoff);
 
   if (deleteErr) {
