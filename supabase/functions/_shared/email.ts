@@ -118,19 +118,11 @@ const EMAIL_FOOTER = `
   <div class="email-footer">
     <div class="footer-name">Choice Properties</div>
     <div class="footer-details">
-      Your trust is our standard.
-    </div>
-    <div class="footer-details" style="margin-top:12px;font-size:11px;line-height:1.6;">
-      <a href="${POLICY_BASE_URL}/policies.html" style="color:#666;text-decoration:underline;">Policy Framework</a> &middot;
-      <a href="${POLICY_BASE_URL}/terms.html" style="color:#666;text-decoration:underline;">Terms</a> &middot;
-      <a href="${POLICY_BASE_URL}/privacy.html" style="color:#666;text-decoration:underline;">Privacy</a> &middot;
-      <a href="${POLICY_BASE_URL}/fair-housing.html" style="color:#666;text-decoration:underline;">Fair Housing</a> &middot;
-      <a href="${POLICY_BASE_URL}/policy-changelog.html" style="color:#666;text-decoration:underline;">Changelog</a>
+      Nationwide Rental Operations &middot; Secure Transactional Notification
     </div>
     <div class="footer-details" style="margin-top:10px;font-size:10px;color:#9aa3af;line-height:1.5;">
-      You are receiving this transactional email because you submitted an application or signed a lease through Choice Properties. This is not a marketing message.<br>
-      <strong>SMS:</strong> Reply HELP for help, STOP to opt out. Msg &amp; data rates may apply. SMS opt-out does not affect application emails.<br>
-      Policy Framework v2.3 &middot; Effective October 28, 2026.
+      You are receiving this secure transactional email regarding your rental application or lease. This is not a marketing message.<br>
+      To view your application status or manage your account, please visit your secure Tenant Portal anytime.
     </div>
   </div>
 `;
