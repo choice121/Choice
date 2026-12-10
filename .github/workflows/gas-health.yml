@@ -1,0 +1,83 @@
+name: Validate & Monitor GAS Email Relay
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'GAS-EMAIL-RELAY.gs'
+      - '.github/workflows/gas-health.yml'
+  schedule:
+    # Weekly Monday 14:00 UTC live health check (no Google OAuth required)
+    - cron: '0 14 * * 1'
+
+jobs:
+  validate-and-monitor:
+    name: Syntax Check & Live Relay Health Monitor
+    runs-on: ubuntu-latest
+    env:
+      GAS_EMAIL_URL: ${{ secrets.GAS_EMAIL_URL }}
+      GAS_RELAY_SECRET: ${{ secrets.GAS_RELAY_SECRET }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Syntax check GAS-EMAIL-RELAY.gs
+        run: |
+          node -e "const fs=require('fs'),vm=require('vm'); new vm.Script(fs.readFileSync('GAS-EMAIL-RELAY.gs','utf8'),{filename:'GAS-EMAIL-RELAY.gs'}); console.log('✅ Syntax check passed.');"
+
+      - name: Live relay health check (__health)
+        run: |
+          if [ -z "$GAS_EMAIL_URL" ] || [ -z "$GAS_RELAY_SECRET" ]; then
+            echo "⚠ GAS_EMAIL_URL or GAS_RELAY_SECRET not set in GitHub Secrets — skipping live ping."
+            exit 0
+          fi
+          node -e '
+            const crypto = require("crypto");
+            (async () => {
+              const url = (process.env.GAS_EMAIL_URL || "").trim();
+              const secret = (process.env.GAS_RELAY_SECRET || "").trim();
+              const ts = Math.floor(Date.now() / 1000);
+              const inner = {
+                ts,
+                template: "__health",
+                to: "health-check@internal",
+                cc: null,
+                data: {}
+              };
+              const innerAscii = JSON.stringify(inner).replace(/[\u0080-\uffff]/g, c =>
+                "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")
+              );
+              const sig = crypto.createHmac("sha256", secret)
+                .update(ts + "." + innerAscii)
+                .digest("hex");
+
+              const res = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...inner, sig })
+              });
+              const text = await res.text();
+              let json;
+              try { json = JSON.parse(text); } catch {
+                console.error("❌ Relay did not return JSON (HTTP " + res.status + "):", text.slice(0, 300));
+                process.exit(1);
+              }
+              console.log("Health response:", JSON.stringify(json));
+              if (!res.ok || !json.success) {
+                console.error("❌ Relay health check returned failure");
+                process.exit(1);
+              }
+              if (json.hasSecret === false) {
+                console.error("❌ RELAY_SECRET Script Property is missing in Apps Script");
+                process.exit(1);
+              }
+              console.log("✅ Live GAS relay is healthy:", json.version || "legacy");
+            })();
+          '

@@ -7,6 +7,8 @@ import { corsResponse } from '../_shared/cors.ts';
 import { requireAuth } from '../_shared/auth.ts';
 import { jsonResponse } from '../_shared/utils.ts';
 import { sendEmail } from '../_shared/send-email.ts';
+import { newMessageLandlordHtml, newMessageTenantHtml } from '../_shared/email.ts';
+import { getDirectTenantPortalUrl, getSiteUrl } from '../_shared/config.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return corsResponse()
@@ -69,19 +71,22 @@ Deno.serve(async (req) => {
 
     await supabase.from('messages').insert({ app_id, sender: sender || 'admin', sender_name: sender_name || 'Choice Properties', message })
 
-    // Route all outbound mail through HMAC-SHA256 signed GAS relay helper
+    // Route all outbound mail through HMAC-SHA256 signed GAS raw_html relay helper
     if ((sender === 'admin' || sender === 'landlord' || !sender) && app.email) {
       try {
+        const portalUrl = getDirectTenantPortalUrl(app_id, { email: app.email });
+        const { subject, html } = newMessageTenantHtml({
+          appId: app_id,
+          firstName: app.first_name || 'Applicant',
+          message,
+          portalUrl,
+          senderName: sender_name || 'Choice Properties Leasing Team',
+          language: app.preferred_language || 'en',
+        });
         const res = await sendEmail({
-          template: 'new_message_tenant',
           to: app.email,
-          data: {
-            app_id,
-            first_name: app.first_name || 'Applicant',
-            message,
-            preferred_language: app.preferred_language || 'en',
-            sender_name: sender_name || 'Choice Properties Leasing Team',
-          },
+          subject,
+          html,
         });
         await supabase.from('email_logs').insert({
           type: 'new_message_tenant',
@@ -108,16 +113,19 @@ Deno.serve(async (req) => {
       if (landlordData?.email) {
         const landlordName = landlordData.business_name || landlordData.contact_name || 'Landlord'
         try {
+          const dashboardUrl = `${getSiteUrl()}/landlord/applications.html?highlight=${encodeURIComponent(app_id)}`;
+          const { subject, html } = newMessageLandlordHtml({
+            landlordName,
+            tenantName: sender_name || 'Tenant',
+            message,
+            propertyLabel: app.property_address || 'your property',
+            appId: app_id,
+            dashboardUrl,
+          });
           const res = await sendEmail({
-            template: 'new_message_landlord',
             to: landlordData.email,
-            data: {
-              app_id,
-              landlordName,
-              tenantName: sender_name || 'Tenant',
-              message,
-              property: app.property_address || '',
-            },
+            subject,
+            html,
           });
           await supabase.from('email_logs').insert({
             type: 'new_message_landlord',
@@ -142,6 +150,6 @@ Deno.serve(async (req) => {
 
     return jsonResponse({ success: true })
   } catch (err) {
-    return jsonResponse({ success: false, error: err.message }, 500)
+    return jsonResponse({ success: false, error: (err as Error).message }, 500)
   }
 })

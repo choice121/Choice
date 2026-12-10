@@ -2438,3 +2438,210 @@ export function landlordLeaseExecutedHtml(
     <a href="${escapeHtml(adminUrl)}" class="cta">View in Landlord Portal</a>
   </div>`);
 }
+
+// ─── Messaging, Inquiry & Recovery Templates (Consolidated from GAS) ─────────
+
+export function newMessageTenantHtml(opts: {
+  appId: string;
+  firstName: string;
+  message: string;
+  portalUrl: string;
+  senderName?: string;
+  language?: string;
+}): { subject: string; html: string } {
+  const isEs = String(opts.language || '').toLowerCase().startsWith('es');
+  const safeAppId = escapeHtml(opts.appId);
+  const safeName = escapeHtml(opts.firstName || (isEs ? 'Solicitante' : 'Applicant'));
+  const safeSender = escapeHtml(opts.senderName || (isEs ? 'Equipo de Arrendamiento de Choice Properties' : 'Choice Properties Leasing Team'));
+  const safeMessage = escapeHtml(opts.message);
+  const safePortal = escapeHtml(opts.portalUrl);
+
+  const subject = isEs
+    ? `[Choice Properties] Nuevo Mensaje Sobre Su Solicitud — ${opts.appId}`
+    : `[Choice Properties] New Message Regarding Your Application — ${opts.appId}`;
+  const title = isEs ? 'Mensaje de Su Equipo de Arrendamiento' : 'Message from Your Leasing Team';
+  const greeting = isEs ? `Estimado/a ${safeName},` : `Dear ${safeName},`;
+  const intro = isEs
+    ? `Su equipo de arrendamiento le ha enviado un mensaje relacionado con su solicitud <strong>${safeAppId}</strong>.`
+    : `Your leasing team has sent you a message regarding your application <strong>${safeAppId}</strong>.`;
+  const msgLabel = isEs ? 'Mensaje' : 'Message';
+  const btnLabel = isEs ? 'Responder en Mi Panel' : 'Reply on My Dashboard';
+  const contactRow = isEs
+    ? `<div class="contact-row"><strong>¿Preguntas?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contáctenos en línea</a> &nbsp;&middot;&nbsp; <a href="${safePortal}" style="color:#1a5276;font-weight:600;text-decoration:underline;">Portal del Inquilino</a></div>`
+    : `<div class="contact-row"><strong>Questions?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contact Us Online</a> &nbsp;&middot;&nbsp; <a href="${safePortal}" style="color:#1a5276;font-weight:600;text-decoration:underline;">Tenant Portal</a></div>`;
+
+  const html = `<!DOCTYPE html>
+<html lang="${isEs ? 'es' : 'en'}">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${EMAIL_BASE_CSS}</style></head>
+<body>
+<div class="email-wrapper">
+  ${buildEmailHeader(title, opts.appId)}
+  <div class="email-body">
+    <p class="greeting">${greeting}</p>
+    <p class="intro-text">${intro}</p>
+    <div class="section">
+      <div class="section-label">${msgLabel}</div>
+      <div class="callout" style="font-size:15px;line-height:1.7;color:#1a1a1a;white-space:pre-line">${safeMessage}</div>
+    </div>
+    <div class="cta-wrap">
+      <a href="${safePortal}" class="cta-btn">${btnLabel}</a>
+    </div>
+    ${contactRow}
+    <div class="email-closing">
+      <div class="sign-off">${safeSender}</div>
+      <div class="sign-company">Choice Properties</div>
+    </div>
+  </div>
+  ${EMAIL_FOOTER}
+</div>
+</body>
+</html>`;
+
+  return { subject, html };
+}
+
+export function newMessageLandlordHtml(opts: {
+  landlordName: string;
+  tenantName: string;
+  tenantEmail?: string;
+  message: string;
+  propertyLabel: string;
+  appId?: string;
+  dashboardUrl: string;
+}): { subject: string; html: string } {
+  const safeLandlord = escapeHtml(opts.landlordName || 'there');
+  const safeTenant = escapeHtml(opts.tenantName || 'Tenant');
+  const safeProp = escapeHtml(opts.propertyLabel || 'your property');
+  const safeMsg = escapeHtml(opts.message);
+  const safeDash = escapeHtml(opts.dashboardUrl);
+  const subject = `[Choice Properties] New Message from ${opts.tenantName || 'Tenant'} — ${opts.propertyLabel || 'your property'}`;
+  const emailRow = opts.tenantEmail
+    ? `<div class="row"><span class="lbl">Email</span><span class="val"><a href="mailto:${escapeHtml(opts.tenantEmail)}" style="color:#1a5276">${escapeHtml(opts.tenantEmail)}</a></span></div>`
+    : '';
+
+  const html = landlordWrap(`
+  ${buildLandlordHeader('New Message from Tenant', opts.appId)}
+  <div class="body">
+    <p style="font-size:15px;font-weight:600;margin-bottom:16px">Hi ${safeLandlord},</p>
+    <p style="font-size:13px;color:#444;line-height:1.7;margin-bottom:16px">
+      You have received a new message regarding <strong>${safeProp}</strong>.
+    </p>
+    <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:4px;padding:14px 16px;margin-bottom:16px">
+      <div class="row"><span class="lbl">From</span><span class="val"><strong>${safeTenant}</strong></span></div>
+      ${emailRow}
+    </div>
+    <div style="border-left:3px solid #1a5276;padding:12px 16px;background:#f8fafc;margin-bottom:20px">
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#666;margin-bottom:6px">Message</div>
+      <p style="font-size:14px;line-height:1.7;color:#1a1a1a;white-space:pre-line">${safeMsg}</p>
+    </div>
+    ${opts.appId ? `<a href="${safeDash}" class="cta">View in Landlord Portal</a>` : ''}
+  </div>`);
+
+  return { subject, html };
+}
+
+export function inquiryReplyHtml(opts: {
+  name: string;
+  message: string;
+  propertyLabel: string;
+  language?: string;
+}): { subject: string; html: string } {
+  const isEs = String(opts.language || '').toLowerCase().startsWith('es');
+  const safeName = escapeHtml(opts.name || (isEs ? 'Solicitante' : 'there'));
+  const safeProp = escapeHtml(opts.propertyLabel || (isEs ? 'su propiedad de interés' : 'your property of interest'));
+  const safeMsg = escapeHtml(opts.message);
+
+  const subject = isEs
+    ? `[Choice Properties] Recibimos Su Consulta — ${opts.propertyLabel || 'Propiedad'}`
+    : `[Choice Properties] We Received Your Inquiry — ${opts.propertyLabel || 'Property'}`;
+  const title = isEs ? 'Consulta Recibida' : 'Inquiry Received';
+  const greeting = isEs ? `Estimado/a ${safeName},` : `Dear ${safeName},`;
+  const intro = isEs
+    ? `Gracias por su consulta sobre <strong>${safeProp}</strong>. Hemos recibido su mensaje y un miembro de nuestro equipo de arrendamiento se comunicará con usted en breve para brindarle más información.`
+    : `Thank you for your inquiry regarding <strong>${safeProp}</strong>. We have received your message and a member of our leasing team will be in touch with you shortly with more details.`;
+  const detailsTitle = isEs ? 'Detalles de Su Consulta' : 'Your Inquiry Details';
+  const closing = isEs ? 'Esperamos con gusto hablar con usted.' : 'We look forward to speaking with you.';
+  const team = isEs ? 'Equipo de Arrendamiento de Choice Properties' : 'Choice Properties Leasing Team';
+  const contactRow = isEs
+    ? `<div class="contact-row"><strong>¿Preguntas?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contáctenos en línea</a> &nbsp;&middot;&nbsp; <a href="${POLICY_BASE_URL}/tenant/portal.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Portal del Inquilino</a></div>`
+    : `<div class="contact-row"><strong>Questions?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contact Us Online</a> &nbsp;&middot;&nbsp; <a href="${POLICY_BASE_URL}/tenant/portal.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Tenant Portal</a></div>`;
+
+  const html = `<!DOCTYPE html>
+<html lang="${isEs ? 'es' : 'en'}">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${EMAIL_BASE_CSS}</style></head>
+<body>
+<div class="email-wrapper">
+  ${buildEmailHeader(title)}
+  <div class="email-body">
+    <p class="greeting">${greeting}</p>
+    <p class="intro-text">${intro}</p>
+    <div class="callout">
+      <h4>${detailsTitle}</h4>
+      <p style="white-space:pre-line">${safeMsg}</p>
+    </div>
+    ${contactRow}
+    <div class="email-closing">
+      <p class="closing-text">${closing}</p>
+      <div class="sign-off">${team}</div>
+      <div class="sign-company">Choice Properties</div>
+    </div>
+  </div>
+  ${EMAIL_FOOTER}
+</div>
+</body>
+</html>`;
+
+  return { subject, html };
+}
+
+export function appIdRecoveryHtml(opts: {
+  appId: string;
+  portalUrl: string;
+  language?: string;
+}): { subject: string; html: string } {
+  const isEs = String(opts.language || '').toLowerCase().startsWith('es');
+  const safeAppId = escapeHtml(opts.appId);
+  const safePortal = escapeHtml(opts.portalUrl);
+
+  const subject = isEs
+    ? `[Choice Properties] Su ID de Solicitud — ${opts.appId}`
+    : `[Choice Properties] Your Application ID — ${opts.appId}`;
+  const title = isEs ? 'Recuperación de ID de Solicitud' : 'Application ID Recovery';
+  const greeting = isEs ? 'Hola,' : 'Hello,';
+  const intro = isEs
+    ? 'Usted solicitó su ID de Solicitud. Aquí está:'
+    : 'You requested your Application ID. Here it is:';
+  const btn = isEs ? 'Rastrear Mi Solicitud' : 'Track My Application';
+  const ignore = isEs
+    ? 'Si no realizó esta solicitud, puede ignorar este correo con seguridad.'
+    : 'If you did not request this, you can safely ignore this email.';
+  const contactRow = isEs
+    ? `<div class="contact-row"><strong>¿Preguntas?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contáctenos en línea</a> &nbsp;&middot;&nbsp; <a href="${POLICY_BASE_URL}/tenant/portal.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Portal del Inquilino</a></div>`
+    : `<div class="contact-row"><strong>Questions?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contact Us Online</a> &nbsp;&middot;&nbsp; <a href="${POLICY_BASE_URL}/tenant/portal.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Tenant Portal</a></div>`;
+
+  const html = `<!DOCTYPE html>
+<html lang="${isEs ? 'es' : 'en'}">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${EMAIL_BASE_CSS}</style></head>
+<body>
+<div class="email-wrapper">
+  ${buildEmailHeader(title, opts.appId)}
+  <div class="email-body">
+    <p class="greeting">${greeting}</p>
+    <p class="intro-text">${intro}</p>
+    <div class="callout amber" style="text-align:center">
+      <h4 style="font-size:1.35rem;letter-spacing:0.1em;font-family:monospace;margin:0">${safeAppId}</h4>
+    </div>
+    <div class="cta-wrap">
+      <a href="${safePortal}" class="cta-btn">${btn}</a>
+      <div class="cta-note">${safePortal}</div>
+    </div>
+    <p style="font-size:12px;color:#666666;margin-top:16px">${ignore}</p>
+    ${contactRow}
+  </div>
+  ${EMAIL_FOOTER}
+</div>
+</body>
+</html>`;
+
+  return { subject, html };
+}

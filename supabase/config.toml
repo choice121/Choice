@@ -105,6 +105,9 @@ verify_jwt = false
 [functions.send-email]
 verify_jwt = true
 
+[functions.send-inquiry]
+verify_jwt = false
+
 [functions.send-message]
 verify_jwt = false
 
