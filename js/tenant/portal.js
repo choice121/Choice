@@ -509,11 +509,6 @@ function buildActivity(app){
       'Welcome home.');
   }
 
-  if(app.admin_notes){
-    push(app.updated_at, 'note', 'info', 'A note from our team',
-      app.admin_notes.length > 90 ? app.admin_notes.slice(0,87) + '…' : app.admin_notes);
-  }
-
   // Most recent first; cap at 8 to keep the card focused.
   items.sort((a,b) => b.when - a.when);
   return items.slice(0, 8);
@@ -666,7 +661,7 @@ async function lookupByAppId(){
       const guestOk=await loadGuestApplication(appId);
       if(guestOk)return;
     }
-    msg.textContent=autoRes.error||'No matching application was found. Check your Application ID or email, or contact 707-706-3137.';
+    msg.textContent=autoRes.error||'No matching application was found. Please check your Application ID or email address and try again.';
     msg.style.color='#b91c1c';msg.style.display='block';
   }catch(e){
     msg.textContent='Error: '+(e.message||'Could not look up application.');
@@ -732,7 +727,7 @@ function renderPaymentStatus(app){
 
   const supportRowHtml = `<div class="pay-support-row">
     <span>Questions about screening fees or arranging payment?</span>
-    <span>Call/Text <a href="tel:7077063137" style="color:#1d4ed8;font-weight:700;text-decoration:none">707-706-3137</a></span>
+    <span><a href="sms:+17077063137" style="color:#1d4ed8;font-weight:700;text-decoration:none">Text Us Now</a> &middot; <a href="/chat.html" style="color:#1d4ed8;font-weight:600;text-decoration:none">Contact Us</a></span>
   </div>`;
 
   const blocks = [];
@@ -767,7 +762,7 @@ function renderPaymentStatus(app){
         <p style="color:var(--muted);font-size:.83rem;margin-bottom:8px;line-height:1.55">Screening fees are <strong>$50.00 per adult applicant, co-applicant, guarantor, or co-signer</strong>. Total household fee: <strong>${fmtMoney(fee)}</strong>.</p>
         ${prefsHtml}
         ${breakdownHtml}
-        <p style="color:var(--text);font-size:.82rem;line-height:1.55;margin-bottom:10px">A Choice Properties leasing coordinator will text or call you <strong>shortly</strong> to arrange payment using your preferred method — or text us directly at <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:700;text-decoration:none">707-706-3137</a>.</p>
+        <p style="color:var(--text);font-size:.82rem;line-height:1.55;margin-bottom:10px">A Choice Properties leasing coordinator will text or message you <strong>shortly</strong> to arrange payment using your preferred method — or <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:700;text-decoration:none">text us directly</a>.</p>
         ${receiptsListHtml}${supportRowHtml}
       </div></div>`);
   } else if(_portalReceipts.length){
@@ -807,7 +802,7 @@ function renderPaymentStatus(app){
       </p>
       <p style="color:#15803d;font-size:.78rem;margin-bottom:10px;font-weight:600">&#10003; Once verified, 100% of this deposit is credited toward your move-in balance.</p>
       ${res?.payment_instructions ? `<p style="color:var(--text);font-size:.79rem;line-height:1.55;margin-bottom:8px"><strong>Payment Instructions:</strong> ${esc(res.payment_instructions)}</p>` : ''}
-      <p style="color:var(--muted);font-size:.76rem">Coordinate directly with Choice Properties: <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:600">Text 707-706-3137</a></p></div></div>`);
+      <p style="color:var(--muted);font-size:.76rem">Coordinate directly with Choice Properties: <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:600">Text Us Now</a></p></div></div>`);
   }
 
   return blocks.join('');
@@ -845,8 +840,8 @@ function renderHouseholdSection(app, applicants){
     const consentOk = a.is_primary || !!a.screening_consent;
     const methodBadge = !a.is_primary
       ? (a.submission_method === 'invited'
-          ? (a.info_completed ? '<span class="badge b-approved">Method B · Self-Completed</span>' : '<span class="badge b-pending">Invited · Info Pending</span>')
-          : `<span class="badge b-sent">${consentOk ? 'Method A · Authorized by Primary' : 'Method A · Primary Completed'}</span>`)
+          ? (a.info_completed ? '<span class="badge b-approved">Private Link · Self-Completed</span>' : '<span class="badge b-pending">Invited · Info Pending</span>')
+          : `<span class="badge b-sent">${consentOk ? 'Authorized by Primary' : 'Completed by Primary'}</span>`)
       : '';
     const consentBadge = consentOk
       ? '<span class="badge b-approved">Screening Authorized</span>'
@@ -1261,7 +1256,7 @@ function nextStepFor(app){
     return { tone:'warn', eyebrow:'Pending Verified Payment', title:'Complete your reservation payment to hold this property.',
       sub: (resAmt && Number(resAmt) > 0 ? 'Reservation Amount: ' + fmtMoney(resAmt) + '. ' : '') +
            'Your property is not reserved yet and remains open to other applicants until Choice Properties verifies and records your reservation payment. 100% of verified reservation funds are credited toward your move-in balance.',
-      ctaLabel:'Contact Coordinator (707-706-3137)', ctaHref:'tel:7077063137', ctaIcon:'i-dollar',
+      ctaLabel:'Text Coordinator', ctaHref:'sms:+17077063137', ctaIcon:'i-dollar',
       deadline: resDue || null, deadlineLabel:'Due' };
   }
   if(isResPaid && lease === 'none'){
@@ -1295,8 +1290,8 @@ function nextStepFor(app){
       eyebrow:'Payment Arrangement Pending',
       title:'Application fee pending — ' + fmtMoney(dueDisplay) + '.',
       sub: prefMethod
-        ? ('A Choice Properties leasing coordinator will text or call shortly to arrange your preferred method (' + prefMethod + ') — or text 707-706-3137.')
-        : 'A Choice Properties leasing coordinator will text or call shortly to arrange your screening fee — or text 707-706-3137.'
+        ? ('A Choice Properties leasing coordinator will text or message you shortly to arrange your preferred method (' + prefMethod + ').')
+        : 'A Choice Properties leasing coordinator will text or message you shortly to arrange your screening fee.'
     };
   }
 
@@ -1320,7 +1315,7 @@ function nextStepFor(app){
 
   // Default — pending review
   return { tone:'info', eyebrow:'Application Submitted', title:'Your application is submitted.',
-    sub:'Decisions typically come within 24–48 hours after screening payments are completed. Applicants who respond promptly are often prioritized.' };
+    sub:'Decisions typically arrive within 24–48 hours after screening payments and required authorizations are completed.' };
 }
 
 // ── Countdown badge ──────────────────────────────────────────────────────────
@@ -1551,7 +1546,7 @@ function renderReservationAgreement(app){
             </div>
             <div style="display:flex;align-items:flex-start;gap:8px">
               <span style="color:#059669;font-weight:700;font-size:1rem">&#10003;</span>
-              <span style="font-size:.8rem;line-height:1.5"><strong>Direct Choice Properties Support:</strong> Coordinate reservation steps and tour scheduling directly with our team at 707-706-3137.</span>
+              <span style="font-size:.8rem;line-height:1.5"><strong>Direct Choice Properties Support:</strong> Coordinate reservation steps and tour scheduling directly with our leasing team.</span>
             </div>
           </div>
           ${tourNoteHtml}
@@ -1582,7 +1577,7 @@ function renderReservationAgreement(app){
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <a href="sms:+17077063137?body=Hello%20Choice%20Properties%2C%20I%20received%20my%20approval%20for%20${encodeURIComponent(address)}%20(Ref%3A%20${encodeURIComponent(appId)})%20and%20would%20like%20to%20coordinate%20my%20reservation." class="btn-sign" style="padding:9px 16px;font-size:.8rem;background:#15803d;text-decoration:none">
-                  Text Choice Properties (707-706-3137)
+                  Text Us Now
                 </a>
                 <button type="button" class="btn-download" onclick="window.print()" style="padding:9px 14px;font-size:.8rem">
                   Print Approval Notice
@@ -1752,7 +1747,7 @@ function renderPortal(app){
     deniedHtml=`<div class="denied-card">
       <div class="denied-title">Not Approved</div>
       <p style="color:#7f1d1d;font-size:.85rem;line-height:1.65;margin-bottom:10px">We were unable to approve your application for this property at this time based on our standard screening criteria.</p>
-      <p style="color:var(--muted);font-size:.82rem;line-height:1.65">You are welcome to apply for other available properties. Browse our listings or call us at <strong style="color:var(--text)">707-706-3137</strong> to discuss your options.</p>
+      <p style="color:var(--muted);font-size:.82rem;line-height:1.65">You are welcome to apply for other available properties. Browse our listings or <a href="/chat.html" style="color:#1d4ed8;font-weight:600">reach out to us</a> to discuss your options.</p>
       <a href="/listings.html" style="display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:8px 16px;background:#dbeafe;border:1px solid #bfdbfe;color:#1d4ed8;border-radius:8px;font-size:.8rem;font-weight:600;text-decoration:none">Browse Available Listings &rarr;</a>
     </div>`;
   }
@@ -1763,7 +1758,7 @@ function renderPortal(app){
     waitlistHtml=`<div class="waitlist-card">
       <div class="waitlist-title">You're on the Waitlist</div>
       <p style="color:#581c87;font-size:.85rem;line-height:1.65">You have been added to the waitlist for this property. We will contact you as soon as it becomes available or a comparable unit opens up.</p>
-      <p style="color:var(--muted);font-size:.82rem;margin-top:8px">In the meantime, feel free to browse our other available listings. Questions? Call <strong style="color:var(--text)">707-706-3137</strong>.</p>
+      <p style="color:var(--muted);font-size:.82rem;margin-top:8px">In the meantime, feel free to browse our other available listings. Questions? <a href="/chat.html" style="color:#1d4ed8;font-weight:600">Reach out to us</a>.</p>
       <a href="/listings.html" style="display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:8px 16px;background:#f3e8ff;border:1px solid #d8b4fe;color:#6b21a8;border-radius:8px;font-size:.8rem;font-weight:600;text-decoration:none">Browse Available Listings &rarr;</a>
     </div>`;
   }
@@ -1785,18 +1780,6 @@ function renderPortal(app){
 
   const withdrawHtml=(['pending','under_review','additional_info_required'].includes(status)&&leaseStatus==='none')
     ?`<button class="btn-withdraw" type="button" data-action="withdraw">&#215; Withdraw Application</button>`:'';
-
-  // Admin notes — visible message from the team
-  const adminNotesHtml=app.admin_notes
-    ?`<div class="section"><div class="section-label">Message from our team</div>
-      <div class="card" style="background:#eff6ff;border:1px solid #bfdbfe;padding:16px 20px">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-          <span style="font-size:1rem">&#128172;</span>
-          <span style="font-size:.75rem;font-weight:700;color:#1d4ed8;text-transform:uppercase;letter-spacing:.06em">Note from Choice Properties</span>
-        </div>
-        <p style="color:var(--text);font-size:.88rem;line-height:1.7;white-space:pre-wrap">${esc(app.admin_notes)}</p>
-      </div></div>`
-    :'';
 
   const reservationAgreementHtml = renderReservationAgreement(app);
 
@@ -1830,7 +1813,6 @@ function renderPortal(app){
         ${withdrawHtml}
       </div>
     </div>
-    ${adminNotesHtml}
     ${moveInHtml}
     ${renderPaymentStatus(app)}
     ${renderHouseholdSection(app, _portalApplicants)}
@@ -1844,7 +1826,7 @@ function renderPortal(app){
       <span><svg class="ico"><use href="#i-spark"/></svg>Live updates from your team</span>
     </div>
     <div class="portal-footer">
-      Questions? Text our leasing team: <a href="tel:7077063137">707-706-3137 (Text Only)</a>
+      Questions? <a href="sms:+17077063137">Text Us Now</a> &middot; <a href="/chat.html">Contact Us</a>
     </div>`;
 }
 
@@ -1909,7 +1891,7 @@ async function withdrawApplication(){
     const ct=document.getElementById('portal-content');
     if(ct&&error){
       ct.insertAdjacentHTML('afterbegin',`<div class="error-card" style="margin-bottom:16px">${esc(msg)}<br><br>
-        Need help? <a href="tel:7077063137" style="color:#1d4ed8;font-weight:700">707-706-3137 (Text Only)</a> &middot;
+        Need help? <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:700">Text Us Now</a> &middot;
         Reference: <span style="font-family:monospace">${esc(window._portalAppId||'')}</span></div>`);
     }
     return;
@@ -1926,7 +1908,7 @@ async function withdrawApplication(){
   document.getElementById('portal-content').innerHTML=`<div class="card" style="text-align:center;padding:36px">
     <div style="font-size:2.2rem;margin-bottom:14px;color:#15803d">&#10003;</div>
     <h3 style="color:var(--text);margin-bottom:8px">Application Withdrawn</h3>
-    <p style="color:var(--muted);font-size:.88rem;line-height:1.65">Your application has been withdrawn. If you'd like to reapply in the future, please contact us at <a href="tel:7077063137" style="color:#1d4ed8">707-706-3137</a>.</p>
+    <p style="color:var(--muted);font-size:.88rem;line-height:1.65">Your application has been withdrawn. If you'd like to reapply in the future, please <a href="/chat.html" style="color:#1d4ed8">reach out to us</a>.</p>
   </div>`;
 }
 
@@ -2060,7 +2042,7 @@ function renderInstantAccessLookup(prefillValue, noticeMsg){
     <div id="instant-portal-msg" style="margin-top:8px;font-size:.8rem;color:#b91c1c;display:none;text-align:left"></div>
     <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center">
       <a href="/listings.html" style="display:inline-flex;align-items:center;gap:6px;padding:9px 16px;background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;border-radius:8px;font-size:.82rem;font-weight:600;text-decoration:none">Browse Available Listings &rarr;</a>
-      <a href="tel:7077063137" style="font-size:.8rem;color:var(--muted);text-decoration:none">Support: <strong style="color:var(--text)">707-706-3137</strong></a>
+      <a href="sms:+17077063137" style="font-size:.8rem;color:var(--muted);text-decoration:none"><strong style="color:var(--text)">Text Us Now</strong></a>
     </div>
   </div>`;
   const input = document.getElementById('instant-portal-query');
@@ -2095,7 +2077,7 @@ async function instantPortalLookup(){
       const guestOk = await loadGuestApplication(normalizePortalAppId(raw));
       if(guestOk) return;
     }
-    msg.textContent = res.error || 'No matching application was found. Check your Reference ID or email, or contact 707-706-3137.';
+    msg.textContent = res.error || 'No matching application was found. Please check your Reference ID or email address and try again.';
     msg.style.display = 'block';
   }catch(e){
     msg.textContent = e?.message || 'Unable to open portal right now. Please try again.';
@@ -2141,7 +2123,7 @@ function renderWrongAccount(userEmail, requestedAppId, message){
     ${requestedAppId?`<p style="margin-top:12px;font-size:.78rem;color:var(--muted)">Application: <span style="font-family:monospace">${esc(requestedAppId)}</span></p>`:''}
     <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border)">
       <p style="font-size:.78rem;color:var(--muted);margin-bottom:6px"><strong style="color:var(--text)">Need to browse homes?</strong> <a href="/listings.html" style="color:#1d4ed8;font-weight:600">Browse Available Listings &rarr;</a></p>
-      <p style="font-size:.78rem;color:var(--muted)">Need help? <a href="tel:7077063137" style="color:#1d4ed8">707-706-3137 (Text Only)</a></p>
+      <p style="font-size:.78rem;color:var(--muted)">Need help? <a href="sms:+17077063137" style="color:#1d4ed8">Text Us Now</a></p>
     </div>
   </div>`;
 }
@@ -2316,8 +2298,10 @@ document.addEventListener('DOMContentLoaded',async()=>{
   }
 
   if(!activeSession){
-    const loaded = await loadGuestApplication(requestedAppId || 'latest');
-    if(loaded) return;
+    if(requestedAppId){
+      const loaded = await loadGuestApplication(requestedAppId);
+      if(loaded) return;
+    }
     renderInstantAccessLookup(requestedAppId || requestedEmail || '');
     return;
   }
@@ -2418,7 +2402,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
 
       <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);text-align:left">
         <p style="font-size:.79rem;color:var(--muted);margin-bottom:6px"><strong style="color:var(--text)">Co-applicant, guarantor, or co-signer?</strong> Enter your email or Application Reference ID above to open your application immediately.</p>
-        <p style="font-size:.79rem;color:var(--muted)">Still need help? <a href="tel:7077063137" style="color:#1d4ed8;font-weight:600">Call or text 707-706-3137 (Text Only)</a></p>
+        <p style="font-size:.79rem;color:var(--muted)">Still need help? <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:600">Text Us Now</a></p>
       </div>
     </div>`;
     return;
@@ -2465,7 +2449,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
       } else if(rpc && rpc.success === false){
         // Server returned a structured error: not authenticated / not found / access denied.
         errorEl.style.display = 'block';
-        errorEl.innerHTML = '<div class="error-card">' + esc(rpc.error || 'Could not load application') + '. Please refresh or <a href="tel:7077063137" style="color:#1d4ed8">call us</a>.</div>';
+        errorEl.innerHTML = '<div class="error-card">' + esc(rpc.error || 'Could not load application') + '. Please refresh or <a href="/chat.html" style="color:#1d4ed8">reach out to us</a>.</div>';
         return;
       }
     } catch(_) { /* legacy fallback */ }
@@ -2481,7 +2465,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
           'lease_status,lease_sent_date,lease_signed_date,lease_start_date,lease_end_date,'+
           'monthly_rent,security_deposit,move_in_costs,'+
           'move_in_status,move_in_date_actual,move_in_notes,'+
-          'tenant_sign_token,has_co_applicant,co_applicant_count,combined_monthly_income,monthly_income,credit_applied_id,last_contacted_at,admin_notes,desired_lease_term';
+          'tenant_sign_token,has_co_applicant,co_applicant_count,combined_monthly_income,monthly_income,credit_applied_id,last_contacted_at,desired_lease_term';
       const extAppSelect=baseAppSelect+
           ',additional_info_note,payment_transaction_ref,holding_fee_credit_amount'+
           ',household_monthly_income,guarantor_monthly_income,co_signer_monthly_income,total_financial_support,occupying_adult_count,guarantor_count,co_signer_count,fee_breakdown';
@@ -2500,7 +2484,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
 
       if(fetchErr||!legacyApp){
         errorEl.style.display='block';
-        errorEl.innerHTML='<div class="error-card">Could not load application details. Please refresh or <a href="tel:7077063137" style="color:#1d4ed8">call us</a>.</div>';
+        errorEl.innerHTML='<div class="error-card">Could not load application details. Please refresh or <a href="/chat.html" style="color:#1d4ed8">reach out to us</a>.</div>';
         if(fetchErr)console.error('Portal fetch error:',fetchErr.message);
         return;
       }
@@ -2628,9 +2612,6 @@ document.addEventListener('DOMContentLoaded',async()=>{
       }
       else if(prev.move_in_status !== next.move_in_status && next.move_in_status === 'confirmed'){
         toastMsg = 'Move-in confirmed'; toastKind = 'success';
-      }
-      else if(prev.admin_notes !== next.admin_notes && next.admin_notes){
-        toastMsg = 'A new note from our team'; toastKind = 'info';
       }
       if(toastMsg) showToast(toastMsg, toastKind);
       // Re-render with the new row (this also rebuilds the activity feed).

@@ -163,7 +163,7 @@ export async function issuePaymentReceipt(
     ? ([targetApplicant.first_name, targetApplicant.last_name].filter(Boolean).join(' ') || 'Applicant')
     : ([app.first_name, app.last_name].filter(Boolean).join(' ') || 'Resident');
   const arrangementNote = receiptType === 'application_fee'
-    ? 'Household Application Screening Fee ($50 Primary · $0 1st Occupying Co-Applicant · $50 Each Additional Adult)'
+    ? 'Household Application Screening Fee ($50 per adult applicant, co-applicant, guarantor, or co-signer)'
     : undefined;
 
   const bytes = await buildReceiptPDF({

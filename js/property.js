@@ -37,12 +37,22 @@ async function updateNav() {
     drawerLink.href = navLink.href;
     drawerLink.textContent = navLink.textContent;
   }
-  // Populate CONFIG-driven contacts
+  // Populate CONFIG-driven contacts (never expose raw phone digits or email text publicly)
   if (window.CONFIG) {
+    const digits = (CONFIG.COMPANY_PHONE || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+    const smsHref = digits ? `sms:+1${digits}` : '/chat.html';
     const df = document.getElementById('drawerFooterEmail');
-    if (df) { df.href = 'mailto:' + CONFIG.COMPANY_EMAIL; df.textContent = CONFIG.COMPANY_EMAIL; }
-    document.querySelectorAll('[data-cfg-email]').forEach(el => { el.href = 'mailto:' + CONFIG.COMPANY_EMAIL; el.textContent = CONFIG.COMPANY_EMAIL; });
-    document.querySelectorAll('[data-cfg-phone]').forEach(el => { el.href = 'tel:' + CONFIG.COMPANY_PHONE.replace(/\D/g,''); el.textContent = CONFIG.COMPANY_PHONE; });
+    if (df) { df.href = smsHref; df.textContent = 'Text Us Now'; }
+    document.querySelectorAll('[data-cfg-email]').forEach(el => {
+      el.href = '/chat.html';
+      if (/[@\d]/.test(el.textContent || '') || !el.textContent.trim()) el.textContent = 'Reach Out to Us';
+    });
+    document.querySelectorAll('[data-cfg-phone]').forEach(el => {
+      el.href = smsHref;
+      if (/\d{3}/.test(el.textContent || '') || !el.textContent.trim()) {
+        el.innerHTML = el.querySelector('i') ? '<i class="fas fa-comment-sms" aria-hidden="true"></i> Text Us Now' : 'Text Us Now';
+      }
+    });
   }
 }
 
@@ -2292,10 +2302,11 @@ async function toggleSave(id, btn) {
 async function executeAdminDeleteProperty(prop, triggerBtn) {
   if (!prop || !prop.id) return;
   const title = prop.title || 'Untitled';
-  const confirmed = window.confirm(
+  const confirmed = await window.CP.UI.confirm(
     `Permanently delete this property?\n\n` +
     `"${title}" and all its photos will be deleted immediately.\n` +
-    `This cannot be undone.`
+    `This cannot be undone.`,
+    { title: 'Delete Property', confirmLabel: 'Delete Permanently', danger: true }
   );
   if (!confirmed) return;
 
@@ -2390,7 +2401,7 @@ async function executeAdminDeleteProperty(prop, triggerBtn) {
     if (!delRes || !delRes.ok) {
       const errMsg = delRes?.error || 'Unknown error occurred during deletion';
       if (typeof showToast === 'function') showToast('Delete failed: ' + errMsg, 'error');
-      else alert('Delete failed: ' + errMsg);
+      else window.CP?.UI?.toast?.('Delete failed: ' + errMsg, { type: 'error' });
       if (triggerBtn) {
         triggerBtn.disabled = false;
         triggerBtn.innerHTML = '<i class="fas fa-trash-can"></i> Delete';
@@ -2433,7 +2444,7 @@ async function executeAdminDeleteProperty(prop, triggerBtn) {
     } catch (_) {}
 
     if (typeof showToast === 'function') showToast(`"${title}" deleted successfully.`, 'success');
-    else alert(`"${title}" deleted successfully.`);
+    else window.CP?.UI?.toast?.(`"${title}" deleted successfully.`, { type: 'success' });
 
     setTimeout(() => {
       window.location.href = getPostDeleteListingsUrl(prop);
@@ -2441,7 +2452,7 @@ async function executeAdminDeleteProperty(prop, triggerBtn) {
   } catch (err) {
     const msg = err.message || String(err);
     if (typeof showToast === 'function') showToast('Unexpected error: ' + msg, 'error');
-    else alert('Unexpected error: ' + msg);
+    else window.CP?.UI?.toast?.('Unexpected error: ' + msg, { type: 'error' });
     if (triggerBtn) {
       triggerBtn.disabled = false;
       triggerBtn.innerHTML = '<i class="fas fa-trash-can"></i> Delete';
@@ -3324,8 +3335,8 @@ function buildAdminEditDrawer(prop) {
     }
     setTimeout(() => document.getElementById('adwTitle')?.focus(), 320);
   }
-  function closeDrawer() {
-    if (_dirty && !confirm('You have unsaved changes. Close without saving?')) return;
+  async function closeDrawer() {
+    if (_dirty && !(await window.CP.UI.confirm('You have unsaved changes. Close without saving?', { title: 'Unsaved Changes', confirmLabel: 'Discard Changes', danger: true }))) return;
     overlay.classList.remove('open');
     drawer.classList.remove('open');
     document.body.style.overflow = '';
@@ -3401,7 +3412,7 @@ function buildAdminEditDrawer(prop) {
         const idx = parseInt(btn.dataset.del);
         const ph  = _photos[idx];
         if (!ph) return;
-        if (!confirm(`Delete photo ${idx+1}? This cannot be undone.`)) return;
+        if (!(await window.CP.UI.confirm(`Delete photo ${idx+1}? This cannot be undone.`, { title: 'Delete Photo', confirmLabel: 'Delete Photo', danger: true }))) return;
         if (!ph.id) {
           _photos.splice(idx, 1);
           refreshPhotos(false);

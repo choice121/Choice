@@ -45,26 +45,26 @@ export const ESIGN_DISCLOSURE: ESignDisclosure = {
   paper_copy_right:
     'I understand that I have the right to receive this lease (and any ' +
     'amendment, addendum, or related notice) on paper. I may request a ' +
-    'paper copy at any time -- before or after I sign -- by contacting ' +
-    'Choice Properties at the email or phone number below. There is no fee ' +
+    'paper copy at any time -- before or after I sign -- through my ' +
+    'Tenant Portal or by replying to my lease notification email. There is no fee ' +
     'for the first paper copy.',
 
   withdrawal_right:
     'I understand that I have the right to withdraw my consent to receive ' +
     'records electronically. Withdrawal does not invalidate any record ' +
     'previously delivered or signed electronically; it applies only to ' +
-    'future records. To withdraw consent, contact Choice Properties at the ' +
-    'email or phone number below and state that you wish to withdraw E-SIGN ' +
+    'future records. To withdraw consent, submit a request through your ' +
+    'Tenant Portal or reply to your lease notification email stating that you wish to withdraw E-SIGN ' +
     'consent. We will switch you to paper delivery within 5 business days.',
 
   paper_copy_procedure:
-    'Call or text 707-706-3137 with your ' +
+    'Submit a request through your Tenant Portal or reply to your lease notification email with your ' +
     'application reference number.',
 
   withdrawal_procedure:
-    'Call or text 707-706-3137 stating ' +
+    'Submit a request through your Tenant Portal or reply to your lease notification email stating ' +
     'your intent to withdraw E-SIGN consent.',
 
   contact_email: '',
-  contact_phone: '707-706-3137',
+  contact_phone: '',
 };

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1796068209499"></script>
+  <script src="/js/cp-error-reporter.js?v=1796899281058"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0D2137">
@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/apply/css/start.css?v=1796068209499">
+  <link rel="stylesheet" href="/apply/css/start.css?v=1796899281058">
 </head>
 <body>
   <div class="start-shell">
@@ -101,10 +101,10 @@
             <span id="feesTitle">Fee &amp; Household Rules</span>
           </h2>
           <ul class="detail-list" id="feesList">
-            <li><i class="fas fa-check-circle" aria-hidden="true"></i> <span><strong>$50.00 Per Adult:</strong> $50 application fee per adult applicant, co-applicant, guarantor, or co-signer.</span></li>
-            <li><i class="fas fa-check-circle" aria-hidden="true"></i> <span><strong>Method A or Method B:</strong> Enter household members' details yourself or send them a private self-completion invitation link (never creates a duplicate application).</span></li>
-            <li><i class="fas fa-check-circle" aria-hidden="true"></i> <span><strong>No Card Required on Form:</strong> Choose your preferred payment method(s) in Step 5 — no card or bank details are collected on the application form.</span></li>
-            <li><i class="fas fa-check-circle" aria-hidden="true"></i> <span><strong>30-Day Credit Protection:</strong> If an application is not approved after payment, fee credits remain valid for 30 days toward another Choice Properties home (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Credit Policy</a>).</span></li>
+            <li><i class="fas fa-check-circle" aria-hidden="true"></i> <span id="feeItem1"><strong>$50.00 Per Adult:</strong> $50 application fee per adult applicant, co-applicant, guarantor, or co-signer.</span></li>
+            <li><i class="fas fa-check-circle" aria-hidden="true"></i> <span id="feeItem2"><strong>Flexible Household Entry:</strong> Enter household members' details yourself or send them a private self-completion invitation link (never creates a duplicate application).</span></li>
+            <li><i class="fas fa-check-circle" aria-hidden="true"></i> <span id="feeItem3"><strong>No Card Required on Form:</strong> Choose your preferred payment method(s) in Step 5 — no card or bank details are collected on the application form.</span></li>
+            <li><i class="fas fa-check-circle" aria-hidden="true"></i> <span id="feeItem4"><strong>30-Day Credit Protection:</strong> If an application is not approved after payment, fee credits remain valid for 30 days toward another Choice Properties home (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Credit Policy</a>).</span></li>
           </ul>
         </section>
 
@@ -114,10 +114,10 @@
             <span id="prepTitle">What Helpful Details to Have Ready</span>
           </h2>
           <ul class="detail-list" id="prepList">
-            <li><i class="fas fa-id-card" aria-hidden="true"></i> <span><strong>Identity Verification:</strong> Last 4 digits of SSN, or Alternative Government ID / ITIN / Passport option.</span></li>
-            <li><i class="fas fa-house-user" aria-hidden="true"></i> <span><strong>24 Months of Residency:</strong> Current address and landlord contact (plus prior address if less than 24 months at your current home).</span></li>
-            <li><i class="fas fa-briefcase" aria-hidden="true"></i> <span><strong>Income &amp; Contacts:</strong> Employer address, start date, supervisor contact, gross monthly income, two references, and an emergency contact.</span></li>
-            <li><i class="fas fa-paperclip" aria-hidden="true"></i> <span><strong>Non-Blocking Uploads:</strong> Photos or PDFs of your ID (front/back) and income proof can be attached on Step 6 or uploaded later in your portal — skipping uploads never blocks submission.</span></li>
+            <li><i class="fas fa-id-card" aria-hidden="true"></i> <span id="prepItem1"><strong>Identity Verification:</strong> Last 4 digits of SSN, or Alternative Government ID / ITIN / Passport option.</span></li>
+            <li><i class="fas fa-house-user" aria-hidden="true"></i> <span id="prepItem2"><strong>24 Months of Residency:</strong> Current address and landlord contact (plus prior address if less than 24 months at your current home).</span></li>
+            <li><i class="fas fa-briefcase" aria-hidden="true"></i> <span id="prepItem3"><strong>Income &amp; Contacts:</strong> Employer address, start date, supervisor contact, gross monthly income, two references, and an emergency contact.</span></li>
+            <li><i class="fas fa-paperclip" aria-hidden="true"></i> <span id="prepItem4"><strong>Non-Blocking Uploads:</strong> Photos or PDFs of your ID (front/back) and income proof can be attached on Step 6 or uploaded later in your portal — skipping uploads never blocks submission.</span></li>
           </ul>
         </section>
       </div>
@@ -148,7 +148,7 @@
     </main>
 
     <footer class="start-footer">
-      <p>Questions? Call or text <strong><a href="tel:+17077063137">707-706-3137</a></strong> · <a href="mailto:choicepropertyofficial1@gmail.com">choicepropertyofficial1@gmail.com</a></p>
+      <p><span id="footerQuestionsLabel">Questions?</span> <a href="sms:+17077063137" id="footerTextLink">Text Us Now</a> · <a href="/chat.html" id="footerContactLink">Contact Us</a></p>
       <p class="legal-links">
         <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> ·
         <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a> ·
@@ -157,6 +157,6 @@
     </footer>
   </div>
 
-  <script defer src="/apply/js/start.js?v=1796068209499"></script>
+  <script defer src="/apply/js/start.js?v=1796899281058"></script>
 </body>
 </html>

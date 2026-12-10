@@ -119,7 +119,7 @@ Deno.serve(async (req: Request) => {
     ? await generateMagicLoginUrl(supabase, app.email, { appId: app_id })
     : getDirectTenantPortalUrl(app_id);
   // State code for e-sign legal text
-  const stateCode = app.lease_state_code || 'MI';
+  const stateCode = app.lease_state_code || app.state || '';
 
   let subject        = '';
   let html           = '';
@@ -501,7 +501,7 @@ Deno.serve(async (req: Request) => {
 <p>Hi ${landlordInfo.contact_name || 'there'},</p>
 <p>Move-in for <strong>${app.first_name || ''} ${app.last_name || ''}</strong> at <strong>${app.property_address || ''}</strong> has been confirmed for <strong>${moveDate}</strong>.</p>
 <p>Reference: <code>${app_id}</code></p>
-<p style="font-size:12px;color:#888">Choice Properties &middot; 707-706-3137 (Text Only)</p>
+<p style="font-size:12px;color:#888">Choice Properties &middot; <a href="${getSiteUrl()}/chat.html" style="color:#1a5276">Contact Leasing Desk</a></p>
 </div>`,
           });
         }

@@ -26,7 +26,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1796877593095"></script>
+  <script src="/js/cp-error-reporter.js?v=1796899281058"></script>
     <meta charset="UTF-8">
       <meta name="description" content="Apply to rent a Choice Properties unit. Complete your rental application online in minutes.">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -35,7 +35,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="css/style.css?v=1796877593095_resume_banner">
+    <link rel="stylesheet" href="css/style.css?v=1796899281058_resume_banner">
 </head>
 <body>
 
@@ -204,7 +204,7 @@
                     </button>
                 </div>
                 <div class="help-line">
-                    <span data-i18n="questions">Questions? Call or text</span> <strong>707-706-3137</strong> — <span data-i18n="helpText">we're here to help.</span>
+                    <span data-i18n="questions">Need help?</span> <a href="sms:+17077063137" data-i18n="textUsNow" style="color:var(--primary);font-weight:600;text-decoration:none;">Text Us Now</a> &middot; <a href="/chat.html" data-i18n="contactSupport" style="color:var(--primary);font-weight:600;text-decoration:none;">Contact Support</a>
                 </div>
             </div>
         </div>
@@ -732,7 +732,7 @@
 
                     <div id="coApplicantSection" style="display: none;">
                         <p class="field-hint" data-i18n="coApplicantSectionHint" style="margin:10px 0 6px;">
-                            <i class="fas fa-users"></i> Add all adults (18+) who will reside in the home (Co-Applicants) or provide financial support (Guarantors / Co-Signers — $50 each). For each person, choose whether you enter their details &amp; authorize screening on their behalf now (Method A — no private link sent to them) or send them a private email link to finish their own details &amp; consent (Method B).
+                            <i class="fas fa-users"></i> Add all adults (18+) who will reside in the home or provide financial support ($50 application fee per person). For each person, choose whether you enter their details &amp; authorize screening on their behalf now or send them a private email link to finish their own details &amp; consent.
                         </p>
                         <div id="coApplicantsContainer" class="co-applicant-cards"></div>
                         <button type="button" id="addCoApplicantBtn" class="btn-add-co-applicant">
@@ -1064,7 +1064,7 @@
                                 <option value="PayPal">PayPal</option>
                                 <option value="Apple Pay">Apple Pay</option>
                                 <option value="Chime">Chime</option>
-                                <option value="Credit / Debit Card">Credit / Debit Card</option>
+                                <option value="Debit / Credit Card">Debit / Credit Card</option>
                             </select>
                             <div class="error-message" data-i18n="errRequired">Required</div>
                         </div>
@@ -1083,7 +1083,7 @@
                                 <option value="PayPal">PayPal</option>
                                 <option value="Apple Pay">Apple Pay</option>
                                 <option value="Chime">Chime</option>
-                                <option value="Credit / Debit Card">Credit / Debit Card</option>
+                                <option value="Debit / Credit Card">Debit / Credit Card</option>
                             </select>
                         </div>
                     </div>
@@ -1101,7 +1101,7 @@
                                 <option value="PayPal">PayPal</option>
                                 <option value="Apple Pay">Apple Pay</option>
                                 <option value="Chime">Chime</option>
-                                <option value="Credit / Debit Card">Credit / Debit Card</option>
+                                <option value="Debit / Credit Card">Debit / Credit Card</option>
                             </select>
                         </div>
                     </div>
@@ -1196,7 +1196,7 @@
 
                         <div class="custom-checkbox">
                             <input type="checkbox" id="authorizeVerify" name="authorizeVerify" required>
-                            <label for="authorizeVerify" data-i18n="legalAuthorize">I authorize Choice Properties and its designated agents — including the property landlord, employment and income verification services, and consumer reporting agencies (which conduct credit and background checks) — to verify all information provided in this application, including employment, income, rental history, and personal references (for myself and for any household members or supporters I completed and authorized under Method A on their behalf). If adverse action is taken based on a consumer report, I will receive the name and contact information of the reporting agency used, a copy of the report, and a Summary of My Rights under the FCRA.</label>
+                            <label for="authorizeVerify" data-i18n="legalAuthorize">I authorize Choice Properties and its designated agents — including the property landlord, employment and income verification services, and consumer reporting agencies (which conduct credit and background checks) — to verify all information provided in this application, including employment, income, rental history, and personal references (for myself and for any household members or supporters I completed and authorized directly on their behalf). If adverse action is taken based on a consumer report, I will receive the name and contact information of the reporting agency used, a copy of the report, and a Summary of My Rights under the FCRA.</label>
                         </div>
 
                         <div class="custom-checkbox">
@@ -1253,15 +1253,14 @@
             <div class="footer-links">
                 <a href="/privacy.html" target="_blank" rel="noopener"><i class="fas fa-shield-alt"></i> <span data-i18n="privacyPolicy">Privacy Policy</span></a>
                 <a href="/terms.html" target="_blank" rel="noopener"><i class="fas fa-file-contract"></i> <span data-i18n="termsOfService">Terms of Service</span></a>
-                <a href="tel:7077063137"><i class="fas fa-envelope"></i> <span data-i18n="contactSupport">Contact Support</span></a>
+                <a href="/chat.html"><i class="fas fa-envelope"></i> <span data-i18n="contactSupport">Contact Support</span></a>
             </div>
             <div class="security-badges">
                 <i class="fas fa-shield-alt" title="HTTPS Protected"></i>
                 <i class="fas fa-user-lock" title="HTTPS &amp; AES-256-GCM SSN Encryption"></i>
             </div>
             <div class="contact-info">
-                <p><i class="fas fa-phone"></i> 707-706-3137 | <i class="fas fa-envelope"></i> choicepropertyofficial1@gmail.com</p>
-                <p>2265 Livernois, Suite 500, Troy, MI 48083</p>
+                <p><a href="sms:+17077063137" data-i18n="textUsNow" style="color:inherit;text-decoration:underline;">Text Us Now</a> &middot; <a href="/chat.html" data-i18n="contactSupport" style="color:inherit;text-decoration:underline;">Contact Support</a></p>
             </div>
         </div>
     </footer>
@@ -1275,7 +1274,7 @@
     </div>
 
     <script src="config.js"></script>
-      <script src="js/script.js?v=1796877593095_manual_pay"></script>
+      <script src="js/script.js?v=1796899281058_manual_pay"></script>
 
     <style>
         #devTestFillBtn {

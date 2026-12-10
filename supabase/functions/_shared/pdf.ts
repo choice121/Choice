@@ -216,7 +216,7 @@ import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1';
 
     // Header
     drawText('RESIDENTIAL LEASE AGREEMENT', 15, fontBold, 4);
-    drawText('Choice Properties  -  2265 Livernois Suite 500, Troy MI 48083', 9, fontNormal, 20);
+    drawText('Choice Properties', 9, fontNormal, 20);
 
     // Lease body - Phase 01 templating engine.
     const renderedRaw = await renderTemplate(

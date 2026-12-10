@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1795848827638"></script>
+  <script src="/js/cp-error-reporter.js?v=1796899281058"></script>
   <meta charset="UTF-8">
   <meta name="theme-color" content="#ffffff">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -10,9 +10,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="/css/cp-design.css?v=1795848827638">
+  <link rel="stylesheet" href="/css/cp-design.css?v=1796899281058">
   <script defer src="/config.js"></script>
-  <script defer src="/js/tenant/co-applicant-consent.js?v=1795848827638"></script>
+  <script defer src="/js/tenant/co-applicant-consent.js?v=1796899281058"></script>
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
   <style>
     *,*::before,*::after{box-sizing:border-box}
@@ -149,7 +149,7 @@
         <div>
           <a href="/tenant/portal.html" class="btn-link" id="err-portal-btn" data-i18n="goPortal">Go to Tenant Portal &rarr;</a>
         </div>
-        <p style="margin-top:16px;font-size:.78rem" data-i18n="needFresh">Need a fresh link? Contact Choice Properties at <strong>707-706-3137 (Text Only)</strong> or ask the primary applicant.</p>
+        <p style="margin-top:16px;font-size:.78rem"><span data-i18n="needFresh">Need a fresh link? Ask the primary applicant or reach out online.</span> <a href="/chat.html" style="color:#1d4ed8;font-weight:600" data-i18n="contactUs">Contact Us</a></p>
       </div>
     </div>
 
@@ -161,7 +161,7 @@
         <div id="success-actions" style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center;margin-top:18px;">
           <a id="success-portal-link" href="/tenant/portal.html" class="btn-link" style="margin-top:0;" data-i18n="signInPortal">Open Tenant Portal &rarr;</a>
         </div>
-        <p style="margin-top:16px;font-size:.78rem" data-i18n="questionsLine">Questions? Call or text <a href="tel:+17077063137" style="color:#1d4ed8">707-706-3137</a>.</p>
+        <p style="margin-top:16px;font-size:.78rem"><span data-i18n="questionsLine">Questions?</span> <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:600" data-i18n="textUsNow">Text Us Now</a> &middot; <a href="/chat.html" style="color:#1d4ed8;font-weight:600" data-i18n="contactUs">Contact Us</a></p>
       </div>
     </div>
 
@@ -204,14 +204,14 @@
             </div>
           </div>
 
-          <!-- Method A: Read-only verification summary -->
+          <!-- Verification summary when primary applicant provided initial details -->
           <div class="section-block" id="method-a-summary-block" style="display:none">
             <h3 class="section-block-title" data-i18n="methodATitle">Details Submitted On Your Behalf</h3>
             <p class="section-block-sub" data-i18n="methodASub">The primary applicant provided your initial profile details below. Review them before authorizing screening.</p>
             <div class="info-grid" id="method-a-grid" style="margin-bottom:0"></div>
           </div>
 
-          <!-- Method B: Self-completion form for invited members -->
+          <!-- Self-completion form for invited household members -->
           <div class="section-block" id="method-b-section" style="display:none">
             <h3 class="section-block-title" id="method-b-title" data-i18n="methodBTitle">Complete Your Confidential Information</h3>
             <p class="section-block-sub" id="method-b-sub" data-i18n="methodBSub">Complete your required details privately below. Your Social Security Number is encrypted and never shared with other household members.</p>
@@ -454,7 +454,7 @@
             </div>
           </div>
 
-          <!-- Supporting Document Uploader (Method B primary, optional on Method A) -->
+          <!-- Supporting Document Uploader -->
           <div class="section-block" id="doc-upload-section">
             <h3 class="section-block-title" data-i18n="docsTitle">Supporting Documents</h3>
             <p class="section-block-sub" id="docs-sub" data-i18n="docsSub">Upload front and back of your government ID and proof of income or financial support (PDF, JPG, PNG, or WEBP).</p>
@@ -497,7 +497,7 @@
       </div>
 
       <p class="footer-line">
-        Choice Properties &middot; 2265 Livernois Suite 500, Troy MI 48083 &middot; <a href="tel:+17077063137">707-706-3137</a>
+        Choice Properties &middot; <a href="/chat.html" data-i18n="contactUs">Contact Us</a> &middot; <a href="sms:+17077063137" data-i18n="textUsNow">Text Us Now</a>
       </p>
     </div>
   </main>

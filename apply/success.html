@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1795848827638"></script>
+  <script src="/js/cp-error-reporter.js?v=1796899281058"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0D2137">
@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/apply/css/success.css?v=1795848827638">
+  <link rel="stylesheet" href="/apply/css/success.css?v=1796899281058">
 </head>
 <body>
   <main class="success-viewport" id="successViewport">
@@ -98,9 +98,14 @@
               <span id="backToListingText">View Listing</span>
             </a>
             <span class="dot-sep" id="backToListingSep" hidden aria-hidden="true">·</span>
-            <a href="tel:7077063137" class="sec-link">
-              <i class="fas fa-phone-alt" aria-hidden="true"></i>
-              <span>707-706-3137</span>
+            <a href="sms:+17077063137" class="sec-link" id="textUsLink">
+              <i class="fas fa-comment-sms" aria-hidden="true"></i>
+              <span id="textUsText">Text Us Now</span>
+            </a>
+            <span class="dot-sep" id="contactUsSep" aria-hidden="true">·</span>
+            <a href="/chat.html" class="sec-link" id="contactUsLink">
+              <i class="fas fa-envelope" aria-hidden="true"></i>
+              <span id="contactUsText">Contact Us</span>
             </a>
           </div>
         </div>
@@ -108,6 +113,6 @@
     </div>
   </main>
 
-  <script defer src="/apply/js/success.js?v=1795848827638"></script>
+  <script defer src="/apply/js/success.js?v=1796899281058"></script>
 </body>
 </html>

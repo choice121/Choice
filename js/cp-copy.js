@@ -26,7 +26,7 @@
     reviewBehavior:
       'Faster decisions are often made for applicants who complete all steps promptly, provide accurate information, and remain responsive.',
     reviewPriority:
-      'Applicants who act quickly are often prioritized in the review process.',
+      'Prompt responses help our team complete your review smoothly.',
 
     // ── Status framing (replaces "under review") ──────────────────────────
     statusActiveReview: 'In Active Review',
@@ -42,8 +42,8 @@
     promptUrgency:
       'Completing steps promptly helps improve your chances of securing the property.',
     payQueueNotice:
-      'Applicants who complete payment quickly are placed earlier in the review queue.',
-    delayWarning: 'Delayed actions may affect processing priority.',
+      'Applications advance to active review once fee payment is confirmed.',
+    delayWarning: 'Delayed responses may add time to your application review.',
 
     // ── Holding fee ───────────────────────────────────────────────────────
     holdingDefinition:
@@ -60,13 +60,13 @@
     selectionTimeSensitive: 'This selection is time-sensitive.',
     selectionNextStep: 'To secure this unit, complete the next steps promptly.',
     firstCompletion:
-      'Units are offered on a first-completion basis among approved applicants.',
+      'Units are offered based on completed approval steps among qualified applicants.',
 
     // ── Lease (finalization) ──────────────────────────────────────────────
     leaseFinalStage:
       'You are now entering the final stage of securing your approved unit.',
     leaseFirstCompleted:
-      'Units are confirmed on a first-completed basis until fully executed.',
+      'Units are confirmed once all lease signing and reservation steps are completed.',
     leaseWindow:
       'Please complete your lease within 48 hours to maintain your reservation.',
 
@@ -77,7 +77,7 @@
 
     // ── Identity ──────────────────────────────────────────────────────────
     supportEmail: '',
-    supportPhone: '707-706-3137',
+    supportPhone: '',
   };
 
   var ES = {
@@ -90,7 +90,7 @@
     reviewBehavior:
       'Las decisiones más rápidas suelen tomarse para quienes completan todos los pasos con prontitud, brindan información precisa y responden a tiempo.',
     reviewPriority:
-      'Los solicitantes que actúan rápidamente suelen tener prioridad en el proceso de revisión.',
+      'Responder con prontitud ayuda a nuestro equipo a completar su revisión sin demoras.',
 
     statusActiveReview: 'En Revisión Activa',
     statusActiveReviewDesc: 'Su solicitud está siendo evaluada para selección.',
@@ -104,8 +104,8 @@
     promptUrgency:
       'Completar los pasos con prontitud ayuda a mejorar sus posibilidades de asegurar la propiedad.',
     payQueueNotice:
-      'Los solicitantes que completan el pago rápidamente se colocan antes en la cola de revisión.',
-    delayWarning: 'Las demoras pueden afectar la prioridad de procesamiento.',
+      'Las solicitudes pasan a revisión activa una vez confirmado el pago de la tarifa.',
+    delayWarning: 'Las respuestas demoradas pueden extender el tiempo de revisión de su solicitud.',
 
     holdingDefinition:
       'El cargo de reserva retiene temporalmente la propiedad y la retira de la disponibilidad activa mientras se finaliza su contrato.',
@@ -120,12 +120,12 @@
     selectionTimeSensitive: 'Esta selección es sensible al tiempo.',
     selectionNextStep: 'Para asegurar esta unidad, complete los siguientes pasos con prontitud.',
     firstCompletion:
-      'Las unidades se ofrecen por orden de finalización entre los solicitantes aprobados.',
+      'Las unidades se ofrecen según los pasos de aprobación completados entre los solicitantes calificados.',
 
     leaseFinalStage:
       'Ahora está entrando en la etapa final para asegurar su unidad aprobada.',
     leaseFirstCompleted:
-      'Las unidades se confirman por orden de finalización hasta que se ejecuten por completo.',
+      'Las unidades se confirman una vez completados todos los pasos de firma y reserva.',
     leaseWindow:
       'Por favor complete su contrato dentro de 48 horas para mantener su reserva.',
 
@@ -134,7 +134,7 @@
     processClaim: 'Un proceso claro y estructurado con pasos transparentes.',
 
     supportEmail: '',
-    supportPhone: '707-706-3137',
+    supportPhone: '',
   };
 
   function get(key, lang) {

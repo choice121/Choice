@@ -269,9 +269,12 @@ function renderRemotePhoto(path, allowRemove, onRemove){
   resolveSignedUrl(path).then(u => { if (u) { img.src = u; img.addEventListener('click', () => openLightbox(u)); } });
   if (allowRemove) {
     const rm = document.createElement('button'); rm.className = 'rm'; rm.type = 'button'; rm.textContent = '×'; rm.title = 'Remove';
-    rm.addEventListener('click', e => {
+    rm.addEventListener('click', async e => {
       e.stopPropagation();
-      if (!confirm('Remove this photo?')) return;
+      const confirmed = window.CP?.UI?.confirm
+        ? await window.CP.UI.confirm('Remove this photo?', { title: 'Remove Photo', confirmLabel: 'Remove', danger: true })
+        : false;
+      if (!confirmed) return;
       // Best-effort delete from storage; the inspection row is the source of truth so we also drop from the path list.
       getSB().storage.from(PHOTO_BUCKET).remove([path]).catch(()=>{});
       if (onRemove) onRemove();

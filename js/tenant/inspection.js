@@ -725,25 +725,36 @@ function cryptoRandomId() {
 
 // ── Add / remove room ────────────────────────────────────────────────
 
-function onAddRoom() {
+async function onAddRoom() {
   // Build a picker of un-enabled standard rooms + custom
   const candidates = STANDARD_ROOMS.filter(r => !state.enabledRooms.includes(r.key));
-  const choices = candidates.map(r => r.label).concat(['Custom room…']);
-  const pick = window.prompt('Add a room:\n\n' + choices.map((c, i) => `${i + 1}. ${c}`).join('\n') + '\n\nEnter the number:');
-  if (!pick) return;
-  const idx = parseInt(pick, 10) - 1;
-  if (isNaN(idx) || idx < 0 || idx >= choices.length) return;
+  const choices = candidates.map((r, i) => ({ value: String(i), label: r.label }))
+    .concat([{ value: '__custom__', label: 'Custom room…' }]);
+  const pick = await window.CP.UI.prompt({
+    title: 'Add a Room',
+    message: 'Select a room to add to this move-in inspection:',
+    options: choices,
+    confirmLabel: 'Add Room',
+  });
+  if (pick == null) return;
 
-  if (idx === choices.length - 1) {
-    const name = window.prompt('Custom room name (e.g. "Office", "Garage"):');
-    if (!name) return;
-    const key = (name.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'custom').slice(0, 40);
+  if (pick === '__custom__') {
+    const name = await window.CP.UI.prompt({
+      title: 'Custom Room Name',
+      message: 'Enter a name for the room (e.g. "Office", "Garage"):',
+      placeholder: 'Office',
+      confirmLabel: 'Create Room',
+    });
+    if (!name || !name.trim()) return;
+    const key = (name.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'custom').slice(0, 40);
     if (state.rooms[key]) { toast('A room with that name already exists.', 'warn'); return; }
     state.rooms[key] = { items: [newItem('Walls'), newItem('Floor'), newItem('Ceiling')] };
     state.enabledRooms.push(key);
     state.activeRoom = key;
   } else {
+    const idx = parseInt(pick, 10);
     const r = candidates[idx];
+    if (!r) return;
     state.rooms[r.key] = { items: r.items.map(n => newItem(n)) };
     state.enabledRooms.push(r.key);
     state.activeRoom = r.key;
@@ -751,10 +762,15 @@ function onAddRoom() {
   renderRoomTabs(); renderRoom();
 }
 
-function onRemoveRoom() {
+async function onRemoveRoom() {
   if (!state.activeRoom) return;
   if (state.enabledRooms.length <= 1) { toast('At least one room is required.', 'warn'); return; }
-  if (!window.confirm(`Remove "${labelForRoom(state.activeRoom)}" and all its items?`)) return;
+  const ok = await window.CP.UI.confirm(`Remove "${labelForRoom(state.activeRoom)}" and all its items?`, {
+    title: 'Remove Room',
+    confirmLabel: 'Remove Room',
+    danger: true,
+  });
+  if (!ok) return;
   const key = state.activeRoom;
   delete state.rooms[key];
   state.enabledRooms = state.enabledRooms.filter(k => k !== key);

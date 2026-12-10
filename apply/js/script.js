@@ -783,21 +783,11 @@ class RentalApplication {
         const metaParts = [locationLine, rentLine].filter(Boolean);
         const metaLine = metaParts.join(' &nbsp;·&nbsp; ');
 
-        // Build listing detail chips (beds / baths / deposit / available / lease terms)
+        // Build listing detail chips (beds / baths / deposit)
         const chips = [];
         if (beds)    chips.push('<span class="pcb-chip"><i class="fas fa-bed"></i> ' + this._escHtml(beds) + ' Bed</span>');
         if (baths)   chips.push('<span class="pcb-chip"><i class="fas fa-bath"></i> ' + this._escHtml(baths) + ' Bath</span>');
         if (deposit) chips.push('<span class="pcb-chip"><i class="fas fa-dollar-sign"></i> $' + parseFloat(deposit).toLocaleString('en-US') + ' Deposit</span>');
-        if (avail)   chips.push('<span class="pcb-chip"><i class="fas fa-calendar-check"></i> Avail ' + this._escHtml(avail) + '</span>');
-        if (terms) {
-            const termsList = terms.split('|').map(function(t) { return t.trim(); }).filter(Boolean);
-            if (termsList.length) {
-                const termsLabel = termsList.map(function(t) {
-                    return t.replace(/(\d+)\s*months?/i, '$1-mo');
-                }).join(', ');
-                chips.push('<span class="pcb-chip"><i class="fas fa-file-contract"></i> ' + this._escHtml(termsLabel) + '</span>');
-            }
-        }
         if (lastMonthsRent) chips.push('<span class="pcb-chip"><i class="fas fa-calendar-alt"></i> $' + parseFloat(lastMonthsRent).toLocaleString('en-US') + ' Last Mo. Rent</span>');
         if (adminFee)       chips.push('<span class="pcb-chip"><i class="fas fa-receipt"></i> $' + parseFloat(adminFee).toLocaleString('en-US') + ' Admin Fee</span>');
         if (moveInSpecial)  chips.push('<span class="pcb-chip pcb-chip-promo"><i class="fas fa-tag"></i> ' + this._escHtml(moveInSpecial) + '</span>');
@@ -919,38 +909,8 @@ class RentalApplication {
     // ─────────────────────────────────────────────────────────────────────
     _applyPetPolicyHint() {
         try {
-            const p = new URLSearchParams(window.location.search);
-            const petTypes  = p.get('pet_types')   || '';
-            const petWeight = p.get('pet_weight')  || '';
-            const hintBox   = document.getElementById('petPolicyHint');
-            const hintText  = document.getElementById('petPolicyHintText');
-            const petArea   = document.getElementById('petDetails');
-            if (!hintBox || !hintText) return;
-
-            const parts = [];
-            if (petTypes)  parts.push({ label: 'Allowed pet types: ', value: petTypes });
-            if (petWeight) parts.push({ label: 'Max weight: ', value: petWeight + ' lbs' });
-
-            if (parts.length) {
-                hintText.replaceChildren();
-                parts.forEach((part, index) => {
-                    if (index > 0) hintText.appendChild(document.createTextNode(' \u00a0·\u00a0 '));
-                    hintText.appendChild(document.createTextNode(part.label));
-                    const strong = document.createElement('strong');
-                    strong.textContent = part.value;
-                    hintText.appendChild(strong);
-                });
-                hintText.appendChild(document.createTextNode('. Please describe your pet(s) accordingly.'));
-                hintBox.style.display = 'block';
-                // Update textarea placeholder to be more specific
-                if (petArea) {
-                    const typesLabel = petTypes ? petTypes : 'type';
-                    const weightLabel = petWeight ? ', under ' + petWeight + ' lbs' : '';
-                    petArea.placeholder = 'e.g., Labrador mix' + weightLabel + ' — include type, breed, weight';
-                }
-            } else {
-                hintBox.style.display = 'none';
-            }
+            const hintBox = document.getElementById('petPolicyHint');
+            if (hintBox) hintBox.style.display = 'none';
         } catch (e) { /* non-fatal */ }
     }
 
@@ -3498,8 +3458,10 @@ class RentalApplication {
                 altPayShort: '2nd Choice (Alternative)',
                 thirdPayShort: '3rd Choice (Backup)',
                 preferenceNote: 'These preferences will be used for post-submission fee coordination and updates.',
-                questions: 'For assistance, contact',
-                helpText: 'support or call 707-706-3137.',
+                questions: 'Need help?',
+                textUsNow: 'Text Us Now',
+                contactSupport: 'Contact Support',
+                helpText: 'Reach out anytime.',
                 spamWarning: '📧 A confirmation has been sent to the email address provided. If not received within a few minutes, check your <strong>spam or junk folder</strong>.',
                 trackStatus: 'Open Tenant Portal',
                 browseListings: 'Browse Available Listings',
@@ -3556,7 +3518,7 @@ class RentalApplication {
                 govIdTypeLabel: 'Government ID Type (Optional)',
                 govIdNumberLabel: 'Government ID Number (Optional)',
                 coApplicantCheckbox: 'Include additional adult applicant(s), guarantor(s), or co-signer(s)',
-                coApplicantSectionHint: 'Add all adults (18+) who will reside in the home or provide financial support ($50 application fee per person). For each person, choose whether you enter their details & authorize screening on their behalf now (Method A — no private link sent to them) or send them a private email link to finish their own details & consent (Method B).',
+                coApplicantSectionHint: 'Add all adults (18+) who will reside in the home or provide financial support ($50 application fee per person). For each person, choose whether you enter their details & authorize screening on their behalf now or send them a private email link to finish their own details & consent.',
                 addAnotherApplicant: 'Add Another Co-Applicant / Guarantor / Co-Signer',
                 coApplicantInfo: 'Additional Household Member / Supporter',
                 coRoleLabel: 'Role Classification',
@@ -3564,9 +3526,9 @@ class RentalApplication {
                 roleGuarantor: 'Guarantor (Non-Occupying Financial Support)',
                 roleCoSigner: 'Co-Signer (Financial Support)',
                 coMethodLabel: 'Information Submission Method',
-                methodATitle: 'Method A: Primary enters & authorizes now',
+                methodATitle: 'Primary enters & authorizes now',
                 methodADesc: 'You complete their details and authorize screening on their behalf right here — no private link or involvement required from them.',
-                methodBTitle: 'Method B: Send private self-complete link',
+                methodBTitle: 'Send private self-complete link',
                 methodBDesc: 'Enter only Name, Email, Phone & Role. They complete sensitive details & upload docs privately.',
                 coFirstNameLabel: 'First Name',
                 coLastNameLabel: 'Last Name',
@@ -3789,8 +3751,10 @@ class RentalApplication {
                 altPayShort: '2.ª Opción (Alternativo)',
                 thirdPayShort: '3.ª Opción (Respaldo)',
                 preferenceNote: 'Estas preferencias se usarán para coordinar el pago y actualizaciones de su solicitud.',
-                questions: 'Para asistencia, contacte',
-                helpText: 'soporte o llame al 707-706-3137.',
+                questions: '¿Necesitas ayuda?',
+                textUsNow: 'Envíenos un Texto',
+                contactSupport: 'Contactar a Soporte',
+                helpText: 'Contáctenos cuando lo necesite.',
                 spamWarning: '📧 Se ha enviado una confirmación al correo electrónico proporcionado. Si no lo recibe en unos minutos, revise su carpeta de <strong>spam o correo no deseado</strong>.',
                 trackStatus: 'Abrir Portal del Inquilino',
                 browseListings: 'Explorar Propiedades Disponibles',
@@ -3833,7 +3797,7 @@ class RentalApplication {
                 errPhone: 'Formato inválido',
                 dobLabel: 'Fecha de Nacimiento (18+)',
                 householdStepHeader: 'Miembros del Hogar y Respaldos Financieros',
-                householdStepIntro: 'Todo adulto (18+) que resida en la vivienda o actúe como garante/co-firmante debe incluirse aquí ($50 Solicitante Principal; el 1.er Co-Solicitante ocupante es $0 Gratis; $50 por cada Co-Solicitante adicional, Garante o Co-Firmante). Si aplica solo, continúe.',
+                householdStepIntro: 'Todo adulto (18+) que resida en la vivienda o actúe como garante/co-firmante debe incluirse aquí ($50 por cada solicitante adulto, co-solicitante, garante o co-firmante). Si aplica solo, continúe.',
                 identityDisclosuresHeader: 'Identidad, Divulgaciones y Contactos',
                 identityVerificationHeading: 'Verificación de Identidad',
                 ssnModeLabel: 'Seleccione Método de Verificación',
@@ -3847,7 +3811,7 @@ class RentalApplication {
                 govIdTypeLabel: 'Tipo de Identificación Oficial (Opcional)',
                 govIdNumberLabel: 'Número de Identificación Oficial (Opcional)',
                 coApplicantCheckbox: 'Incluir co-solicitante(s), garante(s) o co-firmante(s) adultos adicionales',
-                coApplicantSectionHint: 'Agregue a todos los adultos (18+) que residirán en la vivienda (Co-Solicitantes — el 1.er Co-Solicitante ocupante es $0 Gratis) o brindarán respaldo financiero (Garantes / Co-Firmantes — $50 cada uno). Para cada persona, elija si ingresa sus datos y autoriza la evaluación en su nombre ahora (Método A — sin enviar enlace privado) o si le envía un enlace privado por correo para completar sus propios datos y consentimiento (Método B).',
+                coApplicantSectionHint: 'Agregue a todos los adultos (18+) que residirán en la vivienda o brindarán respaldo financiero ($50 por persona). Para cada persona, elija si ingresa sus datos y autoriza la evaluación en su nombre ahora o si le envía un enlace privado por correo para completar sus propios datos y consentimiento.',
                 addAnotherApplicant: 'Agregar Otro Co-Solicitante / Garante / Co-Firmante',
                 coApplicantInfo: 'Miembro Adicional / Respaldo Financiero',
                 coRoleLabel: 'Clasificación de Rol',
@@ -3855,9 +3819,9 @@ class RentalApplication {
                 roleGuarantor: 'Garante (Apoyo Financiero No Ocupante)',
                 roleCoSigner: 'Co-Firmante (Apoyo Financiero)',
                 coMethodLabel: 'Método de Envío de Información',
-                methodATitle: 'Método A: El principal ingresa y autoriza ahora',
+                methodATitle: 'El principal ingresa y autoriza ahora',
                 methodADesc: 'Usted completa sus datos y autoriza la evaluación en su nombre aquí mismo — no se enviará enlace privado ni deberán intervenir.',
-                methodBTitle: 'Método B: Enviar enlace privado para autocompletar',
+                methodBTitle: 'Enviar enlace privado para autocompletar',
                 methodBDesc: 'Ingrese solo Nombre, Correo, Teléfono y Rol. Ellos completan datos sensibles y documentos en privado.',
                 coFirstNameLabel: 'Nombre',
                 coLastNameLabel: 'Apellido',
@@ -4354,11 +4318,11 @@ class RentalApplication {
         // Block if already mid-submission
         if (this.state.isSubmitting) return;
           if (!this.BACKEND_URL) {
-              this.showSubmissionError(new Error('The application system is temporarily unavailable. Please try again or call 707-706-3137.'), false);
+              this.showSubmissionError(new Error('The application system is temporarily unavailable. Please try again shortly or reach out via Contact Us.'), false);
               return;
           }
           if (!(window.CP_CONFIG && window.CP_CONFIG.SUPABASE_ANON_KEY)) {
-              this.showSubmissionError(new Error('The application system is missing a required security key. Please call 707-706-3137 so we can help you submit.'), false);
+              this.showSubmissionError(new Error('The application system is missing a required security key. Please reach out via Contact Us so we can help you submit.'), false);
               return;
           }
         // Block if this session already produced a successful appId
@@ -4513,12 +4477,12 @@ class RentalApplication {
                 const rawText = await response.text();
                 result = JSON.parse(rawText);
             } catch (parseErr) {
-                throw new Error(response.ok ? t.serverError : 'The application system returned an unexpected response. Please call 707-706-3137 if this continues.');
+                throw new Error(response.ok ? t.serverError : 'The application system returned an unexpected response. Please reach out via Contact Us if this continues.');
             }
             if (!response.ok) {
                 const serverMessage = result && result.error ? result.error : '';
                 if (response.status === 401 || response.status === 403) {
-                    throw new Error('The application system is not accepting submissions because of a configuration issue. Please call 707-706-3137 so we can help you submit.');
+                    throw new Error('The application system is not accepting submissions because of a configuration issue. Please reach out via Contact Us so we can help you submit.');
                 }
                 if (response.status === 422 && serverMessage) {
                     throw new Error(serverMessage);
@@ -4876,7 +4840,7 @@ class RentalApplication {
             if (applicantType === 'co_signer') {
                 return 'Co-Firmante (Apoyo Financiero): Respalda financieramente la solicitud con clasificación separada de los ocupantes adultos. Se evalúa solvencia financiera e historial sin inflar el conteo de ocupantes. Tarifa: $50.';
             }
-            return 'Co-Solicitante (Adulto Ocupante): Residirá en la vivienda y su ingreso cuenta en el ingreso del hogar. Su 1.er co-solicitante ocupante es $0 (Gratis); cada adulto adicional es $50.';
+            return 'Co-Solicitante (Adulto Ocupante): Residirá en la vivienda y su ingreso cuenta en el ingreso del hogar. Cada solicitante adulto y co-solicitante paga $50.';
         }
         if (applicantType === 'guarantor') {
             return 'Guarantor (Non-Occupying Financial Support): Guarantees rent obligations without living at the unit. Does not count toward household occupancy or household income; collects housing status & financial ability (no tenant-occupancy questions). Screening fee: $50.';
@@ -4913,8 +4877,8 @@ class RentalApplication {
         if (methodBadge) {
             methodBadge.classList.toggle('co-badge-method--invited', method === 'invited');
             methodBadge.textContent = method === 'invited'
-                ? (lang === 'es' ? 'Método B · Enlace Privado' : 'Method B · Private Link')
-                : (lang === 'es' ? 'Método A · Autorizado por Principal' : 'Method A · Authorized by Primary');
+                ? (lang === 'es' ? 'Enlace Privado' : 'Private Link')
+                : (lang === 'es' ? 'Autorizado por Principal' : 'Authorized by Primary');
         }
         const t = this.getTranslations();
         const consentTextEl = card.querySelector('.co-consent-text');
@@ -5280,14 +5244,14 @@ class RentalApplication {
                     <label class="method-option-card ${methodVal === 'primary_completed' ? 'active' : ''}">
                         <input type="radio" class="co-method-radio" name="${methodName}" value="primary_completed" ${methodVal === 'primary_completed' ? 'checked' : ''}>
                         <div class="method-option-body">
-                            <div class="method-option-title co-method-a-title">${t.methodATitle || 'Method A: Primary enters & authorizes now'}</div>
+                            <div class="method-option-title co-method-a-title">${t.methodATitle || 'Primary enters & authorizes now'}</div>
                             <div class="method-option-desc co-method-a-desc">${t.methodADesc || 'You complete their details and authorize screening on their behalf right here — no private link or involvement required from them.'}</div>
                         </div>
                     </label>
                     <label class="method-option-card ${methodVal === 'invited' ? 'active' : ''}">
                         <input type="radio" class="co-method-radio" name="${methodName}" value="invited" ${methodVal === 'invited' ? 'checked' : ''}>
                         <div class="method-option-body">
-                            <div class="method-option-title co-method-b-title">${t.methodBTitle || 'Method B: Send private self-complete link'}</div>
+                            <div class="method-option-title co-method-b-title">${t.methodBTitle || 'Send private self-complete link'}</div>
                             <div class="method-option-desc co-method-b-desc">${t.methodBDesc || 'Enter only Name, Email, Phone & Role. They complete sensitive details & upload docs privately.'}</div>
                         </div>
                     </label>
@@ -5896,7 +5860,7 @@ class RentalApplication {
                     : 'Your reapplication credit is selected — no application fee will be charged for this submission.';
             } else if (feeSummary.additionalCount > 0) {
                 feeDesc.textContent = lang === 'es'
-                    ? 'Desglose del hogar: $50 Solicitante Principal; el 1.er Co-Solicitante ocupante es $0 (Gratis); $50 por cada Co-Solicitante adicional, Garante o Co-Firmante. Nuestro equipo coordinará el pago en breve.'
+                    ? 'Desglose del hogar: $50 por cada solicitante adulto, co-solicitante, garante o co-firmante. Nuestro equipo coordinará el pago en breve por su método preferido.'
                     : 'Household schedule: $50 per adult applicant, co-applicant, guarantor, or co-signer. Our team will coordinate payment shortly via your preferred method.';
             } else {
                 feeDesc.textContent = lang === 'es'
@@ -5948,7 +5912,7 @@ class RentalApplication {
                 ? this._html`<div class="jurisdiction-fee-notice" style="margin-top:8px;">${feeSummary.jurisdictionFeeNote}</div>`
                 : '';
             const policyHint = lang === 'es'
-                ? 'Tarifa del hogar: $50 Principal; 1.er Co-Solicitante ocupante $0 (Gratis); $50 cada Co-Solicitante adicional, Garante o Co-Firmante.'
+                ? 'Tarifa del hogar: $50 por cada solicitante adulto, co-solicitante, garante o co-firmante.'
                 : 'Household policy: $50 per adult applicant, co-applicant, guarantor, or co-signer.';
             const pillText = `${lang === 'es' ? 'Total' : 'Total'}: $${total.toFixed(0)}`;
             this._setTrustedHtml(step1Preview, this._html`
@@ -6176,8 +6140,8 @@ class RentalApplication {
                     ? (feeItem.included_free ? (lang === 'es' ? '$0 (Gratis)' : '$0 (Free)') : `$${feeItem.fee.toFixed(0)}`)
                     : '$50';
                 const methodLabel = method === 'invited'
-                    ? (lang === 'es' ? 'Método B — Enlace privado (pendiente de completar)' : 'Method B — Private self-complete link (pending)')
-                    : (lang === 'es' ? 'Método A — Completado y autorizado por el solicitante principal (sin enlace privado)' : 'Method A — Completed & authorized by primary applicant (no private link required)');
+                    ? (lang === 'es' ? 'Enlace privado (pendiente de completar)' : 'Private self-complete link (pending)')
+                    : (lang === 'es' ? 'Completado y autorizado por el solicitante principal (sin enlace privado)' : 'Completed & authorized by primary applicant (no private link required)');
                 const caDigits = String(ca.ssn || '').replace(/\D/g, '');
                 let caMasked;
                 if (method === 'invited') {
@@ -6253,7 +6217,7 @@ class RentalApplication {
         const firstNames = ['James', 'Alicia', 'Marcus', 'Priya', 'Derek', 'Fatima', 'Carlos', 'Mei', 'Jordan', 'Aisha'];
         const lastNames  = ['Williams', 'Nguyen', 'Thompson', 'Patel', 'Robinson', 'Johnson', 'Garcia', 'Lee', 'Davis', 'Wilson'];
         const streets    = ['Oak Street', 'Maple Avenue', 'Vine Court', 'Hillcrest Drive', 'Lakeview Blvd', 'Elm Way', 'Summit Road'];
-        const cities     = ['Detroit, MI', 'Troy, MI', 'Sterling Heights, MI', 'Warren, MI', 'Dearborn, MI'];
+        const cities     = ['Detroit, MI', 'Ann Arbor, MI', 'Sterling Heights, MI', 'Warren, MI', 'Dearborn, MI'];
         const employers  = ['Stellantis', 'Ford Motor Company', 'Trinity Health', 'DTE Energy', 'Ally Financial', 'Wayne County Govt', 'Amazon Fulfillment'];
         const titles     = ['Project Manager', 'Software Engineer', 'Registered Nurse', 'Operations Analyst', 'Account Executive', 'Financial Advisor'];
         const supNames   = ['Sandra Kim', 'Robert Owens', 'Lisa Tran', 'Kevin Morris', 'Angela Brown'];
@@ -6526,23 +6490,32 @@ window.copyAppId = function() {
     if (!el) return;
     const appId = el.innerText.trim();
     if (!appId) return;
+    const showCopied = () => {
+        const btn = document.querySelector('.copy-btn');
+        if (btn) {
+            const original = Array.from(btn.childNodes).map(node => node.cloneNode(true));
+            const tCopy = (window.app && window.app.getTranslations) ? window.app.getTranslations() : {};
+            const icon = document.createElement('i');
+            icon.className = 'fas fa-check';
+            btn.replaceChildren(icon, document.createTextNode(' ' + (tCopy.copied || 'Copied!')));
+            setTimeout(() => { btn.replaceChildren(...original.map(node => node.cloneNode(true))); }, 2000);
+        }
+    };
+    const fallbackCopy = () => {
+        const ta = document.createElement('textarea');
+        ta.value = appId;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;opacity:0;left:-9999px;';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta);
+        showCopied();
+    };
     if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(appId).then(() => {
-            const btn = document.querySelector('.copy-btn');
-            if (btn) {
-                const original = Array.from(btn.childNodes).map(node => node.cloneNode(true));
-                const tCopy = (window.app && window.app.getTranslations) ? window.app.getTranslations() : {};
-                const icon = document.createElement('i');
-                icon.className = 'fas fa-check';
-                btn.replaceChildren(icon, document.createTextNode(' ' + (tCopy.copied || 'Copied!')));
-                setTimeout(() => { btn.replaceChildren(...original.map(node => node.cloneNode(true))); }, 2000);
-            }
-        }).catch(() => {
-            // Clipboard API blocked — fall back to prompt
-            window.prompt('Copy your Application ID:', appId);
-        });
+        navigator.clipboard.writeText(appId).then(showCopied).catch(fallbackCopy);
     } else {
-        window.prompt('Copy your Application ID:', appId);
+        fallbackCopy();
     }
 };
 

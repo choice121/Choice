@@ -69,6 +69,7 @@ export default function App() {
   const [showIngestConsole, setShowIngestConsole] = useState(false);
   const [editingNotes, setEditingNotes] = useState('');
   const [newTagInput, setNewTagInput] = useState('');
+  const [confirmPublishId, setConfirmPublishId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -99,6 +100,7 @@ export default function App() {
     setSelectedProperty(prop);
     setActivePhotoIdx(0);
     setEditingNotes(prop.notes || '');
+    setConfirmPublishId(null);
   };
 
   // Pipeline metrics
@@ -1009,21 +1011,36 @@ export default function App() {
                       >
                         Approve
                       </button>
-                      <button
-                        onClick={() => {
-                          const confirmPub = window.confirm("Publishing will mark this listing live. Proceed?");
-                          if (confirmPub) {
-                            handleUpdateStage(selectedProperty.id, 'published');
-                          }
-                        }}
-                        className={`py-1.5 px-2 rounded font-medium transition ${
-                          selectedProperty.pipeline_stage === 'published'
-                            ? 'bg-emerald-500 text-slate-950 font-bold'
-                            : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-                        }`}
-                      >
-                        Publish Live
-                      </button>
+                      {confirmPublishId === selectedProperty.id ? (
+                        <div className="flex gap-1">
+                          <button
+                            onClick={() => {
+                              setConfirmPublishId(null);
+                              handleUpdateStage(selectedProperty.id, 'published');
+                            }}
+                            className="flex-1 py-1.5 px-2 rounded font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            onClick={() => setConfirmPublishId(null)}
+                            className="py-1.5 px-2 rounded font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmPublishId(selectedProperty.id)}
+                          className={`py-1.5 px-2 rounded font-medium transition ${
+                            selectedProperty.pipeline_stage === 'published'
+                              ? 'bg-emerald-500 text-slate-950 font-bold'
+                              : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                          }`}
+                        >
+                          Publish Live
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

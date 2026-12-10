@@ -11,6 +11,15 @@
   let detectedUpdates = null;
   let activeProperties = [];
 
+  function notify(msg, type) {
+    if (window.AdminShell && typeof window.AdminShell.toast === 'function') {
+      window.AdminShell.toast(msg, type || '');
+    } else if (copyStatus) {
+      copyStatus.textContent = msg;
+      setTimeout(() => { if (copyStatus.textContent === msg) copyStatus.textContent = ''; }, 3500);
+    }
+  }
+
   // DOM Elements
   const searchInput = document.getElementById('cust-search-input');
   const searchBtn = document.getElementById('cust-search-btn');
@@ -213,7 +222,14 @@
         renderCustomerProfile(data.customer);
       } else {
         // Offer to create
-        if (confirm(`No profile found for "${clean}". Would you like to create a new customer profile?`)) {
+        const createNew = window.AdminShell?.confirm
+          ? await window.AdminShell.confirm({
+              title: 'Create Customer Profile',
+              message: `No profile found for "${clean}". Would you like to create a new customer profile?`,
+              ok: 'Create Profile'
+            })
+          : false;
+        if (createNew) {
           const isDigits = /^\d{4}$/.test(clean);
           openCustomerModal({
             phone_last4: isDigits ? clean : '',
@@ -222,7 +238,7 @@
         }
       }
     } catch (e) {
-      alert('Error looking up customer: ' + e.message);
+      notify('Error looking up customer: ' + e.message, 'error');
     }
   }
 
@@ -250,7 +266,15 @@
     const linkAllBtn = collisionActions.querySelector('.btn-link-all');
     if (linkAllBtn && matches.length >= 2) {
       linkAllBtn.addEventListener('click', async () => {
-        if (confirm(`Are you sure you want to merge these ${matches.length} records into one profile?`)) {
+        const mergeOk = window.AdminShell?.confirm
+          ? await window.AdminShell.confirm({
+              title: 'Merge Customer Profiles',
+              message: `Are you sure you want to merge these ${matches.length} records into one profile?`,
+              ok: 'Merge Profiles',
+              danger: true
+            })
+          : false;
+        if (mergeOk) {
           const primaryId = matches[0].id;
           const secondaryId = matches[1].id;
           const res = await fetch('/api/assistant/customers/link', {
@@ -277,7 +301,7 @@
         renderCustomerProfile(data.customer);
       }
     } catch (e) {
-      alert('Failed to load customer: ' + e.message);
+      notify('Failed to load customer: ' + e.message, 'error');
     }
   }
 
@@ -428,7 +452,7 @@
   }
 
   async function handleAddNote() {
-    if (!currentCustomer) return alert('Select or create a customer profile first');
+    if (!currentCustomer) return notify('Select or create a customer profile first', 'error');
     const noteText = newNoteInput.value.trim();
     if (!noteText) return;
 
@@ -444,7 +468,7 @@
         loadCustomerById(currentCustomer.id);
       }
     } catch (e) {
-      alert('Failed to add note: ' + e.message);
+      notify('Failed to add note: ' + e.message, 'error');
     }
   }
 
@@ -459,8 +483,24 @@
   }
 
   async function handleAddManualIncoming() {
-    if (!currentCustomer) return alert('Select a customer first');
-    const text = prompt('Enter customer incoming message:');
+    if (!currentCustomer) return notify('Select a customer first', 'error');
+    const sheetData = window.AdminShell?.formSheet
+      ? await window.AdminShell.formSheet({
+          title: 'Log Incoming Message',
+          submit: 'Log Message',
+          fields: [
+            {
+              name: 'message_text',
+              label: 'Customer Incoming Message',
+              type: 'textarea',
+              rows: 4,
+              required: true,
+              placeholder: 'Paste or enter the customer message...'
+            }
+          ]
+        })
+      : null;
+    const text = sheetData?.message_text;
     if (!text || !text.trim()) return;
 
     try {
@@ -477,17 +517,17 @@
       loadCustomerById(currentCustomer.id);
       loadRecentCustomers();
     } catch (e) {
-      alert('Failed to log message: ' + e.message);
+      notify('Failed to log message: ' + e.message, 'error');
     }
   }
 
   async function handleGenerateReply() {
     if (!currentCustomer) {
-      return alert('Please identify or select a customer profile first!');
+      return notify('Please identify or select a customer profile first!', 'error');
     }
     const incoming = msgInput.value.trim();
     if (!incoming) {
-      return alert('Please enter or paste the customer message to generate a response!');
+      return notify('Please enter or paste the customer message to generate a response!', 'error');
     }
 
     generateBtn.disabled = true;
@@ -544,7 +584,7 @@
       loadCustomerById(currentCustomer.id);
       loadRecentCustomers();
     } catch (e) {
-      alert('Error generating reply: ' + e.message);
+      notify('Error generating reply: ' + e.message, 'error');
     } finally {
       generateBtn.disabled = false;
       generateBtn.innerHTML = '<svg class="i i-sm"><use href="#i-spark"/></svg> Generate AI Response';
@@ -581,7 +621,7 @@
       setTimeout(() => copyStatus.textContent = '', 3000);
       loadCustomerById(currentCustomer.id);
     } catch (e) {
-      alert('Failed to mark message as sent: ' + e.message);
+      notify('Failed to mark message as sent: ' + e.message, 'error');
     }
   }
 
@@ -605,7 +645,7 @@
       setTimeout(() => copyStatus.textContent = '', 3000);
       loadCustomerById(currentCustomer.id);
     } catch (e) {
-      alert('Failed to save draft: ' + e.message);
+      notify('Failed to save draft: ' + e.message, 'error');
     }
   }
 
@@ -622,7 +662,7 @@
       copyStatus.textContent = '✓ Profile preferences updated!';
       setTimeout(() => copyStatus.textContent = '', 3000);
     } catch (e) {
-      alert('Failed to update preferences: ' + e.message);
+      notify('Failed to update preferences: ' + e.message, 'error');
     }
   }
 
@@ -699,7 +739,7 @@
         loadRecentCustomers();
       }
     } catch (err) {
-      alert('Error saving profile: ' + err.message);
+      notify('Error saving profile: ' + err.message, 'error');
     }
   }
 
@@ -718,7 +758,7 @@
         modalPolicies.classList.add('active');
       }
     } catch (e) {
-      alert('Failed to load policies: ' + e.message);
+      notify('Failed to load policies: ' + e.message, 'error');
     }
   }
 
@@ -741,11 +781,11 @@
       });
       const data = await res.json();
       if (data.ok) {
-        alert('Central policies updated successfully!');
+        notify('Central policies updated successfully!', 'success');
         modalPolicies.classList.remove('active');
       }
     } catch (err) {
-      alert('Failed to save policies: ' + err.message);
+      notify('Failed to save policies: ' + err.message, 'error');
     }
   }
 
@@ -765,13 +805,13 @@
         URL.revokeObjectURL(url);
       }
     } catch (e) {
-      alert('Export failed: ' + e.message);
+      notify('Export failed: ' + e.message, 'error');
     }
   }
 
   async function handleImportUpload() {
     const file = importFileInput.files[0];
-    if (!file) return alert('Please select a JSON backup file to import');
+    if (!file) return notify('Please select a JSON backup file to import', 'error');
 
     const reader = new FileReader();
     reader.onload = async (e) => {
@@ -784,14 +824,14 @@
         });
         const data = await res.json();
         if (data.ok) {
-          alert(`Successfully restored ${data.customers_count} customer profiles!`);
+          notify(`Successfully restored ${data.customers_count} customer profiles!`, 'success');
           modalBackup.classList.remove('active');
           loadRecentCustomers();
         } else {
-          alert('Import failed: ' + (data.error || 'Unknown error'));
+          notify('Import failed: ' + (data.error || 'Unknown error'), 'error');
         }
       } catch (err) {
-        alert('Invalid JSON file: ' + err.message);
+        notify('Invalid JSON file: ' + err.message, 'error');
       }
     };
     reader.readAsText(file);

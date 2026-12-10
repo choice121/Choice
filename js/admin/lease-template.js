@@ -331,7 +331,14 @@
       });
       if (!res) return;
       if (!res.ok || !res.json.preview_url) { S.toast(res.json.error || 'Preview failed', 'error'); return; }
-      window.open(res.json.preview_url, '_blank');
+      const a = document.createElement('a');
+      a.href = res.json.preview_url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
       S.toast('Preview opened with the current editor text and selected-state application data.');
     }
 

@@ -237,7 +237,7 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
     security_deposit:    fmtMoney(app.security_deposit),
     move_in_costs:       moveInTotal != null ? fmtMoney(moveInTotal) : fmtMoney(app.move_in_costs),
     landlord_name:       String(app.lease_landlord_name    || 'Choice Properties'),
-    landlord_address:    String(app.lease_landlord_address || '2265 Livernois Suite 500, Troy MI 48083'),
+    landlord_address:    String(app.lease_landlord_address || ''),
     late_fee_flat:       app.lease_late_fee_flat  ? fmtMoney(app.lease_late_fee_flat)  : '',
     late_fee_daily:      app.lease_late_fee_daily ? fmtMoney(app.lease_late_fee_daily) : '',
     state_code:          String(app.lease_state_code    || 'MI'),

@@ -121,7 +121,7 @@ Deno.serve(async (req: Request) => {
     move_in_costs:          lease_data.move_in_costs          ?? app.move_in_costs,
     lease_notes:            lease_data.lease_notes            ?? app.lease_notes,
     lease_landlord_name:    lease_data.lease_landlord_name    ?? app.lease_landlord_name    ?? 'Choice Properties',
-    lease_landlord_address: lease_data.lease_landlord_address ?? app.lease_landlord_address ?? '2265 Livernois Suite 500, Troy MI 48083',
+    lease_landlord_address: lease_data.lease_landlord_address ?? app.lease_landlord_address ?? '',
     lease_late_fee_flat:    lease_data.lease_late_fee_flat    ?? app.lease_late_fee_flat,
     lease_late_fee_daily:   lease_data.lease_late_fee_daily   ?? app.lease_late_fee_daily,
     lease_state_code:       leaseStateCode,

@@ -151,7 +151,7 @@
       const u = await tryAutoLogin(sb, ctx);
       if (u) { location.reload(); return; }
       btn.disabled = false; btn.textContent = 'Continue';
-      $('#depLookupErr').textContent = 'No matching application found. Contact 707-706-3137 for help.';
+      $('#depLookupErr').textContent = 'No matching application found. Check your Reference ID or reach out via Contact Us for help.';
     };
     if (btn) btn.addEventListener('click', run);
     if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
@@ -369,7 +369,14 @@
         .from(PDF_BUCKET)
         .createSignedUrl(_state.accounting.letter_pdf_path, 600);
       if (error || !data?.signedUrl) throw error || new Error('No signed URL');
-      window.open(data.signedUrl, '_blank', 'noopener');
+      const a = document.createElement('a');
+      a.href = data.signedUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.download = '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
     } catch (e) {
       toast('Could not generate download link: ' + e.message, 'error');
     }

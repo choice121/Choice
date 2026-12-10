@@ -118,7 +118,8 @@ function buildNudgeEmail(email: string, token: string, hoursLeft: number, proper
   <!-- Footer -->
   <div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 32px;text-align:center;">
     <p style="margin:0;color:#94a3b8;font-size:12px;">
-      Choice Properties · 707-706-3137 ·
+      Choice Properties ·
+      <a href="${getSiteUrl()}/chat.html" style="color:#6b7280;text-decoration:none;">Contact Us</a> ·
       <a href="${getSiteUrl()}/apply/" style="color:#6b7280;text-decoration:none;">Start a new application</a>
     </p>
     <p style="margin:8px 0 0;color:#cbd5e1;font-size:11px;">
@@ -198,11 +199,30 @@ Deno.serve(async (req: Request) => {
         draft.property_fingerprint as string | null,
       );
 
-      await sendEmail({
+      const emailRes = await sendEmail({
         to: draft.email as string,
-        subject: `⏰ Your Choice Properties application expires in ~${hoursLeft}h — finish now`,
+        subject: `Your Choice Properties application draft expires in ~${hoursLeft}h — continue now`,
         html,
       });
+
+      try {
+        await supabase.from('email_logs').insert({
+          app_id: String(draft.token || draft.id),
+          type: 'draft_nudge',
+          recipient: draft.email as string,
+          status: emailRes.ok ? 'sent' : 'failed',
+          provider: emailRes.provider,
+          error_msg: emailRes.ok ? null : (emailRes.error || 'Unknown error'),
+        });
+      } catch (_) {}
+
+      if (!emailRes.ok) {
+        failed++;
+        const msg = emailRes.error || 'Email send failed';
+        errors.push(`${draft.id}: ${msg}`);
+        console.error('nudge-expiring-drafts: send failed for', draft.id, msg);
+        continue;
+      }
 
       // Mark as nudged so we never send a second email for this draft
       const { error: markErr } = await supabase

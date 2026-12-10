@@ -174,7 +174,17 @@
     state.hidden = true;
     printButton.disabled = false;
     printButton.textContent = downloadUrl ? 'Download stamped PDF' : 'Download / Print PDF';
-    printButton.onclick = () => downloadUrl ? window.open(downloadUrl, '_blank', 'noopener') : window.print();
+    printButton.onclick = () => {
+      if (!downloadUrl) { window.print(); return; }
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    };
   }
 
   async function load() {

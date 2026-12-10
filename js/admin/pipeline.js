@@ -1490,7 +1490,14 @@ function wirePanelPhotoActions(){
 
     // Open edit page
     setTimeout(() => {
-      window.open('/admin/property-detail.html?id=' + encodeURIComponent(propId), '_blank');
+      const a = document.createElement('a');
+      a.href = '/admin/property-detail.html?id=' + encodeURIComponent(propId);
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
     }, 400);
   }
 
@@ -2832,7 +2839,12 @@ function wirePanelPhotoActions(){
     if(!_activeFolder) return;
     const folder = _folders.find(f => f.id === _activeFolder);
     if(!folder) return;
-    const name = window.prompt('Rename folder', folder.name);
+    const form = await S.formSheet({
+      title: 'Rename folder',
+      submit: 'Save name',
+      fields: [{ name: 'name', label: 'Folder name', value: folder.name, required: true }],
+    });
+    const name = form?.name;
     if(!name || !name.trim() || name.trim() === folder.name) return;
     try {
       const { data, error } = await CP.sb().rpc('pipeline_folder_rename', {

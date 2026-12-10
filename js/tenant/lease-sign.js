@@ -579,8 +579,7 @@
     if (procEl) {
       procEl.innerHTML =
         '<strong>How to request a paper copy:</strong> ' + esc(disclosure.paper_copy_procedure || '') +
-        '<br><strong>How to withdraw consent:</strong> ' + esc(disclosure.withdrawal_procedure || '') +
-        '<br><strong>Contact:</strong> ' + esc(disclosure.contact_email || '') + ' &middot; ' + esc(disclosure.contact_phone || '');
+        '<br><strong>How to withdraw consent:</strong> ' + esc(disclosure.withdrawal_procedure || '');
     }
 
     const emailInputC = document.getElementById('consent-email');

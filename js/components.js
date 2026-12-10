@@ -185,18 +185,29 @@
    * ───────────────────────────────────────────────────────────── */
   function hydrateConfig() {
     if (!window.CONFIG) return;
+    var digits = (CONFIG.COMPANY_PHONE || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+    var smsHref = digits ? ('sms:+1' + digits) : '/chat.html';
     document.querySelectorAll('[data-cfg-email]').forEach(function (el) {
-      el.href = 'mailto:' + CONFIG.COMPANY_EMAIL;
-      el.textContent = CONFIG.COMPANY_EMAIL;
+      el.href = '/chat.html';
+      if (/[@\d]/.test(el.textContent || '') || !el.textContent.trim()) {
+        el.textContent = 'Reach Out to Us';
+      }
     });
     document.querySelectorAll('[data-cfg-phone]').forEach(function (el) {
-      el.href = 'tel:' + CONFIG.COMPANY_PHONE.replace(/\D/g, '');
-      el.textContent = CONFIG.COMPANY_PHONE;
+      el.href = smsHref;
+      if (/\d{3}/.test(el.textContent || '') || !el.textContent.trim()) {
+        var icon = el.querySelector('i');
+        if (icon) {
+          el.innerHTML = '<i class="fas fa-comment-sms" aria-hidden="true"></i> Text Us Now';
+        } else {
+          el.textContent = 'Text Us Now';
+        }
+      }
     });
     var drawerEmail = document.getElementById('drawerFooterEmail');
     if (drawerEmail) {
-      drawerEmail.href = 'mailto:' + CONFIG.COMPANY_EMAIL;
-      drawerEmail.textContent = CONFIG.COMPANY_EMAIL;
+      drawerEmail.href = smsHref;
+      drawerEmail.textContent = 'Text Us Now';
     }
   }
 

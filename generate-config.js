@@ -39,10 +39,10 @@ const config = {
   GEOAPIFY_API_KEY: process.env.GEOAPIFY_API_KEY || '',
 
   COMPANY_NAME:     process.env.COMPANY_NAME     || 'Choice Properties',
-  COMPANY_EMAIL:    process.env.COMPANY_EMAIL    || '',
+  COMPANY_EMAIL:    '',
   COMPANY_PHONE:    process.env.COMPANY_PHONE    || '707-706-3137',
   COMPANY_TAGLINE:  process.env.COMPANY_TAGLINE  || 'Your trust is our standard.',
-  COMPANY_ADDRESS:  process.env.COMPANY_ADDRESS  || '',
+  COMPANY_ADDRESS:  '',
 
   LEASE_DEFAULT_LATE_FEE_FLAT:  Number(process.env.LEASE_DEFAULT_LATE_FEE_FLAT)  || 50,
   LEASE_DEFAULT_LATE_FEE_DAILY: Number(process.env.LEASE_DEFAULT_LATE_FEE_DAILY) || 10,

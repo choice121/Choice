@@ -26,7 +26,18 @@
       privacyHeading: 'How Your Information Is Protected',
       privacyBody: 'All data is transmitted over HTTPS. We collect only the last 4 digits of your Social Security Number (never full 9-digit SSNs) or an accepted alternative government ID, and uploaded documents are stored in private access-controlled buckets (never cached as unencrypted browser drafts). Read our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> and <a href="/rental-application-policy.html" target="_blank" rel="noopener">Rental Application Policy</a>.',
       continueBtnLabel: 'I Understand — Continue to Application',
-      ctaNote: 'Average completion time: 15–20 minutes · Drafts auto-save in your browser'
+      ctaNote: 'Average completion time: 15–20 minutes · Drafts auto-save in your browser',
+      feeItem1: '<strong>$50.00 Per Adult:</strong> $50 application fee per adult applicant, co-applicant, guarantor, or co-signer.',
+      feeItem2: '<strong>Flexible Household Entry:</strong> Enter household members\' details yourself or send them a private self-completion invitation link (never creates a duplicate application).',
+      feeItem3: '<strong>No Card Required on Form:</strong> Choose your preferred payment method(s) in Step 5 — no card or bank details are collected on the application form.',
+      feeItem4: '<strong>30-Day Credit Protection:</strong> If an application is not approved after payment, fee credits remain valid for 30 days toward another Choice Properties home (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Credit Policy</a>).',
+      prepItem1: '<strong>Identity Verification:</strong> Last 4 digits of SSN, or Alternative Government ID / ITIN / Passport option.',
+      prepItem2: '<strong>24 Months of Residency:</strong> Current address and landlord contact (plus prior address if less than 24 months at your current home).',
+      prepItem3: '<strong>Income &amp; Contacts:</strong> Employer address, start date, supervisor contact, gross monthly income, two references, and an emergency contact.',
+      prepItem4: '<strong>Non-Blocking Uploads:</strong> Photos or PDFs of your ID (front/back) and income proof can be attached on Step 6 or uploaded later in your portal — skipping uploads never blocks submission.',
+      footerQuestionsLabel: 'Questions?',
+      footerTextLink: 'Text Us Now',
+      footerContactLink: 'Contact Us'
     },
     es: {
       langLabel: 'English',
@@ -52,7 +63,18 @@
       privacyHeading: 'Cómo Protegemos Su Información',
       privacyBody: 'Todos los datos se transmiten por HTTPS. Solo solicitamos los últimos 4 dígitos de su Número de Seguro Social (nunca el SSN completo de 9 dígitos) o una identificación oficial alternativa, y sus documentos se guardan en carpetas privadas con control de acceso (nunca como archivos sin cifrar en borradores locales). Consulte nuestra <a href="/privacy.html" target="_blank" rel="noopener">Política de Privacidad</a>.',
       continueBtnLabel: 'Entendido — Continuar a la Solicitud',
-      ctaNote: 'Tiempo promedio: 15–20 minutos · El borrador se guarda automáticamente'
+      ctaNote: 'Tiempo promedio: 15–20 minutos · El borrador se guarda automáticamente',
+      feeItem1: '<strong>$50.00 Por Adulto:</strong> Tarifa de solicitud de $50 por cada solicitante adulto, co-solicitante, garante o co-firmante.',
+      feeItem2: '<strong>Registro Flexible del Hogar:</strong> Ingrese usted mismo los datos de los miembros del hogar o envíeles un enlace privado para que los completen por separado (sin duplicar la solicitud).',
+      feeItem3: '<strong>Sin Tarjeta en el Formulario:</strong> Elija sus métodos de pago preferidos en el Paso 5 — no solicitamos datos de tarjeta ni banco en el formulario.',
+      feeItem4: '<strong>Protección de Crédito por 30 Días:</strong> Si la solicitud no es aprobada tras el pago, los créditos permanecen vigentes durante 30 días para otra vivienda de Choice Properties (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Política de Crédito</a>).',
+      prepItem1: '<strong>Verificación de Identidad:</strong> Últimos 4 dígitos del SSN, o identificación oficial alternativa / ITIN / Pasaporte.',
+      prepItem2: '<strong>24 Meses de Residencia:</strong> Dirección actual y contacto del arrendador (además de dirección anterior si lleva menos de 24 meses en su vivienda actual).',
+      prepItem3: '<strong>Ingresos y Contactos:</strong> Dirección del empleador, fecha de inicio, contacto del supervisor, ingreso bruto mensual, dos referencias y un contacto de emergencia.',
+      prepItem4: '<strong>Carga de Documentos Opcional:</strong> Puede adjuntar fotos o PDFs de su identificación y comprobantes de ingresos en el Paso 6 o subirlos después en su portal.',
+      footerQuestionsLabel: '¿Preguntas?',
+      footerTextLink: 'Envíenos un Texto',
+      footerContactLink: 'Contáctenos'
     }
   };
 
@@ -164,6 +186,13 @@
     var pBody = document.getElementById('privacyBody');
     if (pBody) pBody.innerHTML = s.privacyBody;
     setText('continueBtnLabel', s.continueBtnLabel);
+    ['feeItem1', 'feeItem2', 'feeItem3', 'feeItem4', 'prepItem1', 'prepItem2', 'prepItem3', 'prepItem4'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && s[id]) el.innerHTML = s[id];
+    });
+    setText('footerQuestionsLabel', s.footerQuestionsLabel);
+    setText('footerTextLink', s.footerTextLink);
+    setText('footerContactLink', s.footerContactLink);
     var ctaNoteSpan = document.querySelector('#ctaNote span');
     if (ctaNoteSpan) ctaNoteSpan.textContent = s.ctaNote;
 

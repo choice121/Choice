@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1795848827638"></script>
+  <script src="/js/cp-error-reporter.js?v=1796899281058"></script>
   <script nonce="__CSP_NONCE__">
     (function(){
       try {
@@ -267,8 +267,8 @@
         <i class="fas fa-chevron-right action-arrow"></i>
       </a>
 
-      <!-- 2. iMessage - Apple Messages protocol (no email exposed) -->
-      <a href="imessage://choicepropertyofficial1@gmail.com" class="action-card" id="imessageLink">
+      <!-- 2. iMessage - Apple Messages protocol (no contact info exposed on screen) -->
+      <a href="imessage://+17077063137" class="action-card" id="imessageLink">
         <div class="icon-wrapper icon-imessage">
           <i class="fab fa-apple"></i>
         </div>
@@ -302,11 +302,11 @@
       // Smart device handling for iMessage
       var imessageBtn = document.getElementById('imessageLink');
       if (imessageBtn) {
-        imessageBtn.addEventListener('click', function(e) {
+        imessageBtn.addEventListener('click', function() {
           var isApple = /(Mac|iPhone|iPod|iPad)/i.test(navigator.userAgent || navigator.platform);
           if (!isApple) {
-            // Seamless fallback for Android / Windows devices
-            this.href = 'mailto:choicepropertyofficial1@gmail.com';
+            // Seamless SMS fallback for Android / Windows devices
+            this.href = 'sms:+17077063137';
           }
         });
       }

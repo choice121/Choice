@@ -411,7 +411,13 @@
 
   async function generateLetter(){
     if (!_editing) return;
-    if (!confirm('Generate and finalize the deposit accounting letter PDF? This will replace any existing letter for this application.')) return;
+    const confirmed = await window.AdminShell.confirm({
+      title: 'Generate deposit letter?',
+      message: 'Generate and finalize the deposit accounting letter PDF? This will replace any existing letter for this application.',
+      ok: 'Generate & finalize',
+      danger: true,
+    });
+    if (!confirmed) return;
     const btn = $('#btnGenerate');
     btn.disabled = true; btn.textContent = 'Generating…';
     try {
@@ -459,7 +465,14 @@
       const sb = window.CP.sb();
       const { data, error } = await sb.storage.from(PDF_BUCKET).createSignedUrl(_editing.acc.letter_pdf_path, 600);
       if (error || !data?.signedUrl) throw error || new Error('No signed URL');
-      window.open(data.signedUrl, '_blank', 'noopener');
+      const a = document.createElement('a');
+      a.href = data.signedUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
     } catch (e) {
       toast('Download link failed: ' + e.message, 'error');
     }

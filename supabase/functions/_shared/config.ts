@@ -61,5 +61,5 @@ export function getAdminUrl(path?: string): string {
 }
 
 export function getContactEmail(): string {
-  return getEnv('COMPANY_EMAIL') || getEnv('CONTACT_EMAIL') || 'choicepropertyofficial1@gmail.com';
+  return '';
 }

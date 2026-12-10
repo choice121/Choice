@@ -44,8 +44,8 @@ const STRINGS: Record<Locale, Dict> = {
     'common.cta_or_visit':         'Or visit:',
 
     // Footer
-    'footer.address_line1':        '2265 Livernois, Suite 500 · Troy, MI 48083',
-    'footer.address_line2':        '707-706-3137 (Text Only)',
+    'footer.address_line1':        'Choice Properties · Nationwide Rental Marketplace',
+    'footer.address_line2':        'Questions? Reach out online via Contact Us or Text Us Now.',
     'footer.tagline':              'Your trust is our standard.',
     'footer.policies':             'Policy Framework',
     'footer.terms':                'Terms',
@@ -78,7 +78,7 @@ const STRINGS: Record<Locale, Dict> = {
     'app_conf.next_section':       'What Happens Next',
     'app_conf.step1':              'Fee Coordination — Our leasing team reaches out shortly via your preferred contact method using your selected payment preference(s).',
     'app_conf.step2':              'Payment Confirmation — Once your fee is received and confirmed, you will receive an email notification and your application will advance to the review stage.',
-    'app_conf.step3':              'Application Review — Our team will conduct a thorough review within 24–48 hours of payment confirmation. Applicants who complete steps promptly are often prioritized.',
+    'app_conf.step3':              'Application Review — Our team will conduct a thorough review within 24–48 hours of payment confirmation.',
     'app_conf.step4':              'Decision Notification — You will be notified of our decision via email. If approved, our leasing team will prepare your lease agreement for signature.',
     'app_conf.save_id_heading':    'Important — Save Your Application ID',
     'app_conf.save_id_body':
@@ -172,8 +172,8 @@ const STRINGS: Record<Locale, Dict> = {
     'common.cta_or_visit':         'O visite:',
 
     // Footer
-    'footer.address_line1':        '2265 Livernois, Suite 500 · Troy, MI 48083',
-    'footer.address_line2':        '707-706-3137 (Solo Texto)',
+    'footer.address_line1':        'Choice Properties · Mercado Nacional de Alquileres',
+    'footer.address_line2':        '¿Preguntas? Contáctenos en línea o envíenos un mensaje de texto.',
     'footer.tagline':              'Su confianza es nuestro estándar.',
     'footer.policies':             'Marco de Políticas',
     'footer.terms':                'Términos',
@@ -206,7 +206,7 @@ const STRINGS: Record<Locale, Dict> = {
     'app_conf.next_section':       'Qué Sigue',
     'app_conf.step1':              'Coordinación de Pago — Nuestro equipo le contactará en breve por su método de contacto preferido utilizando sus opciones de pago seleccionadas.',
     'app_conf.step2':              'Confirmación del Pago — Una vez recibido y confirmado el pago, recibirá un correo y su solicitud avanzará a la etapa de revisión.',
-    'app_conf.step3':              'Revisión de la Solicitud — Nuestro equipo realizará una revisión exhaustiva en un plazo de 24 a 48 horas tras la confirmación del pago. Quienes completen los pasos rápidamente suelen tener prioridad.',
+    'app_conf.step3':              'Revisión de la Solicitud — Nuestro equipo realizará una revisión exhaustiva en un plazo de 24 a 48 horas tras la confirmación del pago.',
     'app_conf.step4':              'Notificación de Decisión — Le notificaremos nuestra decisión por correo. Si es aprobada, nuestro equipo preparará su contrato para la firma.',
     'app_conf.save_id_heading':    'Importante — Guarde el ID de su Solicitud',
     'app_conf.save_id_body':

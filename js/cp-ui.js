@@ -338,12 +338,197 @@
   installResilientImages();
   registerServiceWorker();
 
+  // --- Non-blocking in-app dialog & link helpers -------------------------
+  function _ensureDialogStyles() {
+    if (document.getElementById('cp-ui-dialog-styles')) return;
+    var s = document.createElement('style');
+    s.id = 'cp-ui-dialog-styles';
+    s.textContent =
+      '.cp-dialog-backdrop{position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.62);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px}' +
+      '.cp-dialog-card{background:var(--surface,#fff);color:var(--text,#0f172a);border:1px solid var(--border,#e2e8f0);border-radius:14px;max-width:440px;width:100%;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.28);font-family:inherit}' +
+      '.cp-dialog-title{margin:0 0 8px;font-size:1.05rem;font-weight:700;color:var(--text,#0f172a)}' +
+      '.cp-dialog-msg{margin:0 0 18px;font-size:.9rem;line-height:1.55;color:var(--muted,#475569);white-space:pre-line}' +
+      '.cp-dialog-input,.cp-dialog-select{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1.5px solid var(--border,#cbd5e1);background:var(--bg,#fff);color:var(--text,#0f172a);font-size:.92rem;margin-bottom:18px;font-family:inherit}' +
+      '.cp-dialog-actions{display:flex;justify-content:flex-end;gap:10px}' +
+      '.cp-dialog-btn{border-radius:8px;padding:9px 16px;font-size:.86rem;font-weight:600;cursor:pointer;border:1px solid transparent}' +
+      '.cp-dialog-btn--cancel{background:transparent;border-color:var(--border,#cbd5e1);color:var(--text,#334155)}' +
+      '.cp-dialog-btn--ok{background:#0d2137;color:#fff}' +
+      '.cp-dialog-btn--danger{background:#dc2626;color:#fff}';
+    document.head.appendChild(s);
+  }
+
+  function confirmDialog(message, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      _ensureDialogStyles();
+      var prev = document.getElementById('_cpUiDialogOverlay');
+      if (prev) prev.remove();
+
+      var bd = document.createElement('div');
+      bd.id = '_cpUiDialogOverlay';
+      bd.className = 'cp-dialog-backdrop';
+      bd.setAttribute('role', 'dialog');
+      bd.setAttribute('aria-modal', 'true');
+
+      var card = document.createElement('div');
+      card.className = 'cp-dialog-card';
+      if (opts.title) {
+        var h = document.createElement('h3');
+        h.className = 'cp-dialog-title';
+        h.textContent = opts.title;
+        card.appendChild(h);
+      }
+      var p = document.createElement('p');
+      p.className = 'cp-dialog-msg';
+      p.textContent = String(message || 'Are you sure?');
+      card.appendChild(p);
+
+      var actions = document.createElement('div');
+      actions.className = 'cp-dialog-actions';
+      var cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'cp-dialog-btn cp-dialog-btn--cancel';
+      cancelBtn.textContent = opts.cancelLabel || 'Cancel';
+
+      var okBtn = document.createElement('button');
+      okBtn.type = 'button';
+      okBtn.className = 'cp-dialog-btn ' + (opts.danger ? 'cp-dialog-btn--danger' : 'cp-dialog-btn--ok');
+      okBtn.textContent = opts.confirmLabel || 'Confirm';
+
+      actions.appendChild(cancelBtn);
+      actions.appendChild(okBtn);
+      card.appendChild(actions);
+      bd.appendChild(card);
+      document.body.appendChild(bd);
+
+      var done = function (val) {
+        document.removeEventListener('keydown', onKey);
+        bd.remove();
+        resolve(val);
+      };
+      var onKey = function (e) { if (e.key === 'Escape') done(false); };
+      document.addEventListener('keydown', onKey);
+      cancelBtn.addEventListener('click', function () { done(false); });
+      okBtn.addEventListener('click', function () { done(true); });
+      bd.addEventListener('click', function (e) { if (e.target === bd) done(false); });
+      okBtn.focus();
+    });
+  }
+
+  function promptDialog(messageOrOpts, defaultValue) {
+    var opts = (typeof messageOrOpts === 'object' && messageOrOpts !== null)
+      ? messageOrOpts
+      : { message: messageOrOpts, defaultValue: defaultValue };
+    return new Promise(function (resolve) {
+      _ensureDialogStyles();
+      var prev = document.getElementById('_cpUiDialogOverlay');
+      if (prev) prev.remove();
+
+      var bd = document.createElement('div');
+      bd.id = '_cpUiDialogOverlay';
+      bd.className = 'cp-dialog-backdrop';
+      bd.setAttribute('role', 'dialog');
+      bd.setAttribute('aria-modal', 'true');
+
+      var card = document.createElement('form');
+      card.className = 'cp-dialog-card';
+      if (opts.title) {
+        var h = document.createElement('h3');
+        h.className = 'cp-dialog-title';
+        h.textContent = opts.title;
+        card.appendChild(h);
+      }
+      if (opts.message) {
+        var p = document.createElement('p');
+        p.className = 'cp-dialog-msg';
+        p.textContent = String(opts.message);
+        card.appendChild(p);
+      }
+
+      var field;
+      if (Array.isArray(opts.options) && opts.options.length) {
+        field = document.createElement('select');
+        field.className = 'cp-dialog-select';
+        opts.options.forEach(function (opt) {
+          var o = document.createElement('option');
+          if (typeof opt === 'object') {
+            o.value = String(opt.value);
+            o.textContent = String(opt.label);
+          } else {
+            o.value = String(opt);
+            o.textContent = String(opt);
+          }
+          field.appendChild(o);
+        });
+        if (opts.defaultValue != null) field.value = String(opts.defaultValue);
+      } else {
+        field = document.createElement('input');
+        field.type = 'text';
+        field.className = 'cp-dialog-input';
+        field.placeholder = opts.placeholder || '';
+        field.value = opts.defaultValue != null ? String(opts.defaultValue) : '';
+      }
+      card.appendChild(field);
+
+      var actions = document.createElement('div');
+      actions.className = 'cp-dialog-actions';
+      var cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'cp-dialog-btn cp-dialog-btn--cancel';
+      cancelBtn.textContent = opts.cancelLabel || 'Cancel';
+
+      var okBtn = document.createElement('button');
+      okBtn.type = 'submit';
+      okBtn.className = 'cp-dialog-btn cp-dialog-btn--ok';
+      okBtn.textContent = opts.confirmLabel || 'Submit';
+
+      actions.appendChild(cancelBtn);
+      actions.appendChild(okBtn);
+      card.appendChild(actions);
+      bd.appendChild(card);
+      document.body.appendChild(bd);
+
+      var done = function (val) {
+        document.removeEventListener('keydown', onKey);
+        bd.remove();
+        resolve(val);
+      };
+      var onKey = function (e) { if (e.key === 'Escape') done(null); };
+      document.addEventListener('keydown', onKey);
+      cancelBtn.addEventListener('click', function () { done(null); });
+      bd.addEventListener('click', function (e) { if (e.target === bd) done(null); });
+      card.addEventListener('submit', function (e) {
+        e.preventDefault();
+        done(field.value);
+      });
+      field.focus();
+      if (field.select) field.select();
+    });
+  }
+
+  function openUrl(url, newTab) {
+    if (!url) return;
+    if (newTab === false) {
+      window.location.assign(url);
+      return;
+    }
+    var a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
   window.CP.UI = Object.assign(window.CP.UI || {}, {
     __v: 3,
     esc: esc, fmtDate: fmtDate, fmtMoney: fmtMoney, fmtPhone: fmtPhone,
     badge: badge, safeAvatar: safeAvatar,
     skeleton: skeleton, empty: empty, toast: toast,
     showToast: showToast, setupScrollTop: setupScrollTop,
+    confirm: confirmDialog, prompt: promptDialog, openUrl: openUrl,
     propertyUrl: propertyUrl,
     getNetworkTier: getNetworkTier,
     retryImageElement: retryImageElement

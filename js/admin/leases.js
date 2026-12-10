@@ -253,6 +253,8 @@
     }
     const moneyVal = (v) => (v == null || v === '') ? '' : v;
 
+    const inferredState = ((String(app.property_address||'').match(/,\s*([A-Z]{2})\b/i)||[])[1]||'').toUpperCase();
+
     const data = await S.formSheet({
       title: 'Generate & send lease',
       submit: 'Generate & send',
@@ -262,7 +264,7 @@
         { name:'lease_start_date',  label:'Lease start date', type:'date', value: app.lease_start_date ? String(app.lease_start_date).slice(0,10) : '' },
         { name:'lease_end_date',    label:'Lease end date',   type:'date', value: app.lease_end_date   ? String(app.lease_end_date).slice(0,10)   : '' },
         { name:'monthly_rent',      label:'Monthly rent ($)', type:'number', value: moneyVal(app.monthly_rent), placeholder:'1200.00' },
-        { name:'lease_state_code',  label:'State code (2-letter)', value: app.lease_state_code || 'MI', placeholder:'MI' },
+        { name:'lease_state_code',  label:'State code (2-letter)', value: app.lease_state_code || inferredState, placeholder:'e.g. TX' },
 
         // ───────── Itemized financials (Phase 07) ─────────
         { type:'section', label:'Itemized financials',
@@ -302,7 +304,7 @@
         // ───────── Policies & landlord ─────────
         { type:'section', label:'Policies & landlord' },
         { name:'lease_landlord_name',    label:'Landlord name',    value: app.lease_landlord_name    || 'Choice Properties' },
-        { name:'lease_landlord_address', label:'Landlord address', value: app.lease_landlord_address || '2265 Livernois Suite 500, Troy MI 48083' },
+        { name:'lease_landlord_address', label:'Landlord address', value: app.lease_landlord_address || '', placeholder:'Optional' },
         { name:'lease_pets_policy',      label:'Pets policy',      value: app.lease_pets_policy     || '', placeholder:'No pets allowed.' },
         { name:'lease_smoking_policy',   label:'Smoking policy',   value: app.lease_smoking_policy  || '', placeholder:'No smoking permitted on premises.' },
         { name:'lease_notes',            label:'Lease notes (internal)', type:'textarea', rows:2, value: app.lease_notes || '' },
@@ -345,8 +347,8 @@
       move_in_costs:          num(data.move_in_costs),
       lease_late_fee_flat:    num(data.lease_late_fee_flat),
       lease_landlord_name:    data.lease_landlord_name    || 'Choice Properties',
-      lease_landlord_address: data.lease_landlord_address || '2265 Livernois Suite 500, Troy MI 48083',
-      lease_state_code:       data.lease_state_code       || 'MI',
+      lease_landlord_address: data.lease_landlord_address || '',
+      lease_state_code:       (data.lease_state_code      || inferredState || '').toUpperCase(),
       lease_pets_policy:      data.lease_pets_policy      || null,
       lease_smoking_policy:   data.lease_smoking_policy   || null,
       lease_notes:            data.lease_notes            || null,

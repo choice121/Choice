@@ -22,6 +22,8 @@
       browseListings: 'Browse Listings',
       viewListing: 'View Listing',
       backToListing: 'Back to Listing',
+      textUs: 'Text Us Now',
+      contactUs: 'Contact Us',
       docsUploaded: function (ok, total) {
         return ok + '/' + total + ' supporting document(s) attached';
       },
@@ -49,6 +51,8 @@
       browseListings: 'Ver Propiedades',
       viewListing: 'Ver Anuncio',
       backToListing: 'Volver al Anuncio',
+      textUs: 'Envíenos un Texto',
+      contactUs: 'Contáctenos',
       docsUploaded: function (ok, total) {
         return ok + '/' + total + ' documento(s) de respaldo adjuntos';
       },
@@ -169,6 +173,8 @@
     setText('portalCtaText', t.portalCta);
     setText('browseListingsText', t.browseListings);
     setText('backToListingText', ctx.isPrivatePlacement ? t.backToListing : t.viewListing);
+    setText('textUsText', t.textUs);
+    setText('contactUsText', t.contactUs);
 
     var brandLink = document.getElementById('brandLink');
     if (brandLink && ctx.isPrivatePlacement) {
@@ -183,6 +189,12 @@
       var hideBrowse = Boolean(ctx.isPrivatePlacement);
       browseLink.hidden = hideBrowse;
       browseSep.hidden = hideBrowse;
+    }
+    var contactLink = document.getElementById('contactUsLink');
+    var contactSep = document.getElementById('contactUsSep');
+    if (contactLink && contactSep) {
+      contactLink.hidden = Boolean(ctx.isPrivatePlacement);
+      contactSep.hidden = Boolean(ctx.isPrivatePlacement);
     }
 
     var propPill = document.getElementById('propertyPill');

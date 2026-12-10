@@ -133,7 +133,7 @@ Deno.serve(async (req: Request) => {
           </p>
           <p style="color:#64748b;font-size:13px;">This link is valid for 7 days. If it expires, you can start a new application at any time.</p>
           <hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0;" />
-          <p style="color:#94a3b8;font-size:12px;">Choice Properties · 707-706-3137</p>
+          <p style="color:#94a3b8;font-size:12px;">Choice Properties · <a href="${getSiteUrl()}/chat.html" style="color:#2563eb;text-decoration:underline;">Need help? Contact Us</a></p>
         </div>`;
 
       sendEmail({

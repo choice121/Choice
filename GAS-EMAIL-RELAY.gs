@@ -11,7 +11,7 @@ var COPY = {
     feeReinforcement: 'Applications are only activated after payment is completed.',
     reviewTime: 'Applications are typically processed within 24 to 48 hours after payment is completed.',
     reviewBehavior: 'Faster decisions are often made for applicants who complete all steps promptly, provide accurate information, and remain responsive.',
-    reviewPriority: 'Applicants who act quickly are often prioritized in the review process.',
+    reviewPriority: 'Prompt responses help our team complete your review smoothly.',
     statusActiveReview: 'In Active Review',
     submissionConfirm: 'Your application is now being evaluated for qualification. Payment is the next step to activate review.',
     holdingDefinition: 'The holding fee temporarily reserves the property and removes it from active availability while your lease is being finalized.',
@@ -19,7 +19,7 @@ var COPY = {
     holdingUrgency: 'Holding requests are time-sensitive and typically must be completed within 24 to 48 hours.',
     holdingTrust: 'This fee is fully credited toward your move-in costs and is not an additional charge.',
     selectedHeadline: 'You have been selected based on your application.',
-    selectionTimeSensitive: 'This selection is time-sensitive — units are offered on a first-completion basis among approved applicants.',
+    selectionTimeSensitive: 'This selection is time-sensitive — completing the next steps promptly keeps your reservation moving forward.',
     leaseFinalStage: 'You are now entering the final stage of securing your approved unit.',
     leaseWindow: 'Please complete your lease within 48 hours to maintain your reservation.'
   },
@@ -27,8 +27,8 @@ var COPY = {
     feeStatement: 'Se requiere un cargo de solicitud después de enviar su solicitud. Nuestro equipo lo contactará para completar el pago de forma segura antes de revisar su solicitud.',
     feeReinforcement: 'Las solicitudes solo se activan después de completar el pago.',
     reviewTime: 'Las solicitudes generalmente se procesan dentro de 24 a 48 horas después de completar el pago.',
-    reviewBehavior: 'Las decisiones más rápidas suelen tomarse para quienes completan todos los pasos con prontitud, brindan información precisa y responden a tiempo.',
-    reviewPriority: 'Los solicitantes que actúan rápidamente suelen tener prioridad en el proceso de revisión.',
+    reviewBehavior: 'Las decisiones oportunas se facilitan cuando los solicitantes completan todos los pasos con prontitud, brindan información precisa y responden a tiempo.',
+    reviewPriority: 'Responder con prontitud ayuda a nuestro equipo a completar su revisión sin demoras.',
     statusActiveReview: 'En Revisión Activa',
     submissionConfirm: 'Su solicitud ahora está siendo evaluada para calificación. El siguiente paso es el pago para activar la revisión.',
     holdingDefinition: 'El cargo de reserva retiene temporalmente la propiedad y la retira de la disponibilidad activa mientras se finaliza su contrato.',
@@ -36,7 +36,7 @@ var COPY = {
     holdingUrgency: 'Las solicitudes de reserva son sensibles al tiempo y normalmente deben completarse dentro de 24 a 48 horas.',
     holdingTrust: 'Este cargo se acredita en su totalidad a sus costos de entrada y no es un cargo adicional.',
     selectedHeadline: 'Ha sido seleccionado/a según su solicitud.',
-    selectionTimeSensitive: 'Esta selección es sensible al tiempo — las unidades se ofrecen por orden de finalización entre los solicitantes aprobados.',
+    selectionTimeSensitive: 'Esta selección es sensible al tiempo — completar los siguientes pasos con prontitud mantiene su reserva en curso.',
     leaseFinalStage: 'Ahora está entrando en la etapa final para asegurar su unidad aprobada.',
     leaseWindow: 'Por favor complete su contrato dentro de 48 horas para mantener su reserva.'
   }
@@ -68,8 +68,8 @@ function getConfig() {
     secret:       props.getProperty('RELAY_SECRET')   || '',
     adminEmails:  (props.getProperty('ADMIN_EMAILS')  || 'choicepropertyofficial1@gmail.com').split(',').map(function(e){ return e.trim(); }),
     companyName:  props.getProperty('COMPANY_NAME')   || 'Choice Properties',
-    companyEmail: props.getProperty('COMPANY_EMAIL')  || 'choicepropertyofficial1@gmail.com',
-    companyPhone: props.getProperty('COMPANY_PHONE')  || '707-706-3137',
+    companyEmail: props.getProperty('COMPANY_EMAIL')  || '',
+    companyPhone: props.getProperty('COMPANY_PHONE')  || '',
     dashboardUrl: props.getProperty('DASHBOARD_URL')  || 'https://choice-properties-site.pages.dev',
   };
 }
@@ -108,11 +108,11 @@ var EMAIL_STRINGS = {
     nextFee2Title: 'Payment Confirmation',
     nextFee2Body: 'Once your fee is received, you will receive an email notification and your application will advance to review.',
     nextFee3Title: 'Application Review',
-    nextFee3Body: 'Applications are typically processed within 24 to 48 hours after payment is completed. Applicants who complete steps promptly are often prioritized in the review queue.',
+    nextFee3Body: 'Applications are typically processed within 24 to 48 hours after payment is completed.',
     nextFee4Title: 'Decision Notification',
     nextFee4Body: 'You will be notified of our decision via email. If approved, our leasing team will prepare your lease agreement for signature.',
     nextFree1Title: 'Application Review',
-    nextFree1Body: 'Applications are typically processed within 24 to 48 hours of receipt. Applicants who respond promptly to any follow-up requests are often prioritized.',
+    nextFree1Body: 'Applications are typically processed within 24 to 48 hours of receipt. Responding promptly to any follow-up requests helps keep review moving smoothly.',
     nextFree2Title: 'Decision Notification',
     nextFree2Body: 'You will be notified of our decision via email once a determination has been made.',
     nextFree3Title: 'If Approved',
@@ -128,7 +128,7 @@ var EMAIL_STRINGS = {
     payConfirmSectionLabel: 'Payment Confirmation', payConfirmSuccess: '\u2713 Payment Successfully Received',
     payConfirmAppId: 'Application ID', payConfirmApplicant: 'Applicant',
     payConfirmDate: 'Payment Date', payConfirmStatus2: 'Status', underReview: 'In Active Review',
-    payNext1Title: 'Active Review', payNext1Body: 'Your application is now in active review. Decisions are typically made within 24 to 48 hours, and applicants who respond promptly to any follow-up are often prioritized.',
+    payNext1Title: 'Active Review', payNext1Body: 'Your application is now in active review. Decisions are typically made within 24 to 48 hours.',
     payNext2Title: 'Background & Income Verification', payNext2Body: 'We will conduct standard verification procedures as part of our review.',
     payNext3Title: 'Decision Notification', payNext3Body: 'You will receive an email once a decision has been made.',
     approvedSubject: 'Your Application Has Been Approved \u2014 Choice Properties',
@@ -240,11 +240,11 @@ var EMAIL_STRINGS = {
     nextFee2Title: 'Confirmaci\u00f3n de Pago',
     nextFee2Body: 'Una vez recibido su pago, recibir\u00e1 una notificaci\u00f3n por correo y su solicitud avanzar\u00e1 a revisi\u00f3n.',
     nextFee3Title: 'Revisi\u00f3n de Solicitud',
-    nextFee3Body: 'Las solicitudes generalmente se procesan dentro de 24 a 48 horas despu\u00e9s de completar el pago. Los solicitantes que completan los pasos con prontitud suelen tener prioridad en la cola de revisi\u00f3n.',
+    nextFee3Body: 'Las solicitudes generalmente se procesan dentro de 24 a 48 horas despu\u00e9s de completar el pago.',
     nextFee4Title: 'Notificaci\u00f3n de Decisi\u00f3n',
     nextFee4Body: 'Se le notificar\u00e1 nuestra decisi\u00f3n por correo. Si es aprobado/a, nuestro equipo preparar\u00e1 su contrato de arrendamiento para firma.',
     nextFree1Title: 'Revisi\u00f3n de Solicitud',
-    nextFree1Body: 'Las solicitudes generalmente se procesan dentro de 24 a 48 horas de recibidas. Los solicitantes que responden con prontitud a cualquier seguimiento suelen tener prioridad.',
+    nextFree1Body: 'Las solicitudes generalmente se procesan dentro de 24 a 48 horas de recibidas. Responder con prontitud a cualquier seguimiento ayuda a avanzar sin demoras.',
     nextFree2Title: 'Notificaci\u00f3n de Decisi\u00f3n',
     nextFree2Body: 'Se le notificar\u00e1 nuestra decisi\u00f3n por correo una vez tomada la determinaci\u00f3n.',
     nextFree3Title: 'Si es Aprobado/a',
@@ -260,7 +260,7 @@ var EMAIL_STRINGS = {
     payConfirmSectionLabel: 'Confirmaci\u00f3n de Pago', payConfirmSuccess: '\u2713 Pago Recibido Exitosamente',
     payConfirmAppId: 'ID de Solicitud', payConfirmApplicant: 'Solicitante',
     payConfirmDate: 'Fecha de Pago', payConfirmStatus2: 'Estado', underReview: 'En Revisi\u00f3n Activa',
-    payNext1Title: 'Revisi\u00f3n Activa', payNext1Body: 'Su solicitud est\u00e1 ahora en revisi\u00f3n activa. Las decisiones generalmente se toman dentro de 24 a 48 horas, y los solicitantes que responden con prontitud a cualquier seguimiento suelen tener prioridad.',
+    payNext1Title: 'Revisi\u00f3n Activa', payNext1Body: 'Su solicitud est\u00e1 ahora en revisi\u00f3n activa. Las decisiones generalmente se toman dentro de 24 a 48 horas.',
     payNext2Title: 'Verificaci\u00f3n de Antecedentes e Ingresos', payNext2Body: 'Realizaremos los procedimientos est\u00e1ndar de verificaci\u00f3n como parte de nuestra revisi\u00f3n.',
     payNext3Title: 'Notificaci\u00f3n de Decisi\u00f3n', payNext3Body: 'Recibir\u00e1 un correo electr\u00f3nico una vez que se haya tomado una decisi\u00f3n.',
     approvedSubject: 'Su Solicitud Ha Sido Aprobada \u2014 Choice Properties',
@@ -649,8 +649,8 @@ function sendApplicationConfirmation(to, cc, d, cfg) {
     ? '<div class="section"><div class="callout amber" style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;padding:18px 20px;margin-bottom:16px;">' +
         '<div style="font-size:17px;font-weight:800;color:#92400e;margin-bottom:10px;">💰 ' + (lang === 'es' ? 'Cargo de Solicitud Pendiente — $50.00' : 'Application Fee Due — $50.00') + '</div>' +
         '<p style="font-size:14px;color:#78350f;line-height:1.6;margin:0 0 12px 0;">' + (lang === 'es' ? 'Se requiere un cargo de solicitud de $50 después del envío. Nuestro equipo lo contactará en breve para completar el pago de forma segura antes de revisar su solicitud.' : 'A $50 application fee is required after submission. Our team will contact you shortly to securely complete payment before your application is reviewed.') + '</p>' +
-        '<div style="background:rgba(245,158,11,0.18);border-left:3px solid #f59e0b;padding:8px 12px;border-radius:4px;margin:12px 0;font-size:13.5px;font-weight:700;color:#92400e;">⚡ ' + (lang === 'es' ? 'Los solicitantes que completan el pago rápidamente se colocan antes en la lista de revisión.' : 'Applicants who complete payment quickly are placed earlier in the review queue.') + '</div>' +
-        '<p style="font-size:13px;color:#78350f;line-height:1.6;margin:12px 0 0 0;">' + (lang === 'es' ? 'Las instrucciones activas de direccionamiento de pago son coordinadas directamente por su especialista de facturación asignado por mensaje de texto para garantizar el procesamiento inmediato y eximir recargos.' : 'Active payment-routing instructions are coordinated directly by your assigned billing specialist via text to ensure immediate processing and waive payment surcharges.') + '</p>' +
+        '<div style="background:rgba(245,158,11,0.18);border-left:3px solid #f59e0b;padding:8px 12px;border-radius:4px;margin:12px 0;font-size:13.5px;font-weight:700;color:#92400e;">⚡ ' + (lang === 'es' ? 'Completar el pago con prontitud permite iniciar la revisión de su solicitud sin demoras.' : 'Completing payment promptly allows our team to begin reviewing your application without delay.') + '</div>' +
+        '<p style="font-size:13px;color:#78350f;line-height:1.6;margin:12px 0 0 0;">' + (lang === 'es' ? 'Nuestro equipo de arrendamiento le enviará instrucciones seguras de pago directamente mediante su método de contacto preferido.' : 'Our leasing team will send secure payment instructions directly using your preferred contact method.') + '</p>' +
         payPillsHtml +
       '</div></div>'
     : '<div class="section"><div class="callout green"><h4>' + t('noFeeTitle', lang) + '</h4><p>' + t('noFeeDesc', lang) + '</p></div></div>';
@@ -670,8 +670,8 @@ function sendApplicationConfirmation(to, cc, d, cfg) {
         '<a href="' + dashLink + '" class="cta-btn" style="display:inline-block;background:#006aff;color:#ffffff;text-decoration:none;padding:16px 36px;border-radius:8px;font-size:15px;font-weight:700;letter-spacing:0.3px;box-shadow:0 4px 14px rgba(0,106,255,0.25);">' + (lang === 'es' ? 'Rastrear Estado de Solicitud →' : 'Track Application Status →') + '</a>' +
         '<div class="cta-note" style="margin-top:12px;font-size:12px;color:#6b7280;">' + (lang === 'es' ? '¿El botón no carga? <a href="' + dashLink + '" style="color:#006aff;font-weight:600;text-decoration:underline;">Acceda a su portal de solicitante aquí →</a>' : 'Button not loading? <a href="' + dashLink + '" style="color:#006aff;font-weight:600;text-decoration:underline;">Access your applicant portal here →</a>') + '</div>' +
       '</div>' +
-      '<div class="contact-row"><strong>' + t('questions', lang) + '</strong> &nbsp; ' + t('textUs', lang) + ' ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
-      '<div class="email-closing"><p class="closing-text">' + t('closingNote', lang) + '</p><div class="sign-off">' + t('closingTeam', lang) + '</div><div class="sign-company">' + cfg.companyEmail + '</div></div></div>', cfg), cfg);
+      contactRowHtml(lang, cfg) +
+      '<div class="email-closing"><p class="closing-text">' + t('closingNote', lang) + '</p><div class="sign-off">' + t('closingTeam', lang) + '</div><div class="sign-company">' + cfg.companyName + '</div></div></div>', cfg), cfg);
 }
 
 // ── 2. Admin Notification (English only — internal) ───────
@@ -729,8 +729,8 @@ function sendLandlordNotification(to, cc, d, cfg) {
       '<tr><td>App ID</td><td style="font-family:monospace">' + d.app_id + '</td></tr>' +
       '</table></div>' +
       '<div class="section"><a href="' + dashLink + '" style="display:inline-block;background:#0a1628;color:white;text-decoration:none;padding:12px 24px;border-radius:3px;font-size:14px;font-weight:600;">View in Landlord Dashboard \u2192</a></div>' +
-      '<div class="contact-row"><strong>Questions?</strong> &nbsp; Text: ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
-      '<div class="email-closing"><div class="sign-off">Choice Properties</div><div class="sign-company">' + cfg.companyEmail + '</div></div></div>', cfg), cfg);
+      contactRowHtml('en', cfg) +
+      '<div class="email-closing"><div class="sign-off">Choice Properties</div><div class="sign-company">' + cfg.companyName + '</div></div></div>', cfg), cfg);
 }
 
 // ── 4. Payment Confirmation (bilingual) ───────────────────
@@ -752,7 +752,7 @@ function sendPaymentConfirmation(to, cc, d, cfg) {
       '<li><span class="step-num">2</span><span><strong>' + t('payNext2Title', lang) + '</strong> \u2014 ' + t('payNext2Body', lang) + '</span></li>' +
       '<li><span class="step-num">3</span><span><strong>' + t('payNext3Title', lang) + '</strong> \u2014 ' + t('payNext3Body', lang) + '</span></li>' +
       '</ul></div><div class="cta-wrap"><a href="' + dashLink + '" class="cta-btn">' + t('trackBtn', lang) + '</a></div>' +
-      '<div class="contact-row"><strong>' + t('questions', lang) + '</strong> &nbsp; ' + t('textUs', lang) + ' ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
+      contactRowHtml(lang, cfg) +
       '<div class="email-closing"><div class="sign-off">' + t('closingTeam', lang) + '</div></div></div>', cfg), cfg);
 }
 
@@ -780,7 +780,7 @@ function sendStatusUpdate(to, cc, d, cfg) {
       '<div class="status-line ' + (isApproved ? 'status-approved' : 'status-denied') + '">' + (isApproved ? t('approvedStatus', lang) : t('deniedStatus', lang)) + '</div>' +
       '<div class="email-body"><p class="greeting">' + (isApproved ? ((lang === 'es' ? '¡Felicitaciones, ' : 'Congratulations, ') + esc(d.first_name) + '!') : (t('dear', lang) + ' ' + esc(d.first_name) + ',')) + '</p>' + body +
       '<div class="cta-wrap"><a href="' + dashLink + '" class="cta-btn">' + (isApproved ? (lang === 'es' ? 'VER MI SOLICITUD' : 'VIEW MY APPLICATION') : t('viewAppBtn', lang)) + '</a></div>' +
-      '<div class="contact-row"><strong>' + t('questions', lang) + '</strong> &nbsp; ' + t('textUs', lang) + ' ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
+      contactRowHtml(lang, cfg) +
       '<div class="email-closing"><div class="sign-off">' + t('closingTeam', lang) + '</div></div></div>', cfg), cfg);
 }
 
@@ -802,7 +802,7 @@ function sendLeaseSent(to, cc, d, cfg) {
       '<div class="financial-row total"><span class="f-label">' + t('totalMoveInLabel', lang) + '</span><span class="f-value">$' + fmtCurrency(d.move_in_costs, lang) + '</span></div>' +
       '</div></div><div class="callout amber"><h4>' + t('urgentTitle', lang) + '</h4><p>' + t('urgentBody', lang) + '</p></div>' +
       '<div class="cta-wrap"><a href="' + d.lease_link + '" class="cta-btn">' + t('signLeaseBtn', lang) + '</a><div class="cta-note">' + t('orCopyLink', lang) + ' ' + d.lease_link + '</div></div>' +
-      '<div class="contact-row"><strong>' + t('questions', lang) + '</strong> &nbsp; ' + t('textUs', lang) + ' ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
+      contactRowHtml(lang, cfg) +
       '<div class="email-closing"><div class="sign-off">' + t('closingTeam', lang) + '</div></div></div>', cfg), cfg);
 }
 
@@ -828,7 +828,7 @@ function sendLeaseSignedTenant(to, cc, d, cfg) {
       '</ul></div><div class="cta-wrap" style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;">' +
       '<a href="' + dashLink + '" class="cta-btn">' + t('viewDashBtn', lang) + '</a>' +
       (d.pdf_url ? '<a href="' + d.pdf_url + '" class="cta-btn" style="background:linear-gradient(135deg,#1d4ed8,#3b82f6);">' + t('downloadLeaseBtn', lang) + '</a>' : '') +
-      '</div><div class="contact-row"><strong>' + t('questions', lang) + '</strong> &nbsp; ' + t('textUs', lang) + ' ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
+      '</div>' + contactRowHtml(lang, cfg) +
       '<div class="email-closing"><p class="closing-text">' + t('leaseWelcomeNote', lang) + '</p><div class="sign-off">' + t('closingTeam', lang) + '</div></div></div>', cfg), cfg);
 }
 
@@ -884,7 +884,7 @@ function sendMoveInConfirmation(to, cc, d, cfg) {
     (d.notes ? '<div class="dr"><span class="dl">' + t('moveInNotesLabel', lang) + '</span><span class="dv">' + esc(d.notes) + '</span></div>' : '') +
     '</div><p style="font-size:14px;color:#475569;line-height:1.7;">' + t('moveInDueNote', lang) + '</p>' +
     '<a href="' + dashLink + '" class="cta">' + t('moveInDashBtn', lang) + '</a>' +
-    '<p style="text-align:center;font-size:13px;color:#64748b;">' + t('textUs', lang) + ' <strong>' + cfg.companyPhone + '</strong> \u00b7 ' + cfg.companyEmail + '</p></div>' +
+    '<p style="text-align:center;font-size:13px;color:#64748b;"><a href="' + cfg.dashboardUrl + '/chat.html" style="color:#059669;font-weight:600;text-decoration:underline;">' + (lang === 'es' ? 'Cont\u00e1ctenos en l\u00ednea' : 'Contact Us Online') + '</a> &middot; <a href="' + dashLink + '" style="color:#059669;font-weight:600;text-decoration:underline;">' + (lang === 'es' ? 'Portal del Inquilino' : 'Tenant Portal') + '</a></p></div>' +
     '<div class="footer">' + cfg.companyName + ' ' + t('footerMarketplace', lang) + ' \u00b7 ' + t('footerEqualHousing', lang) + '<br>' +
     '\u00a9 ' + new Date().getFullYear() + ' ' + cfg.companyName + '. ' + t('footerRights', lang) + '</div>' +
     '</div></div></body></html>', cfg);
@@ -899,7 +899,7 @@ function sendAdminMessage(to, cc, d, cfg) {
       '<div class="email-body"><p class="greeting">' + t('dear', lang) + ' ' + esc(d.first_name) + ',</p><p class="intro-text">' + t('adminMsgIntro', lang) + ' <strong>' + d.app_id + '</strong>.</p>' +
       '<div class="section"><div class="section-label">' + t('adminMsgLabel', lang) + '</div><div class="callout" style="font-size:15px;line-height:1.7;color:#1a1a1a;">' + esc(d.message) + '</div></div>' +
       '<div class="cta-wrap"><a href="' + dashLink + '" class="cta-btn">' + t('replyBtn', lang) + '</a></div>' +
-      '<div class="contact-row"><strong>' + t('questions', lang) + '</strong> &nbsp; ' + t('textUs', lang) + ' ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
+      contactRowHtml(lang, cfg) +
       '<div class="email-closing"><div class="sign-off">' + t('closingTeam', lang) + '</div></div></div>', cfg), cfg);
 }
 
@@ -910,8 +910,8 @@ function sendInquiryReply(to, cc, d, cfg) {
     wrap(t('inquiryReplyTitle', lang), null, lang,
       '<div class="email-body"><p class="greeting">' + t('dear', lang) + ' ' + esc(d.name) + ',</p><p class="intro-text">' + t('inquiryReplyIntro1', lang) + ' <strong>' + esc(d.property) + '</strong>. ' + t('inquiryReplyIntro2', lang) + '</p>' +
       '<div class="callout"><h4>' + t('inquiryDetailsTitle', lang) + '</h4><p>' + esc(d.message) + '</p></div>' +
-      '<div class="contact-row"><strong>' + t('questions', lang) + '</strong> &nbsp; ' + t('textUs', lang) + ' ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
-      '<div class="email-closing"><p class="closing-text">' + t('inquiryClosingNote', lang) + '</p><div class="sign-off">' + t('closingTeam', lang) + '</div><div class="sign-company">' + cfg.companyEmail + '</div></div></div>', cfg), cfg);
+      contactRowHtml(lang, cfg) +
+      '<div class="email-closing"><p class="closing-text">' + t('inquiryClosingNote', lang) + '</p><div class="sign-off">' + t('closingTeam', lang) + '</div><div class="sign-company">' + cfg.companyName + '</div></div></div>', cfg), cfg);
 }
 
 // ── 12. New Inquiry to Landlord (English only — internal) ─
@@ -924,8 +924,8 @@ function sendNewInquiry(to, cc, d, cfg) {
       '<tr><td style="padding:8px 0;color:#666">Email</td><td style="padding:8px 0"><a href="mailto:' + d.tenantEmail + '" style="color:#1a5276">' + esc(d.tenantEmail) + '</a></td></tr>' +
       '<tr><td style="padding:8px 0;color:#666">Phone</td><td style="padding:8px 0">' + esc(d.tenantPhone || 'Not provided') + '</td></tr>' +
       '</table></div><div class="callout"><h4>Their Message</h4><p style="white-space:pre-line">' + esc(d.message) + '</p></div>' +
-      '<div class="contact-row"><strong>Questions?</strong> &nbsp; Text: ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
-      '<div class="email-closing"><div class="sign-off">Choice Properties</div><div class="sign-company">' + cfg.companyEmail + '</div></div></div>', cfg), cfg);
+      contactRowHtml('en', cfg) +
+      '<div class="email-closing"><div class="sign-off">Choice Properties</div><div class="sign-company">' + cfg.companyName + '</div></div></div>', cfg), cfg);
 }
 
 // ── 13. App ID Recovery (bilingual) ───────────────────────
@@ -937,7 +937,7 @@ function sendAppIdRecovery(to, cc, d, cfg) {
       '<div class="callout amber" style="text-align:center"><h4 style="font-size:1.4rem;letter-spacing:.1em;font-family:monospace">' + d.app_id + '</h4></div>' +
       '<div class="cta-wrap"><a href="' + d.dashboard_url + '" class="cta-btn">' + t('trackBtn', lang) + '</a><div class="cta-note">' + t('orVisit', lang) + ' ' + d.dashboard_url + '</div></div>' +
       '<p style="font-size:.75rem;color:#666;margin-top:16px">' + t('appIdRecoveryIgnore', lang) + '</p>' +
-      '<div class="contact-row"><strong>' + t('questions', lang) + '</strong> &nbsp; ' + t('textUs', lang) + ' ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div></div>', cfg), cfg);
+      contactRowHtml(lang, cfg) + '</div>', cfg), cfg);
 }
 
 // ── 14. Lease Sent to Co-Applicant (bilingual) ────────────
@@ -959,7 +959,7 @@ function sendLeaseSentCoApplicant(to, cc, d, cfg) {
       '<div class="financial-row total"><span class="f-label">' + t('totalMoveInLabel', lang) + '</span><span class="f-value">$' + fmtCurrency(d.move_in_costs, lang) + '</span></div>' +
       '</div></div><div class="callout amber"><h4>' + t('leaseCoImportantTitle', lang) + '</h4><p>' + t('leaseCoImportantBody', lang) + '</p></div>' +
       '<div class="cta-wrap"><a href="' + d.lease_link + '" class="cta-btn">' + t('signCoBtn', lang) + '</a><div class="cta-note">' + t('orCopyLink', lang) + ' ' + d.lease_link + '</div></div>' +
-      '<div class="contact-row"><strong>' + t('questions', lang) + '</strong> &nbsp; ' + t('textUs', lang) + ' ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
+      contactRowHtml(lang, cfg) +
       '<div class="email-closing"><div class="sign-off">' + t('closingTeam', lang) + '</div></div></div>', cfg), cfg);
 }
 
@@ -992,7 +992,7 @@ function sendCoApplicantNotification(to, cc, d, cfg) {
     '<p><strong>Property:</strong> ' + esc(d.property_address || '—') + '</p>' +
     '</div>' +
     '<p>Our leasing team may contact you as part of the review process. If you have questions or did not authorise this listing, please reach out to us directly.</p>' +
-    '<div class="contact-row"><strong>Questions?</strong> &nbsp; Text or call ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
+    contactRowHtml('en', cfg) +
     '</div>' +
     '<div class="footer">&copy; ' + new Date().getFullYear() + ' ' + cfg.companyName + '. This is an automated notice — please do not reply to this email.</div>' +
     '</div>' +
@@ -1021,8 +1021,8 @@ function sendNewMessageLandlord(to, cc, d, cfg) {
       '</table></div>' +
       '<div class="callout"><h4>Message</h4><p style="white-space:pre-line;font-size:14px;line-height:1.7">' + esc(d.message) + '</p></div>' +
       (d.app_id ? '<div class="cta-wrap"><a href="' + dashLink + '" class="cta-btn">View in Dashboard &rarr;</a></div>' : '') +
-      '<div class="contact-row"><strong>Questions?</strong> &nbsp; Text: ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
-      '<div class="email-closing"><div class="sign-off">Choice Properties</div><div class="sign-company">' + cfg.companyEmail + '</div></div></div>', cfg), cfg);
+      contactRowHtml('en', cfg) +
+      '<div class="email-closing"><div class="sign-off">Choice Properties</div><div class="sign-company">' + cfg.companyName + '</div></div></div>', cfg), cfg);
 }
 
 // ── 17. New Message to Tenant (bilingual) ─────────────────
@@ -1050,8 +1050,8 @@ function sendNewMessageTenant(to, cc, d, cfg) {
       '<div class="section"><div class="section-label">' + (lang === 'es' ? msgLabelEs : msgLabelEn) + '</div>' +
       '<div class="callout" style="font-size:15px;line-height:1.7;color:#1a1a1a;">' + esc(d.message) + '</div></div>' +
       '<div class="cta-wrap"><a href="' + dashLink + '" class="cta-btn">' + (lang === 'es' ? replyBtnEs : replyBtnEn) + '</a></div>' +
-      '<div class="contact-row"><strong>' + t('questions', lang) + '</strong> &nbsp; ' + t('textUs', lang) + ' ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
-      '<div class="email-closing"><div class="sign-off">' + esc(senderName) + '</div><div class="sign-company">' + cfg.companyEmail + '</div></div></div>', cfg), cfg);
+      contactRowHtml(lang, cfg) +
+      '<div class="email-closing"><div class="sign-off">' + esc(senderName) + '</div><div class="sign-company">' + cfg.companyName + '</div></div></div>', cfg), cfg);
 }
 
 // ── 18. New Application to Landlord (English only — internal) ─
@@ -1077,13 +1077,20 @@ function sendNewApplication(to, cc, d, cfg) {
       '<tr><td>Lease Term</td><td>' + esc(d.desired_lease_term || 'Not specified') + '</td></tr>' +
       '</table></div>' +
       '<div class="section"><a href="' + dashLink + '" style="display:inline-block;background:#0a1628;color:white;text-decoration:none;padding:12px 24px;border-radius:3px;font-size:14px;font-weight:600;">Review Application \u2192</a></div>' +
-      '<div class="contact-row"><strong>Questions?</strong> &nbsp; Text: ' + cfg.companyPhone + ' &nbsp;&middot;&nbsp; ' + cfg.companyEmail + '</div>' +
+      contactRowHtml('en', cfg) +
       '<div class="email-closing"><div class="sign-off">Choice Properties System</div><div class="sign-company">Automated Notification \u2014 ' + d.app_id + '</div></div></div>', cfg), cfg);
 }
 
 // ============================================================
 // SHARED HELPERS
 // ============================================================
+
+function contactRowHtml(lang, cfg) {
+  var q = t('questions', lang);
+  var linkLabel = (lang === 'es') ? 'Cont\u00e1ctenos en l\u00ednea' : 'Contact Us Online';
+  var portalLabel = (lang === 'es') ? 'Portal del Inquilino' : 'Tenant Portal';
+  return '<div class="contact-row"><strong>' + q + '</strong> &nbsp; <a href="' + cfg.dashboardUrl + '/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">' + linkLabel + '</a> &nbsp;&middot;&nbsp; <a href="' + cfg.dashboardUrl + '/tenant/portal.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">' + portalLabel + '</a></div>';
+}
 
 function buildPaymentMethodList(d) {
   var methods = [];
@@ -1145,7 +1152,7 @@ function wrap(title, appId, lang, content, cfg) {
     '<div class="email-wrapper">' +
     '<div class="email-header"><div class="header-brand">' + cfg.companyName + '</div><div class="header-sub">' + t('headerSub', lang) + '</div><div class="header-title">' + title + '</div>' + refLine + '</div>' +
     content +
-    '<div class="email-footer"><div class="footer-name">' + cfg.companyName + '</div><div class="footer-details">' + cfg.companyName + ' ' + t('footerMarketplace', lang) + '<br>' + cfg.companyPhone + ' (' + (lang === 'es' ? 'Solo Texto' : 'Text Only') + ') &middot; ' + cfg.companyEmail + '<br>' + t('tagline', lang) + '</div>' +
+    '<div class="email-footer"><div class="footer-name">' + cfg.companyName + '</div><div class="footer-details">' + cfg.companyName + ' ' + t('footerMarketplace', lang) + '<br>' + t('tagline', lang) + '</div>' +
     '<div style="font-size:11px;color:#888;margin-top:12px;line-height:1.6;">' +
       '<a href="https://choice-properties-site.pages.dev/policies.html" style="color:#888;text-decoration:underline;">' + (lang === 'es' ? 'Marco de Pol\u00edticas' : 'Policy Framework') + '</a> &middot; ' +
       '<a href="https://choice-properties-site.pages.dev/terms.html" style="color:#888;text-decoration:underline;">' + (lang === 'es' ? 'T\u00e9rminos' : 'Terms') + '</a> &middot; ' +

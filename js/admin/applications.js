@@ -82,15 +82,8 @@
         if(opts.creditApplied){
           return { totalFee: 0, standardFee: 0, feeBreakdown: [], occupyingAdultCount: Math.max(1, list.length), coApplicantCount: Math.max(0, list.length - 1), guarantorCount: 0, coSignerCount: 0, additionalCount: Math.max(0, list.length - 1), screenedAdultCount: list.length };
         }
-        let occupyingCo = 0, total = 0;
-        list.forEach((m, idx) => {
-          const t = String(m.applicant_type || m.role || (idx === 0 ? 'primary' : 'co_applicant')).toLowerCase();
-          if(idx === 0 || m.is_primary || t === 'primary'){ total += 50; }
-          else if(!t.includes('guarantor') && !t.includes('signer')){
-            occupyingCo++;
-            total += (occupyingCo === 1 ? 0 : 50);
-          } else { total += 50; }
-        });
+        let total = 0;
+        list.forEach(() => { total += 50; });
         return { totalFee: total, standardFee: total, feeBreakdown: [], occupyingAdultCount: Math.max(1, list.length), coApplicantCount: Math.max(0, list.length - 1), guarantorCount: 0, coSignerCount: 0, additionalCount: Math.max(0, list.length - 1), screenedAdultCount: list.length };
       },
       calculateHouseholdFinancials: (members = []) => {
@@ -229,12 +222,12 @@
     const consented = person.is_primary ? true : !!person.screening_consent;
 
     const methodBadge = person.is_primary
-      ? `<span class="badge">Method A · Primary Completed</span>`
+      ? `<span class="badge">Primary Completed</span>`
       : (subMethod === 'invited'
           ? (infoCompleted
-              ? `<span class="badge b-approved">Method B · Self-Completed${person.info_completed_at ? ' · ' + fmtDate(person.info_completed_at) : ''}</span>`
-              : `<span class="badge b-pending">Method B · Invited (Awaiting Info)</span>`)
-          : `<span class="badge">${consented ? 'Method A · Completed &amp; Authorized by Primary' : 'Method A · Primary Completed'}</span>`);
+              ? `<span class="badge b-approved">Private Link · Self-Completed${person.info_completed_at ? ' · ' + fmtDate(person.info_completed_at) : ''}</span>`
+              : `<span class="badge b-pending">Private Link · Invited (Awaiting Info)</span>`)
+          : `<span class="badge">${consented ? 'Completed &amp; Authorized by Primary' : 'Primary Completed'}</span>`);
 
     const feeAmount = feeLine ? Number(feeLine.fee) : Number(person.screening_fee_amount ?? 50);
     const feeBadge = `<span class="badge" style="background:var(--surface-2)">Fee: ${S.esc(fmtFeeShort(feeAmount))}${feeAmount === 0 ? ' (Free / Credit)' : ''}</span>`;
@@ -577,7 +570,7 @@
             `Hello ${firstName}, Choice Properties is ready to schedule your property tour for ${address} (Ref: ${appId}).` +
             `${tourLine}\n` +
             `Tour Verification Policy: Valid Government-issued photo ID is required for all tour attendees and will be verified by our leasing coordinator at check-in.\n\n` +
-            `Reply to this message or text our Choice Properties leasing coordinator at 707-706-3137 to confirm your tour window and attendees.`,
+            `Reply directly to this text message to confirm your tour window and attendees.`,
         },
       },
     };
@@ -1070,7 +1063,7 @@
               <div>
                 <strong>${S.esc(item.name)}</strong>
                 <span class="muted"> · ${S.esc(item.role_label)}</span>
-                <span class="muted"> · ${item.submission_method === 'invited' ? 'Method B (Private Link)' : 'Method A'}</span>
+                <span class="muted"> · ${item.submission_method === 'invited' ? 'Private Link' : 'Primary Completed'}</span>
                 <div class="text-xs muted">${S.esc(item.note || '')}</div>
               </div>
               <div style="font-weight:700;white-space:nowrap">${Number(item.fee) === 0 ? '<span style="color:#16a34a">$0.00 (Credit/Waived)</span>' : fmtMoney(item.fee)}</div>
@@ -2075,7 +2068,7 @@
     const templates = {
       intake: `Hello ${firstName}, this is the Choice Properties Leasing Desk regarding your rental application for ${address} (Ref: #${appId}).\n\nWe received your application with ${method} listed as your preferred payment method for the ${feeLabel} application fee. A Choice Properties coordinator can finalize your fee arrangement here via text so we can begin underwriting review.\n\nTrack your live status anytime in your portal:\n${portalUrl}\n\nNote: We also emailed your confirmation to ${email} (check spam/promotions if not visible).`,
       fee: `Hello ${firstName}, your ${feeLabel} application screening fee for ${address} has been received and verified by Choice Properties.\n\nYour official stamped receipt has been generated. You can access your file and view your receipt directly in your resident portal here:\n${portalUrl}\n\nYour full file is now with our underwriting department. We have also emailed a copy of your receipt to ${email} (please check your spam/junk folder if not visible).`,
-      approved: `Hello ${firstName}, congratulations! Your rental application for ${address} (Ref: ${appId}) has been approved by Choice Properties.\n\nImportant: This property is NOT reserved yet and remains open until your reservation payment (${resAmountLabel}) is verified and recorded.\n\n100% of your verified reservation deposit is credited toward your move-in balance. Review your application and reservation details here:\n${portalUrl}\n\nReply to this message or text 707-706-3137 to coordinate your reservation.`,
+      approved: `Hello ${firstName}, congratulations! Your rental application for ${address} (Ref: ${appId}) has been approved by Choice Properties.\n\nImportant: This property is NOT reserved yet and remains open until your reservation payment (${resAmountLabel}) is verified and recorded.\n\n100% of your verified reservation deposit is credited toward your move-in balance. Review your application and reservation details here:\n${portalUrl}\n\nReply directly to this message or reach out through your resident portal to coordinate your reservation.`,
       holding: holdingPaid
         ? `Hello ${firstName}, Choice Properties has verified and recorded your reservation payment (${resAmountLabel}) for ${address} (Ref: ${appId}).\n\nThis home is now placed on exclusive hold for you, and 100% of your reservation deposit is credited toward your move-in balance.\n\nView your receipt and live status in your portal:\n${portalUrl}\n\nOur Choice Properties team is coordinating your tour and preparing your Residential Lease Agreement.`
         : `LOCKED TEMPLATE: Reservation payment has NOT been verified and recorded for ${appId}. Verify payment first in the application detail Reservation panel before confirming any hold.`,

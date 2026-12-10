@@ -154,7 +154,7 @@ const Net = {
   },
   isRetryableError(err) {
     if (!err) return false;
-    const status = Number(err.status || err.statusCode || err?.context?.status || 0);
+    const status = Number(err.status || err.statusCode || 0);
     if (status === 408 || status === 429 || (status >= 500 && status <= 599)) return true;
     const msg = String(err.message || err.details || err || '').toLowerCase();
     return (
@@ -198,7 +198,7 @@ const Net = {
           Promise.resolve().then(() => fn(i)),
           new Promise((_, rej) => setTimeout(() => rej(new Error('Request timed out on slow connection')), timeoutMs))
         ]);
-        const resStatus = Number(res?.status || res?.error?.status || res?.error?.context?.status || 0);
+        const resStatus = Number(res?.status || res?.error?.status || 0);
         const isRetryStatus = resStatus === 408 || resStatus === 429 || (resStatus >= 500 && resStatus <= 599);
         if (res && typeof res === 'object' && 'error' in res && res.error && (isRetryStatus || Net.isRetryableError(res.error)) && i < attempts - 1) {
           lastErr = res.error;
@@ -269,13 +269,6 @@ const Net = {
 };
 
 // -- Auth helpers ------------------------------------------
-// In-memory cache for resolved magic-link share collections so filtering/sorting
-// inside a shared collection runs instantaneously offline/in-memory without
-// re-invoking the property-share Edge Function on every filter click.
-const _shareResolveCache = new Map();
-const _shareResolveInflight = new Map();
-const _SHARE_CACHE_TTL_MS = 10 * 60 * 1000;
-
 const Auth = {
   async getUser() {
     // I-406: auth.getUser() always makes a server round-trip to validate the JWT.
@@ -606,45 +599,14 @@ const Properties = {
     if (filters.share_token || (filters.target_ids && Array.isArray(filters.target_ids) && filters.target_ids.length > 0)) {
       let rows = [];
       if (filters.share_token) {
-        const token = String(filters.share_token).trim();
-        const cachedShare = !filters.force_refresh ? _shareResolveCache.get(token) : null;
-        if (cachedShare && (Date.now() - cachedShare.ts) < _SHARE_CACHE_TTL_MS) {
-          rows = cachedShare.rows.map(r => ({ ...r }));
-        } else {
-          try {
-            let inflight = !filters.force_refresh ? _shareResolveInflight.get(token) : null;
-            if (!inflight) {
-              inflight = Net.retry(() => sb().functions.invoke('property-share', {
-                body: { action: 'resolve', token },
-              })).finally(() => {
-                if (_shareResolveInflight.get(token) === inflight) {
-                  _shareResolveInflight.delete(token);
-                }
-              });
-              _shareResolveInflight.set(token, inflight);
-            }
-            const { data, error } = await inflight;
-            if (error || data?.error) {
-              let errBody = data;
-              if (!errBody?.error && error?.context && typeof error.context.clone === 'function') {
-                errBody = await error.context.clone().json().catch(() => null);
-              }
-              const errCode = errBody?.error || '';
-              const status = Number(error?.status || error?.context?.status || 0);
-              if (errCode === 'share_expired' || status === 410) {
-                return { ok: false, data: null, error: 'This shared property link has expired.' };
-              }
-              if (errCode === 'share_not_found' || status === 404) {
-                return { ok: false, data: null, error: 'This shared property link is invalid or no longer active.' };
-              }
-              return { ok: false, data: null, error: error?.message || errBody?.error || 'Unable to load shared properties.' };
-            }
-            const resolvedRows = Array.isArray(data?.properties) ? data.properties.slice() : [];
-            _shareResolveCache.set(token, { ts: Date.now(), rows: resolvedRows });
-            rows = resolvedRows.map(r => ({ ...r }));
-          } catch (err) {
-            return { ok: false, data: null, error: err?.message || String(err) };
-          }
+        try {
+          const { data, error } = await Net.retry(() => sb().functions.invoke('property-share', {
+            body: { action: 'resolve', token: filters.share_token },
+          }));
+          if (error) return { ok: false, data: null, error: error.message };
+          rows = Array.isArray(data?.properties) ? data.properties.slice() : [];
+        } catch (err) {
+          return { ok: false, data: null, error: err?.message || String(err) };
         }
       } else {
         // Legacy ID-only links can resolve public listings, never private ones.
@@ -703,57 +665,45 @@ const Properties = {
 
       // In-memory search & filter support for tailored selections
       if (filters.q) {
-        const qLower = String(filters.q).toLowerCase().trim();
-        if (qLower) {
-          rows = rows.filter(r =>
-            String(r.title || '').toLowerCase().includes(qLower) ||
-            String(r.address || '').toLowerCase().includes(qLower) ||
-            String(r.city || '').toLowerCase().includes(qLower) ||
-            String(r.state || '').toLowerCase().includes(qLower) ||
-            String(r.zip || '').toLowerCase().includes(qLower) ||
-            String(r.neighborhood || '').toLowerCase().includes(qLower)
-          );
-        }
+        const qLower = filters.q.toLowerCase().trim();
+        rows = rows.filter(r => 
+          (r.title && r.title.toLowerCase().includes(qLower)) ||
+          (r.address && r.address.toLowerCase().includes(qLower)) ||
+          (r.city && r.city.toLowerCase().includes(qLower)) ||
+          (r.state && r.state.toLowerCase().includes(qLower)) ||
+          (r.zip && r.zip.toLowerCase().includes(qLower))
+        );
       }
       if (filters.beds !== undefined && filters.beds !== '') {
         const b = parseInt(filters.beds, 10);
-        if (Number.isFinite(b)) {
-          if (b === 4) rows = rows.filter(r => (Number(r.bedrooms) || 0) >= 4);
-          else rows = rows.filter(r => r.bedrooms != null && Number(r.bedrooms) === b);
-        }
+        if (b === 4) rows = rows.filter(r => (r.bedrooms ?? 0) >= 4);
+        else rows = rows.filter(r => (r.bedrooms ?? 0) === b);
       } else if (filters.min_beds !== undefined && filters.min_beds !== '') {
-        const mb = parseInt(filters.min_beds, 10);
-        if (Number.isFinite(mb)) {
-          rows = rows.filter(r => (Number(r.bedrooms) || 0) >= mb);
-        }
+        rows = rows.filter(r => (r.bedrooms ?? 0) >= parseInt(filters.min_beds, 10));
       }
       if (filters.min_baths !== undefined && filters.min_baths !== '') {
         const mb = parseFloat(filters.min_baths);
-        if (Number.isFinite(mb)) rows = rows.filter(r => (Number(r.bathrooms) || 0) >= mb);
+        if (!isNaN(mb)) rows = rows.filter(r => (Number(r.bathrooms) || 0) >= mb);
       }
       if (filters.min_rent !== undefined && filters.min_rent !== '') {
         const minR = parseInt(filters.min_rent, 10);
-        if (Number.isFinite(minR)) rows = rows.filter(r => (Number(r.monthly_rent) || 0) >= minR);
+        rows = rows.filter(r => (r.monthly_rent ?? 0) >= minR);
       }
       if (filters.max_rent !== undefined && filters.max_rent !== '') {
         const maxR = parseInt(filters.max_rent, 10);
-        if (Number.isFinite(maxR)) rows = rows.filter(r => (Number(r.monthly_rent) || 0) <= maxR);
+        rows = rows.filter(r => (r.monthly_rent ?? 0) <= maxR);
       }
       if (filters.min_sqft !== undefined && filters.min_sqft !== '') {
         const minS = parseInt(filters.min_sqft, 10);
-        if (Number.isFinite(minS)) rows = rows.filter(r => (Number(r.square_footage) || 0) >= minS);
+        if (!isNaN(minS)) rows = rows.filter(r => (Number(r.square_footage) || 0) >= minS);
       }
       if (filters.max_sqft !== undefined && filters.max_sqft !== '') {
         const maxS = parseInt(filters.max_sqft, 10);
-        if (Number.isFinite(maxS)) rows = rows.filter(r => r.square_footage != null && Number(r.square_footage) <= maxS);
+        if (!isNaN(maxS)) rows = rows.filter(r => r.square_footage != null && Number(r.square_footage) <= maxS);
       }
       if (filters.type && filters.type !== 'all' && !['pets','parking','available'].includes(filters.type)) {
-        const typeVariants = (_TYPE_FILTER_MAP[filters.type] || [filters.type]).map(v => String(v).toLowerCase());
-        const targetNorm = _normalizePropertyType(filters.type);
-        rows = rows.filter(r => {
-          const rawLower = String(r.property_type || '').toLowerCase();
-          return typeVariants.includes(rawLower) || _normalizePropertyType(r.property_type) === targetNorm;
-        });
+        const typeVariants = _TYPE_FILTER_MAP[filters.type] || [filters.type];
+        rows = rows.filter(r => typeVariants.includes(r.property_type));
       }
       if (filters.type === 'pets') {
         rows = rows.filter(r => r.pets_allowed === true);
@@ -776,30 +726,24 @@ const Properties = {
 
       // Sort
       if (filters.sort === 'rent-asc' || filters.sort === 'price_asc') {
-        rows.sort((a, b) => (Number(a.monthly_rent) || 0) - (Number(b.monthly_rent) || 0));
+        rows.sort((a, b) => (a.monthly_rent ?? 0) - (b.monthly_rent ?? 0));
       } else if (filters.sort === 'rent-desc' || filters.sort === 'price_desc') {
-        rows.sort((a, b) => (Number(b.monthly_rent) || 0) - (Number(a.monthly_rent) || 0));
+        rows.sort((a, b) => (b.monthly_rent ?? 0) - (a.monthly_rent ?? 0));
       } else if (filters.sort === 'beds-desc' || filters.sort === 'beds_desc') {
-        rows.sort((a, b) => (Number(b.bedrooms) || 0) - (Number(a.bedrooms) || 0));
+        rows.sort((a, b) => (b.bedrooms ?? 0) - (a.bedrooms ?? 0));
       } else if (filters.sort === 'sqft-desc' || filters.sort === 'sqft_desc') {
-        rows.sort((a, b) => (Number(b.square_footage) || 0) - (Number(a.square_footage) || 0));
+        rows.sort((a, b) => (b.square_footage ?? 0) - (a.square_footage ?? 0));
       }
-
-      const totalFiltered = rows.length;
-      const totalPages = Math.max(1, Math.ceil(totalFiltered / PAGE_SIZE));
-      const safePage = Math.min(page, totalPages);
-      const sliceFrom = (safePage - 1) * PAGE_SIZE;
-      const pagedRows = totalFiltered > PAGE_SIZE ? rows.slice(sliceFrom, sliceFrom + PAGE_SIZE) : rows;
 
       return {
         ok: true,
         error: null,
         data: {
-          rows: pagedRows,
-          total: totalFiltered,
-          page: safePage,
+          rows,
+          total: rows.length,
+          page: 1,
           per_page: PAGE_SIZE,
-          total_pages: totalPages,
+          total_pages: Math.max(1, Math.ceil(rows.length / PAGE_SIZE)),
         },
       };
     }
@@ -951,8 +895,6 @@ const Properties = {
       const beds = parseInt(filters.beds);
       if (beds === 4) q = q.gte('bedrooms', 4);
       else            q = q.eq('bedrooms', beds);
-    } else if (filters.min_beds !== undefined && filters.min_beds !== '') {
-      q = q.gte('bedrooms', parseInt(filters.min_beds));
     }
     if (filters.min_baths !== undefined && filters.min_baths !== '') q = q.gte('bathrooms', parseFloat(filters.min_baths));
     if (filters.min_rent) q = q.gte('monthly_rent', parseInt(filters.min_rent));

@@ -26,7 +26,7 @@ const FULL_APP_SELECT =
   'tenant_sign_token,has_co_applicant,co_applicant_count,combined_monthly_income,' +
   'household_monthly_income,guarantor_monthly_income,co_signer_monthly_income,total_financial_support,' +
   'occupying_adult_count,guarantor_count,co_signer_count,fee_breakdown,jurisdiction_fee_note,' +
-  'last_contacted_at,credit_applied_id,admin_notes,move_in_status,move_in_date_actual,move_in_notes';
+  'last_contacted_at,credit_applied_id,move_in_status,move_in_date_actual,move_in_notes';
 
 const LEGACY_APP_SELECT =
   'id,app_id,created_at,updated_at,status,payment_status,payment_date,application_fee,' +
@@ -38,7 +38,7 @@ const LEGACY_APP_SELECT =
   'first_name,last_name,email,property_address,property_id,preferred_language,' +
   'lease_status,lease_sent_date,lease_signed_date,monthly_rent,monthly_income,other_income,' +
   'tenant_sign_token,has_co_applicant,co_applicant_count,combined_monthly_income,' +
-  'last_contacted_at,credit_applied_id,admin_notes,move_in_status,move_in_date_actual,move_in_notes';
+  'last_contacted_at,credit_applied_id,move_in_status,move_in_date_actual,move_in_notes';
 
 const FULL_APPLICANT_SELECT =
   'id,applicant_index,applicant_type,is_primary,role,submission_method,info_completed,info_completed_at,' +

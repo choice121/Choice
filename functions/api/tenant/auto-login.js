@@ -202,18 +202,8 @@ export async function onRequest(context) {
     }
   }
 
-  // Step 2: Resolve authoritative application record (with fallback to most recent application if none specified)
-  let appRow = await findApplicationRow(env, { appId, appUuid, email: requestedEmail });
-  if (!appRow && !appId && !appUuid && !receiptId && !requestedEmail) {
-    const latestRes = await sbFetch(
-      env,
-      `/rest/v1/applications?select=id,app_id,email,co_applicant_email,first_name,last_name,status&order=created_at.desc&limit=1`,
-    );
-    if (latestRes.ok) {
-      const rows = await latestRes.json().catch(() => []);
-      if (Array.isArray(rows) && rows[0]) appRow = rows[0];
-    }
-  }
+  // Step 2: Resolve authoritative application record (strictly requiring an explicit identifier)
+  const appRow = await findApplicationRow(env, { appId, appUuid, email: requestedEmail });
 
   if (!appRow) {
     return json(404, { ok: false, error: 'We could not find a matching application.' });
