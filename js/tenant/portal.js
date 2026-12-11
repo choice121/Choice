@@ -762,7 +762,8 @@ function renderPaymentStatus(app){
         <p style="color:var(--muted);font-size:.83rem;margin-bottom:8px;line-height:1.55">Screening fees are <strong>$50.00 per adult applicant, co-applicant, guarantor, or co-signer</strong>. Total household fee: <strong>${fmtMoney(fee)}</strong>.</p>
         ${prefsHtml}
         ${breakdownHtml}
-        <p style="color:var(--text);font-size:.82rem;line-height:1.55;margin-bottom:10px">A Choice Properties leasing coordinator will text or message you <strong>shortly</strong> to arrange payment using your preferred method — or <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:700;text-decoration:none">text us directly</a>.</p>
+        <p style="color:var(--text);font-size:.82rem;line-height:1.55;margin-bottom:8px">A Choice Properties leasing coordinator will text or message you <strong>shortly</strong> to arrange payment using your preferred method — or <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:700;text-decoration:none">text us directly</a>.</p>
+        <p style="color:var(--muted);font-size:.77rem;line-height:1.5;margin-bottom:10px">Need to use a different supported option (Cash App, Venmo, PayPal, Apple Pay, Chime, or Debit / Credit Card)? Just let your coordinator know — multiple options help avoid delays from card limits or temporary gateway issues. Official instructions come directly from Choice Properties, and your receipt will appear here once confirmed.</p>
         ${receiptsListHtml}${supportRowHtml}
       </div></div>`);
   } else if(_portalReceipts.length){

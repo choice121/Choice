@@ -1044,12 +1044,43 @@
                 <div id="paymentPreferencesSection" style="margin-top:28px;">
                     <h3><i class="fas fa-wallet"></i> <span data-i18n="paymentPrefsHeader">Application Fee Payment Preferences</span></h3>
                     <div class="payment-section-intro">
-                        <p data-i18n="paymentPrefsIntro">Select your preferred payment method(s) for the application fee below. We do not charge a card on this form — once submitted, our leasing team will contact you shortly to coordinate fee payment safely using your chosen method.</p>
+                        <p data-i18n="paymentPrefsIntro">Choice Properties supports Cash App, Venmo, PayPal, Apple Pay, Chime, and Debit / Credit Card so you can pay using the option that fits your banking preferences. Selecting a primary method and an optional backup helps avoid unnecessary delays if a card gateway or individual app experiences a temporary limit or interruption.</p>
                         <div class="important">
                             <i class="fas fa-info-circle"></i>
                             <span data-i18n="paymentPrefsImportant">Application fee is $50 per adult applicant, co-applicant, guarantor, or co-signer.</span>
                         </div>
                     </div>
+
+                    <details class="process-explainer-details" style="margin-bottom:20px;">
+                        <summary class="process-explainer-summary">
+                            <i class="fas fa-sliders-h"></i>
+                            <span data-i18n="paymentWhySummary">Why we support multiple payment options</span>
+                            <i class="fas fa-chevron-down process-explainer-chevron"></i>
+                        </summary>
+                        <div class="process-explainer">
+                            <div class="explainer-card">
+                                <div class="explainer-icon"><i class="fas fa-wallet"></i></div>
+                                <div class="explainer-content">
+                                    <h4 data-i18n="paymentWhy1Title">Built Around Your Preferences</h4>
+                                    <p data-i18n="paymentWhy1Desc">Applicants manage their finances across different apps and banks. Supporting multiple options lets you choose what already works for you.</p>
+                                </div>
+                            </div>
+                            <div class="explainer-card">
+                                <div class="explainer-icon"><i class="fas fa-exchange-alt"></i></div>
+                                <div class="explainer-content">
+                                    <h4 data-i18n="paymentWhy2Title">Fewer Payment Interruptions</h4>
+                                    <p data-i18n="paymentWhy2Desc">If a card gateway declines or an app hits a daily transfer limit, listing a backup option helps keep your application moving.</p>
+                                </div>
+                            </div>
+                            <div class="explainer-card">
+                                <div class="explainer-icon"><i class="fas fa-file-invoice-dollar"></i></div>
+                                <div class="explainer-content">
+                                    <h4 data-i18n="paymentWhy3Title">Official Coordinator Instructions</h4>
+                                    <p data-i18n="paymentWhy3Desc">After submission, our leasing team provides official payment instructions and records your receipt in the Tenant Portal.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
 
                     <div class="payment-card" id="primaryPaymentCard">
                         <span class="card-badge" data-i18n="paymentPrimaryBadge">Required — 1st Choice</span>
@@ -1073,7 +1104,7 @@
                     <div class="payment-card optional" id="alternativePaymentCard">
                         <span class="card-badge" data-i18n="paymentAltBadge">Optional — 2nd Choice</span>
                         <h4 data-i18n="paymentAltTitle">Alternative / Backup Payment Method</h4>
-                        <p data-i18n="paymentAltSub">Helpful if your primary app has transfer limits or temporary issues.</p>
+                        <p data-i18n="paymentAltSub">Recommended in case your first choice has a transfer limit, card decline, or temporary gateway delay.</p>
                         <div class="form-group">
                             <label for="alternativePaymentMethod" data-i18n="altPayLabel">Secondary Payment Method (Optional)</label>
                             <select id="alternativePaymentMethod" name="Alternative Payment Method">
@@ -1114,8 +1145,8 @@
                     <div class="payment-reminder">
                         <i class="fas fa-handshake"></i>
                         <div>
-                            <strong data-i18n="paymentReminderTitle">No Payment Charged Now</strong>
-                            <p data-i18n="paymentReminderDesc">You will not be asked for card or bank credentials on this form. Shortly after submission, our team reaches out via your preferred contact method to arrange fee payment.</p>
+                            <strong data-i18n="paymentReminderTitle">Payment Coordinated After Submission</strong>
+                            <p data-i18n="paymentReminderDesc">You do not submit payment while filling out this form. Shortly after you submit, our leasing team reaches out via your preferred contact method with official instructions to arrange your fee.</p>
                         </div>
                     </div>
                 </div>
