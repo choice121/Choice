@@ -124,3 +124,4 @@ pipeline_9_properties.json
 props.json
 published_*_results.json
 vision_audit_report.json
+.env
