@@ -825,33 +825,41 @@ html, body.sniper-standalone-body {
   opacity: 1;
 }
 
-/* Zero-Background Floating Corner Action Buttons (No Panels, No Edges) */
-.sniper-card-actionbar {
+/* Zero-Background Floating Corner Action Buttons (No Panels, No Edges, No Overlay) */
+.sniper-card .sniper-card-stage-btn,
+.sniper-card .sniper-act-btn.listing-photos,
+.sniper-card .sniper-act-btn.photo-del,
+.sniper-card .sniper-act-btn.listing-del {
   position: absolute;
-  inset: 0;
   z-index: 6;
-  pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.15s ease, visibility 0.15s ease;
+  transition: opacity 0.15s ease, visibility 0.15s ease, transform 0.15s ease;
 }
 
-.sniper-card:hover .sniper-card-actionbar,
-.sniper-card:focus-within .sniper-card-actionbar,
-.sniper-card.is-hover-revealed .sniper-card-actionbar,
-.sniper-card.zero-photos .sniper-card-actionbar {
+.sniper-card:hover .sniper-card-stage-btn,
+.sniper-card:hover .sniper-act-btn.listing-photos,
+.sniper-card:hover .sniper-act-btn.photo-del,
+.sniper-card:hover .sniper-act-btn.listing-del,
+.sniper-card.is-hover-revealed .sniper-card-stage-btn,
+.sniper-card.is-hover-revealed .sniper-act-btn.listing-photos,
+.sniper-card.is-hover-revealed .sniper-act-btn.photo-del,
+.sniper-card.is-hover-revealed .sniper-act-btn.listing-del,
+.sniper-card.zero-photos .sniper-card-stage-btn,
+.sniper-card.zero-photos .sniper-act-btn.listing-photos,
+.sniper-card.zero-photos .sniper-act-btn.photo-del,
+.sniper-card.zero-photos .sniper-act-btn.listing-del {
   opacity: 1;
   visibility: visible;
-  pointer-events: auto;
 }
 
-.sniper-card.is-deleting .sniper-card-actionbar {
+.sniper-card.is-deleting .sniper-card-stage-btn,
+.sniper-card.is-deleting .sniper-act-btn {
   opacity: 0 !important;
   pointer-events: none !important;
 }
 
 .sniper-card-stage-btn {
-  position: absolute;
   top: 8px;
   left: 8px;
   width: 30px;
@@ -866,7 +874,6 @@ html, body.sniper-standalone-body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.15s ease;
 }
 
 .sniper-card.staged .sniper-card-stage-btn {
@@ -876,7 +883,6 @@ html, body.sniper-standalone-body {
 }
 
 .sniper-act-btn.listing-photos {
-  position: absolute;
   top: 8px;
   right: 8px;
   height: 26px;
@@ -899,7 +905,6 @@ html, body.sniper-standalone-body {
 }
 
 .sniper-act-btn.photo-del {
-  position: absolute;
   bottom: 8px;
   left: 8px;
   width: 32px;
@@ -917,7 +922,6 @@ html, body.sniper-standalone-body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.15s ease, color 0.15s ease;
 }
 
 .sniper-act-btn.photo-del:hover {
@@ -927,7 +931,6 @@ html, body.sniper-standalone-body {
 }
 
 .sniper-act-btn.listing-del {
-  position: absolute;
   bottom: 8px;
   right: 8px;
   width: 32px;
@@ -945,7 +948,6 @@ html, body.sniper-standalone-body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.15s ease;
 }
 
 .sniper-act-btn.listing-del:hover {

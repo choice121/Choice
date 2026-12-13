@@ -1305,14 +1305,12 @@
     const showPhotosPill = viewMode === 'houses' && listingPhotoCount > 0;
 
     card.innerHTML = mediaHtml + `
-      <div class="sniper-card-actionbar">
-        <button type="button" class="sniper-card-stage-btn" title="Stage listing for bulk delete" aria-label="Stage listing">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="13" height="13"><polyline points="20 6 9 17 4 12"/></svg>
-        </button>
-        ${showPhotosPill ? `<button type="button" class="sniper-act-btn listing-photos" title="View all ${listingPhotoCount} photos">${listingPhotoCount}p</button>` : ''}
-        ${hasPhoto ? `<button type="button" class="sniper-act-btn photo-del" title="Delete only this photo immediately">DP</button>` : ''}
-        <button type="button" class="sniper-act-btn listing-del" title="Delete entire listing immediately">DL</button>
-      </div>
+      <button type="button" class="sniper-card-stage-btn" title="Stage listing for bulk delete" aria-label="Stage listing">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="13" height="13"><polyline points="20 6 9 17 4 12"/></svg>
+      </button>
+      ${showPhotosPill ? `<button type="button" class="sniper-act-btn listing-photos" title="View all ${listingPhotoCount} photos">${listingPhotoCount}p</button>` : ''}
+      ${hasPhoto ? `<button type="button" class="sniper-act-btn photo-del" title="Delete only this photo immediately">DP</button>` : ''}
+      <button type="button" class="sniper-act-btn listing-del" title="Delete entire listing immediately">DL</button>
     `;
 
     return card;
@@ -3624,10 +3622,7 @@
           return;
         }
 
-        if(e.target.closest('.sniper-card-actionbar')){
-          e.stopPropagation();
-          return;
-        }
+
 
         const mediaWrap = e.target.closest('.sniper-card-media-wrap');
         if(mediaWrap){
