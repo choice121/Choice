@@ -1,7 +1,8 @@
 // ============================================================
-// Import to Choice Properties — Background Service Worker v5.0
+// Import to Choice Properties — Background Service Worker v6.0
 // Zero-Tab Batch Pre-Flight, Prohibited Profile Cache,
-// Offline Retry Queue, Folder/Batch Management & BG Tab Fallback.
+// Durable Background Job Rescue (survives tab/app close),
+// Offline Retry Queue, Folder/Batch Management & Auto-Unheart.
 // ============================================================
 
 // Orion/Safari compatibility: some environments expose `browser` instead
@@ -9,6 +10,13 @@
 if (typeof browser !== 'undefined' && typeof chrome === 'undefined') {
   try { globalThis.chrome = browser; } catch (_) {}
 }
+
+// Pure-string Zillow extractor support inside Service Worker
+try {
+  if (typeof importScripts === 'function' && !globalThis.CP_Extractors) {
+    importScripts('shared-extractors.js');
+  }
+} catch (_) {}
 
 // Polyfill AbortSignal.timeout for older browsers (Orion/Safari)
 if (typeof AbortSignal !== 'undefined' && !AbortSignal.timeout) {
@@ -19,18 +27,22 @@ if (typeof AbortSignal !== 'undefined' && !AbortSignal.timeout) {
   };
 }
 
-const EDGE_URL = (typeof window !== 'undefined' && window.CP_CONFIG && window.CP_CONFIG.EDGE_URL) ||
-  'https://tlfmwetmhthpyrytrcfo.supabase.co/functions/v1/receive-pipeline-import';
-const SECRET = (typeof window !== 'undefined' && window.CP_CONFIG && window.CP_CONFIG.IMPORT_SECRET) ||
-  'cp_import_7Kx3m9P2w5';
+const EDGE_URL = 'https://tlfmwetmhthpyrytrcfo.supabase.co/functions/v1/receive-pipeline-import';
+const SECRET = 'cp_import_7Kx3m9P2w5';
 const MAX_QUEUE_ITEMS = 75;
+const MAX_BG_JOBS = 120;
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
+
+const BG_JOBS_KEY = 'cp_bg_jobs';
+const PENDING_UNHEARTS_KEY = 'cp_pending_unhearts';
+const UNHEART_TEMPLATE_KEY = 'cp_zillow_unheart_tpl_v1';
 
 const IS_MOBILE = typeof navigator !== 'undefined' && (
   /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
   (/Macintosh/i.test(navigator.userAgent) && (navigator.maxTouchPoints || 0) > 1)
 );
 const QUEUE_FLUSH_CONCURRENCY = IS_MOBILE ? 2 : 4;
+const BG_JOB_CONCURRENCY = IS_MOBILE ? 2 : 3;
 const PROHIBITED_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const DEFAULT_SETTINGS = {
@@ -42,6 +54,14 @@ const DEFAULT_SETTINGS = {
   mobileLiteMode: IS_MOBILE,
   bgTabFallback: false,
 };
+
+// Serialize chrome.storage.local read-modify-write sequences
+let storageLock = Promise.resolve();
+function withStorageLock(fn) {
+  const next = storageLock.then(fn, fn);
+  storageLock = next.catch(() => {});
+  return next;
+}
 
 // ── Session count storage with fallback ──────────────────────
 const _SESSION_KEY = '_cp_session_count';
@@ -92,7 +112,7 @@ async function incrementCount(delta = 1) {
 async function getQueue() {
   try {
     const data = await chrome.storage.local.get({ cp_queue: [] });
-    return data.cp_queue || [];
+    return Array.isArray(data.cp_queue) ? data.cp_queue : [];
   } catch (_) {
     return [];
   }
@@ -109,37 +129,92 @@ function queueItemKey(item) {
 }
 
 async function addQueueItem(item, errorMessage) {
-  const queue = await getQueue();
-  const existingIndex = queue.findIndex(q => queueItemKey(q) === queueItemKey(item));
-  const now = Date.now();
-  if (existingIndex >= 0) {
-    queue[existingIndex] = Object.assign({}, queue[existingIndex], {
+  return withStorageLock(async () => {
+    const queue = await getQueue();
+    const existingIndex = queue.findIndex(q => queueItemKey(q) === queueItemKey(item));
+    const now = Date.now();
+    if (existingIndex >= 0) {
+      queue[existingIndex] = Object.assign({}, queue[existingIndex], {
+        _last_attempt_at: now,
+        _last_error: errorMessage || queue[existingIndex]._last_error || 'Retry pending',
+        _retry_count: (queue[existingIndex]._retry_count || 0) + 1,
+      });
+      await setQueue(queue);
+      await updateBadge();
+      return queue.length;
+    }
+    queue.push(Object.assign({}, item, {
+      _queued_at: now,
       _last_attempt_at: now,
-      _last_error: errorMessage || queue[existingIndex]._last_error || 'Retry pending',
-      _retry_count: (queue[existingIndex]._retry_count || 0) + 1,
-    });
-    await setQueue(queue);
+      _retry_count: 0,
+      _last_error: errorMessage || null,
+    }));
+    const trimmed = queue.slice(-MAX_QUEUE_ITEMS);
+    await setQueue(trimmed);
     await updateBadge();
-    return queue.length;
+    return trimmed.length;
+  });
+}
+
+async function getBgJobs() {
+  try {
+    const data = await chrome.storage.local.get({ [BG_JOBS_KEY]: [] });
+    return Array.isArray(data[BG_JOBS_KEY]) ? data[BG_JOBS_KEY] : [];
+  } catch (_) {
+    return [];
   }
-  queue.push(Object.assign({}, item, {
-    _queued_at: now,
-    _last_attempt_at: now,
-    _retry_count: 0,
-    _last_error: errorMessage || null,
-  }));
-  const trimmed = queue.slice(-MAX_QUEUE_ITEMS);
-  await setQueue(trimmed);
-  await updateBadge();
-  return trimmed.length;
+}
+
+async function setBgJobs(jobs) {
+  try {
+    await chrome.storage.local.set({ [BG_JOBS_KEY]: (jobs || []).slice(-MAX_BG_JOBS) });
+  } catch (_) {}
+}
+
+async function getPendingUnhearts() {
+  try {
+    const data = await chrome.storage.local.get({ [PENDING_UNHEARTS_KEY]: [] });
+    return Array.isArray(data[PENDING_UNHEARTS_KEY]) ? data[PENDING_UNHEARTS_KEY] : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+async function setPendingUnhearts(items) {
+  try {
+    await chrome.storage.local.set({ [PENDING_UNHEARTS_KEY]: (items || []).slice(-MAX_BG_JOBS) });
+  } catch (_) {}
+}
+
+async function getStoredUnheartTemplate() {
+  try {
+    const data = await chrome.storage.local.get({ [UNHEART_TEMPLATE_KEY]: null });
+    const tpl = data[UNHEART_TEMPLATE_KEY];
+    return (tpl && tpl.url && tpl.zpid) ? tpl : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function setStoredUnheartTemplate(tpl) {
+  if (!tpl || !tpl.url || !tpl.zpid) return;
+  try {
+    await chrome.storage.local.set({ [UNHEART_TEMPLATE_KEY]: tpl });
+  } catch (_) {}
 }
 
 async function updateBadge() {
   try {
-    const q = await getQueue();
-    if (q.length > 0) {
-      await chrome.action.setBadgeText({ text: String(q.length) });
+    const [q, jobs, unhearts] = await Promise.all([getQueue(), getBgJobs(), getPendingUnhearts()]);
+    const now = Date.now();
+    const pendingJobs = jobs.filter(j => j && (j.state === 'ready_for_bg' || (j.claimedUntil && j.claimedUntil < now)));
+    const totalPending = q.length + pendingJobs.length;
+    if (totalPending > 0) {
+      await chrome.action.setBadgeText({ text: String(totalPending) });
       await chrome.action.setBadgeBackgroundColor({ color: '#d97706' });
+    } else if (unhearts.length > 0) {
+      await chrome.action.setBadgeText({ text: String(unhearts.length) });
+      await chrome.action.setBadgeBackgroundColor({ color: '#2563eb' });
     } else {
       const n = await getCount();
       if (n > 0) {
@@ -255,15 +330,500 @@ async function flushQueueInternal() {
     )
   );
   const remaining = results.filter(Boolean);
-  await setQueue(remaining);
+  await withStorageLock(() => setQueue(remaining));
 
   if (flushed > 0) {
-    for (let i = 0; i < flushed; i++) {
-      await incrementCount();
-    }
+    await incrementCount(flushed);
   }
   await updateBadge();
   return flushed;
+}
+
+// ── Background Unheart Replay via Captured Zillow Template ───
+function substituteZpidInTemplate(tpl, targetZpid) {
+  if (!tpl || !tpl.url || !tpl.zpid) return null;
+  const oldZ = String(tpl.zpid);
+  const newZ = String(targetZpid);
+  let nextUrl = String(tpl.url || '');
+  if (oldZ && nextUrl.indexOf(oldZ) !== -1) {
+    nextUrl = nextUrl.split(oldZ).join(newZ);
+  }
+
+  let nextBody = tpl.body != null ? String(tpl.body) : '';
+  const oldNum = Number(oldZ);
+  const newNum = Number(newZ);
+
+  function replaceJsonNode(node) {
+    if (Array.isArray(node)) return node.map(replaceJsonNode);
+    if (node && typeof node === 'object') {
+      const out = {};
+      Object.keys(node).forEach((k) => {
+        const v = node[k];
+        if ((k === 'zpid' || k === 'propertyId' || k === 'homeId') && (String(v) === oldZ || v === oldNum)) {
+          out[k] = typeof v === 'number' && !isNaN(newNum) ? newNum : newZ;
+        } else if (Array.isArray(v) && (k === 'zpids' || k === 'propertyIds' || k === 'homeIds')) {
+          out[k] = v.map((item) => {
+            if (String(item) === oldZ || item === oldNum) {
+              return typeof item === 'number' && !isNaN(newNum) ? newNum : newZ;
+            }
+            return item;
+          });
+        } else {
+          out[k] = replaceJsonNode(v);
+        }
+      });
+      return out;
+    }
+    if (typeof node === 'string' && node.indexOf(oldZ) !== -1) {
+      return node.split(oldZ).join(newZ);
+    }
+    return node;
+  }
+
+  if (nextBody) {
+    try {
+      const parsed = JSON.parse(nextBody);
+      nextBody = JSON.stringify(replaceJsonNode(parsed));
+    } catch (_) {
+      nextBody = nextBody.split(oldZ).join(newZ);
+    }
+  }
+
+  const nextHeaders = Object.assign({}, tpl.headers || {});
+  if (nextBody && nextBody.trim().charAt(0) === '{' && !nextHeaders['Content-Type'] && !nextHeaders['content-type']) {
+    nextHeaders['Content-Type'] = 'application/json';
+  }
+  return {
+    url: nextUrl,
+    method: tpl.method || 'POST',
+    headers: nextHeaders,
+    body: nextBody || undefined
+  };
+}
+
+async function unheartZpidInBg(zpid, tpl) {
+  const req = substituteZpidInTemplate(tpl, zpid);
+  if (!req || !req.url) return { ok: false, transient: true };
+  try {
+    const res = await fetch(req.url, {
+      method: req.method,
+      credentials: 'include',
+      headers: req.headers,
+      body: req.body,
+      signal: AbortSignal.timeout(12000),
+    });
+    if (res.status === 429 || res.status === 403 || res.status >= 500) {
+      return { ok: false, transient: true, status: res.status };
+    }
+    if (!res.ok) return { ok: false, transient: false, status: res.status };
+    const bodyJson = await res.json().catch(() => null);
+    if (bodyJson && Array.isArray(bodyJson.errors) && bodyJson.errors.length > 0 && !bodyJson.data) {
+      return { ok: false, transient: false };
+    }
+    return { ok: true };
+  } catch (_) {
+    return { ok: false, transient: true };
+  }
+}
+
+async function queueUnheartZpids(zpids) {
+  const list = Array.from(new Set((zpids || []).map(z => String(z || '').trim()).filter(Boolean)));
+  if (!list.length) return 0;
+  return withStorageLock(async () => {
+    const existing = await getPendingUnhearts();
+    const map = new Map(existing.map(item => [String(item.zpid), item]));
+    const now = Date.now();
+    for (const zpid of list) {
+      if (!map.has(zpid)) {
+        map.set(zpid, { zpid, addedAt: now, attempts: 0 });
+      }
+    }
+    const next = Array.from(map.values()).slice(-MAX_BG_JOBS);
+    await setPendingUnhearts(next);
+    await updateBadge();
+    return next.length;
+  });
+}
+
+async function clearUnheartZpids(zpids) {
+  const drop = new Set((zpids || []).map(z => String(z || '').trim()).filter(Boolean));
+  if (!drop.size) return;
+  await withStorageLock(async () => {
+    const existing = await getPendingUnhearts();
+    const next = existing.filter(item => item && !drop.has(String(item.zpid)));
+    if (next.length !== existing.length) {
+      await setPendingUnhearts(next);
+      await updateBadge();
+    }
+  });
+}
+
+let unheartFlushInFlight = null;
+function flushPendingUnheartsViaTemplate() {
+  if (unheartFlushInFlight) return unheartFlushInFlight;
+  unheartFlushInFlight = flushPendingUnheartsInternal().finally(() => {
+    unheartFlushInFlight = null;
+  });
+  return unheartFlushInFlight;
+}
+
+async function flushPendingUnheartsInternal() {
+  const [tpl, pending] = await Promise.all([getStoredUnheartTemplate(), getPendingUnhearts()]);
+  if (!tpl || !pending.length) return { flushed: 0, remaining: pending.length };
+
+  let flushed = 0;
+  const succeeded = new Set();
+  const dropped = new Set();
+  const retriesMap = new Map();
+
+  for (let i = 0; i < pending.length; i++) {
+    const entry = pending[i];
+    if (!entry || !entry.zpid) continue;
+    const zpid = String(entry.zpid);
+    const res = await unheartZpidInBg(zpid, tpl);
+    if (res.ok) {
+      succeeded.add(zpid);
+      flushed++;
+    } else {
+      const nextAttempts = (entry.attempts || 0) + 1;
+      if (!res.transient || nextAttempts >= 4) {
+        dropped.add(zpid);
+      } else {
+        retriesMap.set(zpid, nextAttempts);
+      }
+    }
+    if (i < pending.length - 1) {
+      await new Promise(r => setTimeout(r, 160));
+    }
+  }
+
+  let remainingCount = 0;
+  await withStorageLock(async () => {
+    const latest = await getPendingUnhearts();
+    const next = latest
+      .filter(item => item && !succeeded.has(String(item.zpid)) && !dropped.has(String(item.zpid)))
+      .map(item => retriesMap.has(String(item.zpid))
+        ? Object.assign({}, item, { attempts: retriesMap.get(String(item.zpid)) })
+        : item);
+    remainingCount = next.length;
+    await setPendingUnhearts(next);
+  });
+  await updateBadge();
+  return { flushed, remaining: remainingCount };
+}
+
+// ── Durable Background Job Rescue Engine ─────────────────────
+async function getProhibitedProfilesCached() {
+  try {
+    const cached = await chrome.storage.local.get({ cp_prohibited_profiles_cache: null });
+    const entry = cached && cached.cp_prohibited_profiles_cache;
+    if (entry && Array.isArray(entry.profiles) && (Date.now() - (entry.fetchedAt || 0)) < PROHIBITED_CACHE_TTL_MS) {
+      return entry.profiles;
+    }
+  } catch (_) {}
+  try {
+    const res = await fetch(EDGE_URL + '?secret=' + encodeURIComponent(SECRET) + '&action=list_prohibited_profiles', {
+      method: 'GET',
+      headers: { 'x-import-secret': SECRET },
+      signal: AbortSignal.timeout(6000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok && Array.isArray(data.profiles)) {
+      try {
+        await chrome.storage.local.set({
+          cp_prohibited_profiles_cache: { profiles: data.profiles, fetchedAt: Date.now() },
+        });
+      } catch (_) {}
+      return data.profiles;
+    }
+  } catch (_) {}
+  return [];
+}
+
+function buildPayloadFromBgHydration(extracted, job) {
+  let photoUrls = [];
+  try {
+    const rawImgs = typeof extracted.original_image_urls === 'string'
+      ? JSON.parse(extracted.original_image_urls || '[]')
+      : extracted.original_image_urls;
+    if (Array.isArray(rawImgs)) {
+      const seenU = new Set();
+      rawImgs.forEach((item) => {
+        const u = typeof item === 'string' ? item : (item && item.url);
+        if (u && /^https?:\/\//i.test(u) && !seenU.has(u)) {
+          seenU.add(u);
+          photoUrls.push(u);
+        }
+      });
+    }
+  } catch (_) {}
+
+  const cap = IS_MOBILE ? 25 : 50;
+  photoUrls = photoUrls.slice(0, cap);
+
+  const metaByUrl = {};
+  if (Array.isArray(extracted.photo_metadata)) {
+    extracted.photo_metadata.forEach((pm) => {
+      if (pm && pm.url) metaByUrl[pm.url] = pm;
+    });
+  }
+  const richPhotos = photoUrls.map((u) => {
+    const pm = metaByUrl[u];
+    if (!pm) return { url: u };
+    const entry = { url: u };
+    if (pm.caption) entry.caption = pm.caption;
+    if (pm.room_label) entry.room_label = pm.room_label;
+    if (pm.source_url) entry.source_url = pm.source_url;
+    if (pm.media_type) entry.media_type = pm.media_type;
+    return entry;
+  });
+
+  const rentVal = extracted.monthly_rent != null ? extracted.monthly_rent : extracted.rent;
+  const bathsVal = extracted.bathrooms != null ? extracted.bathrooms : extracted.baths;
+  const totalBathsVal = extracted.total_bathrooms != null ? extracted.total_bathrooms : bathsVal;
+  const manifestVersion = (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '40.0.0';
+  const nonce = 'bg-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+
+  const payload = {
+    source: 'zillow',
+    source_listing_id: extracted.source_listing_id || job.zpid,
+    source_url: extracted.source_url || job.detailUrl,
+    title: extracted.title,
+    address: extracted.address,
+    unit_number: extracted.unit_number || null,
+    city: extracted.city,
+    state: extracted.state,
+    zip: extracted.zip,
+    lat: extracted.lat,
+    lng: extracted.lng,
+    monthly_rent: rentVal,
+    bedrooms: extracted.bedrooms != null ? extracted.bedrooms : extracted.beds,
+    bathrooms: bathsVal,
+    half_bathrooms: extracted.half_bathrooms,
+    total_bathrooms: totalBathsVal,
+    square_footage: extracted.square_footage != null ? extracted.square_footage : extracted.sqft,
+    lot_size_sqft: extracted.lot_size_sqft || null,
+    year_built: extracted.year_built || null,
+    floors: extracted.floors || null,
+    garage_spaces: extracted.garage_spaces || null,
+    total_units: extracted.total_units || null,
+    property_type: extracted.property_type || 'APARTMENT',
+    property_subtype: extracted.property_subtype || null,
+    description: extracted.description || null,
+    original_description: extracted.original_description || extracted.description || null,
+    showing_instructions: extracted.showing_instructions || null,
+    available_date: extracted.available_date || null,
+    minimum_lease_months: extracted.minimum_lease_months != null ? extracted.minimum_lease_months : null,
+    lease_terms: typeof extracted.lease_terms === 'string' ? extracted.lease_terms : (extracted.lease_terms ? JSON.stringify(extracted.lease_terms) : null),
+    pets_allowed: extracted.pets_allowed != null ? extracted.pets_allowed : null,
+    pet_types_allowed: typeof extracted.pet_types_allowed === 'string' ? extracted.pet_types_allowed : (extracted.pet_types_allowed ? JSON.stringify(extracted.pet_types_allowed) : null),
+    pet_weight_limit: extracted.pet_weight_limit != null ? extracted.pet_weight_limit : null,
+    pet_details: extracted.pet_details || null,
+    smoking_allowed: extracted.smoking_allowed != null ? extracted.smoking_allowed : null,
+    application_fee: 50,
+    security_deposit: extracted.security_deposit != null ? extracted.security_deposit : rentVal,
+    pet_deposit: extracted.pet_deposit != null ? extracted.pet_deposit : null,
+    admin_fee: extracted.admin_fee != null ? extracted.admin_fee : null,
+    last_months_rent: extracted.last_months_rent || null,
+    move_in_special: extracted.move_in_special || null,
+    parking_fee: extracted.parking_fee || null,
+    hoa_fee: extracted.hoa_fee || null,
+    hoa_fee_frequency: extracted.hoa_fee_frequency || null,
+    tax_annual_amount: extracted.tax_annual_amount != null ? extracted.tax_annual_amount : null,
+    amenities: typeof extracted.amenities === 'string' ? extracted.amenities : JSON.stringify(extracted.amenities || []),
+    appliances: typeof extracted.appliances === 'string' ? extracted.appliances : JSON.stringify(extracted.appliances || []),
+    flooring: typeof extracted.flooring === 'string' ? extracted.flooring : (extracted.flooring ? JSON.stringify(extracted.flooring) : null),
+    utilities_included: typeof extracted.utilities_included === 'string' ? extracted.utilities_included : JSON.stringify(extracted.utilities_included || []),
+    parking: extracted.parking || null,
+    ev_charging: extracted.ev_charging || null,
+    heating_type: extracted.heating_type || null,
+    cooling_type: extracted.cooling_type || null,
+    laundry_type: extracted.laundry_type || null,
+    has_basement: extracted.has_basement ?? null,
+    has_central_air: extracted.has_central_air ?? null,
+    neighborhood: extracted.neighborhood || null,
+    county: extracted.county || null,
+    location_context: extracted.location_context || null,
+    virtual_tour_url: extracted.virtual_tour_url || null,
+    agent_name: extracted.agent_name || null,
+    broker_name: extracted.broker_name || null,
+    listed_at: extracted.listed_at || null,
+    source_last_updated_at: extracted.source_last_updated_at || null,
+    source_status: extracted.source_status || null,
+    folder_id: job.folder_id || null,
+    folder_name: job.folder_name || null,
+    batch_id: job.batch_id || null,
+    original_image_urls: JSON.stringify(richPhotos),
+    structural_details: extracted.structural_details || null,
+    utility_details: extracted.utility_details || null,
+    financial_details: extracted.financial_details || null,
+    location_details: extracted.location_details || null,
+    floor_plans: extracted.floor_plans || null,
+    videos: extracted.videos || null,
+    source_raw_payload: null,
+    enforce_prohibited_block: job.enforce_prohibited_block !== false,
+    field_provenance: {
+      source: 'zillow',
+      extractor_version: 'v' + manifestVersion,
+      captured_at: new Date().toISOString(),
+      save_nonce: nonce,
+      hydration_tier: 'bg_worker_rescue',
+      background_rescued: true,
+      normalized_defaults: ['application_fee']
+    },
+    _import: 'browser-extension-v' + manifestVersion
+  };
+  return payload;
+}
+
+async function executeSingleBgJob(job, prohibitedProfiles) {
+  let payload = job && job.payload ? job.payload : null;
+
+  if (!payload && job && job.detailUrl && globalThis.CP_Extractors && globalThis.CP_Extractors.extractZillowFromHtml) {
+    try {
+      const res = await fetch(job.detailUrl, {
+        method: 'GET',
+        credentials: 'include',
+        headers: { 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (res.status === 429 || res.status === 403) {
+        return { outcome: 'retry', error: 'HTTP ' + res.status };
+      }
+      if (!res.ok) {
+        return { outcome: 'retry', error: 'HDP fetch failed (' + res.status + ')' };
+      }
+      const html = await res.text();
+      const parsed = globalThis.CP_Extractors.extractZillowFromHtml(html, job.detailUrl);
+      if (parsed && parsed._blocked) {
+        return { outcome: 'retry', error: 'Zillow challenge during background fetch' };
+      }
+      const merged = globalThis.CP_Extractors.hydrateZillowCardPayload(
+        parsed,
+        job.searchEntry || null,
+        job.snapshot || null,
+        job.detailUrl
+      );
+      if (globalThis.CP_Extractors.evaluateZillowEligibility) {
+        const elig = globalThis.CP_Extractors.evaluateZillowEligibility(merged, prohibitedProfiles || []);
+        if (elig.isNonRental && job.autoSkipForSale !== false && !job.forceExplicit) {
+          return { outcome: 'done' };
+        }
+        if (elig.prohibitedMatch && elig.prohibitedMatch.matched && job.enforce_prohibited_block !== false) {
+          return { outcome: 'done' };
+        }
+      }
+      if (!merged || !merged.address) {
+        return { outcome: 'retry', error: 'Missing address in background hydration' };
+      }
+      payload = buildPayloadFromBgHydration(merged, job);
+    } catch (err) {
+      return { outcome: 'retry', error: (err && err.message) || 'Background HDP fetch error' };
+    }
+  }
+
+  if (!payload) {
+    return { outcome: 'drop', error: 'No payload or detailUrl' };
+  }
+
+  try {
+    const resp = await postPayload(payload);
+    if (resp && (resp.ok || resp.duplicate || resp.prohibited)) {
+      if (resp.ok) await incrementCount(1);
+      if ((resp.ok || resp.duplicate) && job.autoUnheart && job.zpid) {
+        await queueUnheartZpids([job.zpid]);
+      }
+      return { outcome: 'done' };
+    }
+    const errMsg = (resp && resp.error) || 'Server rejected background import';
+    if (resp && resp.httpStatus >= 400 && resp.httpStatus < 500 && resp.httpStatus !== 429) {
+      return { outcome: 'drop', error: errMsg };
+    }
+    return { outcome: 'retry', error: errMsg, builtPayload: payload };
+  } catch (err) {
+    return {
+      outcome: 'retry',
+      error: (err && err.message) || 'Network error',
+      builtPayload: payload
+    };
+  }
+}
+
+let bgJobsPumpInFlight = null;
+function pumpBgJobs() {
+  if (bgJobsPumpInFlight) return bgJobsPumpInFlight;
+  bgJobsPumpInFlight = pumpBgJobsInternal().finally(() => {
+    bgJobsPumpInFlight = null;
+  });
+  return bgJobsPumpInFlight;
+}
+
+async function pumpBgJobsInternal() {
+  const now = Date.now();
+  const jobs = await getBgJobs();
+  const actionable = jobs.filter(j =>
+    j && (j.state === 'ready_for_bg' || (j.claimedUntil && j.claimedUntil < now))
+  );
+  if (!actionable.length) {
+    await flushPendingUnheartsViaTemplate();
+    await updateBadge();
+    return 0;
+  }
+
+  const prohibitedProfiles = await getProhibitedProfilesCached();
+  let completedCount = 0;
+  let nextIdx = 0;
+  const updates = new Map(); // jobId -> null (remove) | updatedJob
+
+  const worker = async () => {
+    while (nextIdx < actionable.length) {
+      const job = actionable[nextIdx++];
+      const res = await executeSingleBgJob(job, prohibitedProfiles);
+      if (res.outcome === 'done' || res.outcome === 'drop') {
+        updates.set(job.jobId, null);
+        if (res.outcome === 'done') completedCount++;
+      } else {
+        const attempts = (job.attempts || 0) + 1;
+        if (attempts >= 3 && res.builtPayload) {
+          await addQueueItem(res.builtPayload, res.error || 'Background sync queued');
+          updates.set(job.jobId, null);
+        } else if (attempts >= 4) {
+          updates.set(job.jobId, null);
+        } else {
+          updates.set(job.jobId, Object.assign({}, job, {
+            attempts,
+            lastError: res.error || null,
+            payload: res.builtPayload || job.payload || null,
+            state: 'ready_for_bg',
+            updatedAt: Date.now()
+          }));
+        }
+      }
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(BG_JOB_CONCURRENCY, actionable.length) }, () => worker())
+  );
+
+  await withStorageLock(async () => {
+    const latest = await getBgJobs();
+    const nextJobs = [];
+    for (const j of latest) {
+      if (!j || !j.jobId) continue;
+      if (updates.has(j.jobId)) {
+        const updated = updates.get(j.jobId);
+        if (updated) nextJobs.push(updated);
+      } else {
+        nextJobs.push(j);
+      }
+    }
+    await setBgJobs(nextJobs);
+  });
+
+  await flushPendingUnheartsViaTemplate();
+  await updateBadge();
+  return completedCount;
 }
 
 async function getCardSettings() {
@@ -375,11 +935,173 @@ async function hydrateUrlInBgTab(targetUrl) {
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (!msg || !msg.type) return;
+
   if (msg.type === 'SAVED') {
     (async () => {
       const n = await incrementCount(msg.count || 1);
       await updateBadge();
       sendResponse({ ok: true, count: n });
+    })();
+    return true;
+  }
+
+  if (msg.type === 'ENQUEUE_BG_IMPORT_JOBS') {
+    (async () => {
+      try {
+        const incoming = Array.isArray(msg.jobs) ? msg.jobs : [];
+        if (!incoming.length) {
+          sendResponse({ ok: true, count: 0 });
+          return;
+        }
+        const now = Date.now();
+        const total = await withStorageLock(async () => {
+          const existing = await getBgJobs();
+          const map = new Map(existing.map(j => [j.jobId, j]));
+          for (const job of incoming) {
+            if (!job || !job.jobId) continue;
+            map.set(job.jobId, Object.assign({}, job, {
+              state: job.state || 'foreground_active',
+              claimedUntil: job.claimedUntil || (now + 45000),
+              attempts: job.attempts || 0,
+              createdAt: now,
+              updatedAt: now
+            }));
+          }
+          const next = Array.from(map.values()).slice(-MAX_BG_JOBS);
+          await setBgJobs(next);
+          await updateBadge();
+          return next.length;
+        });
+        sendResponse({ ok: true, count: total });
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err) });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'MARK_BG_IMPORT_JOBS') {
+    (async () => {
+      try {
+        const jobIds = Array.isArray(msg.jobIds) ? msg.jobIds : [];
+        const status = msg.status || 'completed';
+        if (!jobIds.length) {
+          sendResponse({ ok: true });
+          return;
+        }
+        const idSet = new Set(jobIds.map(String));
+        await withStorageLock(async () => {
+          const existing = await getBgJobs();
+          let next;
+          if (status === 'completed' || status === 'dropped') {
+            next = existing.filter(j => j && !idSet.has(String(j.jobId)));
+          } else if (status === 'heartbeat') {
+            const extendUntil = Date.now() + 45000;
+            next = existing.map(j => (j && idSet.has(String(j.jobId)))
+              ? Object.assign({}, j, { claimedUntil: extendUntil, updatedAt: Date.now() })
+              : j);
+          } else {
+            next = existing;
+          }
+          await setBgJobs(next);
+          await updateBadge();
+        });
+        sendResponse({ ok: true });
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err) });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'HANDOFF_BG_IMPORT_JOBS') {
+    (async () => {
+      try {
+        const jobIds = Array.isArray(msg.jobIds) ? new Set(msg.jobIds.map(String)) : null;
+        await withStorageLock(async () => {
+          const existing = await getBgJobs();
+          const next = existing.map((j) => {
+            if (!j) return j;
+            if (!jobIds || jobIds.has(String(j.jobId))) {
+              return Object.assign({}, j, { state: 'ready_for_bg', claimedUntil: 0, updatedAt: Date.now() });
+            }
+            return j;
+          });
+          await setBgJobs(next);
+          await updateBadge();
+        });
+        if (Array.isArray(msg.unheartZpids) && msg.unheartZpids.length) {
+          await queueUnheartZpids(msg.unheartZpids);
+        }
+        // Kick off immediately so SW stays alive across tab/window close
+        pumpBgJobs().catch(() => {});
+        sendResponse({ ok: true });
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err) });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'SET_UNHEART_TEMPLATE') {
+    (async () => {
+      await setStoredUnheartTemplate(msg.template);
+      flushPendingUnheartsViaTemplate().catch(() => {});
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
+  if (msg.type === 'GET_UNHEART_TEMPLATE') {
+    (async () => {
+      const template = await getStoredUnheartTemplate();
+      const pendingUnhearts = await getPendingUnhearts();
+      sendResponse({ ok: true, template, pendingUnhearts });
+    })();
+    return true;
+  }
+
+  if (msg.type === 'QUEUE_UNHEART_ZPIDS') {
+    (async () => {
+      const count = await queueUnheartZpids(msg.zpids);
+      if (msg.flushNow) {
+        flushPendingUnheartsViaTemplate().catch(() => {});
+      }
+      sendResponse({ ok: true, count });
+    })();
+    return true;
+  }
+
+  if (msg.type === 'CLEAR_UNHEART_ZPIDS') {
+    (async () => {
+      await clearUnheartZpids(msg.zpids);
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
+  if (msg.type === 'FLUSH_BG_UNHEARTS') {
+    (async () => {
+      const res = await flushPendingUnheartsViaTemplate();
+      sendResponse({ ok: true, ...res });
+    })();
+    return true;
+  }
+
+  if (msg.type === 'GET_BG_STATUS') {
+    (async () => {
+      const [queue, jobs, unhearts] = await Promise.all([
+        getQueue(),
+        getBgJobs(),
+        getPendingUnhearts(),
+      ]);
+      sendResponse({
+        ok: true,
+        queueCount: queue.length,
+        bgJobsCount: jobs.length,
+        pendingUnheartsCount: unhearts.length,
+      });
     })();
     return true;
   }
@@ -430,7 +1152,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     (async () => {
       await updateBadge();
       const flushed = await flushQueue();
-      sendResponse({ ok: true, flushed });
+      const rescued = await pumpBgJobs();
+      sendResponse({ ok: true, flushed, rescued });
     })();
     return true;
   }
@@ -486,8 +1209,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   if (msg.type === 'FLUSH_QUEUE') {
     (async () => {
-      const flushed = await flushQueue();
-      sendResponse({ ok: true, flushed });
+      const [flushed, rescued, unheartRes] = await Promise.all([
+        flushQueue(),
+        pumpBgJobs(),
+        flushPendingUnheartsViaTemplate()
+      ]);
+      sendResponse({ ok: true, flushed, rescued, unheartsFlushed: unheartRes.flushed });
     })();
     return true;
   }
@@ -749,9 +1476,31 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 });
 
-// Flush queue when network comes back online
+// Resume durable background jobs, offline queue & pending unhearts on wakeups
+function wakeBackgroundSync() {
+  Promise.all([
+    flushQueue().catch(() => {}),
+    pumpBgJobs().catch(() => {})
+  ]).catch(() => {});
+}
+
 try {
+  if (chrome.runtime && chrome.runtime.onStartup) {
+    chrome.runtime.onStartup.addListener(wakeBackgroundSync);
+  }
+  if (chrome.runtime && chrome.runtime.onInstalled) {
+    chrome.runtime.onInstalled.addListener(wakeBackgroundSync);
+  }
+  if (chrome.tabs && chrome.tabs.onUpdated) {
+    let lastTabWake = 0;
+    chrome.tabs.onUpdated.addListener((_id, changeInfo) => {
+      if (changeInfo && changeInfo.status === 'complete' && (Date.now() - lastTabWake) > 5000) {
+        lastTabWake = Date.now();
+        wakeBackgroundSync();
+      }
+    });
+  }
   if (typeof navigator !== 'undefined' && navigator.onLine !== undefined) {
-    self.addEventListener('online', async () => { await flushQueue(); });
+    self.addEventListener('online', wakeBackgroundSync);
   }
 } catch (_) {}

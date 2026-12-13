@@ -1,5 +1,5 @@
 // ============================================================
-// Choice Properties — Live Content Script v39.0.0
+// Choice Properties — Live Content Script v40.0.0
 // Universal High-Quality Browser Extension UI for eight supported portals
 //
 // Key Features:
@@ -23,7 +23,7 @@
   // ── Configuration ──────────────────────────────────────────
   var EDGE_URL = (window.CP_CONFIG && window.CP_CONFIG.EDGE_URL) || 'https://tlfmwetmhthpyrytrcfo.supabase.co/functions/v1/receive-pipeline-import';
   var SECRET   = (window.CP_CONFIG && window.CP_CONFIG.IMPORT_SECRET) || 'cp_import_7Kx3m9P2w5';
-  var VERSION  = '39.0.0-live';
+  var VERSION  = '40.0.0-live';
 
   var IS_MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && (navigator.maxTouchPoints || 0) > 1);
   var MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
@@ -462,6 +462,11 @@
   // ── Inject Custom Styles ────────────────────────────────────
   function injectStyles() {
     if (document.getElementById('cp-live-styles')) return;
+    try {
+      if (document.documentElement && getComputedStyle(document.documentElement).getPropertyValue('--cp-ext-css').trim() === '1') {
+        return;
+      }
+    } catch (_) {}
     var style = document.createElement('style');
     style.id = 'cp-live-styles';
     style.textContent = `
@@ -2457,8 +2462,21 @@ html.cp-ext-lite-mode .cp-card-pill-wrap *,
     activeWidget.style.bottom = 'max(' + bottomOffset + 'px, env(safe-area-inset-bottom))';
   }
 
+  var widgetViewportListenersActive = false;
+  function setWidgetViewportListenersActive(on) {
+    if (on === widgetViewportListenersActive) return;
+    widgetViewportListenersActive = on;
+    var op = on ? 'addEventListener' : 'removeEventListener';
+    window[op]('resize', scheduleWidgetPositionUpdate);
+    window[op]('scroll', scheduleWidgetPositionUpdate, on ? { passive: true } : false);
+    if (window.visualViewport) {
+      window.visualViewport[op]('resize', scheduleWidgetPositionUpdate);
+      window.visualViewport[op]('scroll', scheduleWidgetPositionUpdate);
+    }
+  }
+
   function scheduleWidgetPositionUpdate() {
-    if (positionUpdateScheduled) return;
+    if (!activeWidget || positionUpdateScheduled) return;
     positionUpdateScheduled = true;
     requestAnimationFrame(function () {
       positionUpdateScheduled = false;
@@ -2584,9 +2602,15 @@ html.cp-ext-lite-mode .cp-card-pill-wrap *,
     if (typeChip) typeChip.textContent = propType;
     if (photoStrip && photos.length > 0) {
       photoStrip.style.display = 'flex';
-      photoStrip.innerHTML = photos.slice(0, 5).map(function (u, idx) {
-        return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" data-photo-idx="' + idx + '" alt="thumb" loading="lazy" />';
-      }).join('') + (photos.length > 5 ? '<span class="cp-photo-more">' + photos.length + ' total</span>' : '');
+      if (mobileLiteMode && isMinimized) {
+        photoStrip._pendingPhotos = photos;
+        photoStrip.innerHTML = '';
+      } else {
+        photoStrip._pendingPhotos = null;
+        photoStrip.innerHTML = photos.slice(0, 5).map(function (u, idx) {
+          return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" data-photo-idx="' + idx + '" alt="thumb" loading="lazy" decoding="async" />';
+        }).join('') + (photos.length > 5 ? '<span class="cp-photo-more">' + photos.length + ' total</span>' : '');
+      }
     }
     if (detailSniperMounted && activeMode === 'sniper' && typeof refreshWidgetSniper === 'function') {
       refreshWidgetSniper(data, false);
@@ -2688,6 +2712,7 @@ html.cp-ext-lite-mode .cp-card-pill-wrap *,
 
   // ── Build & Inject Main Widget ──────────────────────────────
   function removeWidget() {
+    setWidgetViewportListenersActive(false);
     detailSniperMounted = false;
     ensureDetailSniperMounted = null;
     updateSniperFlagIndicatorsFn = null;
@@ -2826,12 +2851,14 @@ html.cp-ext-lite-mode .cp-card-pill-wrap *,
                 <span class="cp-chip cp-chip-type" id="cp-type-chip">${escapeHtml(propType)}</span>
               </div>
 
-              <!-- Mini Photo Pre-Flight Strip (click any thumbnail to inspect in Watermark Sniper) -->
+              <!-- Mini Photo Pre-Flight Strip (lazy-populated in Mobile Lite Mode when expanded) -->
               <div class="cp-photo-preview-strip" id="cp-photo-strip" ${photoUrls.length > 0 ? '' : 'style="display:none"'}>
-                ${photoUrls.slice(0, 5).map(function (u, idx) {
-                  return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" data-photo-idx="' + idx + '" alt="thumb" loading="lazy" />';
-                }).join('')}
-                ${photoUrls.length > 5 ? '<span class="cp-photo-more">' + photoUrls.length + ' total</span>' : ''}
+                ${(mobileLiteMode && isMinimized) ? '' : (
+                  photoUrls.slice(0, 5).map(function (u, idx) {
+                    return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" data-photo-idx="' + idx + '" alt="thumb" loading="lazy" decoding="async" />';
+                  }).join('') +
+                  (photoUrls.length > 5 ? '<span class="cp-photo-more">' + photoUrls.length + ' total</span>' : '')
+                )}
               </div>
 
               <button type="button" class="cp-accordion-toggle" id="cp-toggle-tray">
@@ -2913,7 +2940,12 @@ html.cp-ext-lite-mode .cp-card-pill-wrap *,
 
     document.body.appendChild(container);
     activeWidget = container;
+    var initStripEl = container.querySelector('#cp-photo-strip');
+    if (initStripEl && mobileLiteMode && isMinimized && photoUrls.length > 0) {
+      initStripEl._pendingPhotos = photoUrls;
+    }
     applyDetailLiteMode();
+    setWidgetViewportListenersActive(true);
     restoreWidgetPosition(container);
 
     // ── Draggable Window Controller (Header + Minimized Pill) ──
@@ -3357,6 +3389,13 @@ html.cp-ext-lite-mode .cp-card-pill-wrap *,
       }
       if (saverPane) saverPane.classList.toggle('cp-pane-active', !isSniper);
       if (sniperPane) sniperPane.classList.toggle('cp-pane-active', isSniper);
+      if (!isSniper && !isMinimized && photoStripEl && photoStripEl._pendingPhotos && photoStripEl._pendingPhotos.length) {
+        var lazyPhotos = photoStripEl._pendingPhotos;
+        photoStripEl._pendingPhotos = null;
+        photoStripEl.innerHTML = lazyPhotos.slice(0, 5).map(function (u, idx) {
+          return '<img src="' + escapeHtml(u) + '" class="cp-photo-thumb" data-photo-idx="' + idx + '" alt="thumb" loading="lazy" decoding="async" />';
+        }).join('') + (lazyPhotos.length > 5 ? '<span class="cp-photo-more">' + lazyPhotos.length + ' total</span>' : '');
+      }
       if (isSniper) {
         ensureDetailSniperMounted();
         refreshWidgetSniper(currentExtractedData, false);
@@ -4043,8 +4082,30 @@ html.cp-ext-lite-mode .cp-card-pill-wrap *,
         return;
       }
 
-      // ── Step 1: Save property record first ───────────────────
+      // ── Step 1: Register durable BG rescue job, then save ─────────
+      var detailJobId = 'detail|' + (payload.source || 'zillow') + '|' + (payload.source_listing_id || payload.field_provenance.save_nonce);
+      sendRuntimeMessageAsync({
+        type: 'ENQUEUE_BG_IMPORT_JOBS',
+        jobs: [{
+          jobId: detailJobId,
+          mode: 'detail',
+          zpid: payload.source === 'zillow' ? String(payload.source_listing_id || '') : '',
+          source_listing_id: payload.source_listing_id,
+          detailUrl: payload.source_url,
+          autoUnheart: false,
+          payload: payload
+        }]
+      }, 900).catch(function () {});
+
       var resp = await submitPayload(payload);
+
+      if (resp && (resp.ok || resp.duplicate || resp.queued || resp.prohibited)) {
+        sendRuntimeMessageAsync({
+          type: 'MARK_BG_IMPORT_JOBS',
+          jobIds: [detailJobId],
+          status: 'completed'
+        }, 800).catch(function () {});
+      }
 
       if (resp && resp.queued) {
         setSavedState(extracted, {
@@ -4204,10 +4265,12 @@ html.cp-ext-lite-mode .cp-card-pill-wrap *,
     }
 
     try {
+      var bodyStr = JSON.stringify(payload);
       var saveRes = await fetch(EDGE_URL + '?secret=' + encodeURIComponent(SECRET), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-import-secret': SECRET },
-        body: JSON.stringify(payload),
+        body: bodyStr,
+        keepalive: bodyStr.length < 61440
       });
       var body = await saveRes.json().catch(function () { return null; });
       if (!saveRes.ok) {
@@ -4463,33 +4526,43 @@ html.cp-ext-lite-mode .cp-card-pill-wrap *,
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) checkUrlChange();
     });
-    window.addEventListener('resize', scheduleWidgetPositionUpdate);
-    window.addEventListener('scroll', scheduleWidgetPositionUpdate, { passive: true });
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', scheduleWidgetPositionUpdate);
-      window.visualViewport.addEventListener('scroll', scheduleWidgetPositionUpdate);
+    setInterval(checkUrlChange, (IS_MOBILE || mobileLiteMode) ? 1800 : 850);
+
+    var SKIP_MUT_TAGS = { IMG: 1, PICTURE: 1, SOURCE: 1, SVG: 1, PATH: 1, SCRIPT: 1, STYLE: 1, LINK: 1, NOSCRIPT: 1 };
+    function isNonExtensionDomChange(nodeList) {
+      if (!nodeList || !nodeList.length) return false;
+      for (var j = 0; j < nodeList.length; j++) {
+        var node = nodeList[j];
+        if (!node || node.nodeType !== 1) continue;
+        if (SKIP_MUT_TAGS[node.tagName]) continue;
+        var nid = node.id;
+        if (nid === 'cp-widget-container' || nid === 'cp-search-hud') continue;
+        if (node.classList && node.classList.contains('cp-card-pill-wrap')) continue;
+        if (node.closest && (node.closest('#cp-widget-container') || node.closest('#cp-search-hud') || node.closest('.cp-card-pill-wrap'))) continue;
+        if (node.querySelector && node.querySelector('#cp-widget-container')) continue;
+        return true;
+      }
+      return false;
     }
-    setInterval(checkUrlChange, (IS_MOBILE || mobileLiteMode) ? 1400 : 750);
 
     var observer = new MutationObserver(function (records) {
-      if (isSearchPage(location.href) && !isDetailPage(location.href)) return;
-      var pageChanged = records.some(function (record) {
-        if (record.target.nodeType === 1 && record.target.closest && (
-          record.target.closest('#cp-widget-container') ||
-          record.target.closest('#cp-search-hud') ||
-          record.target.closest('.cp-card-pill-wrap')
+      if (document.hidden || !isDetailPage(location.href)) return;
+      var pageChanged = false;
+      for (var i = 0; i < records.length; i++) {
+        var record = records[i];
+        var tgt = record.target;
+        if (tgt && tgt.nodeType === 1 && tgt.closest && (
+          tgt.closest('#cp-widget-container') ||
+          tgt.closest('#cp-search-hud') ||
+          tgt.closest('.cp-card-pill-wrap')
         )) {
-          return false;
+          continue;
         }
-        var nodes = Array.from(record.addedNodes || []).concat(Array.from(record.removedNodes || []));
-        return nodes.some(function (node) {
-          if (node.nodeType !== 1 || node.matches('img, picture, source, svg, path')) return false;
-          return node.id !== 'cp-widget-container'
-            && node.id !== 'cp-search-hud'
-            && !(node.closest && (node.closest('#cp-widget-container') || node.closest('#cp-search-hud') || node.closest('.cp-card-pill-wrap')))
-            && !(node.querySelector && node.querySelector('#cp-widget-container'));
-        });
-      });
+        if (isNonExtensionDomChange(record.addedNodes) || isNonExtensionDomChange(record.removedNodes)) {
+          pageChanged = true;
+          break;
+        }
+      }
       if (!pageChanged) return;
       scheduleListingRefresh();
     });

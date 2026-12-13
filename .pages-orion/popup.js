@@ -69,12 +69,32 @@
 
     try {
       if (EXTENSION_API && EXTENSION_API.storage && EXTENSION_API.storage.local) {
-        const data = await EXTENSION_API.storage.local.get({ cp_queue: [] });
-        const queue = data.cp_queue || [];
-        if (queue.length > 0 && queueRow) {
+        const data = await EXTENSION_API.storage.local.get({ cp_queue: [], cp_bg_jobs: [], cp_pending_unhearts: [] });
+        const queue = Array.isArray(data.cp_queue) ? data.cp_queue : [];
+        let bgJobsCount = Array.isArray(data.cp_bg_jobs) ? data.cp_bg_jobs.length : 0;
+        let pendingUnheartsCount = Array.isArray(data.cp_pending_unhearts) ? data.cp_pending_unhearts.length : 0;
+        try {
+          const bgStatus = await EXTENSION_API.runtime.sendMessage({ type: 'GET_BG_STATUS' });
+          if (bgStatus && bgStatus.ok) {
+            bgJobsCount = bgStatus.bgJobsCount || 0;
+            pendingUnheartsCount = bgStatus.pendingUnheartsCount || 0;
+          }
+        } catch (_) {}
+        const totalPending = queue.length + bgJobsCount + pendingUnheartsCount;
+        const sublabel = document.getElementById('queue-sublabel');
+        if (totalPending > 0 && queueRow) {
           queueRow.style.display = 'flex';
-          if (queueCount) queueCount.textContent = String(queue.length);
+          if (queueCount) queueCount.textContent = String(totalPending);
           if (flushBtn) flushBtn.disabled = false;
+          if (exportBtn) exportBtn.style.display = queue.length > 0 ? '' : 'none';
+          if (sublabel) {
+            const parts = [];
+            if (bgJobsCount > 0) parts.push(`${bgJobsCount} background save${bgJobsCount === 1 ? '' : 's'}`);
+            if (queue.length > 0) parts.push(`${queue.length} offline`);
+            if (pendingUnheartsCount > 0) parts.push(`${pendingUnheartsCount} unheart${pendingUnheartsCount === 1 ? '' : 's'}`);
+            sublabel.textContent = parts.join(' • ');
+            sublabel.style.display = parts.length ? 'block' : 'none';
+          }
           const lastError = queue.map(item => item && item._last_error).filter(Boolean).pop();
           if (queueError && lastError) {
             queueError.textContent = String(lastError).slice(0, 140);

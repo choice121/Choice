@@ -3,6 +3,10 @@
    Property Saver + Watermark Sniper • Minimal Idle Dock & Sheet
    ============================================================ */
 
+:root {
+  --cp-ext-css: 1;
+}
+
 #cp-widget-container {
   position: fixed;
   bottom: max(16px, env(safe-area-inset-bottom));
@@ -1912,4 +1916,61 @@ html.cp-ext-lite-mode .cp-card-pill-wrap *,
     width: 20px;
     height: 20px;
   }
+}
+
+/* ── Favorites Auto-Clear & Mobile Lite Performance Rules ───────────────── */
+.cp-fav-clearing {
+  opacity: 0.35 !important;
+  pointer-events: none !important;
+  transition: opacity 0.14s ease !important;
+}
+
+.cp-fav-card-cleared {
+  display: none !important;
+}
+
+#cp-widget-container.cp-lite-mode,
+#cp-search-hud.cp-lite-mode,
+.cp-lite-mode .cp-card-pill {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
+  animation: none !important;
+  box-shadow: 0 4px 12px rgba(2, 6, 23, 0.45) !important;
+}
+
+#cp-widget-container.cp-lite-mode,
+#cp-search-hud.cp-lite-mode {
+  background: rgba(15, 23, 42, 0.98) !important;
+  contain: layout style;
+}
+
+.cp-card-rel {
+  position: relative !important;
+}
+
+.cp-bg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+}
+
+.cp-fav-cleared-banner {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #a7f3d0;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
 }

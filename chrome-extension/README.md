@@ -1,4 +1,4 @@
-# Choice Properties — Universal Chrome Extension (v39.0.0)
+# Choice Properties — Universal Chrome Extension (v40.0.0)
 
 A browser extension that allows Choice Properties agents to save rental listings directly from **8 major rental portals** into the Choice Properties staging pipeline with 1 click.
 
@@ -21,6 +21,7 @@ A browser extension that allows Choice Properties agents to save rental listings
 
 ## Features
 
+- **Mobile-First Performance, Background-Resilient Saves & Auto-Unheart Favorites Clearing (v40.0.0)**: Eliminates iPhone/Orion scrolling lag via Lite Mode CSS containment (`backdrop-filter: none`, `transition: none`), lazy thumbnail stripping, memoized Zillow cache parsing, zero-allocation `MutationObserver` filtering, and cached card positioning. Persists active detail and batch save jobs in `chrome.storage.local` (`cp_bg_jobs`, `cp_pending_unhearts`) inside the service worker so saves and Zillow unhearting survive closing the tab or backgrounding/closing Orion/Chrome. Automatically unhearts saved listings on Zillow Favorites and clears them immediately from the live page DOM (updating Favorites counters and showing a cleared banner) without refreshing.
 - **Multi-Batch Private Placement Reuse & Active-Only Site Guard (v37.0.0)**: One property can now be saved and enriched independently across unlimited regular folders and 4-digit private placement batches without triggering false "Already Published" / "Already on site" blocks; only `status = 'active'` public listings display `✓ Live on Site`.
 - **Zero-Tab Zillow Search-Card & Favorites Bulk Save (v36.0.0)**: Save directly from Zillow search grids **and** Zillow Favorites / Saved Homes (`/myzillow/favorites`, `/saved-homes`, `/myzillow/lists`, `/favorites`). Detects true Favorites count including off-screen paginated homes (`?p=2..`), injects `+ Save` pills even on cards omitting `data-testid="property-card"`, hydrates full HDP details at adaptive concurrency (`4` desktop / `2` mobile with dynamic backoff), enforces strict lossless HDP quality before saving, flushes micro-batched `import_batch` uploads (`10` items per call) with automatic per-item fallback, and tracks any failed item in an explicit HUD Retry panel so zero properties fail silently.
 - **Universal Drag Anywhere on Screen**: Both the listing page widget (expanded header & minimized pill) and the search/Favorites HUD (expanded header & minimized pill) smoothly drag anywhere on desktop (mouse) and mobile (touch) with `localStorage` position persistence and automatic viewport clamping.

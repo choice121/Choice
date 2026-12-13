@@ -17,6 +17,7 @@
   let _selected  = new Set(); // IDs of selected cards for bulk actions
   let _undoStack = [];
   let _redoStack = [];
+  let _lastLocalMutationAt = 0;
 
   // ── Session cache (30 s TTL — avoid re-fetch on back-navigation) ──────────
   const _CPFX = 'pl_v1_';
@@ -24,6 +25,20 @@
   function _cGet(k){ try{ const r=sessionStorage.getItem(_CPFX+k); if(!r) return null; const {t,d}=JSON.parse(r); return Date.now()-t>_CTTL?null:d; }catch{ return null; } }
   function _cSet(k,d){ try{ sessionStorage.setItem(_CPFX+k,JSON.stringify({t:Date.now(),d})); }catch{} }
   function _cClear(){ try{ Object.keys(sessionStorage).filter(k=>k.startsWith(_CPFX)).forEach(k=>sessionStorage.removeItem(k)); }catch{} }
+
+  function notifyPipelineSync(reason){
+    _lastLocalMutationAt = Date.now();
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('cp_pipeline_sync');
+        ch.postMessage({ type: 'pipeline_mutated', reason: reason || 'pipeline', t: _lastLocalMutationAt });
+        ch.close();
+      }
+    } catch(_){}
+    try {
+      localStorage.setItem('cp_pipeline_sync_ping', JSON.stringify({ t: _lastLocalMutationAt, reason: reason || 'pipeline' }));
+    } catch(_){}
+  }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -335,24 +350,52 @@
     </div>`;
   }
 
+  function renderEmptyHtml(heading, subtitle){
+    return `<div class="pl-empty">
+             <svg class="i"><use href="#i-check"/></svg>
+             <h3>${S.esc(heading || (_search ? 'No matches' : 'All done'))}</h3>
+             <p>${subtitle || (_search
+               ? 'No listings match <strong>' + S.esc(_search) + '</strong>. Try a different address or clear the search.'
+               : 'No listings with status "' + S.esc(_status) + '"' + (_source ? ' from ' + S.esc(_source) : '') + ' in the pipeline.'
+             )}</p>
+           </div>`;
+  }
+
+  function syncPipelineEmptyUi(){
+    const wrap = document.getElementById('pl-list');
+    const vis = visibleListings();
+    updateSearchCount(vis);
+    const hasCards = wrap ? Boolean(wrap.querySelector('.pl-card')) : false;
+    if (!vis.length || !hasCards) {
+      _hasMore = false;
+      const lm = document.getElementById('load-more-wrap');
+      if (lm) lm.style.display = 'none';
+      if (wrap) wrap.innerHTML = renderEmptyHtml();
+      if (_selected.size && !vis.length) {
+        _selected.clear();
+        updateBulkBar();
+      }
+    }
+    if (_activeFolder) {
+      renderFolderBanner();
+    }
+  }
+
   function renderList(listings, append){
     const wrap = document.getElementById('pl-list');
     updateSearchCount(listings);
     if(!append){
+      if(!listings.length){
+        _hasMore = false;
+      }
       wrap.innerHTML = listings.length
         ? listings.map(renderCard).join('')
-        : `<div class="pl-empty">
-             <svg class="i"><use href="#i-check"/></svg>
-             <h3>${_search ? 'No matches' : 'Nothing here'}</h3>
-             <p>${_search
-               ? 'No listings match <strong>' + S.esc(_search) + '</strong>. Try a different address or clear the search.'
-               : 'No listings with status "' + _status + '"' + (_source ? ' from ' + _source : '') + ' in the pipeline.'
-             }</p>
-           </div>`;
+        : renderEmptyHtml();
     } else {
       listings.forEach(l => wrap.insertAdjacentHTML('beforeend', renderCard(l)));
     }
-    document.getElementById('load-more-wrap').style.display = _hasMore && !_search ? '' : 'none';
+    const lm = document.getElementById('load-more-wrap');
+    if(lm) lm.style.display = (_hasMore && !_search && !_activeFolder && listings.length > 0) ? '' : 'none';
   }
 
   // ── Render: detail panel ─────────────────────────────────────────────────────
@@ -890,26 +933,9 @@
       });
 
       const delBtn = panel.querySelector('.pl-del-btn');
-      if(delBtn) delBtn.addEventListener('click', async e => {
+      if(delBtn) delBtn.addEventListener('click', e => {
         e.stopPropagation();
-        const ok = await S.confirm('Delete this listing from the pipeline?', 'This permanently deletes the pipeline record — it cannot be undone.');
-        if(!ok) return;
-        delBtn.disabled = true; delBtn.textContent = 'Deleting…';
-        try {
-          const { data, error } = await CP.sb().rpc('pipeline_delete', { p_id: l.id });
-          if(error) throw error;
-          const res = typeof data === 'string' ? JSON.parse(data) : data;
-          if(!res?.ok) throw new Error(res?.error || 'Delete failed');
-          S.toast('Deleted from pipeline', 'success');
-          removeCard(l.id);
-          closePanel();
-          fetchCounts().catch(()=>{});
-        } catch(err){
-          console.error('[pipeline] delete failed', err);
-          S.toast('Delete failed: ' + (err.message||'unknown'), 'error');
-        } finally {
-          delBtn.disabled = false; delBtn.textContent = 'Delete';
-        }
+        doDelete(l.id, delBtn);
       });
 
       // Load photos asynchronously (may fetch from ImageKit for published listings)
@@ -1147,6 +1173,7 @@ function wirePanelPhotoActions(){
 
         // Refresh the list in the background
         _cClear();
+        notifyPipelineSync('import_url');
         fetchCounts().catch(()=>{});
         loadFolders().catch(()=>{});
         setTimeout(async () => {
@@ -1382,14 +1409,42 @@ function wirePanelPhotoActions(){
     const ok = await S.confirm('Archive this listing?', 'It will be hidden from the pipeline. You can still find it under the Archived filter.');
     if(!ok) return;
     _cClear();
+    _lastLocalMutationAt = Date.now();
     const { data, error } = await CP.sb().rpc('pipeline_archive', { p_id: id });
     if(error){ S.toast('Archive failed: ' + error.message, 'error'); return; }
     const res = typeof data === 'string' ? JSON.parse(data) : data;
     if(!res?.ok){ S.toast('Archive failed: ' + (res?.error||'unknown'), 'error'); return; }
     S.toast('Archived', 'success');
     removeCard(id);
-    closePanel();
+    if(_current && _current.id === id) closePanel();
+    notifyPipelineSync('archive');
     fetchCounts().catch(()=>{});
+    loadFolders().catch(()=>{});
+  }
+
+  async function doDelete(id, triggerBtn){
+    const ok = await S.confirm('Delete this listing from the pipeline?', 'This permanently deletes the pipeline record — it cannot be undone.');
+    if(!ok) return;
+    const origText = triggerBtn ? triggerBtn.textContent : '';
+    if(triggerBtn){ triggerBtn.disabled = true; triggerBtn.textContent = 'Deleting…'; }
+    _cClear();
+    _lastLocalMutationAt = Date.now();
+    try {
+      const { data, error } = await CP.sb().rpc('pipeline_delete', { p_id: id });
+      if(error) throw error;
+      const res = typeof data === 'string' ? JSON.parse(data) : data;
+      if(!res?.ok) throw new Error(res?.error || 'Delete failed');
+      S.toast('Deleted from pipeline', 'success');
+      removeCard(id);
+      if(_current && _current.id === id) closePanel();
+      notifyPipelineSync('delete');
+      fetchCounts().catch(()=>{});
+      loadFolders().catch(()=>{});
+    } catch(err){
+      console.error('[pipeline] delete failed', err);
+      S.toast('Delete failed: ' + (err.message||'unknown'), 'error');
+      if(triggerBtn){ triggerBtn.disabled = false; triggerBtn.textContent = origText || 'Delete'; }
+    }
   }
 
   // Transfer source photos to ImageKit in the background after publish
@@ -1480,10 +1535,13 @@ function wirePanelPhotoActions(){
         await CP.sb().from('properties').update({ virtual_tour_url: null, videos: null }).eq('id', propId);
       } catch (_) {}
     }
+    _lastLocalMutationAt = Date.now();
     S.toast('Published! Opening edit page…', 'success');
     removeCard(id);
-    closePanel();
+    if(_current && _current.id === id) closePanel();
+    notifyPipelineSync('publish');
     fetchCounts().catch(()=>{});
+    loadFolders().catch(()=>{});
 
     // Transfer photos in background (non-blocking)
     doTransferPhotos(id, propId);
@@ -1562,8 +1620,13 @@ function wirePanelPhotoActions(){
     }
 
     if(bar){ bar.disabled = false; bar.textContent = 'Publish all →'; }
+    _cClear();
     updateBulkBar();
-    fetchCounts().catch(()=>{});
+    if(succeeded > 0){
+      notifyPipelineSync('bulk_publish');
+      fetchCounts().catch(()=>{});
+      loadFolders().catch(()=>{});
+    }
 
     if(succeeded > 0 && failed === 0 && blocked === 0){
       S.toast(`${succeeded} listing${succeeded !== 1 ? 's' : ''} published as drafts ✓`, 'success');
@@ -1580,15 +1643,40 @@ function wirePanelPhotoActions(){
 
   // ── Card DOM helpers ─────────────────────────────────────────────────────────
 
+  function adjustCountChipOptimistic(statusKey, delta){
+    if(!statusKey) return;
+    const chipEl = document.getElementById('cnt-' + statusKey);
+    if(chipEl){
+      const cur = parseInt(chipEl.textContent, 10);
+      if(Number.isFinite(cur)) chipEl.textContent = String(Math.max(0, cur + delta));
+    }
+    const allEl = document.getElementById('cnt-all');
+    if(allEl){
+      const curAll = parseInt(allEl.textContent, 10);
+      if(Number.isFinite(curAll)) allEl.textContent = String(Math.max(0, curAll + delta));
+    }
+  }
+
   function removeCard(id){
+    const removed = _pageData.find(l => l.id === id);
     const el = document.querySelector(`.pl-card[data-pl-id="${CSS.escape(id)}"]`);
     if(el) el.remove();
-    // Remove from page data too
     _pageData = _pageData.filter(l => l.id !== id);
-    const list = document.getElementById('pl-list');
-    if(list && !list.querySelector('.pl-card')){
-      list.innerHTML = `<div class="pl-empty"><svg class="i"><use href="#i-check"/></svg><h3>All done</h3><p>No more listings with this status.</p></div>`;
+    if(_selected.has(id)){
+      _selected.delete(id);
+      updateBulkBar();
     }
+    if(removed && removed.status){
+      adjustCountChipOptimistic(removed.status, -1);
+    }
+    if(_activeFolder){
+      const folder = _folders.find(f => f.id === _activeFolder);
+      if(folder && typeof folder.property_count === 'number'){
+        folder.property_count = Math.max(0, folder.property_count - 1);
+      }
+      renderFolderSidebar();
+    }
+    syncPipelineEmptyUi();
   }
 
   function refreshCard(id){
@@ -1656,6 +1744,11 @@ function wirePanelPhotoActions(){
     // Archive buttons on cards
     document.querySelectorAll('.pl-arc-btn').forEach(btn => {
       btn.onclick = e => { e.stopPropagation(); doArchive(btn.dataset.id); };
+    });
+
+    // Delete buttons on cards
+    document.querySelectorAll('.pl-card .pl-del-btn').forEach(btn => {
+      btn.onclick = e => { e.stopPropagation(); doDelete(btn.dataset.id, btn); };
     });
 
     // Retry photos buttons on cards (photo_import_status === 'failed')
@@ -1764,13 +1857,19 @@ function wirePanelPhotoActions(){
         if(!ok) return;
         delBtn.disabled = true; delBtn.textContent = 'Deleting…';
         try {
+          _cClear();
+          _lastLocalMutationAt = Date.now();
           const { data, error } = await CP.sb().rpc('pipeline_bulk_delete', { p_ids: JSON.stringify(ids) });
           if(error) throw error;
           const res = typeof data === 'string' ? JSON.parse(data) : data;
           if(!res?.ok) throw new Error(res?.error || 'Delete failed');
-          // Remove from UI
+          // Remove from UI immediately (handles empty state, #load-more-wrap, panel close, counts)
+          if(_current && ids.includes(_current.id)) closePanel();
           ids.forEach(id => removeCard(id));
-          _selected.clear(); updateBulkBar(); fetchCounts().catch(()=>{});
+          _selected.clear(); updateBulkBar(); syncPipelineEmptyUi();
+          notifyPipelineSync('bulk_delete');
+          fetchCounts().catch(()=>{});
+          loadFolders().catch(()=>{});
           S.toast(`${res.deleted || ids.length} deleted from pipeline`, 'success');
         } catch(e){
           console.error('[pipeline] bulk delete failed', e);
@@ -2006,6 +2105,7 @@ function wirePanelPhotoActions(){
       const { data, error } = await CP.sb().rpc('pipeline_folder_properties', { p_folder_id: folderId });
       if(error) throw error;
       const rows = typeof data === 'string' ? JSON.parse(data) : (data || []);
+      _hasMore = false;
       _pageData = rows;
       renderList(visibleListings(), false);
       wireCardEvents();
@@ -2480,14 +2580,22 @@ function wirePanelPhotoActions(){
     );
     if(!ok) return;
     try {
+      _cClear();
+      _lastLocalMutationAt = Date.now();
       const { data, error } = await CP.sb().rpc('pipeline_folder_delete', { p_folder_id: _activeFolder });
       if(error) throw error;
       const res = typeof data === 'string' ? JSON.parse(data) : data;
       if(!res?.ok) throw new Error(res?.error || 'Failed to archive folder');
       S.toast(`Folder "${res.name}" archived — ${res.archived || 0} properties archived`, 'success');
+      if(_current) closePanel();
       _activeFolder = null;
-      await loadFolders();
-      await load(false);
+      _pageData = [];
+      _selected.clear();
+      _hasMore = false;
+      updateBulkBar();
+      syncPipelineEmptyUi();
+      notifyPipelineSync('delete_folder');
+      await Promise.all([loadFolders(), load(false), fetchCounts().catch(()=>{})]);
     } catch(e){
       S.toast('Archive failed: ' + e.message, 'error');
     }
@@ -2807,8 +2915,11 @@ function wirePanelPhotoActions(){
           (res.failed_count > 0 || res.ok === false) ? 'info' : 'success'
         );
         openBatchPublishResultModal(folder, res);
+        _cClear();
+        notifyPipelineSync('publish_batch');
         await loadFolders();
-        selectFolder(_activeFolder);
+        await selectFolder(_activeFolder);
+        fetchCounts().catch(()=>{});
       } catch(e){
         S.toast('Batch publish failed: ' + (e?.message || 'Unknown error'), 'error');
       } finally {
@@ -2828,8 +2939,11 @@ function wirePanelPhotoActions(){
       const res = typeof data === 'string' ? JSON.parse(data) : data;
       if(!res?.ok) throw new Error(res?.error || 'Failed to publish folder');
       S.toast(`${res.published} published, ${res.failed} failed`, res.failed > 0 ? 'info' : 'success');
+      _cClear();
+      notifyPipelineSync('publish_folder');
       await loadFolders();
-      selectFolder(_activeFolder);
+      await selectFolder(_activeFolder);
+      fetchCounts().catch(()=>{});
     } catch(e){
       S.toast('Publish failed: ' + e.message, 'error');
     }
@@ -3256,6 +3370,8 @@ function wirePanelPhotoActions(){
       l.validation_status = res.validation_status;
       l.needs_review = false;
       S.toast(`Review marked: ${res.validation_status}`, 'success');
+      _cClear();
+      notifyPipelineSync('resolve_review');
       openPanel(l);
       refreshCard(l.id);
     } catch(err){
@@ -3596,11 +3712,11 @@ function wirePanelPhotoActions(){
   // ── Keyboard Navigation Helpers ──────────────────────────────────────────────
 
   function navigatePipelineCards(dir){
-    const cards = Array.from(document.querySelectorAll('.pl-card[data-id]'));
+    const cards = Array.from(document.querySelectorAll('.pl-card[data-pl-id]'));
     if(!cards.length) return;
     let idx = -1;
     if(_current){
-      idx = cards.findIndex(c => c.dataset.id === _current.id);
+      idx = cards.findIndex(c => c.dataset.plId === _current.id);
     }
     const nextIdx = idx === -1 ? (dir > 0 ? 0 : cards.length - 1) : Math.max(0, Math.min(cards.length - 1, idx + dir));
     const nextCard = cards[nextIdx];
@@ -3720,15 +3836,13 @@ function wirePanelPhotoActions(){
       loadFolders();
       updateRecoveryBadge();
 
-      // Auto-refresh when returning to the Pipeline tab after saving in another tab
+      // Auto-refresh when returning to the Pipeline tab OR when another tab/extension mutates pipeline data
       let _lastFocusRefresh = Date.now();
-      const refreshOnFocus = () => {
-        if (document.hidden || _loading || _current) return;
+      let _externalSyncTimer = null;
+      const runBackgroundSyncReload = () => {
+        if (_loading || _current) return;
         const hasOpenModal = document.querySelector('#pl-import-modal, #pl-folder-modal, #pl-batch-modal, #pl-batch-publish-modal, #pl-photo-editor-modal, #pl-history-modal, #pl-recovery-modal, #pl-desc-compare-modal, #pl-blocked-profiles-modal');
         if (hasOpenModal) return;
-        const now = Date.now();
-        if (now - _lastFocusRefresh < 2500) return;
-        _lastFocusRefresh = now;
         _cClear();
         fetchCounts().catch(() => {});
         loadFolders().catch(() => {});
@@ -3738,8 +3852,41 @@ function wirePanelPhotoActions(){
           load(false).catch(() => {});
         }
       };
+      const scheduleExternalSync = (delayMs) => {
+        if (Date.now() - _lastLocalMutationAt < 900) return;
+        clearTimeout(_externalSyncTimer);
+        _externalSyncTimer = setTimeout(runBackgroundSyncReload, delayMs || 250);
+      };
+      const refreshOnFocus = () => {
+        if (document.hidden || _loading || _current) return;
+        const now = Date.now();
+        if (now - _lastFocusRefresh < 2500) return;
+        _lastFocusRefresh = now;
+        runBackgroundSyncReload();
+      };
       document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshOnFocus(); });
       window.addEventListener('focus', refreshOnFocus);
+
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const syncCh = new BroadcastChannel('cp_pipeline_sync');
+          syncCh.onmessage = () => scheduleExternalSync(180);
+        }
+      } catch (_) {}
+      window.addEventListener('storage', (ev) => {
+        if (ev && ev.key === 'cp_pipeline_sync_ping') scheduleExternalSync(180);
+      });
+      try {
+        const sbClient = CP.sb && CP.sb();
+        if (sbClient && typeof sbClient.channel === 'function') {
+          sbClient
+            .channel('pipeline_live_sync')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'pipeline_properties' }, () => {
+              scheduleExternalSync(320);
+            })
+            .subscribe();
+        }
+      } catch (_) {}
     })
     .catch(err => console.error('[pipeline] boot failed', err));
 

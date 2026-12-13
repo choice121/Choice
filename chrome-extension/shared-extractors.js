@@ -2652,10 +2652,12 @@
       'article[data-testid="property-card"]',
       'div[data-testid="property-card"]',
       'li[data-test="property-card"]',
+      '[data-testid="property-card-content"]',
       '[data-testid*="saved-home"]',
       '[data-test*="saved-home"]',
       '[class*="SavedHomeCard"]',
       '[class*="saved-home-card"]',
+      '[class*="MobileListCard"]',
       '[data-zpid]',
       '[id^="zpid_"]'
     ].join(', '));

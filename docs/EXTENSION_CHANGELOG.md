@@ -4,6 +4,23 @@ All modifications, extractor enhancements, and UI upgrades to the Choice Propert
 
 ---
 
+## [v40.0.0] - 2026-12-13
+### Mobile Orion Performance Overhaul, Resilient Background Pipeline Saves, Zillow Favorites Instant Clear & Admin Pipeline Live Empty State
+- **Mobile-Specific Performance & Orion iPhone Optimizations (`/.pages-orion/`, `/chrome-extension/content.css`, `/src/extractors/shared-extractors.js`, `src/extractors/shared-card-engine.js`, `live-content.js`, `content.js`)**:
+  - Added Lite Mode CSS containment (`.cp-lite-mode` disables heavy GPU `backdrop-filter` blur, strips animations/transitions, adds `contain: layout style`, and moves `.cp-card-rel` styling into CSS classes instead of per-card inline DOM mutations).
+  - Guarded `.pages-orion/live-content.js` against double-injecting ~22KB of inline `<style>` tags when `content.css` (`--cp-ext-css: 1`) is already loaded, and deferred `#cp-photo-strip` thumbnail DOM creation until the widget is expanded on mobile.
+  - Scoped `scroll`/`resize`/`visualViewport` clamping listeners strictly to when the widget is mounted and expanded, added `cp-pos-checked` DOM caching to skip repeated `getComputedStyle(card)` layout thrashing on scroll, memoized Zillow `__NEXT_DATA__` / `#hdpApolloPreloadData` JSON parsing (`_zillowCacheMemo`), and eliminated `Array.from()` allocation storms inside `MutationObserver` callbacks with early `document.hidden` / tag-name skips.
+- **Tab-Close & App-Background Resilient Background Execution (`background.js`, `shared-card-engine.js`, `content.js`, `live-content.js`, `popup.html|js`)**:
+  - Added durable `chrome.storage.local` job registry (`cp_bg_jobs`, `cp_pending_unhearts`, `cp_zillow_unheart_tpl_v1`) protected by a serialized storage lock (`withStorageLock`), `fetch(..., { keepalive: true })` for small single saves, and `pagehide` / `beforeunload` / `visibilitychange` handoff triggers.
+  - Even if the user closes the tab or backgrounds/closes Orion or Chrome mid-save, the Service Worker rescues unfinished jobs via direct background HDP HTML fetch + `shared-extractors.js` extraction + lossless submission (with automatic offline `cp_queue` retry on startup/tab/online wakeups) and surfaces combined sync counts in the extension popup (`GET_BG_STATUS`).
+- **Zillow Favorites Auto-Unheart & Instant Empty List UI (`zillow-net-tap.js`, `background.js`, `shared-card-engine.js`, `content.css`)**:
+  - Upgraded `zillow-net-tap.js` to capture `fetch(string)`, `fetch(Request)`, `URLSearchParams`, and `XMLHttpRequest` unsave request templates and persist them in `background.js` so background-rescued jobs can also unheart listings.
+  - Broadened mobile/desktop Zillow heart button selectors (`findZillowCardHeartButton`), automatically triggers unhearting immediately on `ok`/`duplicate` import, hides/removes cleared Favorites cards immediately in React DOM (`.cp-fav-card-cleared`), decrements visible Favorites count badges (`updateVisibleFavoritesCountInDom`), and displays an instant cleared confirmation banner without reloading the page.
+- **Instant Admin Pipeline Empty State & Cross-Tab Sync (`/admin/pipeline.html`, `/js/admin/pipeline.js`, `/js/admin/control-center.js`)**:
+  - Fixed initial active chip mismatch (`scraped`), wired direct card `.pl-del-btn` click handlers, fixed `navigatePipelineCards` `[data-pl-id]` selector, cleared `_cClear()` cache and `#load-more-wrap` / `_hasMore` across single/bulk delete, archive, publish, and folder delete, and added `BroadcastChannel('cp_pipeline_sync')`, `storage` ping, and Supabase Realtime listeners so Pipeline views reflect deletions/clears immediately with zero manual browser refresh.
+
+---
+
 ## [v39.0.0] - 2026-12-02
 ### 1-Tap Clear Zillow Favorites, Auto-Unheart After Save & Orion Mobile Lite Mode (Chrome & Orion)
 - **Built-In "Clear Zillow Favorites" & Auto-Unheart After Save (`chrome-extension/zillow-net-tap.js`, `.pages-orion/zillow-net-tap.js`, `src/extractors/shared-card-engine.js`)**: Defeats Zillow's broken mobile Favorites delete menu (`"You don't have any off-market or recently sold saved homes."`). On Zillow Favorites pages, saved/already-in-pipeline listings (`resp.ok || resp.duplicate`) are queued and automatically unhearted by default (strictly never on `resp.queued` offline entries, `prohibited`, or errors), while 2-tap `Clear Zillow Favorites (N)`, `Unheart Selected (N)`, and an `Auto-Unheart` toggle (`default ON`) allow instant bulk cleanup using Zillow's authenticated GraphQL/REST request contract with DOM heart-button fallback and live Page 1 verification.

@@ -1367,6 +1367,19 @@
       if (!res.ok && res.status !== 404) S.toast(res.json?.error || 'Lookup failed', 'error');
     });
 
+    function notifyPipelineSync(reason) {
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('cp_pipeline_sync');
+          ch.postMessage({ type: 'pipeline_mutated', reason: reason || 'control_center', t: Date.now() });
+          ch.close();
+        }
+      } catch (_) {}
+      try {
+        localStorage.setItem('cp_pipeline_sync_ping', JSON.stringify({ t: Date.now(), reason: reason || 'control_center' }));
+      } catch (_) {}
+    }
+
     // Purge Expired Archive
     async function runPurge(dryRun) {
       if (!dryRun) {
@@ -1385,6 +1398,7 @@
       box.innerHTML = `<pre class="cc-code-block">${S.esc(JSON.stringify(res.json, null, 2))}</pre>`;
       S.toast(dryRun ? 'Purge dry-run complete' : 'Expired archive purge completed', 'success');
       if (!dryRun) {
+        notifyPipelineSync('purge_expired');
         await loadRegistryAndRecovery();
         renderRecoveryPanel();
         renderTopKpis();
@@ -1507,6 +1521,7 @@
           if (cpBtn && ta) cpBtn.addEventListener('click', () => copyText(ta.value, cpBtn));
         }, 40);
         await loadAll();
+        notifyPipelineSync('publish_batch');
       } else if (act === 'poll-apify') {
         const res = await callBatchAction('/apify-scrape-worker', {
           action: 'poll_and_ingest',
@@ -1523,6 +1538,7 @@
         await loadBatchesAndJobs();
         await loadPipelineProps();
         renderAllPanels();
+        notifyPipelineSync('poll_apify');
       } else if (act === 'probe-apify-key') {
         const res = await S.callFn('/apify-scrape-worker', { action: 'probe_keys', key_fingerprint: btn.dataset.fp });
         if (!res.ok) return;
@@ -1605,6 +1621,7 @@
         S.toast(`Validation marked ${decision}`, 'success');
         await loadPipelineProps();
         await refreshScopedSummaries();
+        notifyPipelineSync('resolve_val');
       } else if (act === 'enrich-one') {
         const mode = $('enr-mode-select')?.value || undefined;
         const res = await callBatchAction('/enrich-description', { action: 'enrich_property', pipeline_id: btn.dataset.id, mode });
@@ -1661,6 +1678,7 @@
         if (!res.ok) return;
         S.toast(`Cleanup complete: ${res.json.archived_count ?? 0} archived, folder deleted: ${res.json.folder_deleted ? 'yes' : 'no'}`, 'success');
         await loadAll();
+        notifyPipelineSync('cleanup_folder');
       } else if (act === 'restore-batch') {
         const bId = btn.dataset.batch;
         const form = await S.formSheet({
@@ -1679,6 +1697,7 @@
         if (!res.ok) return;
         S.toast(`Restored Batch #${bId} (${res.json.restored_count ?? 0} rows)`, 'success');
         await loadAll();
+        notifyPipelineSync('restore_batch');
       }
     });
   }

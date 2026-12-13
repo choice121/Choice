@@ -111,6 +111,9 @@
     var clearConfirmArmedUntil = 0;
     var clearConfirmResetTimer = null;
     var hudToastTimer = null;
+    var activeBgJobMap = new Map(); // zpid -> bgJobDescriptor
+    var bgLifecycleAttached = false;
+    var lastBgHeartbeatAt = 0;
 
     function sleep(ms) {
       return new Promise(function (resolve) { setTimeout(resolve, ms); });
@@ -651,6 +654,26 @@
       }
     }
 
+    function makeBgJobId(zpid) {
+      return 'card|zillow|' + getScopeKey() + '|' + String(zpid);
+    }
+
+    function markBgJobsStatus(zpids, status) {
+      if (!ctx || !ctx.sendRuntimeMessage || !zpids || !zpids.length) return;
+      var jobIds = [];
+      zpids.forEach(function (id) {
+        var z = String(id);
+        var j = activeBgJobMap.get(z);
+        var jid = (j && j.jobId) || makeBgJobId(z);
+        jobIds.push(jid);
+        if (status === 'completed' || status === 'dropped') {
+          activeBgJobMap.delete(z);
+        }
+      });
+      if (!jobIds.length) return;
+      sendBg({ type: 'MARK_BG_IMPORT_JOBS', jobIds: jobIds, status: status }, 1200).catch(function () {});
+    }
+
     function applySubmissionResult(entry, resp) {
       var rec = entry.rec;
       var zpid = entry.zpid;
@@ -658,17 +681,23 @@
 
       if (resp && resp.prohibited) {
         clearRecordFailure(zpid);
+        markBgJobsStatus([zpid], 'completed');
+        if (hdpCache[zpid] && hdpCache[zpid].source_raw_payload) hdpCache[zpid].source_raw_payload = null;
         updateCardPill(rec, 'prohibited', 'Blocked ⛔', resp.message || 'Prohibited profile');
         return 'skipped';
       }
       if (resp && resp.queued) {
         clearRecordFailure(zpid);
+        markBgJobsStatus([zpid], 'completed');
+        if (hdpCache[zpid] && hdpCache[zpid].source_raw_payload) hdpCache[zpid].source_raw_payload = null;
         localSessionState[scopeKey + ':' + zpid] = { kind: 'queued', label: 'Queued' };
         updateCardPill(rec, 'queued', 'Queued ✓');
         return 'saved';
       }
       if (resp && (resp.ok || resp.duplicate)) {
         clearRecordFailure(zpid);
+        markBgJobsStatus([zpid], 'completed');
+        if (hdpCache[zpid] && hdpCache[zpid].source_raw_payload) hdpCache[zpid].source_raw_payload = null;
         var label = '✓ Saved';
         if (resp.folder && resp.folder.batch_id) {
           label = '✓ #' + resp.folder.batch_id + (resp.folder.serial ? ' (#' + resp.folder.serial + ')' : '');
@@ -704,6 +733,7 @@
         return 'saved';
       }
 
+      markBgJobsStatus([zpid], 'dropped');
       var errText = (resp && resp.error) ? String(resp.error) : 'Save failed';
       markRecordFailure(rec, errText);
       return 'failed';
@@ -728,17 +758,19 @@
 
       if ((!batchResp || batchResp.bridgeFailure) && ctx && ctx.EDGE_URL && ctx.SECRET) {
         try {
+          var directBodyStr = JSON.stringify({
+            action: 'import_batch',
+            listings: listings,
+            batch_id: batchId,
+            folder_id: folderId,
+            folder_name: folderName,
+            enforce_prohibited_block: Boolean(settings.autoSkipProhibited)
+          });
           var directRes = await fetch(ctx.EDGE_URL + '?secret=' + encodeURIComponent(ctx.SECRET), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-import-secret': ctx.SECRET },
-            body: JSON.stringify({
-              action: 'import_batch',
-              listings: listings,
-              batch_id: batchId,
-              folder_id: folderId,
-              folder_name: folderName,
-              enforce_prohibited_block: Boolean(settings.autoSkipProhibited)
-            })
+            body: directBodyStr,
+            keepalive: directBodyStr.length < 61440
           });
           var directBody = await directRes.json().catch(function () { return null; });
           if (directRes.ok && directBody && directBody.ok) {
@@ -765,6 +797,9 @@
       ) {
         var toUnheart = Array.from(pendingUnheartSet);
         pendingUnheartSet.clear();
+        if (ctx && ctx.sendRuntimeMessage) {
+          sendBg({ type: 'QUEUE_UNHEART_ZPIDS', zpids: toUnheart, flushNow: false }, 1200).catch(function () {});
+        }
         clearFavoritesZpids(toUnheart, { isAuto: true }).catch(function () {});
       }
     }
@@ -858,6 +893,18 @@
 
     function enqueueSubmission(entry, flushNow) {
       pendingBatch.push(entry);
+      if (ctx && ctx.sendRuntimeMessage && entry && entry.zpid) {
+        var existingJob = activeBgJobMap.get(String(entry.zpid)) || {};
+        var updatedJob = Object.assign({}, existingJob, {
+          jobId: existingJob.jobId || makeBgJobId(entry.zpid),
+          mode: 'card',
+          zpid: String(entry.zpid),
+          autoUnheart: Boolean(isFavoritesMode && settings.autoUnheartAfterSave !== false),
+          payload: entry.payload
+        });
+        activeBgJobMap.set(String(entry.zpid), updatedJob);
+        sendBg({ type: 'ENQUEUE_BG_IMPORT_JOBS', jobs: [updatedJob] }, 1000).catch(function () {});
+      }
       var shouldFlushImmediate = Boolean(
         flushNow ||
         pendingBatch.length >= MAX_BATCH_CHUNK_ITEMS ||
@@ -868,18 +915,24 @@
 
     async function processCardSave(zpid) {
       var rec = cardRecords.get(zpid);
-      if (!rec) return { status: 'skipped', deferred: false };
+      if (!rec) {
+        markBgJobsStatus([zpid], 'dropped');
+        return { status: 'skipped', deferred: false };
+      }
 
       var preState = computeCardVisualState(rec);
       if (preState.kind === 'for_sale' && settings.autoSkipForSale && !rec.forceExplicit) {
+        markBgJobsStatus([zpid], 'dropped');
         updateCardPill(rec, 'for_sale', 'For Sale — Skip');
         return { status: 'skipped', deferred: false };
       }
       if (preState.kind === 'prohibited' && settings.autoSkipProhibited) {
+        markBgJobsStatus([zpid], 'dropped');
         updateCardPill(rec, 'prohibited', 'Blocked ⛔');
         return { status: 'skipped', deferred: false };
       }
       if ((preState.kind === 'in_pipeline' || preState.kind === 'saved' || preState.kind === 'published') && settings.autoSkipDuplicates && !rec.forceExplicit) {
+        markBgJobsStatus([zpid], 'dropped');
         return { status: 'skipped', deferred: false };
       }
 
@@ -910,15 +963,18 @@
       var elig = global.CP_Extractors.evaluateZillowEligibility(merged, prohibitedProfiles);
 
       if (elig.isNonRental && settings.autoSkipForSale && !rec.forceExplicit) {
+        markBgJobsStatus([zpid], 'dropped');
         updateCardPill(rec, 'for_sale', 'For Sale — Skip', elig.blockedReason);
         return { status: 'skipped', deferred: false };
       }
       if (elig.prohibitedMatch && elig.prohibitedMatch.matched && settings.autoSkipProhibited) {
+        markBgJobsStatus([zpid], 'dropped');
         updateCardPill(rec, 'prohibited', 'Blocked ⛔', elig.blockedReason);
         return { status: 'skipped', deferred: false };
       }
 
       if (!isLosslessHdpPayload(merged, hdpResult.tier, hdpResult.payload)) {
+        markBgJobsStatus([zpid], 'dropped');
         var failReason = !merged.address
           ? 'Could not extract property address'
           : (hdpResult.blocked
@@ -945,6 +1001,12 @@
     function enqueueSave(zpids, forceExplicit) {
       queueStopped = false;
       var added = 0;
+      var bgJobsToRegister = [];
+      var def = ctx && ctx.getDefaultFolder ? ctx.getDefaultFolder() : null;
+      var fId = def && def.id ? String(def.id) : null;
+      var fName = def && def.name != null && String(def.name) !== '' ? String(def.name) : null;
+      var fBatch = def && def.batch_id ? String(def.batch_id) : null;
+
       zpids.forEach(function (zpid) {
         var rec = cardRecords.get(zpid);
         if (!rec) return;
@@ -955,11 +1017,65 @@
           stats.totalQueued += 1;
           added += 1;
           updateCardPill(rec, 'queued', 'Queued…');
+
+          if (ctx && ctx.sendRuntimeMessage) {
+            var zStr = String(zpid);
+            var snap = rec.card ? {
+              zpid: zStr,
+              detailUrl: rec.card.detailUrl || null,
+              address: rec.card.address || null,
+              city: rec.card.city || null,
+              state: rec.card.state || null,
+              zip: rec.card.zip || null,
+              monthly_rent: rec.card.monthly_rent != null ? rec.card.monthly_rent : null,
+              bedrooms: rec.card.bedrooms != null ? rec.card.bedrooms : null,
+              bathrooms: rec.card.bathrooms != null ? rec.card.bathrooms : null,
+              square_footage: rec.card.square_footage != null ? rec.card.square_footage : null,
+              statusType: rec.card.statusType || null,
+              broker_name: rec.card.broker_name || null,
+              agent_name: rec.card.agent_name || null,
+              carousel_photos: Array.isArray(rec.card.carousel_photos) ? rec.card.carousel_photos.slice(0, 12) : []
+            } : null;
+            var jobDesc = {
+              jobId: makeBgJobId(zStr),
+              mode: 'card',
+              zpid: zStr,
+              detailUrl: (rec.card && rec.card.detailUrl) || ('https://www.zillow.com/homedetails/' + zStr + '_zpid/'),
+              folder_id: fId,
+              folder_name: fName,
+              batch_id: fBatch,
+              enforce_prohibited_block: Boolean(settings.autoSkipProhibited),
+              autoSkipForSale: Boolean(settings.autoSkipForSale),
+              forceExplicit: Boolean(forceExplicit),
+              autoUnheart: Boolean(isFavoritesMode && settings.autoUnheartAfterSave !== false),
+              snapshot: snap,
+              state: 'foreground_active'
+            };
+            activeBgJobMap.set(zStr, jobDesc);
+            bgJobsToRegister.push(jobDesc);
+          }
         }
       });
+      if (bgJobsToRegister.length > 0 && ctx && ctx.sendRuntimeMessage) {
+        sendBg({ type: 'ENQUEUE_BG_IMPORT_JOBS', jobs: bgJobsToRegister }, 1400).catch(function () {});
+      }
       if (added > 0) {
         updateHudSummary();
         pumpQueue();
+      }
+    }
+
+    function sendBgHeartbeatIfNeeded() {
+      if (!ctx || !ctx.sendRuntimeMessage || activeBgJobMap.size === 0) return;
+      var now = Date.now();
+      if (now - lastBgHeartbeatAt < 18000) return;
+      lastBgHeartbeatAt = now;
+      var jobIds = [];
+      activeBgJobMap.forEach(function (j) {
+        if (j && j.jobId) jobIds.push(j.jobId);
+      });
+      if (jobIds.length > 0) {
+        sendBg({ type: 'MARK_BG_IMPORT_JOBS', jobIds: jobIds, status: 'heartbeat' }, 1000).catch(function () {});
       }
     }
 
@@ -968,6 +1084,7 @@
         var nextZpid = queue.shift();
         activeWorkers += 1;
         updateHudSummary();
+        sendBgHeartbeatIfNeeded();
         (async function (zpid) {
           try {
             var res = await processCardSave(zpid);
@@ -977,6 +1094,7 @@
             }
           } catch (err) {
             stats.completed += 1;
+            markBgJobsStatus([zpid], 'dropped');
             var rec = cardRecords.get(zpid);
             markRecordFailure(rec, err && err.message ? err.message : 'Unexpected save error');
           } finally {
@@ -1190,10 +1308,13 @@
         return;
       }
 
-      try {
-        var pos = getComputedStyle(cardEl).position;
-        if (pos === 'static') cardEl.style.position = 'relative';
-      } catch (_) {}
+      if (!cardEl.getAttribute('data-cp-pos-checked')) {
+        cardEl.setAttribute('data-cp-pos-checked', '1');
+        try {
+          var pos = getComputedStyle(cardEl).position;
+          if (pos === 'static') cardEl.classList.add('cp-card-rel');
+        } catch (_) {}
+      }
 
       var wrap = document.createElement('div');
       wrap.className = 'cp-card-pill-wrap';
@@ -1261,14 +1382,14 @@
     }
 
     function loadUnheartTemplate() {
-      if (capturedUnheartTemplate && capturedUnheartTemplate.url && capturedUnheartTemplate.body && capturedUnheartTemplate.zpid) {
+      if (capturedUnheartTemplate && capturedUnheartTemplate.url && capturedUnheartTemplate.zpid) {
         return capturedUnheartTemplate;
       }
       try {
         var raw = sessionStorage.getItem(UNHEART_TEMPLATE_KEY);
         if (raw) {
           var parsed = JSON.parse(raw);
-          if (parsed && parsed.url && parsed.body && parsed.zpid) {
+          if (parsed && parsed.url && parsed.zpid) {
             capturedUnheartTemplate = parsed;
             return parsed;
           }
@@ -1277,12 +1398,30 @@
       return null;
     }
 
-    function saveUnheartTemplate(tpl) {
-      if (!tpl || !tpl.url || !tpl.body || !tpl.zpid) return;
+    async function hydrateStoredUnheartTemplateFromBg() {
+      if (!ctx || !ctx.sendRuntimeMessage) return;
+      try {
+        var res = await sendBg({ type: 'GET_UNHEART_TEMPLATE' }, 2500);
+        if (res && res.ok) {
+          if (res.template && res.template.url && res.template.zpid && !capturedUnheartTemplate) {
+            saveUnheartTemplate(res.template, true);
+          }
+          if (Array.isArray(res.pendingUnhearts) && res.pendingUnhearts.length > 0 && res.template) {
+            sendBg({ type: 'FLUSH_BG_UNHEARTS' }, 2000).catch(function () {});
+          }
+        }
+      } catch (_) {}
+    }
+
+    function saveUnheartTemplate(tpl, skipBgSync) {
+      if (!tpl || !tpl.url || !tpl.zpid) return;
       capturedUnheartTemplate = tpl;
       try {
         sessionStorage.setItem(UNHEART_TEMPLATE_KEY, JSON.stringify(tpl));
       } catch (_) {}
+      if (!skipBgSync && ctx && ctx.sendRuntimeMessage) {
+        sendBg({ type: 'SET_UNHEART_TEMPLATE', template: tpl }, 1500).catch(function () {});
+      }
       if (unheartTemplateWaiters.length > 0) {
         var waiters = unheartTemplateWaiters.splice(0, unheartTemplateWaiters.length);
         waiters.forEach(function (fn) {
@@ -1294,7 +1433,13 @@
     function onWindowNetTapMessage(event) {
       if (!event || !event.data || event.data.type !== 'CP_ZILLOW_UNHEART_TEMPLATE') return;
       if (event.source && typeof window !== 'undefined' && event.source !== window) return;
-      if (event.data.template) saveUnheartTemplate(event.data.template);
+      if (event.data.template) saveUnheartTemplate(event.data.template, false);
+    }
+
+    function onWindowNetTapCustomEvent(event) {
+      if (event && event.detail && event.detail.url && event.detail.zpid) {
+        saveUnheartTemplate(event.detail, false);
+      }
     }
 
     function ensureZillowNetTap() {
@@ -1302,6 +1447,8 @@
       if (!zillowNetTapListenerAttached) {
         zillowNetTapListenerAttached = true;
         window.addEventListener('message', onWindowNetTapMessage);
+        window.addEventListener('cp_zillow_unheart_tpl', onWindowNetTapCustomEvent);
+        hydrateStoredUnheartTemplateFromBg();
       }
       if (zillowNetTapInjected || document.getElementById('cp-zillow-net-tap-script')) {
         zillowNetTapInjected = true;
@@ -1383,25 +1530,37 @@
       };
     }
 
-    function findZillowCardHeartButton(zpid) {
+    function findZillowCardRootByZpid(zpid) {
       if (typeof document === 'undefined') return null;
       var rec = cardRecords.get(String(zpid));
       var root = (rec && rec.card && rec.card.cardEl && rec.card.cardEl.isConnected) ? rec.card.cardEl : null;
       if (!root) {
         var link = document.querySelector('a[href*="' + String(zpid) + '_zpid"]');
         if (link && link.closest) {
-          root = link.closest('article, li, [data-testid="property-card"], [data-test="property-card"]') || link.parentElement;
+          root = link.closest('article, li, [data-testid="property-card"], [data-test="property-card"], [data-testid*="saved-home"], [class*="SavedHomeCard"], [class*="MobileListCard"]') || link.parentElement;
         }
       }
+      return root;
+    }
+
+    function findZillowCardHeartButton(zpid) {
+      if (typeof document === 'undefined') return null;
+      var root = findZillowCardRootByZpid(zpid);
       if (!root || !root.querySelectorAll) return null;
-      var buttons = Array.from(root.querySelectorAll('button'));
+      var buttons = Array.from(root.querySelectorAll('button, [role="button"]'));
       var fallback = null;
       for (var i = 0; i < buttons.length; i++) {
         var b = buttons[i];
         if (!b || (b.closest && b.closest('.cp-card-pill-wrap'))) continue;
-        var label = (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.getAttribute('data-testid') || '') + ' ' + (b.className || '');
-        if (/prev|next|carousel|photo|gallery|slide|share|hide/i.test(label)) continue;
-        if (b.getAttribute('aria-pressed') === 'true' || /remove|unsave|unfavorite|saved|heart|favorite/i.test(label)) {
+        var label = (b.getAttribute('aria-label') || '') + ' ' +
+          (b.getAttribute('title') || '') + ' ' +
+          (b.getAttribute('data-testid') || '') + ' ' +
+          (b.getAttribute('data-test') || '') + ' ' +
+          (b.className || '');
+        if (/prev|next|carousel|photo|gallery|slide|share|hide|skip|menu|more/i.test(label)) continue;
+        if (b.getAttribute('aria-pressed') === 'true' ||
+          /remove|unsave|unfavorite|saved|heart|favorite/i.test(label) ||
+          /property-card-save/i.test(label)) {
           return b;
         }
         if (!fallback && b.querySelector && b.querySelector('svg') && /save/i.test(label)) {
@@ -1486,17 +1645,75 @@
       }
       if (!candidateZpid) return { template: null, bootstrappedZpid: null };
 
-      var waitPromise = waitForUnheartTemplate(1400);
+      var waitPromise = waitForUnheartTemplate(1600);
       var clicked = await unheartZpidViaDom(candidateZpid);
       if (!clicked) return { template: null, bootstrappedZpid: null };
       var tpl = await waitPromise;
       return { template: tpl, bootstrappedZpid: candidateZpid };
     }
 
+    function updateVisibleFavoritesCountInDom(remainingCount) {
+      if (!isFavoritesMode || typeof document === 'undefined') return;
+      try {
+        var headerNodes = document.querySelectorAll('h1, h2, [data-testid*="saved-homes-count"], [data-testid*="favorites-count"], [class*="SavedHomes"] h1, [class*="SavedHomes"] span');
+        for (var i = 0; i < headerNodes.length; i++) {
+          var el = headerNodes[i];
+          if (!el || (el.closest && (el.closest('#cp-search-hud') || el.closest('#cp-widget-container')))) continue;
+          var txt = (el.textContent || '').trim();
+          if (/^\d+\s+(?:saved\s+)?(?:home|homes|propert|listing)/i.test(txt)) {
+            el.textContent = txt.replace(/^\d+/, String(Math.max(0, remainingCount)));
+          } else if (/\(\d+\)$/.test(txt) && /saved|favorite/i.test(txt)) {
+            el.textContent = txt.replace(/\(\d+\)$/, '(' + Math.max(0, remainingCount) + ')');
+          }
+        }
+      } catch (_) {}
+    }
+
+    function syncFavoritesClearedBanner() {
+      if (!isFavoritesMode || typeof document === 'undefined') return;
+      var existingBanner = document.getElementById('cp-fav-cleared-banner');
+      if (cardRecords.size === 0) {
+        if (!existingBanner) {
+          var anchor = document.querySelector('#search-page-list-container ul, [data-testid*="saved-home"], main ul, main');
+          if (anchor && anchor.parentNode) {
+            var banner = document.createElement('div');
+            banner.id = 'cp-fav-cleared-banner';
+            banner.className = 'cp-fav-cleared-banner';
+            banner.innerHTML =
+              '<div class="cp-fav-cleared-icon">✓</div>' +
+              '<div class="cp-fav-cleared-text">' +
+                '<strong>All Zillow Favorites imported &amp; cleared</strong>' +
+                '<span>Your Zillow Favorites list is now empty so you can browse and favorite new properties immediately.</span>' +
+              '</div>';
+            try {
+              if (anchor.tagName === 'MAIN') {
+                anchor.insertBefore(banner, anchor.firstChild);
+              } else {
+                anchor.parentNode.insertBefore(banner, anchor);
+              }
+            } catch (_) {}
+          }
+        }
+      } else if (existingBanner) {
+        try { existingBanner.remove(); } catch (_) {}
+      }
+    }
+
     function removeCardRecordAfterUnheart(zpid) {
       var id = String(zpid);
-      unheartedRecently.set(id, Date.now() + 45000);
+      unheartedRecently.set(id, Date.now() + 90000);
       var rec = cardRecords.get(id);
+      var domCard = (rec && rec.card && rec.card.cardEl && rec.card.cardEl.isConnected)
+        ? rec.card.cardEl
+        : findZillowCardRootByZpid(id);
+      if (domCard && domCard.classList) {
+        domCard.classList.add('cp-fav-card-cleared');
+        domCard.setAttribute('aria-hidden', 'true');
+        if (domCard.parentElement && domCard.parentElement.tagName === 'LI' && domCard.parentElement.classList) {
+          domCard.parentElement.classList.add('cp-fav-card-cleared');
+          domCard.parentElement.setAttribute('aria-hidden', 'true');
+        }
+      }
       if (rec) {
         if (rec.wrapEl && rec.wrapEl.remove) {
           try { rec.wrapEl.remove(); } catch (_) {}
@@ -1507,6 +1724,11 @@
       pendingUnheartSet.delete(id);
       if (reportedFavoritesTotal != null && reportedFavoritesTotal > 0) {
         reportedFavoritesTotal = Math.max(0, reportedFavoritesTotal - 1);
+      }
+      updateVisibleFavoritesCountInDom(reportedFavoritesTotal != null ? reportedFavoritesTotal : cardRecords.size);
+      syncFavoritesClearedBanner();
+      if (ctx && ctx.sendRuntimeMessage) {
+        sendBg({ type: 'CLEAR_UNHEART_ZPIDS', zpids: [id] }, 1000).catch(function () {});
       }
     }
 
@@ -1530,6 +1752,7 @@
           : (Array.isArray(favData.list) ? favData.list.length : null);
         if (typeof remaining === 'number') {
           reportedFavoritesTotal = remaining;
+          updateVisibleFavoritesCountInDom(remaining);
         }
         return remaining;
       } catch (_) {
@@ -1551,6 +1774,7 @@
 
       var removed = 0;
       var failed = 0;
+      var failedIds = [];
 
       try {
         var boot = await bootstrapUnheartTemplate(unique);
@@ -1579,18 +1803,24 @@
             removed += 1;
           } else {
             failed += 1;
+            failedIds.push(id);
           }
           clearProgressDone += 1;
           updateHudSummary();
           if (i < unique.length - 1) {
-            await sleep(jitterMs(150, 250));
+            await sleep(jitterMs(130, 220));
           }
         }
 
+        if (failedIds.length > 0 && ctx && ctx.sendRuntimeMessage) {
+          sendBg({ type: 'QUEUE_UNHEART_ZPIDS', zpids: failedIds, flushNow: Boolean(tpl) }, 1200).catch(function () {});
+        }
+
         var verified = await verifyFavoritesRemainingCount();
+        syncFavoritesClearedBanner();
         if (options.isAuto) {
           if (removed > 0) {
-            showHudToast('Saved & unhearted ' + removed + ' from Zillow Favorites' + (failed > 0 ? (' (' + failed + ' needed manual unheart)') : '.'), failed > 0);
+            showHudToast('Saved & unhearted ' + removed + ' from Zillow Favorites' + (failed > 0 ? (' (' + failed + ' queued)') : ' — ready for new favorites.'), failed > 0);
           }
         } else {
           if (removed > 0 && failed === 0) {
@@ -2995,6 +3225,8 @@
       return document.querySelector('#grid-search-results, #search-page-list-container, [data-testid="search-page-list-container"], main') || document.body;
     }
 
+    var SKIP_MUT_TAGS = { IMG: 1, PICTURE: 1, SOURCE: 1, SVG: 1, PATH: 1, SCRIPT: 1, STYLE: 1, LINK: 1, NOSCRIPT: 1 };
+
     function attachDomMutationObserver() {
       if (mutationObserver) {
         try { mutationObserver.disconnect(); } catch (_) {}
@@ -3004,19 +3236,79 @@
       var target = getObserverTarget();
       if (!target) return;
       mutationObserver = new MutationObserver(function (records) {
-        if (!active) return;
-        var relevant = records.some(function (r) {
-          if (r.target && r.target.closest && (r.target.closest('#cp-search-hud') || r.target.closest('.cp-card-pill-wrap'))) {
-            return false;
+        if (!active || document.hidden) return;
+        var relevant = false;
+        for (var i = 0; i < records.length; i++) {
+          var r = records[i];
+          var tgt = r.target;
+          if (tgt && tgt.nodeType === 1 && tgt.closest && (
+            tgt.closest('#cp-search-hud') ||
+            tgt.closest('.cp-card-pill-wrap') ||
+            tgt.closest('#cp-fav-cleared-banner')
+          )) {
+            continue;
           }
-          var nodes = Array.from(r.addedNodes || []);
-          return nodes.some(function (n) {
-            return n.nodeType === 1 && !n.closest('#cp-search-hud') && !n.closest('.cp-card-pill-wrap');
-          });
-        });
+          var nodes = r.addedNodes;
+          if (nodes && nodes.length) {
+            for (var j = 0; j < nodes.length; j++) {
+              var n = nodes[j];
+              if (!n || n.nodeType !== 1 || SKIP_MUT_TAGS[n.tagName]) continue;
+              if (n.id === 'cp-search-hud' || n.id === 'cp-fav-cleared-banner') continue;
+              if (n.classList && n.classList.contains('cp-card-pill-wrap')) continue;
+              if (n.closest && (n.closest('#cp-search-hud') || n.closest('.cp-card-pill-wrap'))) continue;
+              relevant = true;
+              break;
+            }
+          }
+          if (relevant) break;
+        }
         if (relevant) scheduleScan(isLiteMode() ? 850 : 320);
       });
       mutationObserver.observe(target, { childList: true, subtree: true });
+    }
+
+    function handoffPendingWorkToBg() {
+      if (!ctx || !ctx.sendRuntimeMessage) return;
+      var jobIds = [];
+      activeBgJobMap.forEach(function (j) {
+        if (j && j.jobId) jobIds.push(j.jobId);
+      });
+      var unheartList = Array.from(pendingUnheartSet);
+      if (!jobIds.length && !unheartList.length) return;
+      sendBg({
+        type: 'HANDOFF_BG_IMPORT_JOBS',
+        jobIds: jobIds,
+        unheartZpids: unheartList
+      }, 1500).catch(function () {});
+    }
+
+    function onVisibilityHandoffCheck() {
+      if (typeof document !== 'undefined' && document.hidden) {
+        handoffPendingWorkToBg();
+      } else if (active && !document.hidden && isFavoritesMode) {
+        // Re-check any unhearts completed while tab/browser was backgrounded
+        hydrateStoredUnheartTemplateFromBg();
+      }
+    }
+
+    function attachBgLifecycleHandoff() {
+      if (bgLifecycleAttached || typeof window === 'undefined') return;
+      bgLifecycleAttached = true;
+      window.addEventListener('pagehide', handoffPendingWorkToBg);
+      window.addEventListener('beforeunload', handoffPendingWorkToBg);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onVisibilityHandoffCheck);
+      }
+    }
+
+    function detachBgLifecycleHandoff() {
+      if (!bgLifecycleAttached || typeof window === 'undefined') return;
+      bgLifecycleAttached = false;
+      window.removeEventListener('pagehide', handoffPendingWorkToBg);
+      window.removeEventListener('beforeunload', handoffPendingWorkToBg);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityHandoffCheck);
+      }
     }
 
     async function start(userCtx) {
@@ -3034,6 +3326,7 @@
       await loadSettings();
       mountHud();
       attachDomMutationObserver();
+      attachBgLifecycleHandoff();
 
       if (!favUrlPollTimer && typeof setInterval === 'function' && typeof location !== 'undefined') {
         favUrlPollTimer = setInterval(function () {
@@ -3053,12 +3346,15 @@
     }
 
     function stop() {
+      handoffPendingWorkToBg();
       active = false;
       queueStopped = true;
       queue = [];
       pendingBatch = [];
       pendingUnheartSet.clear();
       unheartedRecently.clear();
+      activeBgJobMap.clear();
+      detachBgLifecycleHandoff();
       if (batchFlushTimer) { clearTimeout(batchFlushTimer); batchFlushTimer = null; }
       if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
       if (favUrlPollTimer) { clearInterval(favUrlPollTimer); favUrlPollTimer = null; }
@@ -3071,7 +3367,7 @@
         intersectionObserver = null;
       }
       if (typeof document !== 'undefined') {
-        document.querySelectorAll('.cp-card-pill-wrap').forEach(function (w) { w.remove(); });
+        document.querySelectorAll('.cp-card-pill-wrap, #cp-fav-cleared-banner').forEach(function (w) { w.remove(); });
         if (document.documentElement && !document.getElementById('cp-widget-container')) {
           document.documentElement.classList.remove('cp-ext-lite-mode');
         }
