@@ -724,6 +724,15 @@ html, body.sniper-standalone-body {
   gap: 18px;
 }
 
+.sniper-chunk {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: inherit;
+  gap: inherit;
+  min-width: 0;
+  contain: layout style;
+}
+
 /* Pure Image-Only Card (Zero Address, Zero Price, Zero Edge Clutter) */
 .sniper-card {
   position: relative;
@@ -769,6 +778,10 @@ html, body.sniper-standalone-body {
   background: var(--sniper-darkroom);
   overflow: hidden;
   cursor: zoom-in;
+}
+
+.sniper-card.zero-photos .sniper-card-media-wrap {
+  cursor: default;
 }
 
 .sniper-card-media-wrap.is-loading::after {
