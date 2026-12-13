@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1796176714286"></script>
+  <script src="/js/cp-error-reporter.js?v=1797201956253"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#070b14">
@@ -15,12 +15,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="/css/cp-design.css?v=1796176714286">
-  <link rel="stylesheet" href="/css/admin/watermark-sniper.css?v=1796176714286">
+  <link rel="stylesheet" href="/css/cp-design.css?v=1797201956253">
+  <link rel="stylesheet" href="/css/admin/watermark-sniper.css?v=1797201956253">
   <script defer src="/config.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js" integrity="sha384-YieCqqg9gQufX7+5HcFvCEg/n3KUEdl8/Jb+A6J0npf1mB740VayvwKjTrtCeUoy" crossorigin="anonymous"></script>
-  <script defer src="/js/cp-api.js?v=1796176714286" type="module"></script>
-  <script defer src="/js/cp-shell.js?v=1796176714286"></script>
+  <script defer src="/js/cp-api.js?v=1797201956253" type="module"></script>
+  <script defer src="/js/cp-shell.js?v=1797201956253"></script>
 </head>
 <body class="sniper-standalone-body" data-page-title="Watermark Sniper">
 
@@ -246,22 +246,20 @@
 
             <button class="sniper-btn-reset-filters" id="sniper-btn-reset-filters" title="Reset filters" type="button">Reset</button>
 
-            <button type="button" class="sniper-btn-stage-page" id="sniper-btn-stage-page" title="Stage or unstage all visible listings">
-              <span id="sniper-stage-page-txt">Stage Page</span>
+            <button type="button" class="sniper-btn-stage-page" id="sniper-btn-stage-page" title="Stage or unstage all loaded listings">
+              <span id="sniper-stage-page-txt">Stage Loaded</span>
             </button>
           </div>
         </section>
 
-        <!-- Slim Mobile Quick-Bar (View toggle + Fast page switcher) -->
+        <!-- Slim Mobile Quick-Bar (View toggle + Live Stream Progress) -->
         <div class="sniper-mobile-quick-bar" id="sniper-mobile-quick-bar">
           <div class="sniper-mobile-quick-views">
             <button type="button" class="sniper-mobile-qbtn active" id="sniper-mq-photos" data-batch-view="photos">All Photos</button>
             <button type="button" class="sniper-mobile-qbtn" id="sniper-mq-houses" data-batch-view="houses">By Listing</button>
           </div>
-          <div class="sniper-mobile-quick-pager">
-            <button type="button" class="sniper-mobile-qpage-btn" id="sniper-mq-prev" aria-label="Previous page" disabled>‹</button>
-            <span class="sniper-mobile-qpage-lbl" id="sniper-mq-page-lbl">1 / 1</span>
-            <button type="button" class="sniper-mobile-qpage-btn" id="sniper-mq-next" aria-label="Next page" disabled>›</button>
+          <div class="sniper-mobile-quick-pager" aria-live="polite">
+            <span class="sniper-mobile-qpage-lbl" id="sniper-mq-page-lbl">Loading…</span>
           </div>
         </div>
 
@@ -563,6 +561,6 @@
 
   </div>
 
-  <script defer src="/js/admin/watermark-sniper.js?v=1796176714286"></script>
+  <script defer src="/js/admin/watermark-sniper.js?v=1797201956253"></script>
 </body>
 </html>

@@ -41,11 +41,11 @@
   let viewMode = 'photos';   // 'photos' (All Photos) | 'houses' (By Listing)
 
   let currentPage = 1;
-  let pageSize = isMobileViewport() ? 18 : 24;
+  let pageSize = 24;
   let totalProperties = 0;
   let totalPages = 1;
 
-  // Desktop Continuous Stream state (Zero Pagination on Desktop)
+  // Continuous Stream state (Zero Pagination on Desktop & Mobile)
   let streamOffset = 0;
   let streamHasMore = false;
   let isAppendingChunk = false;
@@ -53,12 +53,14 @@
   let streamSentinelObserver = null;
   let catalogLoadSeq = 0;
   let batchLoadSeq = 0;
+  let batchRenderSeq = 0;
+  let isAppendingBatchChunk = false;
   const seenCatalogPropIds = new Set();
   const seenCatalogPhotoIds = new Set();
 
   let batchPage = 1;
   let batchTotalPages = 1;
-  let batchPageSize = isMobileViewport() ? 24 : 36;
+  let batchPageSize = 36;
   let batchStreamCount = 36;
   let batchOrderedItems = [];
 
@@ -71,7 +73,7 @@
   let filtersOpen = false;
 
   let filterOptions = null;
-  let currentCatalog = [];     // Loaded properties (desktop continuous stream or mobile page)
+  let currentCatalog = [];     // Loaded properties in continuous stream
   let currentImages = [];      // Photos belonging to currentCatalog properties
   const queuedProperties = new Map();
 
@@ -96,6 +98,9 @@
   let activeSidebarTab = 'trash';
   let trashCountdownTimer = null;
   let gridImageObserver = null;
+  let gridRecycleObserver = null;
+  let activeHoverCard = null;
+  let scrollTickPending = false;
   let lastLayoutIsMobile = isMobileViewport();
 
   let toggleSidebarRef = null;
@@ -113,6 +118,13 @@
   let zoomEdgeBoost = false;
   let zoomDetailsOpen = false;
   let zoomLoadSeq = 0;
+
+  function clearActiveHoverCard(exceptCard = null){
+    if(activeHoverCard && activeHoverCard !== exceptCard){
+      activeHoverCard.classList.remove('is-hover-revealed');
+      activeHoverCard = null;
+    }
+  }
 
   // ─── Weak-Signal Network Detection, Retry & SWR Cache ─────────────────────
   function getNetworkTier(){
@@ -140,15 +152,25 @@
     return t === 'slow' || t === 'offline';
   }
 
-  function getDesktopCatalogChunkSize(){
+  function getCatalogChunkSize(){
     const t = getNetworkTier();
+    if(isMobileViewport()){
+      if(t === 'slow' || t === 'offline') return 3;
+      if(t === 'medium') return 4;
+      return 5;
+    }
     if(t === 'slow' || t === 'offline') return 8;
     if(t === 'medium') return 12;
     return 16;
   }
 
-  function getDesktopBatchChunkSize(){
+  function getBatchChunkSize(){
     const t = getNetworkTier();
+    if(isMobileViewport()){
+      if(t === 'slow' || t === 'offline') return 12;
+      if(t === 'medium') return 16;
+      return 20;
+    }
     if(t === 'slow' || t === 'offline') return 16;
     if(t === 'medium') return 24;
     return 36;
@@ -267,6 +289,11 @@
     if(!rawUrl || typeof rawUrl !== 'string') return '';
     if(rawUrl.includes('ik.imagekit.io')){
       const clean = rawUrl.replace(/\?tr=[^&]+/, '').split('?')[0];
+      if(isMobileViewport()){
+        if(size === 'compact') return clean + '?tr=w-320,h-240,c-maintain_ratio,q-72,f-webp';
+        if(size === 'large') return clean + '?tr=w-720,h-540,c-maintain_ratio,q-78,f-webp';
+        return clean + '?tr=w-440,h-330,c-maintain_ratio,q-75,f-webp';
+      }
       if(size === 'compact') return clean + '?tr=w-400,h-300,c-maintain_ratio,q-75,f-webp';
       if(size === 'large') return clean + '?tr=w-960,h-720,c-maintain_ratio,q-86,f-webp';
       return clean + '?tr=w-640,h-480,c-maintain_ratio,q-82,f-webp';
@@ -384,6 +411,11 @@
     active: 0,
     maxConcurrent(){
       const t = getNetworkTier();
+      if(isMobileViewport()){
+        if(t === 'slow' || t === 'offline') return 2;
+        if(t === 'medium') return 3;
+        return 4;
+      }
       if(t === 'slow' || t === 'offline') return 3;
       if(t === 'medium') return 6;
       return 10;
@@ -394,7 +426,7 @@
       });
       SniperImageQueue.pending.length = 0;
     },
-    enqueue(img, priority = true){
+    enqueue(img, priority = true, cardEl = null){
       if(!img || !document.body.contains(img)) return;
       if(img.dataset.hydrated === '1' && img.classList.contains('is-loaded')) return;
       const baseSrc = img.dataset.src;
@@ -402,17 +434,36 @@
       if(img.dataset.sniperQueued === '1') return;
       img.dataset.sniperQueued = '1';
 
-      const task = { img, baseSrc, attempts: Number(img.dataset.sniperAttempts || 0) };
+      const card = cardEl || img.closest('.sniper-card');
+      const task = { img, card, baseSrc, attempts: Number(img.dataset.sniperAttempts || 0) };
       if(priority) SniperImageQueue.pending.unshift(task);
       else SniperImageQueue.pending.push(task);
       SniperImageQueue.pump();
     },
     pump(){
       const cap = SniperImageQueue.maxConcurrent();
+      const checkOffscreen = isMobileViewport() && SniperImageQueue.pending.length > cap;
+      const vp = checkOffscreen ? document.getElementById('sniper-grid-viewport') : null;
+      const vpRect = vp ? vp.getBoundingClientRect() : null;
+
       while(SniperImageQueue.active < cap && SniperImageQueue.pending.length > 0){
         const task = SniperImageQueue.pending.shift();
         if(!task || !task.img || !document.body.contains(task.img)){
           continue;
+        }
+        // On mobile fast-scrolls, prune queued images that already scrolled >1400px away
+        if(vpRect && task.card && document.body.contains(task.card)){
+          const cRect = task.card.getBoundingClientRect();
+          if(cRect.height > 0 && (cRect.bottom < vpRect.top - 1400 || cRect.top > vpRect.bottom + 1400)){
+            delete task.img.dataset.sniperQueued;
+            task.img.dataset.hydrated = '0';
+            delete task.card.dataset.imgObserved;
+            if(gridImageObserver){
+              task.card.dataset.imgObserved = '1';
+              gridImageObserver.observe(task.card);
+            }
+            continue;
+          }
         }
         SniperImageQueue.active++;
         SniperImageQueue.runTask(task);
@@ -456,7 +507,7 @@
           setTimeout(() => {
             if(!document.body.contains(img)) return;
             if(navigator.onLine === false) return; // 'online' handler recovers automatically
-            SniperImageQueue.enqueue(img, true);
+            SniperImageQueue.enqueue(img, true, task.card);
           }, delay);
           return;
         }
@@ -488,19 +539,59 @@
       gridImageObserver.disconnect();
       gridImageObserver = null;
     }
+    if(gridRecycleObserver){
+      gridRecycleObserver.disconnect();
+      gridRecycleObserver = null;
+    }
   }
 
   function releaseGridImages(){
     resetGridImageObserver();
+    clearActiveHoverCard();
     SniperImageQueue.clearPending();
     failedSniperImages.clear();
     const grid = document.getElementById('sniper-grid');
     if(!grid) return;
-    grid.querySelectorAll('img.sniper-card-img').forEach(img => img.removeAttribute('src'));
+    grid.querySelectorAll('img.sniper-card-img').forEach(img => {
+      img.classList.remove('is-loaded');
+      img.removeAttribute('src');
+      img.dataset.hydrated = '0';
+    });
   }
 
-  function hydrateLazyImage(img, priority = true){
-    SniperImageQueue.enqueue(img, priority);
+  function hydrateLazyImage(img, priority = true, card = null){
+    SniperImageQueue.enqueue(img, priority, card);
+  }
+
+  function ensureRecycleObserver(grid, viewport){
+    if(gridRecycleObserver || !isMobileViewport() || !('IntersectionObserver' in window)) return;
+    gridRecycleObserver = new IntersectionObserver((entries) => {
+      if(!isMobileViewport() || !grid || grid.children.length <= 48) return;
+      entries.forEach(entry => {
+        if(entry.isIntersecting) return;
+        const card = entry.target;
+        const img = card.querySelector('img.sniper-card-img[data-src]');
+        if(!img || img.dataset.hydrated !== '1' || img.dataset.sniperQueued === '1' || failedSniperImages.has(img)) return;
+
+        gridRecycleObserver.unobserve(card);
+        img.classList.remove('is-loaded');
+        img.removeAttribute('src');
+        img.dataset.hydrated = '0';
+        const wrap = card.querySelector('.sniper-card-media-wrap');
+        if(wrap) wrap.classList.add('is-loading');
+
+        if(gridImageObserver){
+          card.dataset.imgObserved = '1';
+          gridImageObserver.observe(card);
+        } else {
+          delete card.dataset.imgObserved;
+        }
+      });
+    }, {
+      root: viewport || null,
+      rootMargin: '2200px 0px',
+      threshold: 0
+    });
   }
 
   function bindLazyGridImages(container, opts = {}){
@@ -508,26 +599,39 @@
       resetGridImageObserver();
     }
     if(!container) return;
-    const imgs = container.querySelectorAll('img[data-src]:not([data-observed="1"])');
-    if(!imgs.length) return;
+    const cards = Array.isArray(opts.cards)
+      ? opts.cards.filter(c => c && !c.dataset.imgObserved && c.querySelector('img[data-src]'))
+      : Array.from(container.querySelectorAll('.sniper-card:not([data-img-observed="1"])')).filter(c => c.querySelector('img[data-src]'));
+    if(!cards.length) return;
+
     const viewport = document.getElementById('sniper-grid-viewport');
     if(!('IntersectionObserver' in window)){
-      imgs.forEach(img => {
-        img.dataset.observed = '1';
-        hydrateLazyImage(img, false);
+      cards.forEach(card => {
+        card.dataset.imgObserved = '1';
+        const img = card.querySelector('img[data-src]');
+        if(img) hydrateLazyImage(img, false, card);
       });
       return;
     }
+
+    ensureRecycleObserver(container, viewport);
+
     if(!gridImageObserver){
       const marginPx = isSlowNetwork()
-        ? (isMobileViewport() ? '240px 0px' : '280px 0px')
-        : (isMobileViewport() ? '360px 0px' : '640px 0px');
+        ? (isMobileViewport() ? '220px 0px' : '280px 0px')
+        : (isMobileViewport() ? '320px 0px' : '640px 0px');
       gridImageObserver = new IntersectionObserver((entries) => {
         entries.forEach(entry => {
           if(entry.isIntersecting){
-            const img = entry.target;
-            gridImageObserver.unobserve(img);
-            hydrateLazyImage(img, true);
+            const card = entry.target;
+            gridImageObserver.unobserve(card);
+            const img = card.querySelector('img.sniper-card-img[data-src]');
+            if(img){
+              hydrateLazyImage(img, true, card);
+              if(gridRecycleObserver && isMobileViewport()){
+                gridRecycleObserver.observe(card);
+              }
+            }
           }
         });
       }, {
@@ -536,9 +640,10 @@
         threshold: 0.01
       });
     }
-    imgs.forEach(img => {
-      img.dataset.observed = '1';
-      gridImageObserver.observe(img);
+
+    cards.forEach(card => {
+      card.dataset.imgObserved = '1';
+      gridImageObserver.observe(card);
     });
   }
 
@@ -688,16 +793,35 @@
     return allPhotos;
   }
 
+  function updateMobileStreamBadge(){
+    const lbl = document.getElementById('sniper-mq-page-lbl');
+    if(!lbl) return;
+    if(isBatchMode){
+      const total = batchOrderedItems.length;
+      if(total === 0){
+        lbl.textContent = '0 items';
+      } else if(batchStreamCount < total){
+        lbl.textContent = `${batchStreamCount.toLocaleString()} / ${total.toLocaleString()}`;
+      } else {
+        lbl.textContent = `${total.toLocaleString()} loaded`;
+      }
+      return;
+    }
+    if(currentCatalog.length === 0){
+      lbl.textContent = totalProperties > 0 ? 'Loading…' : '0 photos';
+    } else if(streamHasMore){
+      lbl.textContent = `${currentImages.length.toLocaleString()}p · ${currentCatalog.length}/${totalProperties}`;
+    } else {
+      lbl.textContent = `${currentImages.length.toLocaleString()}p · All`;
+    }
+  }
+
   function syncStreamFooter(){
+    updateMobileStreamBadge();
     const footer = document.getElementById('sniper-stream-footer');
     const status = document.getElementById('sniper-stream-status');
     const btn = document.getElementById('sniper-stream-load-btn');
     if(!footer || !status || !btn) return;
-
-    if(isMobileViewport()){
-      footer.style.display = 'none';
-      return;
-    }
 
     if(isBatchMode){
       const total = batchOrderedItems.length;
@@ -774,14 +898,14 @@
   }
 
   async function appendNextCatalogChunk(){
-    if(isMobileViewport() || isBatchMode || !streamHasMore || isAppendingChunk) return;
+    if(isBatchMode || !streamHasMore || isAppendingChunk) return;
     isAppendingChunk = true;
     streamLastError = false;
     const seqAtStart = catalogLoadSeq;
     syncStreamFooter();
     setPagingState(true);
 
-    const chunkLimit = getDesktopCatalogChunkSize();
+    const chunkLimit = getCatalogChunkSize();
     try {
       const { rows } = await fetchCatalogSlice(chunkLimit, streamOffset);
       if(seqAtStart !== catalogLoadSeq || isBatchMode) return;
@@ -808,13 +932,19 @@
         freshRows.push(r);
       });
 
+      streamHasMore = rows.length >= chunkLimit && streamOffset < totalProperties;
+
       if(freshRows.length > 0){
         currentCatalog.push(...freshRows);
         currentImages.push(...freshPhotos);
-        renderCatalogGrid({ append: true, props: freshRows });
+        await renderCatalogGrid({
+          append: true,
+          props: freshRows,
+          isCancelled: () => seqAtStart !== catalogLoadSeq || isBatchMode
+        });
+        if(seqAtStart !== catalogLoadSeq || isBatchMode) return;
       }
 
-      streamHasMore = rows.length >= chunkLimit && streamOffset < totalProperties;
       updateLiveMetrics();
       updateStagePageButtonState();
       recalculateSimilarities();
@@ -849,22 +979,21 @@
   }
 
   function ensureStreamFillViewport(){
-    if(isMobileViewport() || isBatchMode || !streamHasMore || isAppendingChunk) return;
+    if(isBatchMode || !streamHasMore || isAppendingChunk) return;
     const vp = document.getElementById('sniper-grid-viewport');
     const sentinel = document.getElementById('sniper-stream-sentinel');
     if(!vp || !sentinel) return;
     const vpRect = vp.getBoundingClientRect();
     const sRect = sentinel.getBoundingClientRect();
-    if(sRect.top - vpRect.bottom < 700){
+    const threshold = isMobileViewport() ? 450 : 700;
+    if(sRect.top - vpRect.bottom < threshold){
       appendNextCatalogChunk();
     }
   }
 
   async function loadPage(pageIndex, opts = {}){
-    if(pageIndex < 1) pageIndex = 1;
-    const isDeskStream = !isMobileViewport();
     const seq = ++catalogLoadSeq;
-    currentPage = isDeskStream ? 1 : pageIndex;
+    currentPage = 1;
     isAppendingChunk = false;
     streamLastError = false;
 
@@ -873,9 +1002,8 @@
       if(vp) vp.scrollTo({ top: 0, behavior: 'auto' });
     }
 
-    const effectiveLimit = isDeskStream ? getDesktopCatalogChunkSize() : pageSize;
-    const offset = isDeskStream ? 0 : (currentPage - 1) * pageSize;
-    const swrKey = (isDeskStream || currentPage === 1) ? buildCatalogSWRKey() : '';
+    const effectiveLimit = getCatalogChunkSize();
+    const swrKey = buildCatalogSWRKey();
     let renderedCache = false;
 
     // Instant Paint from SWR Cache so weak/slow connections open immediately
@@ -893,9 +1021,9 @@
         totalProperties = Number(cached.totalProperties || cached.rows.length);
         totalPages = Math.max(1, Math.ceil(totalProperties / pageSize));
         streamOffset = cached.rows.length;
-        streamHasMore = isDeskStream && streamOffset < totalProperties;
+        streamHasMore = streamOffset < totalProperties;
         updateLiveMetrics();
-        renderCatalogGrid();
+        renderCatalogGrid({ isCancelled: () => seq !== catalogLoadSeq || isBatchMode });
         updateCatalogPaginationControls();
         updateStagePageButtonState();
         syncStreamFooter();
@@ -910,13 +1038,8 @@
     }
 
     try {
-      const { rows, allPhotos } = await fetchCatalogSlice(effectiveLimit, offset);
+      const { rows, allPhotos } = await fetchCatalogSlice(effectiveLimit, 0);
       if(seq !== catalogLoadSeq || isBatchMode) return;
-
-      if(!isDeskStream && rows.length === 0 && currentPage > 1){
-        currentPage = 1;
-        return loadPage(1, opts);
-      }
 
       seenCatalogPropIds.clear();
       seenCatalogPhotoIds.clear();
@@ -928,7 +1051,7 @@
       totalProperties = rows.length > 0 ? Number(rows[0].total_count || 0) : 0;
       totalPages = Math.max(1, Math.ceil(totalProperties / pageSize));
       streamOffset = rows.length;
-      streamHasMore = isDeskStream && rows.length >= effectiveLimit && streamOffset < totalProperties;
+      streamHasMore = rows.length >= effectiveLimit && streamOffset < totalProperties;
 
       if(swrKey){
         // Save compact snapshot (strip cyclic photo.property backref for JSON safety)
@@ -943,12 +1066,13 @@
       }
 
       updateLiveMetrics();
-      renderCatalogGrid();
       updateCatalogPaginationControls();
       updateStagePageButtonState();
       recalculateSimilarities();
       syncMobileHeaderState();
       syncStreamFooter();
+      await renderCatalogGrid({ isCancelled: () => seq !== catalogLoadSeq || isBatchMode });
+      if(seq !== catalogLoadSeq || isBatchMode) return;
       setTimeout(ensureStreamFillViewport, 120);
 
     } catch(err){
@@ -984,12 +1108,11 @@
       const photoCount = currentImages.length;
       if(totalEl) totalEl.textContent = `${totalProperties.toLocaleString()} listings`;
       if(photosEl){
-        photosEl.textContent = !isMobileViewport()
-          ? `${photoCount.toLocaleString()} photos loaded`
-          : `${photoCount.toLocaleString()} photos on page`;
+        photosEl.textContent = `${photoCount.toLocaleString()} photos loaded`;
       }
       if(sepEl) sepEl.style.display = '';
     }
+    updateMobileStreamBadge();
   }
 
   // ─── Pure Image-Only Card Builder ─────────────────────────────────────────
@@ -1101,10 +1224,10 @@
         clearTimeout(longPressTimer);
         longPressTimer = setTimeout(() => {
           longPressTriggered = true;
-          document.querySelectorAll('.sniper-card.is-hover-revealed').forEach(el => {
-            if(el !== card) el.classList.remove('is-hover-revealed');
-          });
-          card.classList.toggle('is-hover-revealed');
+          clearActiveHoverCard(card);
+          const willReveal = !card.classList.contains('is-hover-revealed');
+          card.classList.toggle('is-hover-revealed', willReveal);
+          activeHoverCard = willReveal ? card : null;
           try { if(navigator.vibrate) navigator.vibrate(12); } catch(_){}
         }, 380);
       }, { passive: true });
@@ -1125,6 +1248,7 @@
         }
         if(card.classList.contains('is-hover-revealed')){
           card.classList.remove('is-hover-revealed');
+          if(activeHoverCard === card) activeHoverCard = null;
           return;
         }
         openZoomLightbox(photo, prop);
@@ -1176,10 +1300,66 @@
     return card;
   }
 
-  // ─── Render Catalog Grid (Supports Initial Render & Desktop Append) ────────
+  // ─── Smooth Micro-Batch DOM Appender (Prevents Mobile Frame Drops) ────────
+  function appendCardsSmoothly(grid, cards, opts = {}){
+    const isAppend = Boolean(opts.append);
+    const isCancelled = typeof opts.isCancelled === 'function' ? opts.isCancelled : () => false;
+
+    if(!grid || !cards || cards.length === 0){
+      return Promise.resolve();
+    }
+
+    if(!isMobileViewport() || cards.length <= 20){
+      const frag = document.createDocumentFragment();
+      cards.forEach(c => frag.appendChild(c));
+      grid.appendChild(frag);
+      bindLazyGridImages(grid, { append: isAppend, cards });
+      return Promise.resolve();
+    }
+
+    const firstBatch = 16;
+    const frameBatch = 12;
+    let idx = 0;
+
+    return new Promise((resolve) => {
+      function commitSlice(count, appendFlag){
+        if(isCancelled()) return false;
+        const slice = cards.slice(idx, idx + count);
+        idx += slice.length;
+        if(slice.length > 0){
+          const frag = document.createDocumentFragment();
+          slice.forEach(c => frag.appendChild(c));
+          grid.appendChild(frag);
+          bindLazyGridImages(grid, { append: appendFlag, cards: slice });
+        }
+        return idx < cards.length;
+      }
+
+      const hasMore = commitSlice(firstBatch, isAppend);
+      if(!hasMore){
+        resolve();
+        return;
+      }
+
+      function step(){
+        if(isCancelled()){
+          resolve();
+          return;
+        }
+        if(commitSlice(frameBatch, true)){
+          requestAnimationFrame(step);
+        } else {
+          resolve();
+        }
+      }
+      requestAnimationFrame(step);
+    });
+  }
+
+  // ─── Render Catalog Grid (Supports Initial Render & Continuous Append) ─────
   function renderCatalogGrid(opts = {}){
     const grid = document.getElementById('sniper-grid');
-    if(!grid) return;
+    if(!grid) return Promise.resolve();
     const isAppend = Boolean(opts.append);
     const sourceProps = isAppend ? (opts.props || []) : currentCatalog;
 
@@ -1189,13 +1369,13 @@
       if(sourceProps.length === 0){
         renderGridEmpty('No listings match your current filters.');
         syncStreamFooter();
-        return;
+        return Promise.resolve();
       }
     } else if(sourceProps.length === 0){
-      return;
+      return Promise.resolve();
     }
 
-    const frag = document.createDocumentFragment();
+    const cards = [];
 
     if(viewMode === 'houses'){
       sourceProps.forEach(prop => {
@@ -1210,7 +1390,7 @@
           property: prop
         } : null);
         const cnt = photos.length || Number(prop.photo_count || 0);
-        frag.appendChild(buildPhotoCard({
+        cards.push(buildPhotoCard({
           photo: cover,
           prop,
           isZeroPhoto: !cover || cnt === 0,
@@ -1221,7 +1401,7 @@
       sourceProps.forEach(prop => {
         const photos = Array.isArray(prop.photos) ? prop.photos : [];
         if(photos.length === 0){
-          frag.appendChild(buildPhotoCard({
+          cards.push(buildPhotoCard({
             photo: null,
             prop,
             isZeroPhoto: true,
@@ -1229,7 +1409,7 @@
           }));
         } else {
           photos.forEach(photo => {
-            frag.appendChild(buildPhotoCard({
+            cards.push(buildPhotoCard({
               photo,
               prop,
               isZeroPhoto: false,
@@ -1240,8 +1420,10 @@
       });
     }
 
-    grid.appendChild(frag);
-    bindLazyGridImages(grid, { append: isAppend });
+    return appendCardsSmoothly(grid, cards, {
+      append: isAppend,
+      isCancelled: opts.isCancelled
+    });
   }
 
   function renderGridEmpty(msg){
@@ -1277,7 +1459,7 @@
     sniperMode = (batchScope === 'public') ? 'public' : 'private';
     selectedBatchPropId = '';
     batchPage = 1;
-    batchStreamCount = getDesktopBatchChunkSize();
+    batchStreamCount = getBatchChunkSize();
     if(deepLinkPropertyId) viewMode = 'photos';
 
     syncModeStripUI();
@@ -1396,32 +1578,44 @@
     });
   }
 
-  function appendNextBatchChunk(){
-    if(isMobileViewport() || !isBatchMode) return;
+  async function appendNextBatchChunk(){
+    if(!isBatchMode || isAppendingBatchChunk) return;
     if(batchStreamCount >= batchOrderedItems.length) return;
     const grid = document.getElementById('sniper-grid');
     if(!grid) return;
 
+    isAppendingBatchChunk = true;
+    const rSeq = batchRenderSeq;
     const propMap = new Map(batchProperties.map(p => [p.id, p]));
     const coverMap = new Map();
     batchPhotos.forEach(ph => {
       if(!coverMap.has(ph.property_id)) coverMap.set(ph.property_id, ph);
     });
 
-    const nextEnd = Math.min(batchOrderedItems.length, batchStreamCount + getDesktopBatchChunkSize());
+    const nextEnd = Math.min(batchOrderedItems.length, batchStreamCount + getBatchChunkSize());
     const slice = batchOrderedItems.slice(batchStreamCount, nextEnd);
     batchStreamCount = nextEnd;
 
-    const frag = document.createDocumentFragment();
-    slice.forEach(item => frag.appendChild(buildBatchCardFromItem(item, propMap, coverMap)));
-    grid.appendChild(frag);
-    bindLazyGridImages(grid, { append: true });
+    const cards = slice.map(item => buildBatchCardFromItem(item, propMap, coverMap));
     syncStreamFooter();
+    try {
+      await appendCardsSmoothly(grid, cards, {
+        append: true,
+        isCancelled: () => rSeq !== batchRenderSeq || !isBatchMode
+      });
+    } finally {
+      if(rSeq === batchRenderSeq){
+        isAppendingBatchChunk = false;
+        syncStreamFooter();
+      }
+    }
   }
 
   function renderBatchGrid(){
     const grid = document.getElementById('sniper-grid');
     if(!grid) return;
+    const rSeq = ++batchRenderSeq;
+    isAppendingBatchChunk = false;
     releaseGridImages();
     grid.innerHTML = '';
 
@@ -1460,32 +1654,24 @@
       return;
     }
 
-    const isDeskStream = !isMobileViewport();
-    let pageItems;
-    if(isDeskStream){
-      const initChunk = getDesktopBatchChunkSize();
-      batchStreamCount = Math.min(batchOrderedItems.length, Math.max(batchStreamCount || initChunk, initChunk));
-      pageItems = batchOrderedItems.slice(0, batchStreamCount);
-    } else {
-      batchTotalPages = Math.max(1, Math.ceil(batchOrderedItems.length / batchPageSize));
-      if(batchPage > batchTotalPages) batchPage = batchTotalPages;
-      updateBatchPaginationControls(batchOrderedItems.length, itemLabel);
-      const start = (batchPage - 1) * batchPageSize;
-      pageItems = batchOrderedItems.slice(start, start + batchPageSize);
-    }
+    const initChunk = getBatchChunkSize();
+    batchStreamCount = Math.min(batchOrderedItems.length, Math.max(batchStreamCount || initChunk, initChunk));
+    const pageItems = batchOrderedItems.slice(0, batchStreamCount);
 
-    const frag = document.createDocumentFragment();
-    pageItems.forEach(item => frag.appendChild(buildBatchCardFromItem(item, propMap, coverMap)));
-    grid.appendChild(frag);
-    bindLazyGridImages(grid);
+    const cards = pageItems.map(item => buildBatchCardFromItem(item, propMap, coverMap));
     syncMobileHeaderState();
     syncStreamFooter();
+    appendCardsSmoothly(grid, cards, {
+      append: false,
+      isCancelled: () => rSeq !== batchRenderSeq || !isBatchMode
+    });
   }
 
   function isolateBatchProperty(propId){
     selectedBatchPropId = propId || '';
     viewMode = 'photos';
     batchPage = 1;
+    batchStreamCount = getBatchChunkSize();
     const sel = document.getElementById('sniper-batch-prop-select');
     if(sel) sel.value = selectedBatchPropId;
     syncModeStripUI();
@@ -1584,10 +1770,9 @@
         const grid = document.getElementById('sniper-grid');
         if(grid && grid.children.length === 0){
           if(isBatchMode) renderBatchGrid();
-          else if(!isMobileViewport() && streamHasMore) appendNextCatalogChunk();
-          else if(!isMobileViewport()) { renderGridEmpty('No photos match your current filters.'); syncStreamFooter(); }
-          else loadPage(currentPage, { silent: true });
-        } else if(!isMobileViewport()){
+          else if(streamHasMore) appendNextCatalogChunk();
+          else { renderGridEmpty('No photos match your current filters.'); syncStreamFooter(); }
+        } else {
           setTimeout(ensureStreamFillViewport, 60);
         }
       }
@@ -1696,7 +1881,7 @@
       currentCatalog = currentCatalog.filter(p => p.id !== propId);
       currentImages = currentImages.filter(p => p.property_id !== propId);
       totalProperties = Math.max(0, totalProperties - 1);
-      if(hadProp && !isMobileViewport()){
+      if(hadProp){
         streamOffset = Math.max(0, streamOffset - 1);
       }
     }
@@ -1712,10 +1897,9 @@
       const grid = document.getElementById('sniper-grid');
       if(grid && grid.children.length === 0){
         if(isBatchMode) renderBatchGrid();
-        else if(!isMobileViewport() && streamHasMore) appendNextCatalogChunk();
-        else if(!isMobileViewport()) { renderGridEmpty('No listings match your current filters.'); syncStreamFooter(); }
-        else loadPage(currentPage, { silent: true, preserveScroll: true });
-      } else if(!isMobileViewport()){
+        else if(streamHasMore) appendNextCatalogChunk();
+        else { renderGridEmpty('No listings match your current filters.'); syncStreamFooter(); }
+      } else {
         setTimeout(ensureStreamFillViewport, 60);
       }
     }, 155);
@@ -2029,12 +2213,12 @@
     // Stream counter & Prev/Next buttons
     const stream = getActivePhotoStream();
     const curIdx = stream.findIndex(p => p.id === photo.id);
-    const hasMoreDeskStream = !isMobileViewport() && !isBatchMode && streamHasMore;
+    const hasMoreStream = !isBatchMode && streamHasMore;
     if(counterEl){
-      counterEl.textContent = curIdx >= 0 ? `${curIdx + 1} / ${stream.length}${hasMoreDeskStream ? '+' : ''}` : 'Photo';
+      counterEl.textContent = curIdx >= 0 ? `${curIdx + 1} / ${stream.length}${hasMoreStream ? '+' : ''}` : 'Photo';
     }
     const atStart = curIdx <= 0;
-    const atEnd = curIdx === -1 || (curIdx >= stream.length - 1 && !hasMoreDeskStream);
+    const atEnd = curIdx === -1 || (curIdx >= stream.length - 1 && !hasMoreStream);
     ['zoom-btn-prev', 'zoom-mob-prev'].forEach(id => {
       const b = document.getElementById(id);
       if(b) b.disabled = atStart;
@@ -2111,10 +2295,11 @@
     if(curIdx === -1) return;
     const nextIdx = curIdx + delta;
 
-    // Auto-prefetch next desktop stream chunk as lightbox approaches the end
-    if(delta > 0 && !isMobileViewport()){
+    // Auto-prefetch next stream chunk as lightbox approaches the end
+    if(delta > 0){
       if(isBatchMode && nextIdx >= stream.length - 4 && batchStreamCount < batchOrderedItems.length){
-        appendNextBatchChunk();
+        await appendNextBatchChunk();
+        if(!zoomOpen) return;
         stream = getActivePhotoStream();
       } else if(!isBatchMode && nextIdx >= stream.length - 4 && streamHasMore && !isAppendingChunk){
         const p = appendNextCatalogChunk();
@@ -2412,12 +2597,13 @@
     syncModeStripUI();
     if(isBatchMode){
       batchPage = 1;
-      batchStreamCount = getDesktopBatchChunkSize();
+      batchStreamCount = getBatchChunkSize();
       renderBatchGrid();
     } else {
-      renderCatalogGrid();
-      syncStreamFooter();
-      setTimeout(ensureStreamFillViewport, 80);
+      renderCatalogGrid({ isCancelled: () => isBatchMode }).then(() => {
+        syncStreamFooter();
+        setTimeout(ensureStreamFillViewport, 80);
+      });
     }
   }
 
@@ -2433,7 +2619,7 @@
       jumpInput.value = currentPage;
     }
     syncPaginationButtons(currentPage, totalPages);
-    syncMobilePager(currentPage, totalPages);
+    updateMobileStreamBadge();
   }
 
   function updateBatchPaginationControls(totalItems, itemLabel = 'photos'){
@@ -2447,16 +2633,11 @@
       jumpInput.value = batchPage;
     }
     syncPaginationButtons(batchPage, batchTotalPages);
-    syncMobilePager(batchPage, batchTotalPages);
+    updateMobileStreamBadge();
   }
 
-  function syncMobilePager(page, total){
-    const lbl = document.getElementById('sniper-mq-page-lbl');
-    const prev = document.getElementById('sniper-mq-prev');
-    const next = document.getElementById('sniper-mq-next');
-    if(lbl) lbl.textContent = `${page} / ${total}`;
-    if(prev) prev.disabled = page <= 1;
-    if(next) next.disabled = page >= total;
+  function syncMobilePager(){
+    updateMobileStreamBadge();
   }
 
   function syncPaginationButtons(page, total){
@@ -2665,10 +2846,9 @@
     const btn = document.getElementById('sniper-btn-stage-page');
     const txt = document.getElementById('sniper-stage-page-txt');
     if(!btn || !txt) return;
-    const isMob = isMobileViewport();
     if(currentCatalog.length === 0){
       btn.disabled = true;
-      txt.textContent = isMob ? 'Stage Page' : 'Stage Loaded';
+      txt.textContent = 'Stage Loaded';
       btn.classList.remove('all-staged');
       return;
     }
@@ -2676,9 +2856,9 @@
     const allStaged = currentCatalog.every(p => queuedProperties.has(p.id));
     btn.classList.toggle('all-staged', allStaged);
     if(allStaged){
-      txt.textContent = isMob ? 'Unstage Page' : 'Unstage Loaded';
+      txt.textContent = 'Unstage Loaded';
     } else {
-      txt.textContent = isMob ? `Stage Page (${currentCatalog.length})` : `Stage Loaded (${currentCatalog.length})`;
+      txt.textContent = `Stage Loaded (${currentCatalog.length})`;
     }
   }
 
@@ -2969,15 +3149,12 @@
     if(layoutChanged){
       if(isBatchMode){
         renderBatchGrid();
-      } else if(!isMob){
-        if(currentPage !== 1) loadPage(1, { preserveScroll: true });
-        else {
-          streamHasMore = streamOffset < totalProperties;
-          syncStreamFooter();
-          setTimeout(ensureStreamFillViewport, 100);
-        }
-      } else {
+      } else if(currentCatalog.length === 0){
         loadPage(1);
+      } else {
+        streamHasMore = streamOffset < totalProperties;
+        syncStreamFooter();
+        setTimeout(ensureStreamFillViewport, 100);
       }
     }
   }
@@ -3219,16 +3396,21 @@
 
     if(gridViewport){
       gridViewport.addEventListener('scroll', () => {
-        if(scrollTopBtn) scrollTopBtn.style.display = gridViewport.scrollTop > 360 ? 'inline-flex' : 'none';
-        document.querySelectorAll('.sniper-card.is-hover-revealed').forEach(el => el.classList.remove('is-hover-revealed'));
-
-        if(!isMobileViewport() && (gridViewport.scrollHeight - gridViewport.scrollTop - gridViewport.clientHeight) < 900){
-          if(isBatchMode) appendNextBatchChunk();
-          else if(streamHasMore && !isAppendingChunk && !streamLastError) appendNextCatalogChunk();
-        }
+        clearActiveHoverCard();
+        if(scrollTickPending) return;
+        scrollTickPending = true;
+        requestAnimationFrame(() => {
+          scrollTickPending = false;
+          if(scrollTopBtn) scrollTopBtn.style.display = gridViewport.scrollTop > 360 ? 'inline-flex' : 'none';
+          const threshold = isMobileViewport() ? 700 : 900;
+          if((gridViewport.scrollHeight - gridViewport.scrollTop - gridViewport.clientHeight) < threshold){
+            if(isBatchMode) appendNextBatchChunk();
+            else if(streamHasMore && !isAppendingChunk && !streamLastError) appendNextCatalogChunk();
+          }
+        });
       }, { passive: true });
       gridViewport.addEventListener('click', () => {
-        document.querySelectorAll('.sniper-card.is-hover-revealed').forEach(el => el.classList.remove('is-hover-revealed'));
+        clearActiveHoverCard();
       });
       if(scrollTopBtn){
         scrollTopBtn.addEventListener('click', () => {
@@ -3240,13 +3422,13 @@
     if(streamSentinel && 'IntersectionObserver' in window){
       if(streamSentinelObserver) streamSentinelObserver.disconnect();
       streamSentinelObserver = new IntersectionObserver((entries) => {
-        if(entries.some(e => e.isIntersecting) && !isMobileViewport()){
+        if(entries.some(e => e.isIntersecting)){
           if(isBatchMode) appendNextBatchChunk();
           else if(streamHasMore && !isAppendingChunk && !streamLastError) appendNextCatalogChunk();
         }
       }, {
         root: gridViewport || null,
-        rootMargin: '1100px 0px',
+        rootMargin: isMobileViewport() ? '750px 0px' : '1100px 0px',
         threshold: 0.01
       });
       streamSentinelObserver.observe(streamSentinel);
@@ -3428,13 +3610,7 @@
         return;
       }
 
-      if((e.key === 'ArrowLeft' || e.key === 'PageUp') && isMobileViewport()){
-        if(isBatchMode && batchPage > 1) goToBatchPage(batchPage - 1);
-        else if(!isBatchMode && currentPage > 1) loadPage(currentPage - 1);
-      } else if((e.key === 'ArrowRight' || e.key === 'PageDown') && isMobileViewport()){
-        if(isBatchMode && batchPage < batchTotalPages) goToBatchPage(batchPage + 1);
-        else if(!isBatchMode && currentPage < totalPages) loadPage(currentPage + 1);
-      } else if(e.key === '1'){
+      if(e.key === '1'){
         setGridDensity('compact');
       } else if(e.key === '2'){
         setGridDensity('medium');
@@ -3532,7 +3708,7 @@
         SniperImageQueue.enqueue(img, true);
       });
 
-      // 2. Resume paused desktop stream or empty initial catalog/batch
+      // 2. Resume paused continuous stream or empty initial catalog/batch
       if(isBatchMode){
         if(batchProperties.length === 0){
           loadBatchMode({ pBatchId: batchId, pShareToken: shareToken, pShareId: shareId, pPropertyId: deepLinkPropertyId, pScope: batchScope, forceRefresh: true });
@@ -3540,7 +3716,7 @@
       } else {
         if(currentCatalog.length === 0){
           loadPage(currentPage, { forceRefresh: true });
-        } else if(streamLastError && !isMobileViewport() && streamHasMore){
+        } else if(streamLastError && streamHasMore){
           streamLastError = false;
           appendNextCatalogChunk();
         }

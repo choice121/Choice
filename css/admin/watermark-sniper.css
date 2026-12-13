@@ -735,6 +735,9 @@ html, body.sniper-standalone-body {
   display: flex;
   flex-direction: column;
   box-shadow: var(--sniper-card-shadow);
+  contain: layout style paint;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
               opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1),
               border-color 0.15s ease,
@@ -1053,11 +1056,10 @@ html, body.sniper-standalone-body {
   flex-shrink: 0;
 }
 
-@media (min-width: 901px) {
-  .sniper-pagination-bottom,
-  .sniper-page-size-wrap {
-    display: none !important;
-  }
+/* Zero Pagination Across All Viewports (Desktop & Mobile Continuous Stream) */
+.sniper-pagination-bottom,
+.sniper-page-size-wrap {
+  display: none !important;
 }
 
 /* ─── Pagination ─────────────────────────────────────────────────────────── */
@@ -2221,11 +2223,11 @@ html, body.sniper-standalone-body {
 
   .sniper-mobile-qpage-lbl {
     font-family: var(--sniper-font-mono);
-    font-size: 0.72rem;
+    font-size: 0.71rem;
     font-weight: 700;
     color: var(--sniper-text-muted);
-    min-width: 44px;
-    text-align: center;
+    white-space: nowrap;
+    text-align: right;
   }
 
   /* Strong Photo-First Mobile Grid */
@@ -2249,8 +2251,42 @@ html, body.sniper-standalone-body {
     gap: 6px;
   }
 
+  .sniper-grid.density-large .sniper-card {
+    contain-intrinsic-size: auto 280px;
+  }
+
+  .sniper-grid.density-medium .sniper-card {
+    contain-intrinsic-size: auto 150px;
+  }
+
+  .sniper-grid.density-compact .sniper-card {
+    contain-intrinsic-size: auto 105px;
+  }
+
+  /* Mobile Thermal/Battery Guard: eliminate infinite GPU shimmer loops & blur layers */
+  .sniper-card-media-wrap.is-loading::after {
+    animation: none;
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  .sniper-stream-footer {
+    padding: 14px 8px calc(22px + env(safe-area-inset-bottom, 0px));
+    font-size: 0.72rem;
+    gap: 8px;
+    flex-wrap: wrap;
+    text-align: center;
+  }
+
+  .sniper-stream-load-btn {
+    min-height: 36px;
+    padding: 0 14px;
+  }
+
   /* Floating Dock Sizing when Hovered / Long-Pressed on Mobile */
   .sniper-card-actionbar {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(7, 11, 20, 0.94);
     left: 6px;
     right: 6px;
     bottom: 6px;
