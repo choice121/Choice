@@ -1306,24 +1306,12 @@
 
     card.innerHTML = mediaHtml + `
       <div class="sniper-card-actionbar">
-        <div class="sniper-card-action-left">
-          <button type="button" class="sniper-card-stage-btn" title="Stage listing for bulk delete" aria-label="Stage listing">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="14" height="14"><polyline points="20 6 9 17 4 12"/></svg>
-          </button>
-          ${showPhotosPill ? `<button type="button" class="sniper-act-btn listing-photos" title="View all ${listingPhotoCount} photos of this listing">${listingPhotoCount}p</button>` : ''}
-        </div>
-        <div class="sniper-card-action-btns">
-          ${hasPhoto ? `
-            <button type="button" class="sniper-act-btn photo-del" title="Delete only this photo immediately">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
-              <span>Delete Photo</span>
-            </button>
-          ` : ''}
-          <button type="button" class="sniper-act-btn listing-del" title="Delete entire listing &amp; all its photos immediately (24h restorable)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-            <span>Delete Listing</span>
-          </button>
-        </div>
+        <button type="button" class="sniper-card-stage-btn" title="Stage listing for bulk delete" aria-label="Stage listing">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="13" height="13"><polyline points="20 6 9 17 4 12"/></svg>
+        </button>
+        ${showPhotosPill ? `<button type="button" class="sniper-act-btn listing-photos" title="View all ${listingPhotoCount} photos">${listingPhotoCount}p</button>` : ''}
+        ${hasPhoto ? `<button type="button" class="sniper-act-btn photo-del" title="Delete only this photo immediately">DP</button>` : ''}
+        <button type="button" class="sniper-act-btn listing-del" title="Delete entire listing immediately">DL</button>
       </div>
     `;
 
