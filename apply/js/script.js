@@ -1944,16 +1944,25 @@ class RentalApplication {
         };
 
         // ── Step 2: Previous Housing Status dynamic sync ──
+        const noPriorCb = document.getElementById('noPriorRentalToggle');
+        const priorFieldsWrap = document.getElementById('priorResidenceFieldsWrap');
         const syncPriorHousingStatusUi = (rawStatus) => {
             const showPrior = priorSection && priorSection.style.display !== 'none';
-            if (!showPrior) {
+            const skipPrior = Boolean(showPrior && noPriorCb && noPriorCb.checked);
+            if (priorFieldsWrap) {
+                priorFieldsWrap.style.display = skipPrior ? 'none' : '';
+            }
+            if (!showPrior || skipPrior) {
                 ['previousHousingStatus', 'previousAddress', 'previousResidencyDuration', 'previousLandlordName', 'previousLandlordPhone'].forEach(id => {
                     const el = document.getElementById(id);
                     if (!el) return;
                     el.removeAttribute('required');
                     el.classList.remove('is-invalid');
                     this.clearError(el);
+                    if (skipPrior) el.value = '';
                 });
+                const pExt = document.getElementById('previousLandlordPhoneExt');
+                if (skipPrior && pExt) pExt.value = '';
                 return;
             }
             const status = String(rawStatus || (prevHousingEl ? prevHousingEl.value : '') || '').trim();
@@ -1962,7 +1971,7 @@ class RentalApplication {
             setFieldState('previousAddress', { visible: true, required: true, labelEn: 'Previous Street Address', labelEs: 'Dirección Anterior' });
             setFieldState('previousResidencyDuration', { visible: true, required: true, labelEn: 'Duration at Previous Address', labelEs: 'Duración en la Dirección Anterior' });
 
-            if (status === 'Own' || status === 'Mortgage') {
+            if (status === 'Own' || status === 'Mortgage' || status === 'First-Time Renter') {
                 if (priorRow) priorRow.style.display = 'none';
                 setFieldState('previousLandlordName', { visible: false, containerEl: document.getElementById('previousLandlordNameCol') });
                 setFieldState('previousLandlordPhone', { visible: false, containerEl: document.getElementById('previousLandlordPhoneCol') });
@@ -2009,6 +2018,16 @@ class RentalApplication {
                 this.updateFieldsRemainingHint(2);
             });
         }
+        if (noPriorCb) {
+            noPriorCb.addEventListener('change', () => {
+                noPriorCb.dataset.manualUnchecked = noPriorCb.checked ? '' : '1';
+                noPriorCb.dataset.manualChecked = noPriorCb.checked ? '1' : '';
+                noPriorCb.dataset.autoChecked = '';
+                syncPriorHousingStatusUi(prevHousingEl ? prevHousingEl.value : '');
+                this.updateFieldsRemainingHint(2);
+                this.saveProgress();
+            });
+        }
 
         const syncPriorResidenceVisibility = () => {
             if (!priorSection) return;
@@ -2018,6 +2037,16 @@ class RentalApplication {
             }
             const showPrior = Boolean((less24Cb && less24Cb.checked) || under24);
             priorSection.style.display = showPrior ? 'block' : 'none';
+            const curH = document.getElementById('housingStatus')?.value || '';
+            if (showPrior && noPriorCb) {
+                if (curH === 'First-Time Renter' && !noPriorCb.dataset.manualUnchecked && !noPriorCb.checked) {
+                    noPriorCb.checked = true;
+                    noPriorCb.dataset.autoChecked = '1';
+                } else if (curH !== 'First-Time Renter' && noPriorCb.dataset.autoChecked === '1' && !noPriorCb.dataset.manualChecked) {
+                    noPriorCb.checked = false;
+                    noPriorCb.dataset.autoChecked = '';
+                }
+            }
             syncPriorHousingStatusUi(prevHousingEl ? prevHousingEl.value : '');
             this.updateFieldsRemainingHint(2);
         };
@@ -2036,7 +2065,11 @@ class RentalApplication {
 
         // ── Step 2: Current Housing Status dynamic sync ──
         const housingStatusEl = document.getElementById('housingStatus');
+        const firstTimeBanner = document.getElementById('firstTimeRenterBanner');
+        const firstTimeBannerTitle = document.getElementById('firstTimeBannerTitle');
+        const firstTimeBannerDesc = document.getElementById('firstTimeBannerDesc');
         const syncHousingStatusUi = (rawStatus) => {
+            const lang = this.state.language || 'en';
             const status = String(rawStatus !== undefined ? rawStatus : (housingStatusEl ? housingStatusEl.value : '') || '').trim();
             const rentCol = document.getElementById('rentAmountCol');
             const rentHint = document.getElementById('rentAmountHint');
@@ -2046,6 +2079,32 @@ class RentalApplication {
             const llNameCol = document.getElementById('landlordNameCol');
             const llPhoneCol = document.getElementById('landlordPhoneCol');
             const llExtEl = document.getElementById('landlordPhoneExt');
+
+            if (firstTimeBanner) {
+                if (status === 'First-Time Renter') {
+                    firstTimeBanner.style.display = 'flex';
+                    if (firstTimeBannerTitle) {
+                        firstTimeBannerTitle.textContent = lang === 'es' ? 'Apto para Primeros Inquilinos' : 'First-Time Renter Friendly';
+                    }
+                    if (firstTimeBannerDesc) {
+                        firstTimeBannerDesc.textContent = lang === 'es'
+                            ? '¿Sin historial previo de alquiler? No hay problema: no se requieren contactos de propietarios. Ingrese su dirección actual abajo y, si lo desea, agregue un Garante / Co-Firmante en el Paso 4 o talones de pago / estados de cuenta en el Paso 6 para fortalecer su solicitud.'
+                            : 'No prior landlord? No problem — landlord contacts are not required. Enter your current living address below, and optionally add a Guarantor / Co-Signer in Step 4 or pay stubs / bank statements in Step 6 to strengthen your application.';
+                    }
+                } else if (status === 'Living with Family') {
+                    firstTimeBanner.style.display = 'flex';
+                    if (firstTimeBannerTitle) {
+                        firstTimeBannerTitle.textContent = lang === 'es' ? '¿Vive con Familia o Amigos?' : 'Living with Family or Friends?';
+                    }
+                    if (firstTimeBannerDesc) {
+                        firstTimeBannerDesc.textContent = lang === 'es'
+                            ? 'Los datos de contacto del anfitrión o familiar son opcionales. Si es su primer alquiler independiente, también puede agregar un Garante / Co-Firmante en el Paso 4 o comprobantes de ingresos en el Paso 6.'
+                            : 'Host or family contact details are optional. If this is your first independent rental, you can also add a Guarantor / Co-Signer in Step 4 or pay stubs / bank statements in Step 6.';
+                    }
+                } else {
+                    firstTimeBanner.style.display = 'none';
+                }
+            }
 
             if (status === 'Own') {
                 setFieldState('rentAmount', { visible: false, hintEl: rentHint, containerEl: rentCol });
@@ -2105,6 +2164,35 @@ class RentalApplication {
                     labelEs: 'Teléfono del Banco / Entidad (Opcional)',
                     containerEl: llPhoneCol,
                 });
+            } else if (status === 'First-Time Renter') {
+                setFieldState('rentAmount', {
+                    visible: true,
+                    required: false,
+                    labelEn: 'Current Monthly Housing Contribution ($0 if none)',
+                    labelEs: 'Aporte Mensual Actual de Vivienda ($0 si no paga)',
+                    placeholderEn: '$0 or monthly contribution',
+                    placeholderEs: '$0 o aporte mensual',
+                    hintEl: rentHint,
+                    hintEn: 'Leave blank or enter $0 if you do not currently pay rent.',
+                    hintEs: 'Deje en blanco o ingrese $0 si actualmente no paga renta.',
+                    containerEl: rentCol,
+                });
+                setFieldState('reasonLeaving', {
+                    visible: true,
+                    required: false,
+                    labelEn: 'Reason for moving (Optional)',
+                    labelEs: 'Motivo de mudanza (Opcional)',
+                    placeholderEn: 'e.g., Moving into my first rental / relocating for work',
+                    placeholderEs: 'ej., Mudanza a mi primer alquiler / traslado laboral',
+                    hintEl: reasonHint,
+                    hintEn: 'No prior landlord reference required for first-time renters.',
+                    hintEs: 'No se requiere referencia de propietario previo para primeros inquilinos.',
+                    containerEl: reasonGrp,
+                });
+                if (llRow) llRow.style.display = 'none';
+                setFieldState('landlordName', { visible: false, containerEl: llNameCol });
+                setFieldState('landlordPhone', { visible: false, containerEl: llPhoneCol });
+                if (llExtEl) llExtEl.value = '';
             } else if (status === 'Living with Family') {
                 setFieldState('rentAmount', {
                     visible: true,
@@ -2120,9 +2208,9 @@ class RentalApplication {
                 });
                 setFieldState('reasonLeaving', {
                     visible: true,
-                    required: true,
-                    labelEn: 'Reason for moving',
-                    labelEs: 'Motivo de mudanza',
+                    required: false,
+                    labelEn: 'Reason for moving (Optional)',
+                    labelEs: 'Motivo de mudanza (Opcional)',
                     placeholderEn: 'e.g., Moving into my own place / relocating for work',
                     placeholderEs: 'ej., Independizarme o traslado cercano al trabajo',
                     hintEl: reasonHint,
@@ -2222,6 +2310,10 @@ class RentalApplication {
                     labelEs: 'Teléfono del Propietario / Administrador',
                     containerEl: llPhoneCol,
                 });
+            }
+
+            if (this._syncPriorResidenceVisibility) {
+                this._syncPriorResidenceVisibility();
             }
 
             // Refresh co-applicant cards synced to Primary's address
@@ -3641,8 +3733,12 @@ class RentalApplication {
                 housingOwn: 'Own (No Mortgage)',
                 housingMortgage: 'Own (With Mortgage)',
                 housingFamily: 'Living with Family / Friends',
+                housingFirstTime: 'First-Time Renter (No Prior Rental History)',
                 housingOther: 'Other',
+                firstTimeBannerTitle: 'First-Time Renter Friendly',
+                firstTimeBannerDesc: 'No prior landlord? No problem — landlord contacts are not required. Enter your current living address below, and optionally add a Guarantor / Co-Signer in Step 4 or pay stubs / bank statements in Step 6 to strengthen your application.',
                 lessThan2YearsLabel: 'Lived here less than 24 months (add prior address)',
+                noPriorRentalLabel: 'No prior independent residence to report (first-time renter / lived with family / student housing)',
                 priorResidenceTitle: 'Previous Residence (Required when less than 24 months at current address)',
                 previousAddressLabel: 'Previous Street Address',
                 previousDurationLabel: 'Duration at Previous Address',
@@ -3941,8 +4037,12 @@ class RentalApplication {
                 housingOwn: 'Propietario (Sin Hipoteca)',
                 housingMortgage: 'Propietario (Con Hipoteca)',
                 housingFamily: 'Vive con Familia / Amigos',
+                housingFirstTime: 'Primer Inquilino (Sin Historial de Renta Previo)',
                 housingOther: 'Otro',
+                firstTimeBannerTitle: 'Apto para Primeros Inquilinos',
+                firstTimeBannerDesc: '¿Sin historial previo de alquiler? No hay problema: no se requieren contactos de propietarios. Ingrese su dirección actual abajo y, si lo desea, agregue un Garante / Co-Firmante en el Paso 4 o comprobantes en el Paso 6 para fortalecer su solicitud.',
                 lessThan2YearsLabel: 'Menos de 24 meses aquí (agregar dirección anterior)',
+                noPriorRentalLabel: 'Sin residencia independiente previa que reportar (primer inquilino / vivía con familia / vivienda estudiantil)',
                 priorResidenceTitle: 'Residencia Anterior (Obligatoria si tiene menos de 24 meses en la actual)',
                 previousAddressLabel: 'Dirección Anterior',
                 previousDurationLabel: 'Duración en la Dirección Anterior',
@@ -4995,9 +5095,9 @@ class RentalApplication {
             const llNameInput = card.querySelector('.co-landlord-name');
             const llPhoneInput = card.querySelector('.co-landlord-phone');
 
-            if (sameAddr || status === 'Own') {
+            if (sameAddr || status === 'Own' || status === 'First-Time Renter') {
                 if (llRow) llRow.style.display = 'none';
-                if (!sameAddr && status === 'Own') {
+                if (!sameAddr && (status === 'Own' || status === 'First-Time Renter')) {
                     if (llNameInput) llNameInput.value = '';
                     if (llPhoneInput) llPhoneInput.value = '';
                 }
@@ -5042,7 +5142,7 @@ class RentalApplication {
                     notesInput.placeholder = lang === 'es'
                         ? 'ej., Renta mensual actual, ahorros disponibles, relación'
                         : 'e.g., Current monthly rent, savings available, relationship';
-                } else if (supStatus === 'Living with Family' || supStatus === 'Family' || supStatus === 'Other') {
+                } else if (supStatus === 'Living with Family' || supStatus === 'Family' || supStatus === 'First-Time Renter' || supStatus === 'Other') {
                     notesInput.placeholder = lang === 'es'
                         ? 'ej., Arreglo de vivienda, reservas líquidas, respaldo mensual'
                         : 'e.g., Living arrangement, liquid reserves, monthly support scope';
@@ -5179,6 +5279,7 @@ class RentalApplication {
                 else if (o.value === 'Own') o.textContent = t.housingOwn || 'Own (No Mortgage)';
                 else if (o.value === 'Mortgage') o.textContent = t.housingMortgage || 'Own (With Mortgage)';
                 else if (o.value === 'Living with Family' || o.value === 'Family') o.textContent = t.housingFamily || 'Living with Family / Friends';
+                else if (o.value === 'First-Time Renter') o.textContent = t.housingFirstTime || 'First-Time Renter (No Prior Rental History)';
                 else if (o.value === 'Other') o.textContent = t.housingOther || 'Other';
             });
         };
@@ -5366,6 +5467,7 @@ class RentalApplication {
                                 <option value="Own" ${initial.housing_status === 'Own' ? 'selected' : ''}>${t.housingOwn || 'Own (No Mortgage)'}</option>
                                 <option value="Mortgage" ${initial.housing_status === 'Mortgage' ? 'selected' : ''}>${t.housingMortgage || 'Own (With Mortgage)'}</option>
                                 <option value="Living with Family" ${(initial.housing_status === 'Living with Family' || initial.housing_status === 'Family') ? 'selected' : ''}>${t.housingFamily || 'Living with Family / Friends'}</option>
+                                <option value="First-Time Renter" ${initial.housing_status === 'First-Time Renter' ? 'selected' : ''}>${t.housingFirstTime || 'First-Time Renter (No Prior Rental History)'}</option>
                                 <option value="Other" ${initial.housing_status === 'Other' ? 'selected' : ''}>${t.housingOther || 'Other'}</option>
                             </select>
                         </div>
@@ -5407,6 +5509,7 @@ class RentalApplication {
                                 <option value="Mortgage" ${initial.housing_status === 'Mortgage' ? 'selected' : ''}>${t.housingMortgage || (lang === 'es' ? 'Propietario (Con Hipoteca)' : 'Own (With Mortgage)')}</option>
                                 <option value="Rent" ${initial.housing_status === 'Rent' ? 'selected' : ''}>${t.housingRent || (lang === 'es' ? 'Renta' : 'Rent')}</option>
                                 <option value="Living with Family" ${(initial.housing_status === 'Living with Family' || initial.housing_status === 'Family') ? 'selected' : ''}>${t.housingFamily || (lang === 'es' ? 'Vive con Familia / Amigos' : 'Living with Family / Friends')}</option>
+                                <option value="First-Time Renter" ${initial.housing_status === 'First-Time Renter' ? 'selected' : ''}>${t.housingFirstTime || (lang === 'es' ? 'Primer Inquilino (Sin Historial de Renta Previo)' : 'First-Time Renter (No Prior Rental History)')}</option>
                                 <option value="Other" ${initial.housing_status === 'Other' ? 'selected' : ''}>${t.housingOther || (lang === 'es' ? 'Otro' : 'Other')}</option>
                             </select>
                         </div></div>
@@ -6057,10 +6160,14 @@ class RentalApplication {
             dynamicLabelMap['Current Rent Amount'] = lang === 'es' ? 'Pago Mensual de Hipoteca' : 'Current Monthly Mortgage Payment';
             dynamicLabelMap['Current Landlord Name'] = lang === 'es' ? 'Banco / Administrador de Hipoteca' : 'Mortgage Lender / Servicer';
             dynamicLabelMap['Landlord Phone'] = lang === 'es' ? 'Teléfono del Banco / Entidad' : 'Lender / Servicer Phone';
+        } else if (curHousing === 'First-Time Renter') {
+            dynamicLabelMap['Current Rent Amount'] = lang === 'es' ? 'Aporte Mensual de Vivienda' : 'Monthly Housing Contribution';
+            dynamicLabelMap['Reason for leaving'] = lang === 'es' ? 'Motivo de Mudanza' : 'Reason for Moving';
         } else if (curHousing === 'Living with Family') {
             dynamicLabelMap['Current Rent Amount'] = lang === 'es' ? 'Aporte Mensual de Vivienda' : 'Monthly Housing Contribution';
             dynamicLabelMap['Current Landlord Name'] = lang === 'es' ? 'Anfitrión / Familiar' : 'Host / Family Member';
             dynamicLabelMap['Landlord Phone'] = lang === 'es' ? 'Teléfono del Anfitrión' : 'Host Phone';
+            dynamicLabelMap['Reason for leaving'] = lang === 'es' ? 'Motivo de Mudanza' : 'Reason for Moving';
         } else if (curHousing === 'Other') {
             dynamicLabelMap['Current Rent Amount'] = lang === 'es' ? 'Costo Mensual de Vivienda' : 'Monthly Housing Cost';
             dynamicLabelMap['Current Landlord Name'] = lang === 'es' ? 'Contacto de Propiedad' : 'Property Contact';
