@@ -121,36 +121,47 @@ async function loadBatchOverlayMap(
   return map;
 }
 
+function normalizeShareToken(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
+}
+
 async function fetchAllPhotosForPropertyIds(
   supabase: ReturnType<typeof createClient>,
   propertyIds: string[],
 ): Promise<Array<Record<string, unknown>>> {
   if (!propertyIds.length) return [];
-  const allRows: Array<Record<string, unknown>> = [];
   const chunkSize = 8;
   const pageSize = 1000;
+  const chunks: string[][] = [];
 
   for (let i = 0; i < propertyIds.length; i += chunkSize) {
-    const chunkIds = propertyIds.slice(i, i + chunkSize);
-    let offset = 0;
-    while (true) {
-      const { data, error } = await supabase
-        .from('property_photos')
-        .select(CLIENT_SAFE_PHOTO_SELECT)
-        .in('property_id', chunkIds)
-        .order('property_id', { ascending: true })
-        .order('display_order', { ascending: true })
-        .order('id', { ascending: true })
-        .range(offset, offset + pageSize - 1);
-
-      if (error || !Array.isArray(data) || data.length === 0) break;
-      allRows.push(...(data as Array<Record<string, unknown>>));
-      if (data.length < pageSize) break;
-      offset += pageSize;
-    }
+    chunks.push(propertyIds.slice(i, i + chunkSize));
   }
 
-  return allRows;
+  const chunkResults = await Promise.all(
+    chunks.map(async (chunkIds) => {
+      const chunkRows: Array<Record<string, unknown>> = [];
+      let offset = 0;
+      while (true) {
+        const { data, error } = await supabase
+          .from('property_photos')
+          .select(CLIENT_SAFE_PHOTO_SELECT)
+          .in('property_id', chunkIds)
+          .order('property_id', { ascending: true })
+          .order('display_order', { ascending: true })
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+
+        if (error || !Array.isArray(data) || data.length === 0) break;
+        chunkRows.push(...(data as Array<Record<string, unknown>>));
+        if (data.length < pageSize) break;
+        offset += pageSize;
+      }
+      return chunkRows;
+    }),
+  );
+
+  return chunkResults.flat();
 }
 
 Deno.serve(async (req) => {
@@ -183,7 +194,7 @@ Deno.serve(async (req) => {
     const action = typeof body.action === 'string' ? body.action.trim() : '';
 
     if (action === 'resolve') {
-      const token = typeof body.token === 'string' ? body.token.trim() : '';
+      const token = normalizeShareToken(body.token);
       if (!token) {
         return jsonResp({ error: 'Missing token' }, 400, origin);
       }
@@ -197,7 +208,10 @@ Deno.serve(async (req) => {
         .is('revoked_at', null)
         .maybeSingle();
 
-      if (shareError || !shareData) {
+      if (shareError) {
+        return jsonResp({ error: 'share_lookup_failed' }, 500, origin);
+      }
+      if (!shareData) {
         return jsonResp({ error: 'share_not_found' }, 404, origin);
       }
 
@@ -217,17 +231,22 @@ Deno.serve(async (req) => {
         ).catch(() => {});
       }
 
-      const { data: linkData, error: linkError } = await supabase
-        .from('property_share_properties')
-        .select('property_id')
-        .eq('share_id', shareData.id);
+      const [{ data: linkData, error: linkError }, overlayMap] = await Promise.all([
+        supabase
+          .from('property_share_properties')
+          .select('property_id')
+          .eq('share_id', shareData.id),
+        loadBatchOverlayMap(supabase, shareData.id),
+      ]);
 
-      if (linkError || !linkData || linkData.length === 0) {
+      if (linkError) {
+        return jsonResp({ error: 'share_links_lookup_failed' }, 500, origin);
+      }
+      if (!linkData || linkData.length === 0) {
         return jsonResp({ properties: [] }, 200, origin);
       }
 
       const propertyIds = Array.from(new Set(linkData.map((l) => String(l.property_id)).filter(Boolean)));
-      const overlayMap = await loadBatchOverlayMap(supabase, shareData.id);
 
       const [{ data: properties, error: propError }, photos] = await Promise.all([
         supabase
@@ -277,7 +296,10 @@ Deno.serve(async (req) => {
         .in('status', ['active', 'private_placement'])
         .maybeSingle();
 
-      if (propError || !property) {
+      if (propError) {
+        return jsonResp({ error: 'property_lookup_failed' }, 500, origin);
+      }
+      if (!property) {
         return jsonResp({ error: 'property_not_found' }, 404, origin);
       }
 
@@ -287,7 +309,7 @@ Deno.serve(async (req) => {
       let overlayMap = new Map<string, BatchOverlaySnapshot>();
       let collection: Array<Record<string, unknown>> = [];
 
-      const rawToken = typeof body.token === 'string' ? body.token.trim() : '';
+      const rawToken = normalizeShareToken(body.token);
       if (rawToken) {
         try {
           const tokenHash = await sha256Hex(rawToken);
@@ -407,7 +429,7 @@ Deno.serve(async (req) => {
         return jsonResp({ error: auth.error }, auth.status, origin);
       }
 
-      const token = typeof body.token === 'string' ? body.token.trim() : '';
+      const token = normalizeShareToken(body.token);
       if (!token) {
         return jsonResp({ error: 'Missing token' }, 400, origin);
       }

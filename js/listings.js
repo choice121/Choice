@@ -20,6 +20,7 @@ if (!window.__CP_IMG_RETRY_BOUND__) {
 // ── State ────────────────────────────────────────────────────────────────
 let activeType     = 'all';
 let activeBeds     = '';
+let activeMinBeds  = '';
 let activeMaxRent  = '';
 let activeMinRent  = '';
 let activeSearch   = '';
@@ -49,6 +50,42 @@ let lastFetchFailed = false;
 let _fetchSeq = 0;
 let _renderedFromCache = false;
 const PER_PAGE     = 24;
+
+function resetFilterState() {
+  activeType     = 'all';
+  activeSearch   = '';
+  activeBeds     = '';
+  activeMinBeds  = '';
+  activeMaxRent  = '';
+  activeMinRent  = '';
+  activeMinBaths = '';
+  activeMinSqft  = '';
+  activeMaxSqft  = '';
+  activeAmenity  = '';
+  activeLaundry  = '';
+  activeHeating  = '';
+  activePetType  = '';
+  sortBy         = 'newest';
+  currentPage    = 1;
+}
+
+function hasAnyActiveFilter() {
+  return Boolean(
+    (activeType && activeType !== 'all') ||
+    activeSearch ||
+    activeBeds ||
+    activeMinBeds ||
+    activeMaxRent ||
+    activeMinRent ||
+    activeMinBaths ||
+    activeMinSqft ||
+    activeMaxSqft ||
+    activeAmenity ||
+    activeLaundry ||
+    activeHeating ||
+    activePetType
+  );
+}
 
 // ── Admin mode state ───────────────────────────────────────────────────────
 let isAdminMode       = false;
@@ -85,25 +122,40 @@ function fmtRent(value) {
 function readURL() {
   const p = new URLSearchParams(window.location.search);
   const targetIdsRaw = p.get('p') || p.get('ids') || '';
-  activeShareToken = p.get('share') || new URLSearchParams(window.location.hash.slice(1)).get('share') || '';
+  const rawShare = p.get('share') || new URLSearchParams(window.location.hash.slice(1)).get('share') || '';
+  activeShareToken = rawShare.trim().replace(/\/+$/, '');
   activeTargetIds = !activeShareToken && targetIdsRaw ? targetIdsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
-  activeSearch   = p.get('q')        || '';
-  activeBeds     = p.get('beds')     || '';
-  activeMaxRent  = p.get('maxrent')  || '';
-  activeMinRent  = p.get('minrent')  || '';
-  activeMinBaths = p.get('minbaths') || '';
-  activeMinSqft  = p.get('minsqft')  || '';
-  activeMaxSqft  = p.get('maxsqft')  || '';
-  activeAmenity  = p.get('amenity')  || '';
-  activeLaundry  = p.get('laundry')  || '';
-  activeHeating  = p.get('heating')  || '';
-  activePetType  = p.get('pettype')  || '';
-  activeType     = p.get('type')     || 'all';
-  sortBy         = p.get('sort')     || 'newest';
-  currentPage    = parseInt(p.get('page') || '1', 10);
+
+  // Curated #share= links must ALWAYS open unfiltered without carrying over
+  // leftover query params, browser form state, or cached filter dropdown state.
+  if (activeShareToken) {
+    resetFilterState();
+    try { sessionStorage.removeItem('filters_dropdown_open'); } catch (_) {}
+    const cleanShareUrl = `${window.location.pathname}#share=${encodeURIComponent(activeShareToken)}`;
+    if (window.location.search || window.location.hash !== `#share=${encodeURIComponent(activeShareToken)}`) {
+      try { history.replaceState(null, '', cleanShareUrl); } catch (_) {}
+    }
+  } else {
+    activeSearch   = p.get('q')        || '';
+    activeBeds     = p.get('beds')     || '';
+    activeMinBeds  = p.get('minbeds')  || '';
+    activeMaxRent  = p.get('maxrent')  || '';
+    activeMinRent  = p.get('minrent')  || '';
+    activeMinBaths = p.get('minbaths') || '';
+    activeMinSqft  = p.get('minsqft')  || '';
+    activeMaxSqft  = p.get('maxsqft')  || '';
+    activeAmenity  = p.get('amenity')  || '';
+    activeLaundry  = p.get('laundry')  || '';
+    activeHeating  = p.get('heating')  || '';
+    activePetType  = p.get('pettype')  || '';
+    activeType     = p.get('type')     || 'all';
+    sortBy         = p.get('sort')     || 'newest';
+    currentPage    = parseInt(p.get('page') || '1', 10) || 1;
+  }
+
   if (isAdminMode) {
-    adminLandlordId = p.get('landlord') || null;
-    const urlStatus = p.get('status');
+    adminLandlordId = activeShareToken ? null : (p.get('landlord') || null);
+    const urlStatus = activeShareToken ? null : p.get('status');
     adminStatusFilter = urlStatus || (adminLandlordId ? 'all' : 'active');
   }
   syncShareRobotsMeta();
@@ -128,10 +180,18 @@ function syncShareRobotsMeta() {
 
 // ── Write state → URL ─────────────────────────────────────────────────────
 function pushURL(replace = false) {
+  if (activeShareToken) {
+    const cleanShareUrl = `${window.location.pathname}#share=${encodeURIComponent(activeShareToken)}`;
+    if (window.location.search || window.location.hash !== `#share=${encodeURIComponent(activeShareToken)}`) {
+      try { history.replaceState(null, '', cleanShareUrl); } catch (_) {}
+    }
+    return;
+  }
   const p = new URLSearchParams();
-  if (!activeShareToken && activeTargetIds && activeTargetIds.length) p.set('p', activeTargetIds.join(','));
+  if (activeTargetIds && activeTargetIds.length) p.set('p', activeTargetIds.join(','));
   if (activeSearch)   p.set('q',        activeSearch);
   if (activeBeds)     p.set('beds',     activeBeds);
+  if (activeMinBeds)  p.set('minbeds',  activeMinBeds);
   if (activeMaxRent)  p.set('maxrent',  activeMaxRent);
   if (activeMinRent)  p.set('minrent',  activeMinRent);
   if (activeMinBaths) p.set('minbaths', activeMinBaths);
@@ -146,14 +206,26 @@ function pushURL(replace = false) {
   if (currentPage > 1) p.set('page', currentPage);
   if (isAdminMode && adminLandlordId) p.set('landlord', adminLandlordId);
   if (isAdminMode && adminStatusFilter && adminStatusFilter !== 'active') p.set('status', adminStatusFilter);
-  const url = (p.toString() ? `?${p}` : window.location.pathname) +
-    (activeShareToken ? `#share=${encodeURIComponent(activeShareToken)}` : '');
+  const url = p.toString() ? `?${p}` : window.location.pathname;
   if (replace) history.replaceState(null, '', url);
   else         history.pushState(null, '', url);
 }
 
+function syncShareFilterUI() {
+  const isShare = !!activeShareToken;
+  const petPill = document.querySelector('.filter-pill[data-filter="pets"]');
+  if (petPill) petPill.style.display = isShare ? 'none' : '';
+  const petRow = document.getElementById('advPetTypeRow');
+  if (petRow) petRow.style.display = isShare ? 'none' : '';
+  if (isShare) {
+    if (activeType === 'pets') activeType = 'all';
+    if (activePetType) activePetType = '';
+  }
+}
+
 // ── Sync UI controls to current state ────────────────────────────────────
 function syncControls() {
+  syncShareFilterUI();
   const si = document.getElementById('searchInput');
   const bf = document.getElementById('bedroomsFilter');
   const ss = document.getElementById('sortSelect');
@@ -177,7 +249,7 @@ function syncControls() {
   const aheat  = document.getElementById('advHeatingFilter');
   const apet   = document.getElementById('advPetTypeFilter');
   if (at)     at.value     = ['apartment','house','condo','townhouse','duplex'].includes(activeType) ? activeType : '';
-  if (ab)     ab.value     = activeBeds;
+  if (ab)     ab.value     = activeMinBeds || activeBeds;
   if (abath)  abath.value  = activeMinBaths;
   if (amin)   amin.value   = activeMinRent;
   if (amax)   amax.value   = activeMaxRent;
@@ -1346,9 +1418,9 @@ async function adminCSVExport() {
     syncControls();
     if (isAdminMode) syncAdminToolbarUI();
     setupFilters();
-    // Restore filter dropdown state from sessionStorage (for mobile progressive disclosure)
+    // Restore filter dropdown state from sessionStorage only for standard browse (never #share=)
     const filterDropdown = document.getElementById('moreFiltersDropdown');
-    if (filterDropdown && sessionStorage.getItem('filters_dropdown_open') === 'true') {
+    if (filterDropdown && !activeShareToken && sessionStorage.getItem('filters_dropdown_open') === 'true') {
       filterDropdown.classList.add('open');
     }
     await fetchAndRender();
@@ -1480,6 +1552,7 @@ async function fetchAndRender(opts = {}) {
           landlord:     adminLandlordId,
           type:         activeType,
           beds:         activeBeds,
+          min_beds:     activeMinBeds,
           min_baths:    activeMinBaths,
           min_rent:     activeMinRent,
           max_rent:     activeMaxRent,
@@ -1496,9 +1569,11 @@ async function fetchAndRender(opts = {}) {
       : CP.Properties.getListings({
           target_ids:   activeTargetIds,
           share_token:  activeShareToken,
+          force_refresh: !!opts.forceRefresh,
           q:            activeSearch,
           type:         activeType,
           beds:         activeBeds,
+          min_beds:     activeMinBeds,
           min_baths:    activeMinBaths,
           min_rent:     activeMinRent,
           max_rent:     activeMaxRent,
@@ -2064,17 +2139,23 @@ function setupFilters() {
   });
 
   document.getElementById('applyAdvFilters').addEventListener('click', () => {
-    activeMinRent  = document.getElementById('advMinRent')?.value || '';
-    activeMaxRent  = document.getElementById('advMaxRent')?.value || activeMaxRent;
+    const advType = document.getElementById('advTypeFilter')?.value || '';
+    if (advType) activeType = advType;
+    else if (['apartment','house','condo','townhouse','duplex'].includes(activeType)) activeType = 'all';
+
+    activeMinRent  = document.getElementById('advMinRent')?.value?.trim() || '';
+    activeMaxRent  = document.getElementById('advMaxRent')?.value?.trim() || '';
     activeMinBaths = document.getElementById('advMinBaths')?.value || '';
-    activeMinSqft  = document.getElementById('advMinSqft')?.value || '';
-    activeMaxSqft  = document.getElementById('advMaxSqft')?.value || '';
+    activeMinSqft  = document.getElementById('advMinSqft')?.value?.trim() || '';
+    activeMaxSqft  = document.getElementById('advMaxSqft')?.value?.trim() || '';
     activeAmenity  = document.getElementById('advAmenityFilter')?.value || '';
     activeLaundry  = document.getElementById('advLaundryFilter')?.value || '';
     activeHeating  = document.getElementById('advHeatingFilter')?.value || '';
-    activePetType  = document.getElementById('advPetTypeFilter')?.value || '';
-    const advBeds = document.getElementById('advMinBeds')?.value || '';
-    if (advBeds !== '') activeBeds = advBeds;
+    activePetType  = activeShareToken ? '' : (document.getElementById('advPetTypeFilter')?.value || '');
+    const advBeds  = document.getElementById('advMinBeds')?.value || '';
+    activeMinBeds  = advBeds;
+    if (advBeds !== '') activeBeds = '';
+
     document.getElementById('moreFiltersDropdown').classList.remove('open');
     sessionStorage.setItem('filters_dropdown_open', 'false');
     refreshResults();
@@ -2092,15 +2173,14 @@ function setupFilters() {
   });
 }
 
-window.clearAllFilters = function() {
-  activeType = 'all'; activeSearch = ''; activeBeds = '';
-  activeMaxRent = ''; activeMinRent = ''; activeMinBaths = '';
-  activeMinSqft = ''; activeMaxSqft = ''; activeAmenity = '';
-  activeLaundry = ''; activeHeating = ''; activePetType = '';
-  sortBy = 'newest'; currentPage = 1;
+window.clearAllFilters = function(opts = {}) {
+  resetFilterState();
+  const dropdown = document.getElementById('moreFiltersDropdown');
+  if (dropdown) dropdown.classList.remove('open');
+  try { sessionStorage.setItem('filters_dropdown_open', 'false'); } catch (_) {}
   syncControls();
   pushURL(true);
-  fetchAndRender();
+  fetchAndRender(opts);
 };
 
 function doSearch() {
@@ -2109,14 +2189,28 @@ function doSearch() {
 }
 
 function updateFilterBadge() {
-    const badge = document.getElementById('filterActiveBadge');
-    const clearAllPill = document.getElementById('clearAllPill');
-    const mobileBadge = document.getElementById('mobileFiltersBadge');
-    const count = [activeType && activeType !== 'all', !!activeBeds, !!activeMaxRent, !!activeMinRent, !!activeMinBaths, !!activeMinSqft, !!activeMaxSqft, !!activeAmenity, !!activeSearch, !!activeLaundry, !!activeHeating, !!activePetType].filter(Boolean).length;
-    if (badge) { badge.textContent = count || ''; badge.style.display = count > 0 ? 'inline-flex' : 'none'; }
-    if (clearAllPill) clearAllPill.style.display = count > 0 ? '' : 'none';
-    if (mobileBadge) { mobileBadge.textContent = count || ''; mobileBadge.style.display = count > 0 ? 'inline-flex' : 'none'; }
-  }
+  const badge = document.getElementById('filterActiveBadge');
+  const clearAllPill = document.getElementById('clearAllPill');
+  const mobileBadge = document.getElementById('mobileFiltersBadge');
+  const count = [
+    activeType && activeType !== 'all',
+    !!activeBeds,
+    !!activeMinBeds,
+    !!activeMaxRent,
+    !!activeMinRent,
+    !!activeMinBaths,
+    !!activeMinSqft,
+    !!activeMaxSqft,
+    !!activeAmenity,
+    !!activeSearch,
+    !!activeLaundry,
+    !!activeHeating,
+    !!activePetType
+  ].filter(Boolean).length;
+  if (badge) { badge.textContent = count || ''; badge.style.display = count > 0 ? 'inline-flex' : 'none'; }
+  if (clearAllPill) clearAllPill.style.display = count > 0 ? '' : 'none';
+  if (mobileBadge) { mobileBadge.textContent = count || ''; mobileBadge.style.display = count > 0 ? 'inline-flex' : 'none'; }
+}
 
 /* ─── Utilities ─── */
 /* setupScrollTop() and showToast() are provided as window globals by /js/cp-ui.js (issue #16 dedup). */
@@ -2124,17 +2218,27 @@ function updateFilterBadge() {
 function renderError(errorMsg = 'Failed to load listings') {
   const grid = document.getElementById('propertyGrid');
   if (!grid) return;
+  const showResetBtn = hasAnyActiveFilter() || !!activeShareToken;
+  const resetLabel = activeShareToken ? 'Reset Filters &amp; Show All' : 'Reset All Filters';
   grid.innerHTML = `
     <div class="empty-state" style="grid-column:1/-1;text-align:center;padding:var(--space-16) var(--space-6)">
       <div class="empty-state-icon"><i class="fas fa-exclamation-triangle" style="font-size:48px;color:var(--color-error);margin-bottom:16px;opacity:0.7"></i></div>
       <h3 style="margin:var(--space-4) 0 var(--space-2);color:var(--color-text-primary);font-size:1.1rem">Something went wrong</h3>
       <p style="color:var(--color-text-secondary);margin-bottom:24px;max-width:360px;margin-left:auto;margin-right:auto;line-height:1.5">
-        ${errorMsg || 'We couldn\'t load listings from the server. Please check your connection and try again.'}
+        ${esc(errorMsg || 'We couldn\'t load listings from the server. Please check your connection and try again.')}
       </p>
-      <button onclick="window.refreshResults()" style="background:var(--color-brand);color:#fff;border:none;border-radius:8px;padding:12px 28px;cursor:pointer;font-size:0.9rem;font-weight:500;transition:background 160ms ease">
-        <i class="fas fa-redo" style="margin-right:6px"></i>Retry
-      </button>
+      <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+        <button type="button" id="errorRetryBtn" style="background:var(--color-brand);color:#fff;border:none;border-radius:8px;padding:12px 24px;cursor:pointer;font-size:0.9rem;font-weight:600;transition:background 160ms ease">
+          <i class="fas fa-redo" style="margin-right:6px"></i>Retry
+        </button>
+        ${showResetBtn ? `
+          <button type="button" id="errorResetFiltersBtn" style="background:#fff;color:var(--color-text-primary);border:1.5px solid #cbd5e1;border-radius:8px;padding:12px 24px;cursor:pointer;font-size:0.9rem;font-weight:600">
+            <i class="fas fa-rotate-left" style="margin-right:6px"></i>${resetLabel}
+          </button>` : ''}
+      </div>
     </div>`;
+  grid.querySelector('#errorRetryBtn')?.addEventListener('click', () => fetchAndRender({ forceRefresh: true }));
+  grid.querySelector('#errorResetFiltersBtn')?.addEventListener('click', () => window.clearAllFilters({ forceRefresh: true }));
 }
 
 

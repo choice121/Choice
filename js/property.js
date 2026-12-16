@@ -4,8 +4,8 @@
 // as part of issue #16 (separate concerns + de-duplicate helpers).
 // Loaded as: <script type="module" src="/js/property.js?v=...">.
 // ============================================================
-import { supabase, buildApplyURL, incrementCounter, getSession, SavedProperties } from '/js/cp-api.js?v=20261007_prop_fix';
-import { updateNav as _updateNav } from '/js/cp-api.js?v=20261007_prop_fix';
+import { supabase, Properties, buildApplyURL, incrementCounter, getSession, SavedProperties } from '/js/cp-api.js?v=20261215_share_fix';
+import { updateNav as _updateNav } from '/js/cp-api.js?v=20261215_share_fix';
 
 // Shared helpers — defined globally by /js/cp-ui.js (loaded before this module).
 //   - esc:            HTML-escape, null-safe (CP.UI.esc)
@@ -61,7 +61,7 @@ updateNav();
 const params    = new URLSearchParams(window.location.search);
 const isPreview = params.get('preview') === 'true';
 const isEmbedded = params.get('embedded') === 'true';
-const urlShareToken = params.get('share') || new URLSearchParams(window.location.hash.slice(1)).get('share') || '';
+const urlShareToken = (params.get('share') || new URLSearchParams(window.location.hash.slice(1)).get('share') || '').trim().replace(/\/+$/, '');
 let _propertyMap = null;
 let _propertyTileLayer = null;
 let _propertyMarker = null;
@@ -214,20 +214,19 @@ async function loadProperty(id) {
     // 1. If a client shareToken is present, attempt collection resolution first
     if (shareToken) {
       try {
-        const { data, error } = await client.functions.invoke('property-share', {
-          body: { action: 'resolve', token: shareToken },
-        });
-        if (!error && Array.isArray(data?.properties)) {
-          window.__CP_SHARED_PROPERTIES__ = data.properties;
+        const res = await Properties.resolveShare(shareToken);
+        const rows = res?.ok && Array.isArray(res.data?.properties) ? res.data.properties : null;
+        if (rows) {
+          window.__CP_SHARED_PROPERTIES__ = rows;
           window.__CP_ACTIVE_SHARE_TOKEN__ = shareToken;
           try {
-            data.properties.forEach((item) => {
+            rows.forEach((item) => {
               if (item && item.id) {
                 sessionStorage.setItem('cp_share_token_for_' + String(item.id).toLowerCase(), shareToken);
               }
             });
           } catch (_) {}
-          prop = data.properties.find((item) => String(item.id).toLowerCase() === cleanId) || null;
+          prop = rows.find((item) => String(item.id).toLowerCase() === cleanId) || null;
         }
       } catch (stErr) {
         console.warn('[property] share token batch resolve failed, falling back to direct property lookup:', stErr);
@@ -251,10 +250,9 @@ async function loadProperty(id) {
     // 3. Unlisted / private_placement direct resolution via property-share Edge Function
     if (!prop) {
       try {
-        const { data: edgeData, error: edgeErr } = await client.functions.invoke('property-share', {
-          body: { action: 'resolve_property', property_id: cleanId, token: shareToken || undefined },
-        });
-        if (!edgeErr && edgeData?.property) {
+        const edgeRes = await Properties.resolveSharedProperty(cleanId, shareToken || '');
+        const edgeData = edgeRes?.ok ? edgeRes.data : null;
+        if (edgeData?.property) {
           prop = edgeData.property;
           if (Array.isArray(edgeData.collection) && edgeData.collection.length > 0) {
             window.__CP_SHARED_PROPERTIES__ = [prop, ...edgeData.collection];
@@ -4578,12 +4576,11 @@ async function loadSimilarListings(p) {
         .slice(0, 4);
     } else if (activeShareToken) {
       try {
-        const { data, error } = await supabase.functions.invoke('property-share', {
-          body: { action: 'resolve', token: activeShareToken }
-        });
-        if (!error && Array.isArray(data?.properties)) {
-          window.__CP_SHARED_PROPERTIES__ = data.properties;
-          similar = data.properties
+        const res = await Properties.resolveShare(activeShareToken);
+        const rows = res?.ok && Array.isArray(res.data?.properties) ? res.data.properties : null;
+        if (rows) {
+          window.__CP_SHARED_PROPERTIES__ = rows;
+          similar = rows
             .filter(s => String(s.id).toLowerCase() !== String(p.id).toLowerCase())
             .slice(0, 4);
         }
