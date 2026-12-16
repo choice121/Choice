@@ -2228,11 +2228,11 @@ function renderError(errorMsg = 'Failed to load listings') {
         ${esc(errorMsg || 'We couldn\'t load listings from the server. Please check your connection and try again.')}
       </p>
       <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
-        <button type="button" id="errorRetryBtn" style="background:var(--color-brand);color:#fff;border:none;border-radius:8px;padding:12px 24px;cursor:pointer;font-size:0.9rem;font-weight:600;transition:background 160ms ease">
+        <button type="button" id="errorRetryBtn" style="background:#0284c7;color:#ffffff;border:none;border-radius:8px;padding:12px 28px;cursor:pointer;font-size:0.95rem;font-weight:700;box-shadow:0 2px 8px rgba(2,132,199,0.3)">
           <i class="fas fa-redo" style="margin-right:6px"></i>Retry
         </button>
         ${showResetBtn ? `
-          <button type="button" id="errorResetFiltersBtn" style="background:#fff;color:var(--color-text-primary);border:1.5px solid #cbd5e1;border-radius:8px;padding:12px 24px;cursor:pointer;font-size:0.9rem;font-weight:600">
+          <button type="button" id="errorResetFiltersBtn" style="background:#ffffff;color:#0f172a;border:1.5px solid #cbd5e1;border-radius:8px;padding:12px 24px;cursor:pointer;font-size:0.9rem;font-weight:600">
             <i class="fas fa-rotate-left" style="margin-right:6px"></i>${resetLabel}
           </button>` : ''}
       </div>

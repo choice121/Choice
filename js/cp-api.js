@@ -300,25 +300,50 @@ function _mapShareError(status, errCode, rawMsg) {
 }
 
 async function _invokePropertySharePublic(payload) {
-  const cfg = _getResolvedConfig();
-  if (!cfg) {
-    const { data, error } = await Net.retry(() => sb().functions.invoke('property-share', { body: payload }));
-    if (error || data?.error) {
-      let errBody = data;
-      if (!errBody?.error && error?.context && typeof error.context.clone === 'function') {
-        errBody = await error.context.clone().json().catch(() => null);
-      }
-      const status = Number(error?.status || error?.context?.status || 0);
-      return { ok: false, status, data: null, error: _mapShareError(status, errBody?.error || '', error?.message) };
-    }
-    return { ok: true, status: 200, data: data || {}, error: null };
-  }
-
-  const endpoint = `${cfg.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/property-share`;
-  const anonKey = cfg.SUPABASE_ANON_KEY;
-
+  const endpoint = '/api/share';
   const res = await Net.retry(async () => {
     const resp = await fetch(endpoint, {
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    const json = await resp.clone().json().catch(() => null);
+    if (!resp.ok) {
+      const errCode = json?.error || '';
+      const err = new Error(_mapShareError(resp.status, errCode, json?.message || resp.statusText));
+      err.status = resp.status;
+      err.errCode = errCode;
+      return { data: null, error: err, status: resp.status };
+    }
+    if (json?.error) {
+      const err = new Error(_mapShareError(200, json.error, json.message));
+      err.status = 400;
+      err.errCode = json.error;
+      return { data: null, error: err, status: 400 };
+    }
+    return { data: json || {}, error: null, status: resp.status };
+  }, { attempts: 3, timeoutMs: 25000 });
+
+  if (!res?.error) {
+    return { ok: true, status: 200, data: res?.data || {}, error: null };
+  }
+
+  // Fallback to direct Supabase function endpoint if proxy fails
+  const cfg = _getResolvedConfig();
+  if (!cfg) {
+    const status = Number(res.status || res.error.status || 0);
+    return { ok: false, status, data: null, error: res.error.message };
+  }
+
+  const directEndpoint = `${cfg.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/property-share`;
+  const anonKey = cfg.SUPABASE_ANON_KEY;
+
+  const directRes = await Net.retry(async () => {
+    const resp = await fetch(directEndpoint, {
       method: 'POST',
       credentials: 'omit',
       cache: 'no-store',
@@ -344,13 +369,13 @@ async function _invokePropertySharePublic(payload) {
       return { data: null, error: err, status: 400 };
     }
     return { data: json || {}, error: null, status: resp.status };
-  }, { attempts: 3, timeoutMs: 25000 });
+  }, { attempts: 2, timeoutMs: 20000 });
 
-  if (res?.error) {
-    const status = Number(res.status || res.error.status || 0);
-    return { ok: false, status, data: null, error: _mapShareError(status, res.error.errCode || '', res.error.message) };
+  if (directRes?.error) {
+    const status = Number(directRes.status || directRes.error.status || 0);
+    return { ok: false, status, data: null, error: _mapShareError(status, directRes.error.errCode || '', directRes.error.message) };
   }
-  return { ok: true, status: 200, data: res?.data || {}, error: null };
+  return { ok: true, status: 200, data: directRes?.data || {}, error: null };
 }
 
 const Auth = {

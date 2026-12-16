@@ -63,5 +63,8 @@
 # Orion extension live loader files (served publicly for auto-updates)
 /.pages-orion/*             /.pages-orion/:splat                           200
 
+# Direct share link shortcut (guarantees instant uncached load on mobile)
+/s/:token                     /listings.html#share=:token                  302
+
 # Catch-all 404
 /*                          /404.html                                    404
