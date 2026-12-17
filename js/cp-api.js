@@ -815,88 +815,92 @@ const Properties = {
 
       rows = rows.map(_attachPhotoArrays);
 
-      // In-memory search & filter support for tailored selections
-      if (filters.q) {
-        const qLower = String(filters.q).toLowerCase().trim();
-        if (qLower) {
-          rows = rows.filter(r =>
-            String(r.title || '').toLowerCase().includes(qLower) ||
-            String(r.address || '').toLowerCase().includes(qLower) ||
-            String(r.city || '').toLowerCase().includes(qLower) ||
-            String(r.state || '').toLowerCase().includes(qLower) ||
-            String(r.zip || '').toLowerCase().includes(qLower) ||
-            String(r.neighborhood || '').toLowerCase().includes(qLower)
-          );
+      if (!filters.share_token) {
+        // In-memory search & filter support for tailored selections
+        if (filters.q) {
+          const qLower = String(filters.q).toLowerCase().trim();
+          if (qLower) {
+            rows = rows.filter(r =>
+              String(r.title || '').toLowerCase().includes(qLower) ||
+              String(r.address || '').toLowerCase().includes(qLower) ||
+              String(r.city || '').toLowerCase().includes(qLower) ||
+              String(r.state || '').toLowerCase().includes(qLower) ||
+              String(r.zip || '').toLowerCase().includes(qLower) ||
+              String(r.neighborhood || '').toLowerCase().includes(qLower)
+            );
+          }
         }
-      }
-      if (filters.beds !== undefined && filters.beds !== '') {
-        const b = parseInt(filters.beds, 10);
-        if (Number.isFinite(b)) {
-          if (b === 4) rows = rows.filter(r => (Number(r.bedrooms) || 0) >= 4);
-          else rows = rows.filter(r => r.bedrooms != null && Number(r.bedrooms) === b);
+        if (filters.beds !== undefined && filters.beds !== '') {
+          const b = parseInt(filters.beds, 10);
+          if (Number.isFinite(b)) {
+            if (b === 4) rows = rows.filter(r => (Number(r.bedrooms) || 0) >= 4);
+            else rows = rows.filter(r => r.bedrooms != null && Number(r.bedrooms) === b);
+          }
+        } else if (filters.min_beds !== undefined && filters.min_beds !== '') {
+          const mb = parseInt(filters.min_beds, 10);
+          if (Number.isFinite(mb)) {
+            rows = rows.filter(r => (Number(r.bedrooms) || 0) >= mb);
+          }
         }
-      } else if (filters.min_beds !== undefined && filters.min_beds !== '') {
-        const mb = parseInt(filters.min_beds, 10);
-        if (Number.isFinite(mb)) {
-          rows = rows.filter(r => (Number(r.bedrooms) || 0) >= mb);
+        if (filters.min_baths !== undefined && filters.min_baths !== '') {
+          const mb = parseFloat(filters.min_baths);
+          if (Number.isFinite(mb)) rows = rows.filter(r => (Number(r.bathrooms) || 0) >= mb);
         }
-      }
-      if (filters.min_baths !== undefined && filters.min_baths !== '') {
-        const mb = parseFloat(filters.min_baths);
-        if (Number.isFinite(mb)) rows = rows.filter(r => (Number(r.bathrooms) || 0) >= mb);
-      }
-      if (filters.min_rent !== undefined && filters.min_rent !== '') {
-        const minR = parseInt(filters.min_rent, 10);
-        if (Number.isFinite(minR)) rows = rows.filter(r => (Number(r.monthly_rent) || 0) >= minR);
-      }
-      if (filters.max_rent !== undefined && filters.max_rent !== '') {
-        const maxR = parseInt(filters.max_rent, 10);
-        if (Number.isFinite(maxR)) rows = rows.filter(r => (Number(r.monthly_rent) || 0) <= maxR);
-      }
-      if (filters.min_sqft !== undefined && filters.min_sqft !== '') {
-        const minS = parseInt(filters.min_sqft, 10);
-        if (Number.isFinite(minS)) rows = rows.filter(r => (Number(r.square_footage) || 0) >= minS);
-      }
-      if (filters.max_sqft !== undefined && filters.max_sqft !== '') {
-        const maxS = parseInt(filters.max_sqft, 10);
-        if (Number.isFinite(maxS)) rows = rows.filter(r => r.square_footage != null && Number(r.square_footage) <= maxS);
-      }
-      if (filters.type && filters.type !== 'all' && !['pets','parking','available'].includes(filters.type)) {
-        const typeVariants = (_TYPE_FILTER_MAP[filters.type] || [filters.type]).map(v => String(v).toLowerCase());
-        const targetNorm = _normalizePropertyType(filters.type);
-        rows = rows.filter(r => {
-          const rawLower = String(r.property_type || '').toLowerCase();
-          return typeVariants.includes(rawLower) || _normalizePropertyType(r.property_type) === targetNorm;
-        });
-      }
-      if (filters.type === 'pets') {
-        rows = rows.filter(r => r.pets_allowed === true);
-      }
-      if (filters.type === 'parking') {
-        rows = rows.filter(r => r.parking && String(r.parking).trim() !== '' && !/^none$/i.test(String(r.parking).trim()));
-      }
-      if (filters.laundry_type) {
-        rows = rows.filter(r => _laundryMatches(r.laundry_type, filters.laundry_type));
-      }
-      if (filters.heating_type) {
-        rows = rows.filter(r => _heatingMatches(r.heating_type, filters.heating_type));
-      }
-      if (filters.pet_type) {
-        rows = rows.filter(r => _petTypeMatches(r.pet_types_allowed, filters.pet_type));
-      }
-      if (filters.amenity) {
-        rows = rows.filter(r => _amenityMatches(r, filters.amenity));
-      }
+        if (filters.min_rent !== undefined && filters.min_rent !== '') {
+          const minR = parseInt(filters.min_rent, 10);
+          if (Number.isFinite(minR)) rows = rows.filter(r => (Number(r.monthly_rent) || 0) >= minR);
+        }
+        if (filters.max_rent !== undefined && filters.max_rent !== '') {
+          const maxR = parseInt(filters.max_rent, 10);
+          if (Number.isFinite(maxR)) rows = rows.filter(r => (Number(r.monthly_rent) || 0) <= maxR);
+        }
+        if (filters.min_sqft !== undefined && filters.min_sqft !== '') {
+          const minS = parseInt(filters.min_sqft, 10);
+          if (Number.isFinite(minS)) rows = rows.filter(r => (Number(r.square_footage) || 0) >= minS);
+        }
+        if (filters.max_sqft !== undefined && filters.max_sqft !== '') {
+          const maxS = parseInt(filters.max_sqft, 10);
+          if (Number.isFinite(maxS)) rows = rows.filter(r => r.square_footage != null && Number(r.square_footage) <= maxS);
+        }
+        if (filters.type && filters.type !== 'all' && !['pets','parking','available'].includes(filters.type)) {
+          const typeVariants = (_TYPE_FILTER_MAP[filters.type] || [filters.type]).map(v => String(v).toLowerCase());
+          const targetNorm = _normalizePropertyType(filters.type);
+          rows = rows.filter(r => {
+            const rawLower = String(r.property_type || '').toLowerCase();
+            return typeVariants.includes(rawLower) || _normalizePropertyType(r.property_type) === targetNorm;
+          });
+        }
+        if (filters.type === 'pets') {
+          rows = rows.filter(r => r.pets_allowed === true);
+        }
+        if (filters.type === 'parking') {
+          rows = rows.filter(r => r.parking && String(r.parking).trim() !== '' && !/^none$/i.test(String(r.parking).trim()));
+        }
+        if (filters.laundry_type) {
+          rows = rows.filter(r => _laundryMatches(r.laundry_type, filters.laundry_type));
+        }
+        if (filters.heating_type) {
+          rows = rows.filter(r => _heatingMatches(r.heating_type, filters.heating_type));
+        }
+        if (filters.pet_type) {
+          rows = rows.filter(r => _petTypeMatches(r.pet_types_allowed, filters.pet_type));
+        }
+        if (filters.amenity) {
+          rows = rows.filter(r => _amenityMatches(r, filters.amenity));
+        }
 
-      // Sort
-      if (filters.sort === 'rent-asc' || filters.sort === 'price_asc') {
-        rows.sort((a, b) => (Number(a.monthly_rent) || 0) - (Number(b.monthly_rent) || 0));
-      } else if (filters.sort === 'rent-desc' || filters.sort === 'price_desc') {
-        rows.sort((a, b) => (Number(b.monthly_rent) || 0) - (Number(a.monthly_rent) || 0));
-      } else if (filters.sort === 'beds-desc' || filters.sort === 'beds_desc') {
-        rows.sort((a, b) => (Number(b.bedrooms) || 0) - (Number(a.bedrooms) || 0));
-      } else if (filters.sort === 'sqft-desc' || filters.sort === 'sqft_desc') {
-        rows.sort((a, b) => (Number(b.square_footage) || 0) - (Number(a.square_footage) || 0));
+        // Sort
+        if (filters.sort === 'rent-asc' || filters.sort === 'price_asc') {
+          rows.sort((a, b) => (Number(a.monthly_rent) || 0) - (Number(b.monthly_rent) || 0));
+        } else if (filters.sort === 'rent-desc' || filters.sort === 'price_desc') {
+          rows.sort((a, b) => (Number(b.monthly_rent) || 0) - (Number(a.monthly_rent) || 0));
+        } else if (filters.sort === 'beds-desc' || filters.sort === 'beds_desc') {
+          rows.sort((a, b) => (Number(b.bedrooms) || 0) - (Number(a.bedrooms) || 0));
+        } else if (filters.sort === 'sqft-desc' || filters.sort === 'sqft_desc') {
+          rows.sort((a, b) => (Number(b.square_footage) || 0) - (Number(a.square_footage) || 0));
+        }
+
+
       }
 
       const totalFiltered = rows.length;

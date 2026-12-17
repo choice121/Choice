@@ -15,6 +15,7 @@
 <head>
   <script src="/js/cp-error-reporter.js?v=1797379403801"></script>
   <script nonce="__CSP_NONCE__">(function(){try{var t=localStorage.getItem('cp-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+  <script nonce="__CSP_NONCE__">(function(){try{var s=new URLSearchParams(window.location.search).get('share')||new URLSearchParams((window.location.hash||'').slice(1)).get('share')||'';if(s.trim()||/^\/s\/[^/]+/.test(window.location.pathname||''))document.documentElement.setAttribute('data-cp-share','1');}catch(e){}})();</script>
   <meta charset="UTF-8">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -54,6 +55,7 @@
     #site-nav{min-height:64px;display:block}
     .listings-page-header{background:#fff;border-bottom:1px solid #e4e8ef;padding:28px 0 20px;margin-top:64px}
     .filter-bar{background:#fff;border-bottom:1px solid #e4e8ef}
+    html[data-cp-share="1"] body[data-page="listings"] .listings-search-row,html[data-cp-share="1"] body[data-page="listings"] .filter-bar,html[data-cp-share="1"] body[data-page="listings"] .listings-sort{display:none!important}html[data-cp-share="1"] body[data-page="listings"] .mv2-listings-header__subtitle:not([data-cp-ready="1"]){visibility:hidden}
     .property-grid{display:grid;grid-template-columns:1fr;gap:14px}
     .property-card{display:flex;flex-direction:row;overflow:hidden;background:#fff;border-radius:18px}
     .property-card-img{position:relative;width:280px;flex-shrink:0;height:210px;overflow:hidden;background:linear-gradient(145deg,#c8d8e8 0%,#b8cad8 50%,#a8bac8 100%);border-radius:18px 0 0 18px}

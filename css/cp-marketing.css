@@ -9129,3 +9129,17 @@ body[data-embedded="true"] .detail-breadcrumb {
   display: none !important;
   min-height: 0 !important;
 }
+
+
+/* ── Private Placement Share Mode (No Search / Filters / Sort) ── */
+html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] .listings-search-row,
+html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] .mv2-search-row,
+html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] .filter-bar,
+html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] .mv2-filter-bar,
+html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] .listings-sort,
+html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] #moreFiltersDropdown {
+  display: none !important;
+}
+html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] .mv2-listings-header {
+  padding-bottom: 24px;
+}

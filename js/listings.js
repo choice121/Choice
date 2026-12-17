@@ -213,13 +213,43 @@ function pushURL(replace = false) {
 
 function syncShareFilterUI() {
   const isShare = !!activeShareToken;
+  if (isShare) document.documentElement.setAttribute('data-cp-share', '1');
+  else document.documentElement.removeAttribute('data-cp-share');
+
+  const searchRow = document.querySelector('.listings-search-row');
+  if (searchRow) searchRow.style.display = isShare ? 'none' : '';
+
+  const filterBar = document.querySelector('.filter-bar');
+  if (filterBar) filterBar.style.display = isShare ? 'none' : '';
+
+  const sortWrap = document.querySelector('.listings-sort');
+  if (sortWrap) sortWrap.style.display = isShare ? 'none' : '';
+
+  const dropdown = document.getElementById('moreFiltersDropdown');
+  if (dropdown && isShare) {
+    dropdown.classList.remove('open');
+    try { sessionStorage.removeItem('filters_dropdown_open'); } catch (_) {}
+  }
+
   const petPill = document.querySelector('.filter-pill[data-filter="pets"]');
   if (petPill) petPill.style.display = isShare ? 'none' : '';
   const petRow = document.getElementById('advPetTypeRow');
   if (petRow) petRow.style.display = isShare ? 'none' : '';
+
+  const eyebrow = document.querySelector('.mv2-listings-header__eyebrow');
+  const titleEl = document.querySelector('.mv2-listings-header__title');
+  const subEl   = document.querySelector('.mv2-listings-header__subtitle');
+  if (eyebrow) eyebrow.textContent = isShare ? 'Curated Selection' : 'Browse our listings';
+  if (titleEl) titleEl.innerHTML   = isShare ? 'Selected <em>properties</em>.' : 'Find your <em>next place</em>.';
+  if (subEl) {
+    subEl.textContent = isShare
+      ? 'Review the homes selected for you below and apply online in about fifteen minutes.'
+      : 'Verified homes from real landlords. Filter by what matters, apply in about fifteen minutes.';
+    subEl.dataset.cpReady = '1';
+  }
+
   if (isShare) {
-    if (activeType === 'pets') activeType = 'all';
-    if (activePetType) activePetType = '';
+    resetFilterState();
   }
 }
 
@@ -1656,6 +1686,10 @@ async function fetchAndRender(opts = {}) {
 
 // ── Trigger search (resets to page 1) ─────────────────────────────────────
 async function refreshResults() {
+  if (activeShareToken) {
+    resetFilterState();
+    return;
+  }
   currentPage = 1;
   pushURL();
   await fetchAndRender();
@@ -1729,7 +1763,14 @@ function renderProperties(props) {
   }
 
   if (!props.length) {
-    grid.innerHTML = `
+    grid.innerHTML = hasShare
+      ? `
+      <div class="empty-state" style="grid-column:1/-1;text-align:center;padding:var(--s-16) var(--s-6)">
+        <div class="empty-state-icon"><i class="fas fa-home" style="font-size:40px;color:var(--color-text-muted)"></i></div>
+        <h3 style="margin:var(--s-4) 0 var(--s-2)">No shared properties available</h3>
+        <p style="color:var(--color-text-secondary)">There are currently no active properties in this shared selection.</p>
+      </div>`
+      : `
       <div class="empty-state" style="grid-column:1/-1;text-align:center;padding:var(--s-16) var(--s-6)">
         <div class="empty-state-icon"><i class="fas fa-search" style="font-size:40px;color:var(--color-text-muted)"></i></div>
         <h3 style="margin:var(--s-4) 0 var(--s-2)">No listings match your filters</h3>
@@ -2218,8 +2259,8 @@ function updateFilterBadge() {
 function renderError(errorMsg = 'Failed to load listings') {
   const grid = document.getElementById('propertyGrid');
   if (!grid) return;
-  const showResetBtn = hasAnyActiveFilter() || !!activeShareToken;
-  const resetLabel = activeShareToken ? 'Reset Filters &amp; Show All' : 'Reset All Filters';
+  const showResetBtn = !activeShareToken && hasAnyActiveFilter();
+  const resetLabel = 'Reset All Filters';
   grid.innerHTML = `
     <div class="empty-state" style="grid-column:1/-1;text-align:center;padding:var(--space-16) var(--space-6)">
       <div class="empty-state-icon"><i class="fas fa-exclamation-triangle" style="font-size:48px;color:var(--color-error);margin-bottom:16px;opacity:0.7"></i></div>
