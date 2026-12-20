@@ -155,7 +155,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const tour = await lookupTourByToken(rawToken);
-  if (!tour) return jsonErr(404, 'This private tour link is invalid or has been replaced.', req);
+  if (!tour) return jsonErr(404, 'This tour link is invalid or has been replaced.', req);
 
   const now = Date.now();
   const expiresMs = tour.invite_expires_at ? new Date(String(tour.invite_expires_at)).getTime() : null;

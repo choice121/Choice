@@ -266,16 +266,16 @@ export const STAGE_META: Record<TourStage, StageCopy> = {
     accent: '#1a5276',
     accentSoft: '#f0f7fb',
     border: '#bfd8e8',
-    badgeEn: 'Private Property Preview',
-    badgeEs: 'Vista Privada de Propiedad',
+    badgeEn: 'Property Preview',
+    badgeEs: 'Vista de Propiedad',
     labelEn: 'Prospective Guest',
     labelEs: 'Visitante Interesado',
-    inviteTitleEn: 'Your Private Property Tour Invitation',
-    inviteTitleEs: 'Su Invitación a un Recorrido Privado',
-    inviteIntroEn: (addr) => `You are invited to schedule a private walkthrough of <strong>${addr}</strong> with Choice Properties. Choose the available time window that works best for you below.`,
-    inviteIntroEs: (addr) => `Le invitamos a programar un recorrido privado en <strong>${addr}</strong> con Choice Properties. Seleccione el horario disponible que mejor le convenga a continuación.`,
-    confirmTitleEn: 'Private Property Tour Confirmed',
-    confirmTitleEs: 'Recorrido Privado Confirmado',
+    inviteTitleEn: 'Your Property Tour Invitation',
+    inviteTitleEs: 'Su Invitación a un Recorrido',
+    inviteIntroEn: (addr) => `You are invited to schedule a walkthrough of <strong>${addr}</strong> with Choice Properties. Choose the available time window that works best for you below.`,
+    inviteIntroEs: (addr) => `Le invitamos a programar un recorrido en <strong>${addr}</strong> con Choice Properties. Seleccione el horario disponible que mejor le convenga a continuación.`,
+    confirmTitleEn: 'Property Tour Confirmed',
+    confirmTitleEs: 'Recorrido Confirmado',
     nextStepEn: 'If you love the home, your coordinator can send our rental application link right after your tour. Standard Application Fee: $50.',
     nextStepEs: 'Si la propiedad le interesa, su coordinador puede enviarle el enlace de solicitud después del recorrido. Tarifa estándar de solicitud: $50.',
     isVip: false,
@@ -288,10 +288,10 @@ export const STAGE_META: Record<TourStage, StageCopy> = {
     badgeEs: 'Recorrido de Solicitante · Tarifa Pendiente',
     labelEn: 'Applied (Fee Pending)',
     labelEs: 'Solicitud Enviada (Tarifa Pendiente)',
-    inviteTitleEn: 'Schedule Your Private Property Walkthrough',
-    inviteTitleEs: 'Programe su Recorrido Privado',
-    inviteIntroEn: (addr) => `Thank you for submitting your application for <strong>${addr}</strong>. We have prepared private tour times for you below. Please note: your $50 application screening fee remains pending, and touring does not pause availability.`,
-    inviteIntroEs: (addr) => `Gracias por enviar su solicitud para <strong>${addr}</strong>. Hemos preparado horarios de recorrido privado a continuación. Nota: su tarifa de solicitud de $50 sigue pendiente y el recorrido no reserva la propiedad.`,
+    inviteTitleEn: 'Schedule Your Property Walkthrough',
+    inviteTitleEs: 'Programe su Recorrido',
+    inviteIntroEn: (addr) => `Thank you for submitting your application for <strong>${addr}</strong>. We have prepared tour times for you below. Please note: your $50 application screening fee remains pending, and touring does not pause availability.`,
+    inviteIntroEs: (addr) => `Gracias por enviar su solicitud para <strong>${addr}</strong>. Hemos preparado horarios de recorrido a continuación. Nota: su tarifa de solicitud de $50 sigue pendiente y el recorrido no reserva la propiedad.`,
     confirmTitleEn: 'Property Walkthrough Confirmed',
     confirmTitleEs: 'Recorrido de Propiedad Confirmado',
     nextStepEn: 'To keep your application moving through underwriting, please coordinate your $50 application fee with your leasing coordinator when ready.',
@@ -306,9 +306,9 @@ export const STAGE_META: Record<TourStage, StageCopy> = {
     badgeEs: 'Recorrido de Solicitante · En Revisión',
     labelEn: 'Under Review',
     labelEs: 'En Revisión',
-    inviteTitleEn: 'Schedule Your Private Property Tour',
-    inviteTitleEs: 'Programe su Recorrido Privado',
-    inviteIntroEn: (addr) => `While our team actively reviews your application for <strong>${addr}</strong>, you are invited to select a private walkthrough time below. Please note that touring is welcome at this stage and does not yet reserve the home.`,
+    inviteTitleEn: 'Schedule Your Property Tour',
+    inviteTitleEs: 'Programe su Recorrido',
+    inviteIntroEn: (addr) => `While our team actively reviews your application for <strong>${addr}</strong>, you are invited to select a walkthrough time below. Please note that touring is welcome at this stage and does not yet reserve the home.`,
     inviteIntroEs: (addr) => `Mientras nuestro equipo revisa activamente su solicitud para <strong>${addr}</strong>, le invitamos a elegir un horario para recorrer la propiedad. El recorrido no reserva aún la vivienda.`,
     confirmTitleEn: 'Applicant Property Tour Confirmed',
     confirmTitleEs: 'Recorrido de Solicitante Confirmado',
@@ -326,8 +326,8 @@ export const STAGE_META: Record<TourStage, StageCopy> = {
     labelEs: 'Aprobado (Reserva Pendiente)',
     inviteTitleEn: 'Congratulations — Schedule Your Approved Walkthrough',
     inviteTitleEs: 'Felicidades — Programe su Recorrido de Aprobado',
-    inviteIntroEn: (addr) => `Your application for <strong>${addr}</strong> has been <strong>approved</strong>! Choose a private tour time below. Please remember: the property remains open to other applicants until a reservation payment is verified and recorded.`,
-    inviteIntroEs: (addr) => `¡Su solicitud para <strong>${addr}</strong> ha sido <strong>aprobada</strong>! Elija un horario para su recorrido privado. Recuerde: la propiedad sigue disponible para otros solicitantes hasta que se verifique un pago de reserva.`,
+    inviteIntroEn: (addr) => `Your application for <strong>${addr}</strong> has been <strong>approved</strong>! Choose a tour time below. Please remember: the property remains open to other applicants until a reservation payment is verified and recorded.`,
+    inviteIntroEs: (addr) => `¡Su solicitud para <strong>${addr}</strong> ha sido <strong>aprobada</strong>! Elija un horario para su recorrido. Recuerde: la propiedad sigue disponible para otros solicitantes hasta que se verifique un pago de reserva.`,
     confirmTitleEn: 'Approved Applicant Tour Confirmed',
     confirmTitleEs: 'Recorrido de Aprobado Confirmado',
     nextStepEn: 'Ready to take this home off the market after your walkthrough? Ask your coordinator for your reservation terms — 100% of verified reservation funds are credited toward move-in.',
@@ -344,7 +344,7 @@ export const STAGE_META: Record<TourStage, StageCopy> = {
     labelEs: 'VIP · Reserva Verificada',
     inviteTitleEn: 'Your Exclusive Reserved-Home Walkthrough',
     inviteTitleEs: 'Su Recorrido Exclusivo de Vivienda Reservada',
-    inviteIntroEn: (addr) => `Your reservation payment for <strong>${addr}</strong> is <strong>verified</strong> and the property is held exclusively for your household. Select your preferred private walkthrough time below — your details are already prefilled.`,
+    inviteIntroEn: (addr) => `Your reservation payment for <strong>${addr}</strong> is <strong>verified</strong> and the property is held exclusively for your household. Select your preferred walkthrough time below — your details are already prefilled.`,
     inviteIntroEs: (addr) => `Su pago de reserva para <strong>${addr}</strong> está <strong>verificado</strong> y la propiedad está reservada exclusivamente para su hogar. Elija su horario preferido a continuación — sus datos ya están precargados.`,
     confirmTitleEn: 'VIP Reserved-Home Tour Pass Confirmed',
     confirmTitleEs: 'Pase VIP de Recorrido Confirmado',
@@ -557,8 +557,8 @@ function renderShell(
   if (ctx.app_id) refParts.push(`${lang === 'es' ? 'Ref' : 'App'}: ${ctx.app_id}`);
 
   const footerText = lang === 'es'
-    ? 'Este es un mensaje transaccional seguro relacionado con su recorrido privado en Choice Properties. Para preguntas, responda directamente a este correo o comuníquese con su coordinador.'
-    : 'This is a secure transactional notification regarding your private Choice Properties tour. Reply directly to this email or contact your coordinator with any questions.';
+    ? 'Este es un mensaje transaccional seguro relacionado con su recorrido en Choice Properties. Para preguntas, responda directamente a este correo o comuníquese con su coordinador.'
+    : 'This is a secure transactional notification regarding your Choice Properties tour. Reply directly to this email or contact your coordinator with any questions.';
 
   return `<!DOCTYPE html>
 <html lang="${lang}">
@@ -683,25 +683,25 @@ export function tourInviteEmail(ctx: TourEmailContext): { subject: string; html:
 
   const slotsHtml = slots.length
     ? slots.map((s) => `<div class="slot-pill">&#128197; ${escapeHtml(s.label || formatTourDateTime(s.start_at, tz, lang))}</div>`).join('')
-    : `<div class="slot-pill">${lang === 'es' ? 'Horarios disponibles al abrir su enlace privado.' : 'Available time slots shown inside your private link.'}</div>`;
+    : `<div class="slot-pill">${lang === 'es' ? 'Horarios disponibles al abrir su enlace.' : 'Available time slots shown inside your invitation link.'}</div>`;
 
   const expiresLine = ctx.invite_expires_at
     ? (lang === 'es'
-        ? `Este enlace privado expira el <strong>${escapeHtml(formatShortDateTime(ctx.invite_expires_at, tz, lang))}</strong>.`
-        : `This private link expires on <strong>${escapeHtml(formatShortDateTime(ctx.invite_expires_at, tz, lang))}</strong>.`)
+        ? `Este enlace expira el <strong>${escapeHtml(formatShortDateTime(ctx.invite_expires_at, tz, lang))}</strong>.`
+        : `This invitation link expires on <strong>${escapeHtml(formatShortDateTime(ctx.invite_expires_at, tz, lang))}</strong>.`)
     : '';
 
   const intro = lang === 'es' ? meta.inviteIntroEs(addr) : meta.inviteIntroEn(addr);
   const heading = lang === 'es' ? meta.inviteTitleEs : meta.inviteTitleEn;
 
   const subject = lang === 'es'
-    ? (meta.isVip ? `★ Invitación VIP de Recorrido — ${ctx.property_address}` : `Invitación a Recorrido Privado — ${ctx.property_address}`)
-    : (meta.isVip ? `★ Exclusive Reserved-Home Tour Invitation — ${ctx.property_address}` : `Private Property Tour Invitation — ${ctx.property_address}`);
+    ? (meta.isVip ? `★ Invitación VIP de Recorrido — ${ctx.property_address}` : `Invitación a Recorrido — ${ctx.property_address}`)
+    : (meta.isVip ? `★ Exclusive Reserved-Home Tour Invitation — ${ctx.property_address}` : `Property Tour Invitation — ${ctx.property_address}`);
 
   const html = renderShell(ctx, {
     pageTitle: subject,
     heading,
-    statusText: lang === 'es' ? '● Enlace Privado Listo — Seleccione su Horario' : '● Private Link Ready — Choose Your Preferred Time',
+    statusText: lang === 'es' ? '● Enlace Listo — Seleccione su Horario' : '● Scheduling Link Ready — Choose Your Preferred Time',
     statusBg: meta.accentSoft,
     statusColor: meta.accent,
     bodyHtml: `
@@ -779,11 +779,11 @@ export function tourAdminAlertEmail(ctx: TourEmailContext): { subject: string; h
   const html = renderShell({ ...ctx, language: 'en' }, {
     pageTitle: subject,
     heading: auto ? 'Guest Auto-Confirmed Property Tour' : 'New Tour Time Request Awaiting Approval',
-    statusText: auto ? '✓ Auto-Confirmed via Private Link' : '● Action Required — Review & Confirm in Admin Tours',
+    statusText: auto ? '✓ Auto-Confirmed via Tour Link' : '● Action Required — Review & Confirm in Admin Tours',
     statusBg: auto ? '#ecfdf5' : '#fffbeb',
     statusColor: auto ? '#065f46' : '#b45309',
     bodyHtml: `
-      <p class="lead"><strong>${escapeHtml(ctx.guest_name)}</strong> submitted their private tour link for <strong>${escapeHtml(ctx.property_address)}</strong>.</p>
+      <p class="lead"><strong>${escapeHtml(ctx.guest_name)}</strong> submitted their tour scheduling link for <strong>${escapeHtml(ctx.property_address)}</strong>.</p>
       <div class="box">
         <table class="kv">
           <tr><td>Stage</td><td><strong>${escapeHtml(meta.labelEn)}</strong></td></tr>
@@ -824,8 +824,8 @@ export function tourConfirmedEmail(ctx: TourEmailContext): { subject: string; ht
     bodyHtml: `
       <p class="greeting">${lang === 'es' ? `Hola ${name},` : `Hello ${name},`}</p>
       <p class="lead">${lang === 'es'
-        ? `Su recorrido privado para <strong>${addr}</strong> está <strong>confirmado</strong>. Aquí tiene todos los detalles de su cita y los enlaces para agregarla a su calendario.`
-        : `Your private tour for <strong>${addr}</strong> is <strong>confirmed</strong>. Below are your check-in pass details and quick calendar links.`}</p>
+        ? `Su recorrido para <strong>${addr}</strong> está <strong>confirmado</strong>. Aquí tiene todos los detalles de su cita y los enlaces para agregarla a su calendario.`
+        : `Your property tour for <strong>${addr}</strong> is <strong>confirmed</strong>. Below are your check-in pass details and quick calendar links.`}</p>
       ${renderVipSummaryBlock(ctx)}
       <div class="box">
         <div class="label">${lang === 'es' ? 'Detalles del Pase de Recorrido' : 'Tour Check-In Pass'}</div>
@@ -862,15 +862,15 @@ export function tourReminderEmail(ctx: TourEmailContext): { subject: string; htm
 
   const html = renderShell(ctx, {
     pageTitle: subject,
-    heading: lang === 'es' ? 'Recordatorio de su Recorrido Privado' : 'Reminder: Your Upcoming Property Tour',
+    heading: lang === 'es' ? 'Recordatorio de su Recorrido' : 'Reminder: Your Upcoming Property Tour',
     statusText: lang === 'es' ? '⏰ Su recorrido se acerca — nos vemos pronto' : '⏰ Coming Up Soon — See You There',
     statusBg: meta.accentSoft,
     statusColor: meta.accent,
     bodyHtml: `
       <p class="greeting">${lang === 'es' ? `Hola ${name},` : `Hello ${name},`}</p>
       <p class="lead">${lang === 'es'
-        ? `Este es un recordatorio amistoso de su recorrido privado programado en <strong>${addr}</strong>.`
-        : `This is a friendly reminder about your scheduled private tour of <strong>${addr}</strong>.`}</p>
+        ? `Este es un recordatorio amistoso de su recorrido programado en <strong>${addr}</strong>.`
+        : `This is a friendly reminder about your scheduled tour of <strong>${addr}</strong>.`}</p>
       <div class="box">
         <table class="kv">
           <tr><td>${lang === 'es' ? 'Fecha y Hora' : 'Date &amp; Time'}</td><td><strong>${when}</strong></td></tr>
@@ -909,8 +909,8 @@ export function tourRescheduledEmail(ctx: TourEmailContext): { subject: string; 
     bodyHtml: `
       <p class="greeting">${lang === 'es' ? `Hola ${name},` : `Hello ${name},`}</p>
       <p class="lead">${lang === 'es'
-        ? `Su recorrido privado en <strong>${addr}</strong> se ha actualizado a un nuevo horario. Por favor actualice su calendario con el botón de abajo.`
-        : `Your private tour at <strong>${addr}</strong> has been updated to a new time. Please update your calendar using the links below.`}</p>
+        ? `Su recorrido en <strong>${addr}</strong> se ha actualizado a un nuevo horario. Por favor actualice su calendario con el botón de abajo.`
+        : `Your property tour at <strong>${addr}</strong> has been updated to a new time. Please update your calendar using the links below.`}</p>
       <div class="box">
         <table class="kv">
           ${prev ? `<tr><td>${lang === 'es' ? 'Horario Anterior' : 'Previous Time'}</td><td><span class="old-time">${prev}</span></td></tr>` : ''}
@@ -1012,13 +1012,13 @@ export function buildTourSmsTemplates(ctx: TourEmailContext): { en: string; es: 
   if (ctx.status === 'invite_sent' && link) {
     if (ctx.stage === 'approved_holding_verified') {
       return {
-        en: `Hi ${first}! Your reservation for ${addr} is verified and the home is exclusively held for you. Choose your private VIP tour time here (expires soon): ${link}`,
+        en: `Hi ${first}! Your reservation for ${addr} is verified and the home is exclusively held for you. Choose your VIP tour time here (expires soon): ${link}`,
         es: `¡Hola ${first}! Su reserva para ${addr} está verificada y la vivienda está apartada exclusivamente para usted. Elija su horario VIP aquí: ${link}`,
       };
     }
     return {
-      en: `Hi ${first}, Choice Properties invited you to schedule a private tour of ${addr}. Pick your preferred time here (photo ID required at tour): ${link}`,
-      es: `Hola ${first}, Choice Properties le invita a programar un recorrido privado en ${addr}. Elija su horario aquí (se requiere identificación oficial): ${link}`,
+      en: `Hi ${first}, Choice Properties invited you to schedule a tour of ${addr}. Pick your preferred time here (photo ID required at tour): ${link}`,
+      es: `Hola ${first}, Choice Properties le invita a programar un recorrido en ${addr}. Elija su horario aquí (se requiere identificación oficial): ${link}`,
     };
   }
 
@@ -1030,13 +1030,13 @@ export function buildTourSmsTemplates(ctx: TourEmailContext): { en: string; es: 
       };
     }
     return {
-      en: `Hi ${first}, your private tour for ${addr} is confirmed for ${when} (Pass ${ctx.tour_code}). Please bring valid photo ID for all adults.${link ? ` Details: ${link}` : ''}`,
-      es: `Hola ${first}, su recorrido privado para ${addr} está confirmado para el ${whenEs} (Pase ${ctx.tour_code}). Traiga identificación oficial vigente.${link ? ` Detalles: ${link}` : ''}`,
+      en: `Hi ${first}, your property tour for ${addr} is confirmed for ${when} (Pass ${ctx.tour_code}). Please bring valid photo ID for all adults.${link ? ` Details: ${link}` : ''}`,
+      es: `Hola ${first}, su recorrido para ${addr} está confirmado para el ${whenEs} (Pase ${ctx.tour_code}). Traiga identificación oficial vigente.${link ? ` Detalles: ${link}` : ''}`,
     };
   }
 
   return {
-    en: `Hi ${first}, this is Choice Properties regarding your private tour for ${addr}. Please reply with your availability so we can coordinate a walkthrough.`,
-    es: `Hola ${first}, le escribe Choice Properties respecto a su recorrido privado para ${addr}. Por favor responda con su disponibilidad para coordinar la visita.`,
+    en: `Hi ${first}, this is Choice Properties regarding your tour for ${addr}. Please reply with your availability so we can coordinate a walkthrough.`,
+    es: `Hola ${first}, le escribe Choice Properties respecto a su recorrido para ${addr}. Por favor responda con su disponibilidad para coordinar la visita.`,
   };
 }

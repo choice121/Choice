@@ -1010,11 +1010,11 @@
     const directHref = '/admin/tours.html?' + qs.toString() + '&mode=direct';
 
     const smsEn = isVip
-      ? `Hi ${first}! Your reservation for ${addr} is verified and the home is exclusively held for you. Please let us know your preferred private walkthrough time (valid photo ID required for adult attendees).`
-      : `Hi ${first}, Choice Properties would love to coordinate a private walkthrough for ${addr}. Reply with your preferred time window and we will send your private confirmation link (valid photo ID required for adults).`;
+      ? `Hi ${first}! Your reservation for ${addr} is verified and the home is exclusively held for you. Please let us know your preferred walkthrough time (valid photo ID required for adult attendees).`
+      : `Hi ${first}, Choice Properties would love to coordinate a walkthrough for ${addr}. Reply with your preferred time window and we will send your confirmation link (valid photo ID required for adults).`;
     const smsEs = isVip
-      ? `¡Hola ${first}! Su reserva para ${addr} está verificada y la vivienda está apartada exclusivamente para usted. Díganos su horario preferido para su recorrido privado (se requiere identificación oficial vigente).`
-      : `Hola ${first}, en Choice Properties nos gustaría coordinar un recorrido privado para ${addr}. Responda con su horario preferido y le enviaremos su enlace privado (se requiere identificación oficial vigente).`;
+      ? `¡Hola ${first}! Su reserva para ${addr} está verificada y la vivienda está apartada exclusivamente para usted. Díganos su horario preferido para su recorrido (se requiere identificación oficial vigente).`
+      : `Hola ${first}, en Choice Properties nos gustaría coordinar un recorrido para ${addr}. Responda con su horario preferido y le enviaremos su enlace de confirmación (se requiere identificación oficial vigente).`;
     const defaultSms = lang === 'es' ? smsEs : smsEn;
 
     return `

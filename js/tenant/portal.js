@@ -1542,7 +1542,7 @@ function renderPortalTourCard(app){
     : { invite_sent:'Invitation Sent', pending_confirmation:'Awaiting Confirmation', confirmed:'Confirmed', rescheduled:'Rescheduled', completed:'Completed', expired:'Expired' };
   const statusLabel = statusMap[tour.status] || tour.status;
   const tz = tour.timezone || 'America/Chicago';
-  let whenStr = isEs ? 'Por confirmar — revise su enlace privado de invitación' : 'To be confirmed — check your private invitation link';
+  let whenStr = isEs ? 'Por confirmar — revise su enlace de invitación' : 'To be confirmed — check your tour invitation link';
   if(tour.scheduled_at){
     try{
       whenStr = new Intl.DateTimeFormat(isEs ? 'es-US' : 'en-US', {
@@ -1574,12 +1574,12 @@ function renderPortalTourCard(app){
 
   return `
     <div class="section" id="portal-tour-card" style="margin-bottom:var(--sp-6)">
-      <div class="section-label">${isEs ? 'Recorrido Privado y Registro' : 'Private Property Tour &amp; Check-In'}</div>
+      <div class="section-label">${isEs ? 'Recorrido y Registro' : 'Property Tour &amp; Check-In'}</div>
       <div class="card" style="border:1.5px solid ${borderCol};background:${softBg};padding:var(--sp-5)">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
           <div>
             <span style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:6px;background:${accent};color:#fff;font-size:.66rem;font-weight:750;letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px">
-              ${isVip ? (isEs ? '★ Recorrido VIP · Propiedad Reservada' : '★ VIP Reserved-Home Tour') : (isEs ? 'Recorrido Privado' : 'Private Walkthrough')}
+              ${isVip ? (isEs ? '★ Recorrido VIP · Propiedad Reservada' : '★ VIP Reserved-Home Tour') : (isEs ? 'Recorrido de Propiedad' : 'Property Walkthrough')}
             </span>
             <h3 style="margin:0;font-size:1.1rem;font-weight:750;color:#0f172a">${esc(whenStr)}</h3>
             <div style="font-size:.76rem;color:#475569;margin-top:3px;font-family:var(--font-mono)">${esc(tour.tour_code)} · ${esc(statusLabel)}</div>
