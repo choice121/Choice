@@ -41,8 +41,6 @@ export interface TourVipSummary {
   receipt_number?: string | null;
   reservation_amount?: number | null;
   credit_amount?: number | null;
-  remaining_balance?: number | null;
-  hold_expires_at?: string | null;
   monthly_rent?: number | null;
   payment_method?: string | null;
   payment_verified_at?: string | null;
@@ -614,8 +612,6 @@ function renderVipSummaryBlock(ctx: TourEmailContext): string {
       ${v.receipt_number ? `<tr><td>${lang === 'es' ? 'Recibo Oficial' : 'Official Receipt'}</td><td style="font-family:monospace;font-weight:700">${escapeHtml(v.receipt_number)}</td></tr>` : ''}
       ${v.reservation_amount != null ? `<tr><td>${lang === 'es' ? 'Pago de Reserva Verificado' : 'Verified Reservation Payment'}</td><td style="font-weight:700;color:#065f46">${formatMoney(v.reservation_amount)}</td></tr>` : ''}
       ${v.credit_amount != null ? `<tr><td>${lang === 'es' ? 'Crédito 100% a Mudanza' : '100% Move-In Credit'}</td><td style="font-weight:700;color:#065f46">-${formatMoney(v.credit_amount)}</td></tr>` : ''}
-      ${v.remaining_balance != null ? `<tr><td>${lang === 'es' ? 'Saldo Restante Estimado' : 'Est. Remaining Move-In Balance'}</td><td><strong>${formatMoney(v.remaining_balance)}</strong></td></tr>` : ''}
-      ${v.hold_expires_at ? `<tr><td>${lang === 'es' ? 'Propiedad Reservada Hasta' : 'Held Exclusively Until'}</td><td>${escapeHtml(formatShortDateTime(v.hold_expires_at, ctx.timezone || 'America/Chicago', lang))}</td></tr>` : ''}
     </table>
     <table class="timeline" role="presentation">
       <tr>

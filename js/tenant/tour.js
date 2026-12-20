@@ -35,8 +35,6 @@
       vipReceipt: 'Official Receipt',
       vipAmount: 'Reservation Paid',
       vipCredit: '100% Move-In Credit',
-      vipBalance: 'Est. Remaining Balance',
-      vipHoldUntil: 'Held Exclusively Until',
       tl1: '1. Payment Verified',
       tl2: '2. Tour Scheduled',
       tl3: '3. Walkthrough',
@@ -105,8 +103,6 @@
       vipReceipt: 'Recibo Oficial',
       vipAmount: 'Reserva Pagada',
       vipCredit: 'Crédito 100% Mudanza',
-      vipBalance: 'Saldo Restante Est.',
-      vipHoldUntil: 'Reservada Hasta',
       tl1: '1. Pago Verificado',
       tl2: '2. Recorrido',
       tl3: '3. Visita',
@@ -257,8 +253,6 @@
           ${v.receipt_number ? `<div class="vip-item"><span class="vip-k">${esc(t.vipReceipt)}</span><span class="vip-v" style="font-family:monospace">${esc(v.receipt_number)}</span></div>` : ''}
           ${v.reservation_amount != null ? `<div class="vip-item"><span class="vip-k">${esc(t.vipAmount)}</span><span class="vip-v">${fmtMoney(v.reservation_amount)}</span></div>` : ''}
           ${v.credit_amount != null ? `<div class="vip-item"><span class="vip-k">${esc(t.vipCredit)}</span><span class="vip-v">-${fmtMoney(v.credit_amount)}</span></div>` : ''}
-          ${v.remaining_balance != null ? `<div class="vip-item"><span class="vip-k">${esc(t.vipBalance)}</span><span class="vip-v">${fmtMoney(v.remaining_balance)}</span></div>` : ''}
-          ${v.hold_expires_at ? `<div class="vip-item"><span class="vip-k">${esc(t.vipHoldUntil)}</span><span class="vip-v">${esc(fmtDateTime(v.hold_expires_at, tour.timezone, _state.lang))}</span></div>` : ''}
         </div>
         <div class="timeline">
           <div class="tl-step done">${esc(t.tl1)}</div>

@@ -152,17 +152,11 @@ export function buildVipSummary(
   };
   const reservationAmount = numVal(reservation?.amount) ?? numVal(app?.holding_fee_amount);
   const creditAmount = numVal(app?.holding_fee_credit_amount) ?? numVal(reservation?.credit_amount) ?? reservationAmount;
-  const firstRent = numVal(app?.prorated_first_month) ?? numVal(app?.first_month_rent) ?? numVal(app?.monthly_rent) ?? 0;
-  const secDep = numVal(app?.security_deposit) ?? 0;
-  const gross = (firstRent + secDep) > 0 ? firstRent + secDep : (numVal(app?.move_in_costs) ?? 0);
-  const remaining = gross > 0 && creditAmount != null ? Math.max(0, Math.round((gross - creditAmount) * 100) / 100) : null;
 
   return {
     receipt_number: receiptNumber || (reservation?.transaction_ref ? String(reservation.transaction_ref) : null),
     reservation_amount: reservationAmount,
     credit_amount: creditAmount,
-    remaining_balance: remaining,
-    hold_expires_at: reservation?.hold_expires_at ? String(reservation.hold_expires_at) : null,
     monthly_rent: numVal(app?.monthly_rent),
     payment_method: reservation?.payment_method ? String(reservation.payment_method) : null,
     payment_verified_at: reservation?.payment_verified_at ? String(reservation.payment_verified_at) : null,

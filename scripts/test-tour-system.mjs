@@ -85,8 +85,6 @@ const baseCtx = {
     receipt_number: 'RCP-HOLD-999',
     reservation_amount: 1595,
     credit_amount: 1595,
-    remaining_balance: 1595,
-    hold_expires_at: '2026-12-24T18:00:00.000Z',
   },
 };
 
@@ -114,6 +112,7 @@ await test('All 8 templates render cleanly in EN & ES for all 6 stages', () => {
         assert.ok(vipHtml.includes('RCP-HOLD-999'), 'VIP email missing receipt number');
         assert.ok(vipHtml.includes('$1,595.00'), 'VIP email missing credit/amount');
         assert.ok(language === 'es' ? vipHtml.includes('RESERVA EXCLUSIVA') : vipHtml.includes('EXCLUSIVE HOLD'), 'VIP badge missing');
+        assert.ok(!/Remaining Move-In Balance|Saldo Restante|Held Exclusively Until|Propiedad Reservada Hasta/i.test(vipHtml), 'VIP email must not show move-in balance or holding duration');
       }
     }
   }
@@ -223,7 +222,8 @@ await test('sanitizeProposedSlots, sanitizeAttendees, and buildVipSummary behave
   assert.equal(vip?.receipt_number, 'RCP-123');
   assert.equal(vip?.reservation_amount, 1000);
   assert.equal(vip?.credit_amount, 1000);
-  assert.equal(vip?.remaining_balance, 2000);
+  assert.equal('remaining_balance' in (vip || {}), false);
+  assert.equal('hold_expires_at' in (vip || {}), false);
 });
 
 console.log(`\nAll ${passed} tour system verification checks passed!`);
