@@ -2586,12 +2586,32 @@ const Locations = {
   },
 };
 
+const Tours = {
+  async call(action, payload) {
+    return callEdgeFunction('manage-tours', { action, ...(payload || {}) });
+  },
+  list(filters) { return this.call('list', filters); },
+  get(tourId) { return this.call('get', { tour_id: tourId }); },
+  getForApp(appId) { return this.call('get_for_app', { app_id: appId }); },
+  createDirect(payload) { return this.call('create_direct', payload); },
+  createInvite(payload) { return this.call('create_invite', payload); },
+  confirm(payload) { return this.call('confirm', payload); },
+  reschedule(payload) { return this.call('reschedule', payload); },
+  resendInvite(payload) { return this.call('resend_invite', payload); },
+  sendReminder(tourId) { return this.call('send_reminder', { tour_id: tourId }); },
+  cancel(payload) { return this.call('cancel', payload); },
+  complete(payload) { return this.call('complete', payload); },
+  verifyAttendee(payload) { return this.call('verify_attendee', payload); },
+  logSms(payload) { return this.call('log_sms', payload); },
+  downloadIcs(tourId) { return this.call('download_ics', { tour_id: tourId }); },
+};
+
 const deleteCascade = (id) => Properties.deleteCascade(id);
 const deleteCascadeBulk = (ids) => Properties.deleteCascadeBulk(ids);
 
 window.CP = Object.assign(window.CP || {}, {
   Applications, HouseholdRules, sb, Auth, Properties, SavedProperties, Inquiries, Landlords, EmailLogs,
-  Locations, Net,
+  Locations, Tours, Net,
   buildApplyURL, incrementCounter,
   getSession, getLandlordProfile, requireAuth,
   signIn, signUp, signOut, resetPassword, updateNav,

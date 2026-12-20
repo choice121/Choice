@@ -77,6 +77,7 @@ const filesToCopy = [
   'landlord-platform-agreement.html',
   'lease-sign.html',
   'co-applicant-consent.html',
+  'tour.html',
   'listings.html',
   'policies.html',
   'policy-changelog.html',

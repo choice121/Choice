@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <script src="/js/cp-error-reporter.js?v=1797795198567"></script>
+  <meta charset="UTF-8">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Private Property Tour — Choice Properties</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/css/cp-design.css?v=1797795198567">
+  <script defer src="/config.js"></script>
+  <script defer src="/js/tenant/tour.js?v=1797795198567"></script>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <style>
+    *,*::before,*::after{box-sizing:border-box}
+    body{margin:0;background:#f8fafc;color:var(--text,#0f172a);font-family:Inter,system-ui,-apple-system,sans-serif}
+    .header{background:#ffffff;border-bottom:1px solid var(--border,#e2e8f0);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:100}
+    .header-brand{display:flex;align-items:center;gap:12px;min-width:0}
+    .header-mark{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#1a5276,#0f766e);display:flex;align-items:center;justify-content:center;color:#fff;font-size:.85rem;font-weight:800;flex-shrink:0}
+    .header-logo{color:#0f172a;font-size:.95rem;font-weight:700}
+    .header-sub{color:#64748b;font-size:.7rem;margin-top:1px}
+    .lang-toggle-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:.75rem;font-weight:700;cursor:pointer;font-family:inherit;flex-shrink:0}
+    .lang-toggle-btn:hover{border-color:#1a5276;background:#eff6ff;color:#1a5276}
+    .container{max-width:740px;margin:20px auto;padding:0 14px 64px}
+    .card{background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 1px 3px rgba(15,23,42,.05);overflow:hidden}
+    .card-header{padding:20px 22px;border-bottom:1px solid #e2e8f0;background:#ffffff}
+    .card-body{padding:20px 22px}
+    @media(min-width:640px){.header{padding:14px 24px}.container{margin:28px auto;padding:0 16px 64px}.card-header{padding:24px 28px}.card-body{padding:24px 28px}}
+    .stage-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:6px;font-size:.7rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;margin-bottom:10px;border:1px solid transparent}
+    .card-title{font-size:1.25rem;font-weight:800;color:#0f172a;margin:0;letter-spacing:-.015em;line-height:1.3}
+    .card-sub{font-size:.84rem;color:#64748b;margin:6px 0 0;line-height:1.5}
+    .ref-line{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.74rem;color:#64748b;margin-top:8px}
+    .vip-box{border:1.5px solid #6ee7b7;background:#ecfdf5;border-radius:12px;padding:16px 18px;margin-bottom:20px}
+    .vip-title{font-size:.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:#065f46;margin-bottom:10px}
+    .vip-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px 16px}
+    .vip-item{display:flex;flex-direction:column;gap:2px}
+    .vip-k{font-size:.66rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#047857}
+    .vip-v{font-size:.9rem;font-weight:700;color:#064e3b}
+    .timeline{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:14px}
+    .tl-step{text-align:center;padding:6px 4px;border-radius:6px;font-size:.66rem;font-weight:700;background:#d1fae5;color:#065f46;opacity:.65}
+    .tl-step.done{background:#065f46;color:#fff;opacity:1}
+    .tl-step.active{background:#0f766e;color:#fff;opacity:1}
+    .info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px 18px;margin-bottom:20px;padding:14px 16px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0}
+    .info-k{font-size:.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#64748b}
+    .info-v{font-size:.86rem;font-weight:600;color:#0f172a;margin-top:2px;word-break:break-word}
+    .section{border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:18px;background:#fff}
+    .section-title{font-size:.92rem;font-weight:700;color:#0f172a;margin:0 0 4px}
+    .section-sub{font-size:.79rem;color:#64748b;margin:0 0 14px;line-height:1.45}
+    .slot-list{display:grid;gap:10px}
+    .slot-option{display:flex;align-items:center;gap:12px;padding:13px 14px;border:1.5px solid #cbd5e1;border-radius:10px;cursor:pointer;background:#fff;transition:border-color .15s,background .15s}
+    .slot-option:hover{border-color:#1a5276;background:#f8fafc}
+    .slot-option.selected{border-color:#0f766e;background:#f0fdfa}
+    .slot-option input{width:18px;height:18px;accent-color:#0f766e;flex-shrink:0}
+    .slot-main{font-size:.9rem;font-weight:700;color:#0f172a}
+    .slot-sub{font-size:.76rem;color:#64748b;margin-top:2px}
+    .attendee-row{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;margin-bottom:8px}
+    .attendee-row input[type=checkbox]{width:17px;height:17px;accent-color:#0f766e;flex-shrink:0}
+    .attendee-meta{flex:1;min-width:0}
+    .attendee-name{font-size:.86rem;font-weight:600;color:#0f172a}
+    .attendee-rel{font-size:.74rem;color:#64748b}
+    .add-row{display:grid;grid-template-columns:1fr 140px auto;gap:8px;margin-top:10px}
+    @media(max-width:540px){.add-row{grid-template-columns:1fr}}
+    .inp,.txt{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:.86rem;font-family:inherit;color:#0f172a;background:#fff}
+    .inp:focus,.txt:focus{outline:none;border-color:#0f766e;box-shadow:0 0 0 3px rgba(15,118,110,.12)}
+    .btn-ghost{padding:9px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#0f172a;font-size:.8rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap}
+    .btn-ghost:hover{background:#f1f5f9}
+    .btn-rm{border:none;background:transparent;color:#94a3b8;font-size:1rem;cursor:pointer;padding:2px 6px}
+    .btn-rm:hover{color:#dc2626}
+    .callout-amber{padding:13px 15px;border-radius:10px;border:1px solid #fde68a;background:#fffbeb;color:#78350f;font-size:.81rem;line-height:1.55;margin-bottom:16px}
+    .callout-info{padding:13px 15px;border-radius:10px;border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;font-size:.81rem;line-height:1.55;margin-bottom:16px}
+    .ack-card{display:flex;align-items:flex-start;gap:12px;padding:13px 15px;border:1.5px solid #cbd5e1;border-radius:10px;background:#f8fafc;cursor:pointer;margin-bottom:14px}
+    .ack-card.checked{border-color:#15803d;background:#f0fdf4}
+    .ack-card input{width:19px;height:19px;margin-top:2px;accent-color:#15803d;flex-shrink:0}
+    .btn-submit{width:100%;padding:14px;background:linear-gradient(135deg,#1a5276,#0f766e);color:#fff;border:none;border-radius:10px;font-size:.94rem;font-weight:700;cursor:pointer;font-family:inherit}
+    .btn-submit:disabled{opacity:.55;cursor:not-allowed}
+    .btn-row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:18px}
+    .btn-cal{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 20px;border-radius:9px;font-size:.84rem;font-weight:700;text-decoration:none;border:1px solid transparent}
+    .btn-cal-primary{background:#065f46;color:#fff}
+    .btn-cal-sec{background:#fff;color:#0f172a;border-color:#cbd5e1}
+    .state-box{text-align:center;padding:48px 20px}
+    .state-box h3{font-size:1.18rem;font-weight:800;margin:0 0 8px;color:#0f172a}
+    .state-box p{font-size:.86rem;color:#64748b;margin:0 auto;max-width:480px;line-height:1.6}
+    .spinner{width:34px;height:34px;border:3px solid #e2e8f0;border-top-color:#0f766e;border-radius:50%;animation:spin .7s linear infinite;margin:0 auto 14px}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .err-banner{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:8px;padding:11px 14px;font-size:.82rem;margin-top:12px;display:none}
+    .footer-line{text-align:center;font-size:.74rem;color:#64748b;margin-top:18px;line-height:1.6}
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="header-brand">
+      <div class="header-mark">CP</div>
+      <div>
+        <div class="header-logo">Choice Properties</div>
+        <div class="header-sub" id="hdr-sub">Private Tour Scheduling</div>
+      </div>
+    </div>
+    <button type="button" class="lang-toggle-btn" id="btn-lang-toggle" aria-label="Switch language">ES · Español</button>
+  </header>
+
+  <main class="container">
+    <div class="card" id="tour-root">
+      <div class="state-box">
+        <div class="spinner"></div>
+        <h3>Loading your private tour invitation…</h3>
+        <p>Please wait a moment while we retrieve your details.</p>
+      </div>
+    </div>
+    <div class="footer-line" id="footer-line">
+      Choice Properties · Private Invitation Link · Never share this link publicly.
+    </div>
+  </main>
+</body>
+</html>

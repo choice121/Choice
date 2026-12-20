@@ -222,6 +222,22 @@ Deno.serve(async (req: Request) => {
     reservation = resRow || null;
   } catch (_) {}
 
+  // Pull safe property tours for this application (strict allowlist: never admin_notes or invite_token_hash)
+  let tours: Array<Record<string, unknown>> = [];
+  try {
+    const { data: tourRows } = await supabase
+      .from('property_tours')
+      .select(
+        'tour_code,stage,status,language,guest_name,property_address,scheduled_at,previous_scheduled_at,' +
+        'timezone,duration_minutes,meeting_instructions,coordinator_name,coordinator_phone,attendees,' +
+        'id_policy_acknowledged,invite_expires_at,submitted_at,confirmed_at,completed_at,cancelled_at,cancel_reason,created_at'
+      )
+      .eq('app_id', appId)
+      .order('created_at', { ascending: false })
+      .limit(10);
+    tours = (tourRows || []) as Array<Record<string, unknown>>;
+  } catch (_) {}
+
   return jsonOk({
     success: true,
     app: enrichedApp,
@@ -232,6 +248,7 @@ Deno.serve(async (req: Request) => {
     transactions: transactions || [],
     credits,
     reservation,
+    tours,
     portal_upload_token: portalUploadToken,
   });
 });

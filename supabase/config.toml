@@ -51,6 +51,9 @@ verify_jwt = false
 [functions.manage-reservation]
 verify_jwt = true
 
+[functions.manage-tours]
+verify_jwt = true
+
 [functions.nudge-expiring-drafts]
 verify_jwt = false
 
@@ -115,6 +118,9 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.sign-lease-co-applicant]
+verify_jwt = false
+
+[functions.tour-respond]
 verify_jwt = false
 
 [functions.verify-batch-publication]

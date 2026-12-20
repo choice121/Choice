@@ -39,6 +39,7 @@ let _portalCredits = [];
 let _portalDocs = [];
 let _portalReceipts = [];
 let _portalReservation = null;
+let _portalTours = [];
 let _portalUserEmail = '';
 let _receiptAccessToken = '';
 
@@ -1467,6 +1468,138 @@ function renderDocChecklist(grouped){
   }).join('');
 }
 
+// ── Private Property Tour & Check-In Card (Bilingual EN / ES) ───────────────
+function buildPortalTourIcs(tour){
+  const pad = (n) => String(n).padStart(2, '0');
+  const utc = (d) => d.getUTCFullYear() + pad(d.getUTCMonth()+1) + pad(d.getUTCDate()) + 'T' + pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + pad(d.getUTCSeconds()) + 'Z';
+  const escIcs = (t) => String(t ?? '').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
+  const start = new Date(tour.scheduled_at);
+  if(Number.isNaN(start.getTime())) return '';
+  const end = new Date(start.getTime() + (Number(tour.duration_minutes)||30)*60000);
+  const isEs = String(tour.language||'').toLowerCase().startsWith('es');
+  const summary = (isEs ? 'Recorrido Choice Properties — ' : 'Choice Properties Tour — ') + (tour.property_address || '');
+  const desc = [
+    (isEs ? 'Código: ' : 'Pass Code: ') + (tour.tour_code || ''),
+    isEs ? 'Se requiere identificación oficial con fotografía vigente.' : 'Valid Government-issued photo ID is required for all adult attendees.',
+    tour.meeting_instructions || '',
+  ].filter(Boolean).join('\n');
+  return [
+    'BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Choice Properties//Tenant Portal//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    'UID:' + escIcs((tour.tour_code || 'tour') + '@choiceproperties.local'),
+    'DTSTAMP:' + utc(new Date()),
+    'DTSTART:' + utc(start),
+    'DTEND:' + utc(end),
+    'SUMMARY:' + escIcs(summary),
+    'LOCATION:' + escIcs(tour.property_address || ''),
+    'DESCRIPTION:' + escIcs(desc),
+    'STATUS:CONFIRMED',
+    'END:VEVENT','END:VCALENDAR',
+  ].join('\r\n') + '\r\n';
+}
+
+function downloadTourIcs(idx){
+  const tour = _portalTours[Number(idx)];
+  if(!tour || !tour.scheduled_at) return;
+  const ics = buildPortalTourIcs(tour);
+  if(!ics) return;
+  const blob = new Blob([ics], { type:'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = String(tour.tour_code || 'choice-properties-tour').replace(/[^A-Za-z0-9_-]/g,'') + '.ics';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function renderPortalTourCard(app){
+  const isEs = String(app?.preferred_language || '').toLowerCase().startsWith('es');
+  const activeTours = Array.isArray(_portalTours) ? _portalTours.filter(t => t && t.status !== 'cancelled') : [];
+  let tour = activeTours[0] || null;
+  let tourIdx = tour ? _portalTours.indexOf(tour) : -1;
+
+  if(!tour && _portalReservation?.viewing_scheduled_at){
+    tour = {
+      tour_code: 'RESERVATION-TOUR',
+      stage: 'approved_holding_verified',
+      status: _portalReservation.viewing_status === 'completed' ? 'completed' : 'confirmed',
+      language: isEs ? 'es' : 'en',
+      property_address: app.property_address || '',
+      scheduled_at: _portalReservation.viewing_scheduled_at,
+      duration_minutes: 30,
+      timezone: 'America/Chicago',
+      attendees: [],
+    };
+    tourIdx = -1;
+  }
+  if(!tour) return '';
+
+  const isVip = tour.stage === 'approved_holding_verified';
+  const statusMap = isEs
+    ? { invite_sent:'Invitación Enviada', pending_confirmation:'Esperando Confirmación', confirmed:'Confirmado', rescheduled:'Reprogramado', completed:'Completado', expired:'Expirado' }
+    : { invite_sent:'Invitation Sent', pending_confirmation:'Awaiting Confirmation', confirmed:'Confirmed', rescheduled:'Rescheduled', completed:'Completed', expired:'Expired' };
+  const statusLabel = statusMap[tour.status] || tour.status;
+  const tz = tour.timezone || 'America/Chicago';
+  let whenStr = isEs ? 'Por confirmar — revise su enlace privado de invitación' : 'To be confirmed — check your private invitation link';
+  if(tour.scheduled_at){
+    try{
+      whenStr = new Intl.DateTimeFormat(isEs ? 'es-US' : 'en-US', {
+        weekday:'long', month:'long', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit', timeZone: tz, timeZoneName:'short'
+      }).format(new Date(tour.scheduled_at));
+    }catch(_){ whenStr = new Date(tour.scheduled_at).toLocaleString(); }
+  }
+
+  let gcalHref = '';
+  if(tour.scheduled_at && ['confirmed','rescheduled'].includes(tour.status)){
+    const start = new Date(tour.scheduled_at);
+    const end = new Date(start.getTime() + (Number(tour.duration_minutes)||30)*60000);
+    const pad = (n) => String(n).padStart(2,'0');
+    const utc = (d) => d.getUTCFullYear()+pad(d.getUTCMonth()+1)+pad(d.getUTCDate())+'T'+pad(d.getUTCHours())+pad(d.getUTCMinutes())+pad(d.getUTCSeconds())+'Z';
+    const qp = new URLSearchParams({
+      action:'TEMPLATE',
+      text:(isEs?'Recorrido Choice Properties — ':'Choice Properties Tour — ')+(tour.property_address||app.property_address||''),
+      dates: utc(start)+'/'+utc(end),
+      location: tour.property_address||app.property_address||'',
+      details: (tour.tour_code||'')+'\n'+(tour.meeting_instructions||''),
+    });
+    gcalHref = 'https://calendar.google.com/calendar/render?' + qp.toString();
+  }
+
+  const attendees = Array.isArray(tour.attendees) ? tour.attendees.filter(a => a && a.name) : [];
+  const accent = isVip ? '#065f46' : '#1d4ed8';
+  const softBg = isVip ? 'rgba(236,253,245,.88)' : 'rgba(239,246,255,.78)';
+  const borderCol = isVip ? '#6ee7b7' : '#bfdbfe';
+
+  return `
+    <div class="section" id="portal-tour-card" style="margin-bottom:var(--sp-6)">
+      <div class="section-label">${isEs ? 'Recorrido Privado y Registro' : 'Private Property Tour &amp; Check-In'}</div>
+      <div class="card" style="border:1.5px solid ${borderCol};background:${softBg};padding:var(--sp-5)">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+          <div>
+            <span style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:6px;background:${accent};color:#fff;font-size:.66rem;font-weight:750;letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px">
+              ${isVip ? (isEs ? '★ Recorrido VIP · Propiedad Reservada' : '★ VIP Reserved-Home Tour') : (isEs ? 'Recorrido Privado' : 'Private Walkthrough')}
+            </span>
+            <h3 style="margin:0;font-size:1.1rem;font-weight:750;color:#0f172a">${esc(whenStr)}</h3>
+            <div style="font-size:.76rem;color:#475569;margin-top:3px;font-family:var(--font-mono)">${esc(tour.tour_code)} · ${esc(statusLabel)}</div>
+          </div>
+          <span class="badge ${['confirmed','completed'].includes(tour.status)?'b-approved':'b-pending'}">${esc(statusLabel)}</span>
+        </div>
+        ${tour.meeting_instructions ? `<div style="font-size:.82rem;color:#1e293b;margin-bottom:10px;line-height:1.5"><strong>${isEs ? 'Instrucciones de llegada:' : 'Arrival instructions:'}</strong> ${esc(tour.meeting_instructions)}</div>` : ''}
+        ${attendees.length ? `<div style="font-size:.8rem;color:#334155;margin-bottom:10px"><strong>${isEs ? 'Asistentes:' : 'Attendees:'}</strong> ${attendees.map(a => esc(a.name)).join(', ')}</div>` : ''}
+        <div style="font-size:.78rem;color:#78350f;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:9px 12px;margin-bottom:12px">
+          &#128179; ${isEs ? 'Se requiere una identificación oficial con fotografía vigente para todos los asistentes adultos.' : 'Valid Government-issued photo ID is required for all adult attendees at check-in.'}
+        </div>
+        ${tour.scheduled_at && ['confirmed','rescheduled'].includes(tour.status) ? `
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            ${tourIdx >= 0 ? `<button type="button" class="btn btn-sm" style="background:${accent};color:#fff;border:none" data-action="download-tour-ics" data-tour-idx="${tourIdx}">${isEs ? 'Descargar Calendario (.ics)' : 'Add to Calendar (.ics)'}</button>` : ''}
+            ${gcalHref ? `<a href="${esc(gcalHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" style="text-decoration:none">${isEs ? 'Google Calendar' : 'Google Calendar'}</a>` : ''}
+          </div>` : ''}
+      </div>
+    </div>`;
+}
+
 // ── Approval & Reservation Protocol ─────────────────────────────────────────
 function renderReservationAgreement(app){
   if(app.status !== 'approved') return '';
@@ -1783,11 +1916,13 @@ function renderPortal(app){
     ?`<button class="btn-withdraw" type="button" data-action="withdraw">&#215; Withdraw Application</button>`:'';
 
   const reservationAgreementHtml = renderReservationAgreement(app);
+  const tourCardHtml = renderPortalTourCard(app);
 
   return `
     <div id="prop-hero-slot"><div class="prop-hero"><div class="prop-hero-skel"></div></div></div>
     ${heroHtml}
     ${infoReqHtml}
+    ${tourCardHtml}
     ${reservationAgreementHtml}
     <div class="section">
       <div class="section-label">Your Application</div>
@@ -1999,6 +2134,7 @@ async function loadGuestApplication(appId){
     _portalDocs=Array.isArray(d.docs)?d.docs:[];
     _portalReceipts=Array.isArray(d.receipts)?d.receipts:[];
     _portalReservation=d.reservation||null;
+    _portalTours=Array.isArray(d.tours)?d.tours:[];
 
     if(loading)loading.style.display='none';
     if(content){
@@ -2218,6 +2354,7 @@ document.addEventListener('click', function(e){
     case 'instant-portal-lookup': return instantPortalLookup();
     case 'withdraw':            return withdrawApplication();
     case 'download-lease':      return downloadLease();
+    case 'download-tour-ics':   return downloadTourIcs(btn.dataset.tourIdx);
     case 'dl-submitted-doc':    return downloadSubmittedDoc(btn.dataset.path, btn.dataset.bucket);
     case 'lookup-app-id':       return lookupByAppId();
     case 'switch-app':          return window._switchApp && window._switchApp(btn.dataset.appId);

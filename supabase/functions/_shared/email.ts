@@ -1128,9 +1128,10 @@ export function holdingFeeReceivedHtml(
     <div class="section">
       <div class="section-label">What Happens Next</div>
       <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Lease Agreement</strong> — Your lease agreement will be prepared and sent to you shortly for electronic signature.</span></li>
-        <li><span class="step-num">2</span><span><strong>Remaining Move-In Payment</strong> — Once your lease is signed, the remaining move-in balance will be due before key handoff.</span></li>
-        <li><span class="step-num">3</span><span><strong>Move-In Coordination</strong> — Our team will contact you to confirm your move-in date and key handoff details.</span></li>
+        <li><span class="step-num">1</span><span><strong>Private Property Tour</strong> — Our team will schedule your private walkthrough or send you a private link to pick your preferred time. Valid Government-issued photo ID is required for adult attendees.</span></li>
+        <li><span class="step-num">2</span><span><strong>Lease Agreement</strong> — Following your walkthrough, your lease agreement will be prepared and sent to you for electronic signature.</span></li>
+        <li><span class="step-num">3</span><span><strong>Remaining Move-In Payment</strong> — Once your lease is signed, the remaining move-in balance will be due before key handoff.</span></li>
+        <li><span class="step-num">4</span><span><strong>Move-In Coordination</strong> — Our team will contact you to confirm your move-in date and key handoff details.</span></li>
       </ul>
     </div>
 

@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="/js/cp-error-reporter.js?v=1797795198567"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0a0f1e">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Tours · Choice Properties Admin</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/css/cp-design.css?v=1797795198567">
+  <script defer src="/config.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js" integrity="sha384-YieCqqg9gQufX7+5HcFvCEg/n3KUEdl8/Jb+A6J0npf1mB740VayvwKjTrtCeUoy" crossorigin="anonymous"></script>
+  <script defer src="/js/cp-api.js?v=1797795198567" type="module"></script>
+  <script defer src="/js/cp-chrome.js?v=1797795198567"></script>
+  <script defer src="/js/cp-shell.js?v=1797795198567"></script>
+  <style>
+    .tour-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0}
+    .tour-stat{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+    .tour-stat-v{font-size:1.45rem;font-weight:800;color:var(--text);line-height:1.1}
+    .tour-stat-k{font-size:.7rem;font-weight:600;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.05em}
+    .tour-stat.vip .tour-stat-v{color:#34d399}
+    .tour-stat.pending .tour-stat-v{color:#fbbf24}
+    .tour-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+    .tour-card.is-vip{border-color:rgba(52,211,153,.45);background:linear-gradient(180deg,rgba(6,95,70,.16) 0%,var(--surface) 100%)}
+    .tour-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+    .tour-name{font-size:.96rem;font-weight:700;color:var(--text)}
+    .tour-addr{font-size:.82rem;color:var(--muted);margin-top:2px}
+    .tour-meta{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.76rem;color:var(--muted);margin-top:10px}
+    .tour-badges{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+    .t-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:6px;font-size:.69rem;font-weight:700;border:1px solid var(--border);background:var(--surface-2);color:var(--text)}
+    .t-badge.vip{background:rgba(16,185,129,.18);border-color:rgba(52,211,153,.45);color:#6ee7b7}
+    .t-badge.ok{background:rgba(34,197,94,.16);border-color:rgba(34,197,94,.4);color:#86efac}
+    .t-badge.warn{background:rgba(245,158,11,.16);border-color:rgba(245,158,11,.4);color:#fcd34d}
+    .t-badge.info{background:rgba(59,130,246,.16);border-color:rgba(59,130,246,.4);color:#93c5fd}
+    .t-badge.bad{background:rgba(239,68,68,.15);border-color:rgba(239,68,68,.35);color:#fca5a5}
+    .tour-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+    .btn-act{padding:6px 11px;border-radius:7px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font-size:.75rem;font-weight:600;cursor:pointer;font-family:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:5px}
+    .btn-act:hover{border-color:#60a5fa}
+    .btn-act.primary{background:#059669;border-color:#059669;color:#fff}
+    .btn-act.info{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+    .btn-act.danger{color:#fca5a5;border-color:rgba(239,68,68,.35)}
+    .modal-backdrop{position:fixed;inset:0;background:rgba(2,6,23,.72);z-index:200;display:none;align-items:center;justify-content:center;padding:14px}
+    .modal-backdrop.open{display:flex}
+    .modal-box{background:var(--surface);border:1px solid var(--border);border-radius:14px;width:100%;max-width:680px;max-height:92vh;overflow:auto;padding:20px 22px}
+    .modal-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+    .modal-head h2{font-size:1.08rem;font-weight:800;margin:0;color:var(--text)}
+    .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    @media(max-width:580px){.form-grid{grid-template-columns:1fr}}
+    .fg{display:flex;flex-direction:column;gap:4px}
+    .fg.full{grid-column:1/-1}
+    .fg label{font-size:.72rem;font-weight:700;color:var(--muted)}
+    .fg input,.fg select,.fg textarea{padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);font-size:.84rem;font-family:inherit}
+    .mode-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+    .mode-tab{padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);font-size:.8rem;font-weight:700;cursor:pointer;text-align:center}
+    .mode-tab.active{border-color:#10b981;background:rgba(16,185,129,.16);color:#6ee7b7}
+    .slot-row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+    .slot-row input{flex:1}
+    .result-box{border:1px solid rgba(16,185,129,.4);background:rgba(6,95,70,.16);border-radius:10px;padding:14px;margin-top:12px}
+    .link-out{font-family:ui-monospace,monospace;font-size:.76rem;word-break:break-all;background:#0f172a;padding:9px 11px;border-radius:7px;border:1px solid var(--border);color:#93c5fd;margin:6px 0}
+    .sms-tabs{display:flex;gap:6px;margin:10px 0 6px}
+    .sms-tab{padding:5px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);color:var(--muted);font-size:.73rem;font-weight:700;cursor:pointer}
+    .sms-tab.active{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+    .empty-state{text-align:center;padding:48px 20px;border:1px dashed var(--border);border-radius:12px;color:var(--muted)}
+  </style>
+</head>
+<body data-portal="admin" data-page-title="Property Tours" data-page-sub="Admin-Initiated · All Stages">
+<div class="app">
+  <main class="app-content">
+
+    <div class="toolbar">
+      <div class="search">
+        <svg class="i"><use href="#i-search"/></svg>
+        <input id="tour-search" placeholder="Search guest, email, phone, address, tour code…" autocomplete="off">
+      </div>
+      <select id="tour-stage-filter" aria-label="Stage filter">
+        <option value="all">All Stages</option>
+        <option value="prospect">Prospective Guest</option>
+        <option value="applied_fee_pending">Applied (Fee Pending)</option>
+        <option value="under_review">Under Review</option>
+        <option value="approved_holding_pending">Approved (Hold Pending)</option>
+        <option value="approved_holding_verified">VIP · Holding Verified</option>
+        <option value="lease_move_in">Lease / Move-In</option>
+      </select>
+      <select id="tour-status-filter" aria-label="Status filter">
+        <option value="all">All Statuses</option>
+        <option value="invite_sent">Invite Sent</option>
+        <option value="pending_confirmation">Awaiting Confirmation</option>
+        <option value="confirmed">Confirmed</option>
+        <option value="rescheduled">Rescheduled</option>
+        <option value="completed">Completed</option>
+        <option value="cancelled">Cancelled</option>
+        <option value="expired">Expired</option>
+      </select>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-new-tour">+ New Tour / Prospect Invite</button>
+    </div>
+
+    <div class="tour-stats" id="tour-stats"></div>
+    <div id="tours-list">
+      <div class="empty-state">Loading tours…</div>
+    </div>
+
+  </main>
+</div>
+
+<!-- Create / Schedule Modal -->
+<div class="modal-backdrop" id="create-modal" role="dialog" aria-modal="true" aria-labelledby="create-modal-title">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h2 id="create-modal-title">New Private Property Tour</h2>
+      <button type="button" class="btn-act" id="btn-close-create">Close</button>
+    </div>
+
+    <div class="mode-tabs">
+      <button type="button" class="mode-tab active" data-mode="invite">Send Private Invite Link</button>
+      <button type="button" class="mode-tab" data-mode="direct">Schedule Directly Now</button>
+    </div>
+
+    <form id="create-tour-form">
+      <div class="form-grid">
+        <div class="fg">
+          <label for="f-stage">Tour Stage Experience *</label>
+          <select id="f-stage">
+            <option value="prospect">Prospective Guest (No App Needed)</option>
+            <option value="applied_fee_pending">Applied · $50 Fee Pending</option>
+            <option value="under_review">Under Review</option>
+            <option value="approved_holding_pending">Approved · Hold Pending</option>
+            <option value="approved_holding_verified">★ VIP · Holding Verified</option>
+            <option value="lease_move_in">Lease / Move-In Orientation</option>
+          </select>
+        </div>
+        <div class="fg">
+          <label for="f-lang">Language (Email, Link &amp; SMS)</label>
+          <select id="f-lang">
+            <option value="en">English (EN)</option>
+            <option value="es">Español (ES)</option>
+          </select>
+        </div>
+        <div class="fg">
+          <label for="f-name">Guest Full Name *</label>
+          <input id="f-name" type="text" required placeholder="e.g. Jordan Rivera">
+        </div>
+        <div class="fg">
+          <label for="f-app-id">Application ID (Optional)</label>
+          <input id="f-app-id" type="text" placeholder="Leave blank for unapplied prospect">
+        </div>
+        <div class="fg">
+          <label for="f-email">Guest Email</label>
+          <input id="f-email" type="email" placeholder="guest@example.com">
+        </div>
+        <div class="fg">
+          <label for="f-phone">Guest Phone</label>
+          <input id="f-phone" type="tel" placeholder="(555) 123-4567">
+        </div>
+        <div class="fg full">
+          <label for="f-address">Property Address *</label>
+          <input id="f-address" type="text" required placeholder="Street address, City, State ZIP">
+        </div>
+        <div class="fg">
+          <label for="f-tz">Timezone</label>
+          <select id="f-tz">
+            <option value="America/Chicago">Central (America/Chicago)</option>
+            <option value="America/New_York">Eastern (America/New_York)</option>
+            <option value="America/Denver">Mountain (America/Denver)</option>
+            <option value="America/Los_Angeles">Pacific (America/Los_Angeles)</option>
+          </select>
+        </div>
+        <div class="fg">
+          <label for="f-duration">Duration (minutes)</label>
+          <input id="f-duration" type="number" min="10" max="240" value="30">
+        </div>
+
+        <!-- Direct-only -->
+        <div class="fg full" id="direct-slot-wrap" style="display:none">
+          <label for="f-direct-at">Confirmed Date &amp; Time *</label>
+          <input id="f-direct-at" type="datetime-local">
+        </div>
+
+        <!-- Invite-only -->
+        <div class="fg full" id="invite-slots-wrap">
+          <label>Proposed Time Slots (Offer 1–4 approved windows) *</label>
+          <div id="slot-inputs"></div>
+          <button type="button" class="btn-act" id="btn-add-slot" style="margin-top:4px;align-self:flex-start">+ Add Time Slot</button>
+        </div>
+        <div class="fg" id="invite-exp-wrap">
+          <label for="f-expires">Link Expiry</label>
+          <select id="f-expires">
+            <option value="24">24 hours</option>
+            <option value="48" selected>48 hours (Default)</option>
+            <option value="72">72 hours</option>
+            <option value="168">7 days</option>
+          </select>
+        </div>
+        <div class="fg" id="invite-confirm-wrap">
+          <label for="f-confirm-mode">Guest Submission Behavior</label>
+          <select id="f-confirm-mode">
+            <option value="admin_confirm" selected>Require Admin Approval (Default)</option>
+            <option value="auto_confirm">Instant Confirm on Offered Slot</option>
+          </select>
+        </div>
+
+        <div class="fg">
+          <label for="f-coord-name">Coordinator Name</label>
+          <input id="f-coord-name" type="text" placeholder="Choice Properties Coordinator">
+        </div>
+        <div class="fg">
+          <label for="f-coord-phone">Coordinator Phone</label>
+          <input id="f-coord-phone" type="tel" placeholder="(707) 706-3137">
+        </div>
+        <div class="fg full">
+          <label for="f-instr">Meeting / Arrival Instructions (Shown to Guest)</label>
+          <textarea id="f-instr" rows="2" placeholder="Parking info, gate code reminder, or where to meet…"></textarea>
+        </div>
+        <div class="fg full">
+          <label for="f-admin-notes">Internal Admin Notes (Never Shown to Guest)</label>
+          <textarea id="f-admin-notes" rows="2" placeholder="Private internal context…"></textarea>
+        </div>
+        <div class="fg full">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--text)">
+            <input id="f-send-email" type="checkbox" checked style="width:16px;height:16px">
+            Send email notification immediately (requires Guest Email)
+          </label>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+        <button type="button" class="btn-act" id="btn-cancel-create">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm" id="btn-submit-create">Create &amp; Send Invite</button>
+      </div>
+    </form>
+
+    <div id="create-result"></div>
+  </div>
+</div>
+
+<!-- Detail / Action Modal -->
+<div class="modal-backdrop" id="detail-modal" role="dialog" aria-modal="true">
+  <div class="modal-box" id="detail-modal-body"></div>
+</div>
+
+<script defer src="/js/admin/tours.js?v=1797795198567"></script>
+</body>
+</html>

@@ -1,21 +1,21 @@
 # Choice Properties — Supabase Deployed Edge Functions Inventory
 
 > **Supabase Project:** `tlfmwetmhthpyrytrcfo` (`us-east-1`)  
-> **Total Deployed Edge Functions:** `71` (`38` git-tracked in `supabase/functions/` + `33` live-deployed via CLI/Studio)  
-> **Updated:** `2026-12-10` (Sync inventory with 71 active functions and `supabase/config.toml`)
+> **Total Deployed Edge Functions:** `73` (`40` git-tracked in `supabase/functions/` + `33` live-deployed via CLI/Studio)  
+> **Updated:** `2026-12-20` (Added universal private tour scheduling functions `manage-tours` & `tour-respond`)
 
 ---
 
 ## 1. Deployment & `verify_jwt` Policy
 
 1. `.github/workflows/supabase-deploy.yml` parses (`deno cache --no-check`) and deploys every directory inside `supabase/functions/*/` individually whenever changes touch `supabase/functions/**`, `supabase/migrations/**`, `supabase/config.toml`, or the workflow itself.
-2. Because `.github/workflows/supabase-deploy.yml` deploys individually, **`supabase/config.toml` explicitly specifies `verify_jwt = true | false` for all 38 git-tracked Edge Functions**, preventing any unlisted function from defaulting unexpectedly to `verify_jwt = true`.
+2. Because `.github/workflows/supabase-deploy.yml` deploys individually, **`supabase/config.toml` explicitly specifies `verify_jwt = true | false` for all 40 git-tracked Edge Functions**, preventing any unlisted function from defaulting unexpectedly to `verify_jwt = true`.
 3. Live-only functions not stored inside `supabase/functions/` remain undisturbed and active in Supabase during git-triggered CI deployments.
 4. `confirm-card-payment` remains intentionally omitted from `supabase/functions/` (verified by `scripts/test-manual-payment-workflow.mjs`).
 
 ---
 
-## 2. Git-Tracked Edge Functions (`38` — Declared in `supabase/config.toml`)
+## 2. Git-Tracked Edge Functions (`40` — Declared in `supabase/config.toml`)
 
 | Function Slug | Live Version | `verify_jwt` (`config.toml` & Live) | Primary Role |
 |---|---:|:---:|---|
@@ -35,6 +35,7 @@
 | `issue-payment-receipt` | v17 | `false` | Manual payment receipt issuer |
 | `job-manager` | v1 | `false` | Phase 9 concurrent multi-AI job orchestration (`register_job`, `claim_next_or_assigned`, `heartbeat`, `report_stage`, `pause_job`, `resume_job`, `reap_stale_leases`, `cleanup_disposable_folder`) |
 | `manage-reservation` | v9 | `true` | Admin/system property reservation lifecycle manager |
+| `manage-tours` | v1 | `true` | Admin-only universal stage-tailored property tour scheduling manager (see `docs/TOUR_SCHEDULING_SYSTEM.md`) |
 | `nudge-expiring-drafts` | v48 | `false` | Draft reminder mailer |
 | `orchestrate-batch` | v49 | `false` | Multi-stage batch publishing & verification orchestrator |
 | `pipeline-recovery` | v20 | `false` | Stage 1/2 24h recovery archive listing, storage restore & admin/service auth (`admin/pipeline.html`) |
@@ -56,6 +57,7 @@
 | `send-message` | v96 | `false` | Admin/tenant/landlord messaging endpoint |
 | `sign-lease` | v141 | `false` | Primary tenant lease e-signature |
 | `sign-lease-co-applicant` | v118 | `false` | Co-applicant lease e-signature |
+| `tour-respond` | v1 | `false` | Token-gated guest tour confirmation & RFC 5545 `.ics` download endpoint |
 | `verify-batch-publication` | v3 | `false` | Phase 8 post-publish batch share integrity, public/sitemap exclusion & internal-leak verifier |
 
 ---

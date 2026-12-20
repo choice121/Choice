@@ -642,7 +642,7 @@
         ${isVerified ? `
           <div class="pay-detail-alert pay-detail-alert--info" style="background:rgba(34,197,94,.09);border-color:rgba(34,197,94,.3);color:#86efac">
             <strong>Verified Payment Recorded (${fmtMoney(res?.amount ?? app.holding_fee_amount)}):</strong>
-            ${S.esc(res?.payment_method || app.holding_fee_payment_method || 'Verified')} · Ref: <strong style="font-family:monospace">${S.esc(res?.payment_transaction_ref || app.holding_fee_transaction_ref || '—')}</strong>
+            ${S.esc(res?.payment_method || app.holding_fee_payment_method || 'Verified')} · Ref: <strong style="font-family:monospace">${S.esc(res?.transaction_ref || app.holding_fee_transaction_ref || '—')}</strong>
             ${res?.hold_expires_at ? ` · Hold until ${new Date(res.hold_expires_at).toLocaleString()}` : ''}
             ${res?.verified_by_email ? ` · Verified by ${S.esc(res.verified_by_email)}` : ''}
           </div>` : ''}
@@ -958,7 +958,113 @@
       </div>`;
   }
 
-  function renderDetail(app, applicants, docs, credits, storageFiles, resState){
+  function detectAppTourStage(app, resState){
+    const lease = String(app?.lease_status || '').toLowerCase();
+    const moveIn = String(app?.move_in_status || '').toLowerCase();
+    if(['sent', 'awaiting_co_sign', 'signed', 'co_signed', 'executed'].includes(lease) || ['scheduled', 'confirmed', 'completed'].includes(moveIn)){
+      return 'lease_move_in';
+    }
+    const resStatus = String(resState?.reservation?.status || '').toLowerCase();
+    if(app?.holding_fee_paid === true || ['payment_verified', 'viewing_scheduled', 'viewed', 'lease_pending', 'completed'].includes(resStatus)){
+      return 'approved_holding_verified';
+    }
+    const st = String(app?.status || '').toLowerCase();
+    if(st === 'approved') return 'approved_holding_pending';
+    const pay = String(app?.payment_status || '').toLowerCase();
+    if(pay === 'unpaid' && ['pending', 'under_review', 'additional_info_required'].includes(st)) return 'applied_fee_pending';
+    if(['pending', 'under_review', 'additional_info_required', 'waitlisted'].includes(st)) return 'under_review';
+    return 'prospect';
+  }
+
+  function renderUniversalTourPanelHtml(app, resState, tourData){
+    const dbId = String(app.id);
+    const appId = String(app.app_id || app.id);
+    const stageLabels = {
+      prospect: 'Prospective Guest',
+      applied_fee_pending: 'Applied · $50 Fee Pending',
+      under_review: 'Under Review',
+      approved_holding_pending: 'Approved · Hold Pending',
+      approved_holding_verified: '★ VIP · Holding Verified',
+      lease_move_in: 'Lease / Move-In',
+    };
+    const stage = tourData?.detected_stage || detectAppTourStage(app, resState);
+    const isVip = stage === 'approved_holding_verified';
+    const fullName = ((app.first_name || '') + ' ' + (app.last_name || '')).trim();
+    const first = app.first_name || 'there';
+    const addr = app.property_address || 'your property';
+    const lang = String(app.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
+    const phoneDigits = String(app.phone || '').replace(/[^+\d]/g, '');
+    const tours = Array.isArray(tourData?.tours) ? tourData.tours : [];
+
+    const qs = new URLSearchParams({
+      new: '1',
+      app_id: appId,
+      stage,
+      lang,
+      name: fullName,
+      email: app.email || '',
+      phone: app.phone || '',
+      address: app.property_address || '',
+    });
+    const inviteHref = '/admin/tours.html?' + qs.toString() + '&mode=invite';
+    const directHref = '/admin/tours.html?' + qs.toString() + '&mode=direct';
+
+    const smsEn = isVip
+      ? `Hi ${first}! Your reservation for ${addr} is verified and the home is exclusively held for you. Please let us know your preferred private walkthrough time (valid photo ID required for adult attendees).`
+      : `Hi ${first}, Choice Properties would love to coordinate a private walkthrough for ${addr}. Reply with your preferred time window and we will send your private confirmation link (valid photo ID required for adults).`;
+    const smsEs = isVip
+      ? `¡Hola ${first}! Su reserva para ${addr} está verificada y la vivienda está apartada exclusivamente para usted. Díganos su horario preferido para su recorrido privado (se requiere identificación oficial vigente).`
+      : `Hola ${first}, en Choice Properties nos gustaría coordinar un recorrido privado para ${addr}. Responda con su horario preferido y le enviaremos su enlace privado (se requiere identificación oficial vigente).`;
+    const defaultSms = lang === 'es' ? smsEs : smsEn;
+
+    return `
+      <div class="res-panel" id="universal-tour-panel-${S.esc(dbId)}" style="${isVip ? 'border-color:rgba(52,211,153,.45)' : ''}">
+        <div class="res-header">
+          <div>
+            <div class="res-title">Private Property Tour Scheduling (All Stages Unlocked)</div>
+            <div class="res-sub">Admin-initiated only · Send an expiring private link or schedule directly anytime · EN &amp; ES support</div>
+          </div>
+          <div class="res-badge-row">
+            <span class="badge ${isVip ? 'b-res-held' : 'b-pending'}">${S.esc(stageLabels[stage] || stage)}</span>
+            <a class="btn-act btn-approve" style="text-decoration:none" href="${S.esc(inviteHref)}">Send Private Tour Link</a>
+            <a class="btn-act btn-email" style="text-decoration:none" href="${S.esc(directHref)}">Schedule Directly</a>
+          </div>
+        </div>
+
+        ${tours.length ? `
+          <div style="margin-bottom:10px">
+            ${tours.slice(0, 4).map(t => `
+              <div class="res-tour-row">
+                <div>
+                  <strong style="font-family:monospace">${S.esc(t.tour_code)}</strong>
+                  <span class="muted"> · ${S.esc(t.scheduled_at ? new Date(t.scheduled_at).toLocaleString() : 'Awaiting guest slot selection')}</span>
+                  <div class="text-xs muted">${S.esc(stageLabels[t.stage] || t.stage)} · ${S.esc((t.language || 'en').toUpperCase())}</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <span class="badge ${['confirmed','completed'].includes(t.status) ? 'b-approved' : (t.status === 'cancelled' || t.status === 'expired' ? 'b-denied' : 'b-pending')}">${S.esc(t.status)}</span>
+                  <a class="btn-act" style="text-decoration:none" href="/admin/tours.html">Manage</a>
+                </div>
+              </div>`).join('')}
+          </div>` : `<div class="text-xs muted" style="margin-bottom:10px">No tours scheduled for this application yet. You can invite or schedule at any stage.</div>`}
+
+        <div class="res-subbox">
+          <div class="res-subbox-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <span>Quick Bilingual Tour SMS (${lang.toUpperCase()} Default · Unlocked)</span>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="btn-act" data-action="tour-sms-lang" data-id="${S.esc(dbId)}" data-lang="en">EN</button>
+              <button type="button" class="btn-act" data-action="tour-sms-lang" data-id="${S.esc(dbId)}" data-lang="es">ES</button>
+            </div>
+          </div>
+          <textarea id="utour-sms-${S.esc(dbId)}" class="sms-textarea" rows="2" data-en="${S.esc(smsEn)}" data-es="${S.esc(smsEs)}">${S.esc(defaultSms)}</textarea>
+          <div class="res-actions-row">
+            <button type="button" class="btn-act btn-approve" data-action="utour-copy-sms" data-id="${S.esc(dbId)}">Copy Tour SMS</button>
+            ${phoneDigits ? `<a id="utour-sms-link-${S.esc(dbId)}" class="btn-act btn-email" style="text-decoration:none" href="sms:${S.esc(phoneDigits)}?body=${encodeURIComponent(defaultSms)}">Open Messages App</a>` : ''}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderDetail(app, applicants, docs, credits, storageFiles, resState, tourData){
     const rules = getRules();
     const isPaid = app.payment_status === 'paid';
     const hfPaid = !!app.holding_fee_paid;
@@ -1176,6 +1282,7 @@
         </div>
       </div>
 
+      ${renderUniversalTourPanelHtml(app, resState, tourData)}
       ${renderReservationWorkflowHtml(app, resState)}
       ${renderAdminSmsPanelHtml(app, resState)}
 
@@ -1215,13 +1322,16 @@
     const app = _allData.find(a => String(a.id) === String(id));
     if(!app) return;
     const appId = app.app_id || app.id;
-    const [applicantsRes, docsRes, creditsRes, storageFiles, resStateRes] = await Promise.all([
+    const [applicantsRes, docsRes, creditsRes, storageFiles, resStateRes, tourDataRes] = await Promise.all([
       CP.Applications.getApplicants(appId),
       CP.Applications.getDocuments(appId),
       CP.Applications.getCreditsForEmail(app.email),
       listAllAppStorageFiles(appId),
       app.status === 'approved'
         ? CP.Applications.manageReservation('get_state', { app_id: appId })
+        : Promise.resolve({ ok: false, data: null }),
+      (window.CP && window.CP.Tours && window.CP.Tours.getForApp)
+        ? window.CP.Tours.getForApp(appId).catch(() => ({ ok: false, data: null }))
         : Promise.resolve({ ok: false, data: null }),
     ]);
     let applicants = applicantsRes.ok ? applicantsRes.data : [];
@@ -1257,12 +1367,13 @@
     const docs = docsRes.ok ? docsRes.data : [];
     const credits = creditsRes.ok ? creditsRes.data : [];
     const resState = resStateRes && resStateRes.ok ? resStateRes.data : null;
+    const tourData = tourDataRes && tourDataRes.ok ? tourDataRes.data : null;
     if(resState?.app){
       Object.assign(app, resState.app);
     }
-    _detailState.set(String(id), { app, applicants, docs, credits, storageFiles: storageFiles || [], resState, activeSmsKey: 'approval_instructions' });
+    _detailState.set(String(id), { app, applicants, docs, credits, storageFiles: storageFiles || [], resState, tourData, activeSmsKey: 'approval_instructions' });
     const inner = document.getElementById('detail-inner-' + id);
-    if(inner) inner.innerHTML = renderDetail(app, applicants, docs, credits, storageFiles || [], resState);
+    if(inner) inner.innerHTML = renderDetail(app, applicants, docs, credits, storageFiles || [], resState, tourData);
   }
 
   // ───── Load + stats ─────
@@ -2404,6 +2515,23 @@
     S.on('sms-select-tpl',     (t) => selectInlineSmsTemplate(t.dataset.id, t.dataset.tplKey));
     S.on('sms-copy-tpl',       (t) => handleLogSmsAction(t.dataset.id, t.dataset.appId, t.dataset.tplKey, t.dataset.tplLabel, 'copied'));
     S.on('sms-open-app',       (t) => handleLogSmsAction(t.dataset.id, t.dataset.appId, t.dataset.tplKey, t.dataset.tplLabel, 'opened_sms_app'));
+    S.on('tour-sms-lang',      (t) => {
+      const box = document.getElementById('utour-sms-' + t.dataset.id);
+      if(!box) return;
+      const body = t.dataset.lang === 'es' ? (box.dataset.es || '') : (box.dataset.en || '');
+      box.value = body;
+      const link = document.getElementById('utour-sms-link-' + t.dataset.id);
+      if(link && link.href && link.href.startsWith('sms:')){
+        const base = link.href.split('?')[0];
+        link.href = base + '?body=' + encodeURIComponent(body);
+      }
+    });
+    S.on('utour-copy-sms',     async (t) => {
+      const box = document.getElementById('utour-sms-' + t.dataset.id);
+      if(!box) return;
+      try { await navigator.clipboard.writeText(box.value); S.toast('Tour SMS copied to clipboard.', 'success'); }
+      catch { S.toast('Could not copy automatically.', 'warn'); }
+    });
     S.on('docs',         (t) => loadDocs(t.dataset.id, t.dataset.appId));
     S.on('save-notes',   (t) => saveNotes(t.dataset.id));
     S.on('download-doc', (t) => downloadDoc(t.dataset.path, t.dataset.bucket));
