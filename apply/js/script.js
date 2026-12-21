@@ -758,7 +758,6 @@ class RentalApplication {
             // Pre-populate the pet policy hint so it is ready when the user selects "Yes" for pets
             this._applyPetPolicyHint();
             this._updateTotalFeeDisplay();
-            if (this._updateIncomeRatio) this._updateIncomeRatio();
 
         } catch (err) {
             // Silent — never break the form over a missing URL param
@@ -1541,10 +1540,8 @@ class RentalApplication {
         const next = currentSection + 1;
         this.showSection(next);
         this.updateProgressBar();
-        if (next === 3 && this._updateIncomeRatio) this._updateIncomeRatio();
         if (next === 4) {
             this._updateTotalFeeDisplay();
-            if (this._updateIncomeRatio) this._updateIncomeRatio();
         }
         if (next === 6) {
             this._syncCoApplicantsJson();
@@ -1860,7 +1857,6 @@ class RentalApplication {
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
                 this._updateOccupantsCountSync();
-                if (this._updateIncomeRatio) this._updateIncomeRatio();
             });
         }
         ['primaryPaymentMethod', 'alternativePaymentMethod', 'thirdChoicePaymentMethod'].forEach((id) => {
@@ -3365,7 +3361,6 @@ class RentalApplication {
         if (typeof this._syncDisclosureExplanations === 'function') this._syncDisclosureExplanations();
         if (typeof this._syncPaymentMethodUi === 'function') this._syncPaymentMethodUi(false);
         this._updateTotalFeeDisplay();
-        if (this._updateIncomeRatio) this._updateIncomeRatio();
         // Security reminder on draft restore if any basic applicant info was restored
         if (data['First Name'] || data['Email']) {
             this._showResumeBanner('Draft restored. For your security, SSNs and Government ID numbers are never stored in browser or server drafts — please re-enter SSNs before submitting.', 'info');
@@ -3537,10 +3532,10 @@ class RentalApplication {
                     ? 'No fee payment is required. Screening reviews typically conclude within 24 to 48 hours.'
                     : 'Once your fee payment is confirmed, your application enters active screening — typically completed within 24 to 48 hours.',
                 reviewBeginsTitle: 'Track Status Anytime',
-                reviewBeginsDesc: 'Track your application status, selected payment preferences, and uploaded documents anytime using your Application ID in the Tenant Portal.',
+                reviewBeginsDesc: 'Track your application status, selected payment preferences, and uploaded documents anytime using your Application ID in the Resident Portal.',
                 importantNote: 'Next Step:',
                 paymentUrgentText: freeApp
-                    ? 'No application fee is due for this submission. Open your Tenant Portal anytime to track review progress.'
+                    ? 'No application fee is due for this submission. Open your Resident Portal anytime to track review progress.'
                     : `No payment is charged online yet. Our team will contact you shortly to arrange your $${fee} application fee using your selected payment preference(s).`,
                 yourPreferences: 'Contact & Payment Preferences',
                 contactMethod: 'Contact Method:',
@@ -3555,11 +3550,11 @@ class RentalApplication {
                 contactSupport: 'Contact Support',
                 helpText: 'Reach out anytime.',
                 spamWarning: '📧 A confirmation has been sent to the email address provided. If not received within a few minutes, check your <strong>spam or junk folder</strong>.',
-                trackStatus: 'Open Tenant Portal',
+                trackStatus: 'Open Resident Portal',
                 browseListings: 'Browse Available Listings',
                 newApplication: 'Submit New Application',
                 reapplicationPolicyTitle: 'Reapplication Protection',
-                reapplicationPolicyText: 'If denied after payment, applicants receive application credits covering the fee on a future application for 30 days. See our Application Credit Policy.',
+                reapplicationPolicyText: 'If your application is not approved after payment (or withdrawn before review begins), you receive <strong>2 reusable application credits</strong> valid for 30 days (max 2 active). <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Credit Policy</a> · <a href="/holding-deposit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Holding Deposit Policy</a>',
                 step1YouSubmit: '1. Application Submitted',
                 step1Desc: 'Complete and submit this application in full.',
                 step2PaymentArranged: freeApp ? '2. Application Received' : '2. Fee Coordination',
@@ -3761,7 +3756,7 @@ class RentalApplication {
                 paymentWhy2Title: 'Fewer Payment Interruptions',
                 paymentWhy2Desc: 'If a card gateway declines or an app hits a daily transfer limit, listing a backup option helps keep your application moving.',
                 paymentWhy3Title: 'Official Coordinator Instructions',
-                paymentWhy3Desc: 'After submission, our leasing team provides official payment instructions and records your receipt in the Tenant Portal.',
+                paymentWhy3Desc: 'After submission, our leasing team provides official payment instructions and records your receipt in the Resident Portal.',
                 paymentPrimaryBadge: 'Required — 1st Choice',
                 paymentPrimaryTitle: 'Primary Payment Method',
                 paymentPrimarySub: 'Choose the payment app or method you prefer to use first.',
@@ -3782,7 +3777,13 @@ class RentalApplication {
                 reviewHeader: 'Documents, Review & Submit',
                 feeTitle: 'Application Fee: $50.00',
                 feeDesc: 'Required before screening begins ($50 per adult applicant, co-applicant, guarantor, or co-signer). Shortly after submitting, our team will contact you via your preferred method to coordinate payment.',
-                reapplicationPolicyTextShort: 'If denied after payment, you receive application credits covering the fee on a future application for 30 days.',
+                reapplicationPolicyTextShort: 'If not approved after payment (or withdrawn before review begins), you receive 2 reusable application credits valid for 30 days (max 2 active).',
+                creditApplied: 'Application Credit Available',
+                creditAppliedText: 'You have active reusable application credit — your application fee can be waived.',
+                applyCreditLabel: 'Apply 1 application credit to waive the fee for this submission',
+                rentalAppPolicy: 'Rental Application Policy',
+                creditPolicyLink: 'Credit Policy',
+                holdingDepositPolicyLink: 'Holding Deposit Policy',
                 summaryPropertyApplicant: 'Property & Primary Applicant',
                 summaryCoApplicant: 'Household Members & Supporters',
                 summaryResidency: 'Residency History',
@@ -3792,11 +3793,11 @@ class RentalApplication {
                 summaryPayment: 'Contact & Payment Preferences',
                 uploadTitle: 'Supporting Documents',
                 uploadOptional: '(Optional Now — Upload Here or Later in Portal)',
-                uploadDesc: 'Attach photos or PDFs below to speed up screening, or submit now and upload anytime in the Tenant Portal without losing your place. <strong>Accepted:</strong> PDF, JPG, PNG, WebP · Up to 10 MB per file (camera photos are automatically compressed). Stored privately via HTTPS in Choice Properties Storage — see our <a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--primary);">Privacy Policy</a>.',
+                uploadDesc: 'Attach photos or PDFs below to speed up screening, or submit now and upload anytime in the Resident Portal without losing your place. <strong>Accepted:</strong> PDF, JPG, PNG, WebP · Up to 10 MB per file (camera photos are automatically compressed). Stored privately via HTTPS in Choice Properties Storage — see our <a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--primary);">Privacy Policy</a>.',
                 trustLine: 'Application data is encrypted in transit via HTTPS; only the last 4 digits of SSN are collected (never full 9-digit SSNs).',
                 feeAcknowledge: 'I acknowledge the application fee policy and consent to my personal information being reviewed by Choice Properties staff and the property owner solely for rental application screening. The application fee is <strong>non-refundable once payment has been completed</strong>, except as provided in the <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Application Credit Policy</a>.',
                 agreeTermsPrivacy: 'I have read and agree to the <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--primary);">Terms of Service</a> (including the <strong>binding arbitration clause</strong> and <strong>class action waiver</strong> in Sections 18–19), the <a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--primary);">Privacy Policy</a>, and the <a href="/policies.html" target="_blank" rel="noopener" style="color:var(--primary);">Complete Policy &amp; Legal Framework</a>. I confirm I am at least 18 years of age and have legal capacity to enter into this agreement.',
-                smsConsent: 'I expressly consent to receive transactional SMS messages from Choice Properties at the mobile number provided, regarding application status, payment confirmations, lease execution, and move-in scheduling. Message frequency varies. <strong>Message and data rates may apply.</strong> Reply HELP for assistance, STOP to opt out at any time. SMS consent is not a condition of application — leave unchecked to receive communications by email only.',
+                smsConsent: 'I expressly consent to receive transactional SMS messages from the <strong>Choice Properties Alerts</strong> program at the mobile number provided, regarding application status, payment confirmations, lease execution, and move-in scheduling. Message frequency varies by application stage. <strong>Message and data rates may apply.</strong> Reply HELP for help or STOP to opt out at any time. View our <a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--primary);">Privacy Policy</a>. SMS consent is not a condition of application — leave unchecked to receive communications by email only.',
                 footerCopyright: '&copy; 2026 Choice Properties. All rights reserved.',
                 startOver: 'Start Over',
                 startOverTitle: 'Discard Application?',
@@ -3841,10 +3842,10 @@ class RentalApplication {
                     ? 'No se requiere pago. La revisión suele completarse en 24 a 48 horas.'
                     : 'Una vez confirmado su pago, su solicitud entra en evaluación activa — normalmente completada en 24 a 48 horas.',
                 reviewBeginsTitle: 'Consulte su Estado en Línea',
-                reviewBeginsDesc: 'Consulte el estado de su solicitud, preferencias de pago y documentos en cualquier momento usando su Referencia en el Portal del Inquilino.',
+                reviewBeginsDesc: 'Consulte el estado de su solicitud, preferencias de pago y documentos en cualquier momento usando su Referencia en el Portal del Residente.',
                 importantNote: 'Siguiente Paso:',
                 paymentUrgentText: freeApp
-                    ? 'No hay saldo pendiente para esta solicitud. Puede abrir su Portal del Inquilino en cualquier momento.'
+                    ? 'No hay saldo pendiente para esta solicitud. Puede abrir su Portal del Residente en cualquier momento.'
                     : `No se realiza ningún cobro en línea ahora. En breve nuestro equipo le contactará para coordinar la tarifa de $${fee} con su método de pago elegido.`,
                 yourPreferences: 'Preferencias de Contacto y Pago',
                 contactMethod: 'Método de Contacto:',
@@ -3854,16 +3855,16 @@ class RentalApplication {
                 altPayShort: '2.ª Opción (Alternativo)',
                 thirdPayShort: '3.ª Opción (Respaldo)',
                 preferenceNote: 'Estas preferencias se usarán para coordinar el pago y actualizaciones de su solicitud.',
-                questions: '¿Necesitas ayuda?',
+                questions: '¿Necesita ayuda?',
                 textUsNow: 'Envíenos un Texto',
                 contactSupport: 'Contactar a Soporte',
                 helpText: 'Contáctenos cuando lo necesite.',
                 spamWarning: '📧 Se ha enviado una confirmación al correo electrónico proporcionado. Si no lo recibe en unos minutos, revise su carpeta de <strong>spam o correo no deseado</strong>.',
-                trackStatus: 'Abrir Portal del Inquilino',
+                trackStatus: 'Abrir Portal del Residente',
                 browseListings: 'Explorar Propiedades Disponibles',
                 newApplication: 'Enviar Nueva Solicitud',
                 reapplicationPolicyTitle: 'Protección de Reaplicación',
-                reapplicationPolicyText: 'En caso de denegación tras el pago, recibirá créditos aplicables a otra solicitud durante 30 días. Consulte nuestra Política de Crédito de Solicitud.',
+                reapplicationPolicyText: 'Si su solicitud no es aprobada tras el pago (o se retira antes de iniciar la revisión), recibe <strong>2 créditos reutilizables de solicitud</strong> vigentes durante 30 días (máx. 2 activos). <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Crédito</a> · <a href="/holding-deposit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Depósito de Reserva</a>',
                 step1YouSubmit: '1. Solicitud Enviada',
                 step1Desc: 'Complete y envíe esta solicitud en su totalidad.',
                 step2PaymentArranged: freeApp ? '2. Solicitud Recibida' : '2. Coordinación de Tarifa',
@@ -4065,7 +4066,7 @@ class RentalApplication {
                 paymentWhy2Title: 'Menos Interrupciones de Pago',
                 paymentWhy2Desc: 'Si una pasarela de tarjeta o aplicación tiene un límite diario o falla temporal, una opción de respaldo evita retrasos.',
                 paymentWhy3Title: 'Instrucciones Oficiales del Equipo',
-                paymentWhy3Desc: 'Tras enviar su solicitud, nuestro equipo le enviará instrucciones oficiales y registrará su recibo en el Portal del Inquilino.',
+                paymentWhy3Desc: 'Tras enviar su solicitud, nuestro equipo le enviará instrucciones oficiales y registrará su recibo en el Portal del Residente.',
                 paymentPrimaryBadge: 'Requerido — 1.ª Opción',
                 paymentPrimaryTitle: 'Método de Pago Principal',
                 paymentPrimarySub: 'Elija la aplicación o método de pago que prefiere usar primero.',
@@ -4086,7 +4087,13 @@ class RentalApplication {
                 reviewHeader: 'Documentos, Revisión y Envío',
                 feeTitle: 'Tarifa de Solicitud: $50.00',
                 feeDesc: 'Requerida antes de iniciar la verificación ($50 por cada solicitante adulto, co-solicitante, garante o co-firmante). Poco después de enviar, nuestro equipo le contactará para coordinar el pago.',
-                reapplicationPolicyTextShort: 'Si es denegado tras el pago, recibe créditos para cubrir la tarifa de futuras solicitudes por 30 días.',
+                reapplicationPolicyTextShort: 'Si no es aprobado tras el pago (o se retira antes de iniciar la revisión), recibe 2 créditos reutilizables de solicitud vigentes durante 30 días (máx. 2 activos).',
+                creditApplied: 'Crédito de Solicitud Disponible',
+                creditAppliedText: 'Tiene créditos reutilizables de solicitud activos — puede exentar la tarifa de esta solicitud.',
+                applyCreditLabel: 'Aplicar 1 crédito de solicitud para exentar la tarifa de este envío',
+                rentalAppPolicy: 'Política de Solicitud',
+                creditPolicyLink: 'Política de Crédito',
+                holdingDepositPolicyLink: 'Depósito de Reserva',
                 summaryPropertyApplicant: 'Propiedad y Solicitante Principal',
                 summaryCoApplicant: 'Miembros del Hogar y Respaldos',
                 summaryResidency: 'Historial de Residencia',
@@ -4096,11 +4103,11 @@ class RentalApplication {
                 summaryPayment: 'Preferencias de Contacto y Pago',
                 uploadTitle: 'Documentos de Apoyo',
                 uploadOptional: '(Opcional Ahora — Súbalos Aquí o Luego en el Portal)',
-                uploadDesc: 'Adjunte fotos o PDFs para agilizar la revisión, o envíe ahora y súbalos luego en el Portal del Inquilino. <strong>Aceptados:</strong> PDF, JPG, PNG, WebP · Hasta 10 MB por archivo. Almacenado de forma privada vía HTTPS en Choice Properties Storage — vea nuestra <a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Privacidad</a>.',
+                uploadDesc: 'Adjunte fotos o PDFs para agilizar la revisión, o envíe ahora y súbalos luego en el Portal del Residente. <strong>Aceptados:</strong> PDF, JPG, PNG, WebP · Hasta 10 MB por archivo. Almacenado de forma privada vía HTTPS en Choice Properties Storage — vea nuestra <a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Privacidad</a>.',
                 trustLine: 'Los datos de la solicitud se encriptan en tránsito vía HTTPS; solo solicitamos los últimos 4 dígitos del SSN (nunca el SSN completo de 9 dígitos).',
                 feeAcknowledge: 'Reconozco la política de tarifas de solicitud y autorizo que mi información personal sea revisada por Choice Properties y el propietario únicamente para la verificación. La tarifa de solicitud es <strong>no reembolsable una vez completado el pago</strong>, excepto según la <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Crédito de Solicitud</a>.',
                 agreeTermsPrivacy: 'He leído y acepto los <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--primary);">Términos del Servicio</a> (incluyendo la <strong>cláusula de arbitraje vinculante</strong> y la <strong>renuncia a demanda colectiva</strong> en las Secciones 18–19), la <a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Privacidad</a> y el <a href="/policies.html" target="_blank" rel="noopener" style="color:var(--primary);">Marco Completo de Políticas y Legal</a>. Confirmo que tengo al menos 18 años de edad y la capacidad legal para celebrar este acuerdo.',
-                smsConsent: 'Doy mi consentimiento expreso para recibir mensajes SMS transaccionales de Choice Properties al número móvil proporcionado, relacionados con el estado de la solicitud, confirmaciones de pago, ejecución del contrato y programación de mudanza. La frecuencia de los mensajes varía. <strong>Pueden aplicar tarifas de mensajes y datos.</strong> Responda HELP para asistencia, STOP para cancelar en cualquier momento. El consentimiento de SMS no es condición de la solicitud — deje sin marcar para recibir comunicaciones únicamente por correo electrónico.',
+                smsConsent: 'Doy mi consentimiento expreso para recibir mensajes SMS transaccionales del programa <strong>Choice Properties Alerts</strong> al número móvil proporcionado, relacionados con el estado de la solicitud, confirmaciones de pago, ejecución del contrato y programación de mudanza. La frecuencia de los mensajes varía según la etapa. <strong>Pueden aplicar tarifas de mensajes y datos.</strong> Responda HELP para ayuda o STOP para cancelar en cualquier momento. Consulte nuestra <a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Privacidad</a>. El consentimiento de SMS no es condición de la solicitud — deje sin marcar para recibir comunicaciones únicamente por correo electrónico.',
                 footerCopyright: '&copy; 2026 Choice Properties. Todos los derechos reservados.',
                 startOver: 'Empezar de Nuevo',
                 startOverTitle: '¿Descartar Solicitud?',
@@ -4126,7 +4133,7 @@ class RentalApplication {
         const applyLanguageToDom = (lang) => {
             const t = translations[lang] || translations.en;
             if (text) text.textContent = t.langText;
-            const HTML_KEYS = new Set(['spamWarning', 'uploadDesc', 'uploadHint', 'feeAcknowledge', 'agreeTermsPrivacy', 'smsConsent', 'footerCopyright']);
+            const HTML_KEYS = new Set(['spamWarning', 'uploadDesc', 'uploadHint', 'feeAcknowledge', 'agreeTermsPrivacy', 'smsConsent', 'footerCopyright', 'reapplicationPolicyText']);
             document.querySelectorAll('[data-i18n]').forEach(el => {
                 const key = el.getAttribute('data-i18n');
                 if (t[key] !== undefined) {
@@ -4155,11 +4162,11 @@ class RentalApplication {
 
             this.updateProgressBar();
             this._refreshAllCoApplicantCardsLanguage();
+            if (typeof this._renderCreditNoticeText === 'function') this._renderCreditNoticeText();
             if (typeof this._syncPrimarySsnModeUi === 'function') this._syncPrimarySsnModeUi();
             if (typeof this._syncPaymentMethodUi === 'function') this._syncPaymentMethodUi(false);
             this._updateTotalFeeDisplay();
             this._updateOccupantsCountSync();
-            if (this._updateIncomeRatio) this._updateIncomeRatio();
             if (typeof this._rerenderUploadedFiles === 'function') this._rerenderUploadedFiles();
 
             if (this.getCurrentSection() === 6) {
@@ -4873,6 +4880,9 @@ class RentalApplication {
             resolvedSourceUrl += '#share=' + encodeURIComponent(shareToken);
         }
 
+        const creditApplied = Boolean(feeSummary.creditApplied);
+        const availRem = this.state.availableCredit ? Number(this.state.availableCredit.remaining_credits) : NaN;
+        const remainingCreditsAfter = (creditApplied && Number.isFinite(availRem)) ? Math.max(0, availRem - 1) : null;
         const summary = {
             appId,
             trackUrl,
@@ -4882,6 +4892,8 @@ class RentalApplication {
             shareToken,
             isPrivatePlacement,
             totalFeeDue: Number(feeSummary.totalFee) || 0,
+            creditApplied,
+            remainingCreditsAfter,
             paymentPrefs,
             contactMethods,
             email,
@@ -4909,6 +4921,11 @@ class RentalApplication {
         const qs = new URLSearchParams();
         qs.set('app_id', appId);
         if (email) qs.set('email', email);
+        qs.set('fee', String(Number(feeSummary.totalFee) || 0));
+        if (creditApplied) {
+            qs.set('credit', '1');
+            if (remainingCreditsAfter !== null) qs.set('rem', String(remainingCreditsAfter));
+        }
         if (lang === 'es') qs.set('lang', 'es');
         if (isPrivatePlacement) qs.set('pp', '1');
         const hashPart = shareToken ? '#share=' + encodeURIComponent(shareToken) : '';
@@ -4939,7 +4956,6 @@ class RentalApplication {
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
                 this._updateOccupantsCountSync();
-                if (this._updateIncomeRatio) this._updateIncomeRatio();
                 this.saveProgress();
             });
         }
@@ -5640,7 +5656,6 @@ class RentalApplication {
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
                 this._updateOccupantsCountSync();
-                if (this._updateIncomeRatio) this._updateIncomeRatio();
                 this.updateFieldsRemainingHint(1);
                 this.saveProgress();
             });
@@ -5651,7 +5666,6 @@ class RentalApplication {
                 this._syncCardFieldVisibility(card);
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
-                if (this._updateIncomeRatio) this._updateIncomeRatio();
                 this.updateFieldsRemainingHint(1);
                 this.saveProgress();
             });
@@ -5693,12 +5707,10 @@ class RentalApplication {
             inp.addEventListener('input', () => {
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
-                if (this._updateIncomeRatio) this._updateIncomeRatio();
             });
             inp.addEventListener('change', () => {
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
-                if (this._updateIncomeRatio) this._updateIncomeRatio();
             });
             inp.addEventListener('blur', () => {
                 if (inp.hasAttribute('required') && inp.offsetParent) this.validateField(inp);
@@ -5719,7 +5731,6 @@ class RentalApplication {
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
                 this._updateOccupantsCountSync();
-                if (this._updateIncomeRatio) this._updateIncomeRatio();
                 this.updateFieldsRemainingHint(1);
                 this.saveProgress();
             });
@@ -5923,10 +5934,7 @@ class RentalApplication {
             if (data && data.has_credit && Number(data.remaining_credits) > 0) {
                 this.state.availableCredit = data;
                 if (noticeEl) noticeEl.style.display = 'flex';
-                if (textEl) {
-                    const expStr = data.expires_at ? new Date(data.expires_at).toLocaleDateString() : '';
-                    textEl.textContent = `You have ${data.remaining_credits} of ${data.total_credits || 2} reapplication credit(s) remaining (from ${data.original_app_id || 'prior application'}${expStr ? `, expires ${expStr}` : ''}).`;
-                }
+                this._renderCreditNoticeText();
                 if (cbEl && !cbEl.dataset.userTouched) {
                     cbEl.checked = true;
                     cbEl.addEventListener('click', () => { cbEl.dataset.userTouched = '1'; }, { once: true });
@@ -5940,6 +5948,25 @@ class RentalApplication {
             console.warn('[CP] Credit check non-fatal:', err);
         }
         this._updateTotalFeeDisplay();
+    }
+
+    _renderCreditNoticeText() {
+        const textEl = document.getElementById('creditNoticeText');
+        const data = this.state.availableCredit;
+        if (!textEl || !data || !data.has_credit || !(Number(data.remaining_credits) > 0)) return;
+        const lang = this.state.language || 'en';
+        const rem = Number(data.remaining_credits);
+        const tot = Number(data.total_credits) || 2;
+        const expStr = data.expires_at
+            ? new Date(data.expires_at).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US')
+            : '';
+        if (lang === 'es') {
+            const orig = data.original_app_id || 'una solicitud anterior';
+            textEl.textContent = `Tiene ${rem} de ${tot} crédito(s) reutilizable(s) de solicitud disponible(s) (de ${orig}${expStr ? `, vence el ${expStr}` : ''}).`;
+        } else {
+            const orig = data.original_app_id || 'prior application';
+            textEl.textContent = `You have ${rem} of ${tot} reusable application credit(s) remaining (from ${orig}${expStr ? `, expires ${expStr}` : ''}).`;
+        }
     }
 
     _updateTotalFeeDisplay() {
@@ -6587,10 +6614,8 @@ class RentalApplication {
         this._slideDir = sectionNumber >= current ? 'forward' : 'back';
         this.showSection(sectionNumber);
         this.updateProgressBar();
-        if (sectionNumber === 3 && this._updateIncomeRatio) this._updateIncomeRatio();
         if (sectionNumber === 4) {
             this._updateTotalFeeDisplay();
-            if (this._updateIncomeRatio) this._updateIncomeRatio();
         }
         if (sectionNumber === 6) {
             this._syncCoApplicantsJson();

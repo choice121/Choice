@@ -1,11 +1,11 @@
 /* Mobile-first single-viewport dedicated confirmation page */
 :root {
-  --navy: #0D2137;
-  --navy-mid: #1B3A5C;
-  --blue: #2563EB;
-  --emerald: #10B981;
-  --emerald-dark: #059669;
-  --gold: #C9A04A;
+  --navy: #0f2b46;
+  --navy-mid: #193b5c;
+  --blue: #1a4b7a;
+  --emerald: #0d6e4e;
+  --emerald-dark: #0a563c;
+  --gold: #b8924a;
   --bg: #EEF2F7;
   --surface: #FFFFFF;
   --surface-muted: #F8FAFC;
@@ -256,7 +256,7 @@ html, body {
 .copy-ref-btn.copied {
   background: #ECFDF5;
   border-color: #6EE7B7;
-  color: #047857;
+  color: #0d6e4e;
 }
 
 /* Compact Summary Panel */
@@ -363,7 +363,7 @@ html, body {
   border-top: 1px dashed #CBD5E1;
   font-size: 12px;
   font-weight: 500;
-  color: #065F46;
+  color: #0a563c;
 }
 
 .extra-note-row i {

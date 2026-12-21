@@ -35,7 +35,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="css/style.css?v=1797297585785_resume_banner">
+    <link rel="stylesheet" href="css/style.css?v=20261221_apply">
 </head>
 <body>
 
@@ -173,7 +173,7 @@
                         <div class="step-number">3</div>
                         <div class="step-content">
                             <strong data-i18n="reviewBeginsTitle">Track Status Anytime</strong>
-                            <p data-i18n="reviewBeginsDesc">Track your application status, selected payment preferences, and documents anytime using your Application ID in the Tenant Portal.</p>
+                            <p data-i18n="reviewBeginsDesc">Track your application status, selected payment preferences, and documents anytime using your Application ID in the Resident Portal.</p>
                         </div>
                     </div>
                 </div>
@@ -195,7 +195,7 @@
                     <i class="fas fa-gem"></i>
                     <div>
                         <strong data-i18n="reapplicationPolicyTitle">Reapplication Protection</strong>
-                        <p data-i18n="reapplicationPolicyText">If your application is not approved, your fee is covered on your next application. <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Learn more.</a></p>
+                        <p data-i18n="reapplicationPolicyText">If your application is not approved after payment (or withdrawn before review begins), you receive <strong>2 reusable application credits</strong> valid for 30 days (max 2 active). <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Credit Policy</a> · <a href="/holding-deposit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Holding Deposit Policy</a></p>
                     </div>
                 </div>
                 <div class="action-buttons">
@@ -1092,7 +1092,7 @@
                                 <div class="explainer-icon"><i class="fas fa-file-invoice-dollar"></i></div>
                                 <div class="explainer-content">
                                     <h4 data-i18n="paymentWhy3Title">Official Coordinator Instructions</h4>
-                                    <p data-i18n="paymentWhy3Desc">After submission, our leasing team provides official payment instructions and records your receipt in the Tenant Portal.</p>
+                                    <p data-i18n="paymentWhy3Desc">After submission, our leasing team provides official payment instructions and records your receipt in the Resident Portal.</p>
                                 </div>
                             </div>
                         </div>
@@ -1179,13 +1179,13 @@
 
                 <!-- Credit notice: shown by JS when valid credits exist -->
                   <div id="creditNotice" class="credit-notice-card">
-                      <i class="fas fa-ticket-alt" style="color:#059669;font-size:20px;margin-top:2px;"></i>
+                      <i class="fas fa-ticket-alt" style="color:#0d6e4e;font-size:20px;margin-top:2px;"></i>
                       <div style="flex:1;">
-                          <strong style="color:#065f46;font-size:14px;" data-i18n="creditApplied">Application Credit Available</strong>
-                          <p style="color:#047857;font-size:13px;margin:2px 0 0;" id="creditNoticeText" data-i18n="creditAppliedText">You have an active reapplication credit — your application fee can be waived.</p>
+                          <strong style="color:#0a563c;font-size:14px;" data-i18n="creditApplied">Application Credit Available</strong>
+                          <p style="color:#0d6e4e;font-size:13px;margin:2px 0 0;" id="creditNoticeText" data-i18n="creditAppliedText">You have an active reapplication credit — your application fee can be waived.</p>
                           <label class="credit-apply-row">
                               <input type="checkbox" id="applyCreditCheckbox" name="apply_credit" value="true">
-                              <span>Apply 1 application credit to waive the fee for this submission</span>
+                              <span data-i18n="applyCreditLabel">Apply 1 application credit to waive the fee for this submission</span>
                           </label>
                       </div>
                   </div>
@@ -1210,13 +1210,13 @@
 
                 <div class="policy-reminder">
                     <i class="fas fa-info-circle"></i>
-                    <span><strong data-i18n="reapplicationPolicyTitle">Reapplication Protection:</strong> <span data-i18n="reapplicationPolicyTextShort">If denied after payment, you receive application credits covering the fee on a future application for 30 days.</span></span>
+                    <span><strong data-i18n="reapplicationPolicyTitle">Reapplication Protection:</strong> <span data-i18n="reapplicationPolicyTextShort">If not approved after payment (or withdrawn before review begins), you receive 2 reusable application credits valid for 30 days (max 2 active).</span></span>
                 </div>
 
                 <!-- Categorized Non-Blocking Supporting Document Upload -->
                 <div class="upload-section" id="docSlotsSection" style="margin:20px 0;">
                     <h3 style="font-size:16px;font-weight:700;color:var(--primary);margin:0 0 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><i class="fas fa-paperclip" style="color:var(--secondary);"></i> <span data-i18n="uploadTitle">Supporting Documents</span> <span style="font-weight:500;font-size:13px;color:#64748b;"><span data-i18n="uploadOptional">(Optional Now — Upload Here or Later in Portal)</span></span></h3>
-                    <p style="font-size:13px;color:#5f6b7a;margin:0 0 12px;line-height:1.5;" data-i18n="uploadDesc">Attach photos or PDFs below to speed up screening, or submit now and upload anytime in the Tenant Portal without losing your place. <strong>Accepted:</strong> PDF, JPG, PNG, WebP · Up to 10 MB per file (camera photos are automatically compressed). Stored privately via HTTPS in Choice Properties Storage — see our <a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--primary);">Privacy Policy</a>.</p>
+                    <p style="font-size:13px;color:#5f6b7a;margin:0 0 12px;line-height:1.5;" data-i18n="uploadDesc">Attach photos or PDFs below to speed up screening, or submit now and upload anytime in the Resident Portal without losing your place. <strong>Accepted:</strong> PDF, JPG, PNG, WebP · Up to 10 MB per file (camera photos are automatically compressed). Stored privately via HTTPS in Choice Properties Storage — see our <a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--primary);">Privacy Policy</a>.</p>
                     <div id="docSlotsGrid" class="doc-slots-grid">
                         <!-- Populated & managed cleanly by setupFileUploads() -->
                     </div>
@@ -1298,13 +1298,16 @@
             </div>
             <p data-i18n="footerCopyright">&copy; 2026 Choice Properties. All rights reserved.</p>
             <div class="footer-links">
+                <a href="/rental-application-policy.html" target="_blank" rel="noopener"><i class="fas fa-file-alt"></i> <span data-i18n="rentalAppPolicy">Rental Application Policy</span></a>
+                <a href="/application-credit-policy.html" target="_blank" rel="noopener"><i class="fas fa-rotate-left"></i> <span data-i18n="creditPolicyLink">Credit Policy</span></a>
+                <a href="/holding-deposit-policy.html" target="_blank" rel="noopener"><i class="fas fa-lock"></i> <span data-i18n="holdingDepositPolicyLink">Holding Deposit Policy</span></a>
                 <a href="/privacy.html" target="_blank" rel="noopener"><i class="fas fa-shield-alt"></i> <span data-i18n="privacyPolicy">Privacy Policy</span></a>
                 <a href="/terms.html" target="_blank" rel="noopener"><i class="fas fa-file-contract"></i> <span data-i18n="termsOfService">Terms of Service</span></a>
                 <a href="/chat.html"><i class="fas fa-envelope"></i> <span data-i18n="contactSupport">Contact Support</span></a>
             </div>
             <div class="security-badges">
                 <i class="fas fa-shield-alt" title="HTTPS Protected"></i>
-                <i class="fas fa-user-lock" title="HTTPS &amp; AES-256-GCM SSN Encryption"></i>
+                <i class="fas fa-user-lock" title="HTTPS Encrypted · Last 4 SSN Digits Only"></i>
             </div>
             <div class="contact-info">
                 <p><a href="sms:+17077063137" data-i18n="textUsNow" style="color:inherit;text-decoration:underline;">Text Us Now</a> &middot; <a href="/chat.html" data-i18n="contactSupport" style="color:inherit;text-decoration:underline;">Contact Support</a></p>
@@ -1321,7 +1324,7 @@
     </div>
 
     <script src="config.js"></script>
-      <script src="js/script.js?v=1797297585785_manual_pay"></script>
+      <script src="js/script.js?v=20261221_apply"></script>
 
     <style>
         #devTestFillBtn {

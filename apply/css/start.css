@@ -1,17 +1,17 @@
 /* Mobile-first styles for /apply/start.html */
 :root {
-  --cp-navy: #0D2137;
-  --cp-navy-mid: #1B3A5C;
-  --cp-blue: #1D4ED8;
-  --cp-blue-hover: #1E40AF;
-  --cp-gold: #C9A04A;
+  --cp-navy: #0f2b46;
+  --cp-navy-mid: #193b5c;
+  --cp-blue: #1a4b7a;
+  --cp-blue-hover: #0f2b46;
+  --cp-gold: #b8924a;
   --cp-bg: #EEF2F6;
   --cp-surface: #FFFFFF;
   --cp-surface-2: #F8FAFC;
   --cp-border: #D8E1EB;
   --cp-text: #162436;
   --cp-muted: #526378;
-  --cp-success: #0F766E;
+  --cp-success: #0d6e4e;
   --cp-warn-bg: #FFFBEB;
   --cp-warn-border: #FDE68A;
   --cp-warn-text: #92400E;

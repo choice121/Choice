@@ -20,7 +20,7 @@
       step2Title: 'Transparent Household Fee',
       step2Body: '$50.00 for each adult applicant, co-applicant, guarantor, or co-signer — subject to state fee limits where applicable.',
       step3Title: 'Review & Resident Portal',
-      step3Body: 'Underwriting begins once fee payment is confirmed (typically 24–48 hours). Track updates and upload additional files anytime in your Tenant Portal.',
+      step3Body: 'Underwriting begins once fee payment is confirmed (typically 24–48 hours). Track updates and upload additional files anytime in your Resident Portal.',
       feesTitle: 'Fee & Household Rules',
       prepTitle: 'What Helpful Details to Have Ready',
       privacyHeading: 'How Your Information Is Protected',
@@ -30,7 +30,8 @@
       feeItem1: '<strong>$50.00 Per Adult:</strong> $50 application fee per adult applicant, co-applicant, guarantor, or co-signer.',
       feeItem2: '<strong>Flexible Household Entry:</strong> Enter household members\' details yourself or send them a private self-completion invitation link (never creates a duplicate application).',
       feeItem3: '<strong>Flexible Payment Options:</strong> Choose your preferred payment method(s) in Step 5 from Cash App, Venmo, PayPal, Apple Pay, Chime, or Debit / Credit Card, with optional backup choices.',
-      feeItem4: '<strong>30-Day Credit Protection:</strong> If an application is not approved after payment, fee credits remain valid for 30 days toward another Choice Properties home (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Credit Policy</a>).',
+      feeItem4: '<strong>30-Day Credit Protection:</strong> If an application is not approved after payment (or withdrawn before review begins), you receive <strong>2 reusable application credits</strong> valid for 30 days (max 2 active) toward another Choice Properties home (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Credit Policy</a>).',
+      feeItem5: '<strong>After Approval (Holding Deposit):</strong> Reserve an approved home for 7–14 days with an optional holding deposit — 100% credited toward your move-in total with tiered refund terms (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Holding Deposit Policy</a>).',
       prepItem1: '<strong>Identity Verification:</strong> Last 4 digits of SSN, or Alternative Government ID / ITIN / Passport option.',
       prepItem2: '<strong>24 Months of Residency:</strong> Current address and landlord contact (plus prior address if less than 24 months at your current home).',
       prepItem3: '<strong>Income &amp; Contacts:</strong> Employer address, start date, supervisor contact, gross monthly income, two references, and an emergency contact.',
@@ -55,19 +56,20 @@
       step1Title: 'Complete Su Solicitud',
       step1Body: 'Tiempo estimado: 15–20 minutos en 6 secciones organizadas. Sus respuestas se guardan automáticamente en su navegador.',
       step2Title: 'Tarifa Transparente del Hogar',
-      step2Body: '$50.00 por cada solicitante adulto, co-solicitante, garante o co-firmante.',
-      step3Title: 'Revisión y Portal del Inquilino',
-      step3Body: 'La evaluación comienza al confirmar el pago (normalmente 24–48 horas). Siga su estado y suba documentos en cualquier momento desde su portal.',
+      step2Body: '$50.00 por cada solicitante adulto, co-solicitante, garante o co-firmante — sujeto a los límites estatales aplicables.',
+      step3Title: 'Revisión y Portal del Residente',
+      step3Body: 'La evaluación comienza al confirmar el pago (normalmente 24–48 horas). Siga su estado y suba documentos en cualquier momento desde su Portal del Residente.',
       feesTitle: 'Reglas de Tarifas y Hogar',
       prepTitle: 'Detalles Útiles para Tener a Mano',
       privacyHeading: 'Cómo Protegemos Su Información',
-      privacyBody: 'Todos los datos se transmiten por HTTPS. Solo solicitamos los últimos 4 dígitos de su Número de Seguro Social (nunca el SSN completo de 9 dígitos) o una identificación oficial alternativa, y sus documentos se guardan en carpetas privadas con control de acceso (nunca como archivos sin cifrar en borradores locales). Consulte nuestra <a href="/privacy.html" target="_blank" rel="noopener">Política de Privacidad</a>.',
+      privacyBody: 'Todos los datos se transmiten por HTTPS. Solo solicitamos los últimos 4 dígitos de su Número de Seguro Social (nunca el SSN completo de 9 dígitos) o una identificación oficial alternativa, y sus documentos se guardan en carpetas privadas con control de acceso (nunca como archivos sin cifrar en borradores locales). Consulte nuestra <a href="/privacy.html" target="_blank" rel="noopener">Política de Privacidad</a> y nuestra <a href="/rental-application-policy.html" target="_blank" rel="noopener">Política de Solicitud de Alquiler</a>.',
       continueBtnLabel: 'Entendido — Continuar a la Solicitud',
       ctaNote: 'Tiempo promedio: 15–20 minutos · El borrador se guarda automáticamente',
       feeItem1: '<strong>$50.00 Por Adulto:</strong> Tarifa de solicitud de $50 por cada solicitante adulto, co-solicitante, garante o co-firmante.',
       feeItem2: '<strong>Registro Flexible del Hogar:</strong> Ingrese usted mismo los datos de los miembros del hogar o envíeles un enlace privado para que los completen por separado (sin duplicar la solicitud).',
       feeItem3: '<strong>Opciones de Pago Flexibles:</strong> Elija sus métodos de pago preferidos en el Paso 5 entre Cash App, Venmo, PayPal, Apple Pay, Chime o Tarjeta de Débito / Crédito, con opciones de respaldo.',
-      feeItem4: '<strong>Protección de Crédito por 30 Días:</strong> Si la solicitud no es aprobada tras el pago, los créditos permanecen vigentes durante 30 días para otra vivienda de Choice Properties (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Política de Crédito</a>).',
+      feeItem4: '<strong>Protección de Crédito por 30 Días:</strong> Si la solicitud no es aprobada tras el pago (o se retira antes de iniciar la revisión), recibe <strong>2 créditos reutilizables de solicitud</strong> vigentes durante 30 días (máx. 2 activos) para otra vivienda de Choice Properties (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Política de Crédito</a>).',
+      feeItem5: '<strong>Después de la Aprobación (Depósito de Reserva):</strong> Reserve una vivienda aprobada durante 7 a 14 días con un depósito opcional — 100% acreditado al total de mudanza con términos de reembolso escalonados (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Política de Depósito de Reserva</a>).',
       prepItem1: '<strong>Verificación de Identidad:</strong> Últimos 4 dígitos del SSN, o identificación oficial alternativa / ITIN / Pasaporte.',
       prepItem2: '<strong>24 Meses de Residencia:</strong> Dirección actual y contacto del arrendador (además de dirección anterior si lleva menos de 24 meses en su vivienda actual).',
       prepItem3: '<strong>Ingresos y Contactos:</strong> Dirección del empleador, fecha de inicio, contacto del supervisor, ingreso bruto mensual, dos referencias y un contacto de emergencia.',
@@ -186,7 +188,7 @@
     var pBody = document.getElementById('privacyBody');
     if (pBody) pBody.innerHTML = s.privacyBody;
     setText('continueBtnLabel', s.continueBtnLabel);
-    ['feeItem1', 'feeItem2', 'feeItem3', 'feeItem4', 'prepItem1', 'prepItem2', 'prepItem3', 'prepItem4'].forEach(function (id) {
+    ['feeItem1', 'feeItem2', 'feeItem3', 'feeItem4', 'feeItem5', 'prepItem1', 'prepItem2', 'prepItem3', 'prepItem4'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el && s[id]) el.innerHTML = s[id];
     });
@@ -230,17 +232,22 @@
       propTitleEl.textContent = ctx.title;
     }
 
-    var metaEl = document.getElementById('propMeta');
-    if (metaEl) {
+    function renderMetaChips(lang) {
+      var metaEl = document.getElementById('propMeta');
+      if (!metaEl) return;
+      var isEs = lang === 'es';
       var chips = [];
       if (ctx.cityStateZip.trim()) chips.push(ctx.cityStateZip.trim());
-      if (ctx.rent) chips.push('$' + Number(String(ctx.rent).replace(/[^0-9.]/g, '') || 0).toLocaleString() + '/mo');
+      if (ctx.rent) chips.push('$' + Number(String(ctx.rent).replace(/[^0-9.]/g, '') || 0).toLocaleString() + (isEs ? '/mes' : '/mo'));
       if (ctx.beds || ctx.baths) {
-        var spec = [ctx.beds ? ctx.beds + ' Bed' : '', ctx.baths ? ctx.baths + ' Bath' : ''].filter(Boolean).join(' · ');
+        var bedLabel = isEs ? ' Hab.' : ' Bed';
+        var bathLabel = isEs ? (Number(ctx.baths) === 1 ? ' Baño' : ' Baños') : ' Bath';
+        var spec = [ctx.beds ? ctx.beds + bedLabel : '', ctx.baths ? ctx.baths + bathLabel : ''].filter(Boolean).join(' · ');
         if (spec) chips.push(spec);
       }
       var feeNum = Number(ctx.fee);
-      chips.push(Number.isFinite(feeNum) && feeNum >= 0 ? ('$' + feeNum + ' / adult fee') : '$50 / adult fee');
+      var feeAmt = Number.isFinite(feeNum) && feeNum >= 0 ? feeNum : 50;
+      chips.push('$' + feeAmt + (isEs ? ' / adulto' : ' / adult fee'));
 
       metaEl.innerHTML = chips.map(function (c) {
         var span = document.createElement('span');
@@ -249,6 +256,7 @@
         return span.outerHTML;
       }).join('');
     }
+    renderMetaChips(initialLang);
 
     var backLink = document.getElementById('backToListingLink');
     if (backLink && ctx.source) {
@@ -277,6 +285,7 @@
       langBtn.addEventListener('click', function () {
         currentLang = currentLang === 'en' ? 'es' : 'en';
         applyLanguage(currentLang, ctx);
+        renderMetaChips(currentLang);
       });
     }
   });

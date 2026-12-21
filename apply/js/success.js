@@ -12,13 +12,21 @@
       copied: 'Copied',
       feeLabel: 'Application Fee',
       feeWaived: '$0.00 (Waived)',
+      feeCreditApplied: function (rem) {
+        return rem !== null && Number.isFinite(rem)
+          ? '$0.00 (1 Credit Applied · ' + rem + ' left)'
+          : '$0.00 (1 Credit Applied)';
+      },
       preferred: 'Preferred:',
       timelineFee: function (channels) {
         var via = channels ? (' via ' + channels) : '';
-        return 'Someone from our team will contact you shortly' + via + ' to coordinate your fee and begin your review.';
+        return 'Someone from our team will contact you shortly' + via + ' to coordinate your fee. Decisions are typically made within 24–48 hours of payment confirmation.';
       },
-      timelineFree: 'Your application is in review. Someone from our team will contact you shortly with an update.',
-      portalCta: 'Open Tenant Portal',
+      timelineFree: 'Your application is in review. Decisions are typically made within 24–48 hours — we will contact you with an update.',
+      portalCta: 'Open Resident Portal',
+      creditPolicy: 'Credit Policy',
+      holdPolicy: 'Holding Deposit Policy',
+      privacyPolicy: 'Privacy Policy',
       browseListings: 'Browse Listings',
       viewListing: 'View Listing',
       backToListing: 'Back to Listing',
@@ -41,13 +49,21 @@
       copied: 'Copiado',
       feeLabel: 'Tarifa de Solicitud',
       feeWaived: '$0.00 (Exenta)',
+      feeCreditApplied: function (rem) {
+        return rem !== null && Number.isFinite(rem)
+          ? '$0.00 (1 Crédito Aplicado · ' + rem + ' restante' + (rem === 1 ? '' : 's') + ')'
+          : '$0.00 (1 Crédito Aplicado)';
+      },
       preferred: 'Preferido:',
       timelineFee: function (channels) {
         var via = channels ? (' por ' + channels) : '';
-        return 'Alguien de nuestro equipo se comunicará con usted en breve' + via + ' para coordinar su tarifa e iniciar su revisión.';
+        return 'Alguien de nuestro equipo se comunicará con usted en breve' + via + ' para coordinar su tarifa. Las decisiones suelen emitirse en 24–48 horas tras confirmar el pago.';
       },
-      timelineFree: 'Su solicitud está en revisión. Alguien de nuestro equipo se comunicará con usted en breve con una actualización.',
-      portalCta: 'Abrir Portal del Inquilino',
+      timelineFree: 'Su solicitud está en revisión. Las decisiones suelen emitirse en 24–48 horas — le notificaremos con una actualización.',
+      portalCta: 'Abrir Portal del Residente',
+      creditPolicy: 'Política de Crédito',
+      holdPolicy: 'Política de Depósito de Reserva',
+      privacyPolicy: 'Política de Privacidad',
       browseListings: 'Ver Propiedades',
       viewListing: 'Ver Anuncio',
       backToListing: 'Volver al Anuncio',
@@ -136,7 +152,17 @@
       sourceUrl: sourceUrl,
       shareToken: shareToken,
       isPrivatePlacement: isPrivatePlacement,
-      totalFeeDue: summary && typeof summary.totalFeeDue === 'number' ? summary.totalFeeDue : 50,
+      totalFeeDue: (function () {
+        if (params.has('fee') && Number.isFinite(Number(params.get('fee')))) return Number(params.get('fee'));
+        if (summary && typeof summary.totalFeeDue === 'number') return summary.totalFeeDue;
+        return params.get('credit') === '1' ? 0 : 50;
+      })(),
+      creditApplied: Boolean((summary && summary.creditApplied) || params.get('credit') === '1'),
+      remainingCreditsAfter: (function () {
+        if (summary && typeof summary.remainingCreditsAfter === 'number') return summary.remainingCreditsAfter;
+        if (params.has('rem') && Number.isFinite(Number(params.get('rem')))) return Number(params.get('rem'));
+        return null;
+      })(),
       paymentPrefs: Array.isArray(summary && summary.paymentPrefs) ? summary.paymentPrefs.filter(Boolean) : [],
       contactMethods: Array.isArray(summary && summary.contactMethods) ? summary.contactMethods.filter(Boolean) : [],
       docSummary: (summary && summary.docSummary) || null,
@@ -175,6 +201,9 @@
     setText('backToListingText', ctx.isPrivatePlacement ? t.backToListing : t.viewListing);
     setText('textUsText', t.textUs);
     setText('contactUsText', t.contactUs);
+    setText('successCreditPolicyLink', t.creditPolicy);
+    setText('successHoldPolicyLink', t.holdPolicy);
+    setText('successPrivacyPolicyLink', t.privacyPolicy);
 
     var brandLink = document.getElementById('brandLink');
     if (brandLink && ctx.isPrivatePlacement) {
@@ -212,7 +241,7 @@
     if (feeAmountEl) {
       feeAmountEl.textContent = ctx.totalFeeDue > 0
         ? '$' + Number(ctx.totalFeeDue).toFixed(2)
-        : t.feeWaived;
+        : (ctx.creditApplied ? t.feeCreditApplied(ctx.remainingCreditsAfter) : t.feeWaived);
     }
 
     var prefsRow = document.getElementById('prefsRow');
