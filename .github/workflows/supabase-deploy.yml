@@ -18,7 +18,7 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: v3.7.0
 
       # Fail-fast guard: parse every edge function (and its transitive imports)
       # before pulling Docker layers and round-tripping to Supabase. We use
