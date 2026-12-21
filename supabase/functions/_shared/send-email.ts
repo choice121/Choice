@@ -139,8 +139,8 @@ async function gasSend(payload: {
   cc?: string | null;
   data: Record<string, unknown>;
 }): Promise<{ ok: boolean; status: number; error?: string }> {
-  const gasUrl    = Deno.env.get('GAS_EMAIL_URL');
-  const gasSecret = Deno.env.get('GAS_RELAY_SECRET');
+  const gasUrl    = (Deno.env.get('GAS_EMAIL_URL') || '').trim();
+  const gasSecret = (Deno.env.get('GAS_RELAY_SECRET') || '').trim();
   if (!gasUrl || !gasSecret) return { ok: false, status: 0, error: 'GAS not configured' };
 
   const ts    = Math.floor(Date.now() / 1000);
@@ -159,20 +159,30 @@ async function gasSend(payload: {
   const sig      = await hmacSha256Hex(gasSecret, ts + '.' + innerJsonAscii);
   const fullBody = JSON.stringify({ ...inner, sig });
 
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
     const r = await fetch(gasUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    fullBody,
+      signal:  ctrl.signal,
     });
-    let json: { success?: boolean; error?: string } = {};
-    try { json = await r.json(); } catch { /* relay sometimes returns text */ }
-    const ok = r.ok && json.success !== false;
-    return ok
-      ? { ok: true, status: r.status }
-      : { ok: false, status: r.status, error: json.error || `HTTP ${r.status}` };
+    const rawText = await r.text();
+    let json: { success?: boolean; error?: string } | null = null;
+    try { json = rawText ? JSON.parse(rawText) : null; } catch { json = null; }
+    if (r.ok && json && json.success === true) {
+      return { ok: true, status: r.status };
+    }
+    const snippet = rawText.replace(/\s+/g, ' ').trim().slice(0, 180);
+    const errMsg = json?.error
+      || (json ? `GAS returned success=${String(json.success)} (HTTP ${r.status})`
+               : `GAS returned non-JSON response (HTTP ${r.status})${snippet ? ': ' + snippet : ''}`);
+    return { ok: false, status: r.status, error: errMsg };
   } catch (e) {
     return { ok: false, status: 0, error: (e as Error)?.message || 'Network error' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -194,8 +204,8 @@ export interface EmailResult {
 }
 
 export async function sendEmail(payload: EmailPayload): Promise<EmailResult> {
-  const gasUrl    = Deno.env.get('GAS_EMAIL_URL');
-  const gasSecret = Deno.env.get('GAS_RELAY_SECRET');
+  const gasUrl    = (Deno.env.get('GAS_EMAIL_URL') || '').trim();
+  const gasSecret = (Deno.env.get('GAS_RELAY_SECRET') || '').trim();
 
   if (!gasUrl || !gasSecret) {
     console.warn('sendEmail: GAS_EMAIL_URL / GAS_RELAY_SECRET not configured');
