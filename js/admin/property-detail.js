@@ -1519,8 +1519,8 @@
               </div>
               <div class="pd-edit-row">
                 <label class="pd-edit-label">Min. income multiplier
-                  <span class="pd-edit-hint">e.g. 3 = tenant must earn 3× monthly rent</span>
-                  <input class="pd-edit-input" name="minimum_income_multiplier" type="number" value="${esc(String(p.minimum_income_multiplier || ''))}" placeholder="3" min="1" max="10" step="0.5">
+                  <span class="pd-edit-hint">Optional income multiplier set per property</span>
+                  <input class="pd-edit-input" name="minimum_income_multiplier" type="number" value="${esc(String(p.minimum_income_multiplier || ''))}" placeholder="Optional" min="1" max="10" step="0.5">
                 </label>
                 <label class="pd-edit-label">Min. credit score
                   <input class="pd-edit-input" name="minimum_credit_score" type="number" value="${esc(String(p.minimum_credit_score || ''))}" placeholder="620" min="300" max="850">

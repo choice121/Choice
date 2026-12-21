@@ -245,9 +245,9 @@
           <label class="form-label" for="minIncome">Income Requirement <span class="muted">(optional)</span></label>
           <select class="form-select" id="minIncome">
             <option value="">No minimum</option>
-            ${[['2','2× monthly rent'],['2.5','2.5× monthly rent'],['3','3× monthly rent'],['3.5','3.5× monthly rent'],['4','4× monthly rent']].map(([vv,l])=>`<option value="${vv}" ${prop.minimum_income_multiplier==vv?'selected':''}>${l}</option>`).join('')}
+            ${[['2','2× monthly rent'],['2.5','2.5× monthly rent'],['3.5','3.5× monthly rent'],['4','4× monthly rent']].map(([vv,l])=>`<option value="${vv}" ${prop.minimum_income_multiplier==vv?'selected':''}>${l}</option>`).join('')}
           </select>
-          <div class="form-hint">Standard is 2.5–3×.</div>
+          <div class="form-hint">Optional — set per property.</div>
         </div>
         <div class="form-group">
           <label class="form-label" for="minCredit">Min. Credit Score <span class="muted">(optional)</span></label>

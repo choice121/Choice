@@ -474,7 +474,7 @@ export function applicationConfirmationHtml(
       <div class="section-label">${es ? 'QUE SUCEDE DESPUES' : 'WHAT HAPPENS NEXT'}</div>
       <ul class="steps-list">
         <li><span class="step-badge">1</span>${es ? '<strong>Verificación de expediente:</strong> Confirmación de integridad documental y tarifa de solicitud.' : '<strong>File Verification:</strong> Confirmation of application completeness and fee clearance.'}</li>
-        <li><span class="step-badge">2</span>${es ? '<strong>Evaluación (24–48 horas):</strong> Verificación de identidad, ingresos (meta 3x renta para ocupantes), historial de arrendamiento y evaluación correspondiente.' : '<strong>Screening &amp; Review (24–48 hours):</strong> Identity, income (3&times; rent standard for occupying applicants), rental history, and applicable screening evaluation.'}</li>
+        <li><span class="step-badge">2</span>${es ? '<strong>Evaluación (24–48 horas):</strong> Verificación de identidad, ingresos (ingresos verificables para ocupantes), historial de arrendamiento y evaluación correspondiente.' : '<strong>Screening &amp; Review (24–48 hours):</strong> Identity, income (verifiable income for occupying applicants), rental history, and applicable screening evaluation.'}</li>
         <li><span class="step-badge">3</span>${es ? '<strong>Decisión por escrito:</strong> Recibirá una notificación formal por correo electrónico en cuanto se emita la decisión.' : '<strong>Written Decision:</strong> You will receive a formal email notification as soon as underwriting review is complete.'}</li>
       </ul>
     </div>
