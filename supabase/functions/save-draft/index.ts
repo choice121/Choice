@@ -123,17 +123,17 @@ Deno.serve(async (req: Request) => {
 
     if (sendResumeEmail) {
       const html = `
-        <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;">
-          <h2 style="color:#1a5276;">Your application progress is saved</h2>
-          <p>Click the link below to continue your rental application right where you left off — on any device or browser. For security, please re-enter Social Security Numbers before submitting.</p>
-          <p style="margin:24px 0;">
-            <a href="${resumeUrl}" style="background:#2563eb;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">
-              Continue My Application →
+        <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 20px;color:#18212b;">
+          <div style="font-size:14px;font-weight:700;color:#0f2b46;padding-bottom:8px;border-bottom:2px solid #b8924a;margin-bottom:16px;">Choice Properties</div>
+          <h2 style="color:#0f2b46;font-size:18px;margin:0 0 12px;">Your application progress is saved</h2>
+          <p style="font-size:14px;line-height:1.6;">Use the link below to continue your rental application where you left off on any device. For security, please re-enter the last 4 SSN digits before submitting.</p>
+          <p style="margin:20px 0;">
+            <a href="${resumeUrl}" style="background:#0f2b46;color:#ffffff;padding:11px 22px;border-radius:4px;text-decoration:none;font-weight:600;font-size:14px;display:inline-block;">
+              Continue My Application
             </a>
           </p>
-          <p style="color:#64748b;font-size:13px;">This link is valid for 7 days. If it expires, you can start a new application at any time.</p>
-          <hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0;" />
-          <p style="color:#94a3b8;font-size:12px;">Choice Properties · <a href="${getSiteUrl()}/chat.html" style="color:#2563eb;text-decoration:underline;">Need help? Contact Us</a></p>
+          <p style="color:#526579;font-size:13px;">This resume link stays active for 7 days.</p>
+          <p style="color:#64748b;font-size:12px;margin-top:18px;padding-top:12px;border-top:1px solid #e2e8f0;">Choice Properties &middot; Reply directly to this email if you need help.</p>
         </div>`;
 
       sendEmail({

@@ -499,10 +499,10 @@ export function buildGoogleCalendarUrl(ctx: TourEmailContext): string {
 // ── Shared HTML email shell ──────────────────────────────────────────────────
 const BASE_CSS = `
   * { margin:0; padding:0; box-sizing:border-box; }
-  body { margin:0; padding:0; background:#f4f5f7; font-family:Arial,Helvetica,sans-serif; color:#1a1a1a; -webkit-font-smoothing:antialiased; }
-  .wrap { max-width:620px; margin:24px auto; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; overflow:hidden; }
-  .hdr { padding:30px 36px 22px; background:#ffffff; border-bottom:4px solid #1a5276; }
-  .brand { font-size:19px; font-weight:700; color:#0f172a; letter-spacing:0.2px; }
+  body { margin:0; padding:0; background:#ffffff; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif; color:#18212b; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:600px; margin:0 auto; padding:12px 18px; background:#ffffff; }
+  .hdr { padding:16px 0 14px; background:#ffffff; border-bottom:2px solid #b8924a; }
+  .brand { font-size:16px; font-weight:700; color:#0f2b46; letter-spacing:0.3px; }
   .sub { font-size:12px; color:#64748b; margin:2px 0 14px; }
   .badge { display:inline-block; padding:5px 11px; border-radius:4px; font-size:11px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; margin-bottom:10px; }
   .title { font-size:22px; font-weight:700; color:#0f172a; line-height:1.3; margin-bottom:6px; }

@@ -711,7 +711,18 @@ Deno.serve(async (req: Request) => {
         if (!result.ok) failures.push(`${adminEmail}: ${result.error || 'send failed'}`);
       }
     } else {
-      const result = await sendEmail({ to: app.email, subject, html });
+      const THREAD_PREF_TYPES = new Set([
+        'application_incomplete', 'under_review', 'additional_info_required',
+        'holding_payment_reminder', 'lease_signing_reminder', 'first_rent_reminder',
+        'condition_report_reminder', 'post_move_in', 'missed_deadline', 'lease_expiry_alert',
+      ]);
+      const result = await sendEmail({
+        to: app.email,
+        subject,
+        html,
+        threadKey: app_id,
+        preferThread: THREAD_PREF_TYPES.has(type),
+      });
       await logEmail(app_id, app.id, type, app.email, result.ok ? 'sent' : 'failed', result.provider, result.ok ? null : (result.error || 'send failed'));
       if (!result.ok) failures.push(`${app.email}: ${result.error || 'send failed'}`);
     }

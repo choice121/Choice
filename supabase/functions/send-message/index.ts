@@ -87,6 +87,8 @@ Deno.serve(async (req) => {
           to: app.email,
           subject,
           html,
+          threadKey: app_id,
+          preferThread: true,
         });
         await supabase.from('email_logs').insert({
           type: 'new_message_tenant',

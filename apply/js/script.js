@@ -5892,8 +5892,14 @@ class RentalApplication {
         const emailEl = document.getElementById('email');
         const creditCb = document.getElementById('applyCreditCheckbox');
         if (emailEl) {
-            emailEl.addEventListener('blur', () => this._checkApplicationCredit());
-            emailEl.addEventListener('input', this.debounce(() => this._checkApplicationCredit(), 800));
+            emailEl.addEventListener('blur', () => {
+                this._checkEmailTypo();
+                this._checkApplicationCredit();
+            });
+            emailEl.addEventListener('input', this.debounce(() => {
+                this._checkEmailTypo();
+                this._checkApplicationCredit();
+            }, 600));
         }
         if (creditCb) {
             creditCb.addEventListener('change', () => {
@@ -5901,6 +5907,49 @@ class RentalApplication {
                 if (this.getCurrentSection() === 6) this.generateApplicationSummary();
             });
         }
+    }
+
+    _checkEmailTypo() {
+        const emailEl = document.getElementById('email');
+        const hintEl = document.getElementById('emailTypoHint');
+        if (!emailEl || !hintEl) return;
+        const val = (emailEl.value || '').trim();
+        const atIdx = val.indexOf('@');
+        if (atIdx < 1) { hintEl.style.display = 'none'; return; }
+        const local = val.slice(0, atIdx);
+        const domain = val.slice(atIdx + 1).toLowerCase();
+        const TYPO_MAP = {
+            'gmial.com': 'gmail.com', 'gmal.com': 'gmail.com', 'gmaill.com': 'gmail.com',
+            'gamil.com': 'gmail.com', 'gnail.com': 'gmail.com', 'gmail.con': 'gmail.com',
+            'gmail.co': 'gmail.com', 'gmai.com': 'gmail.com', 'gmail.cm': 'gmail.com',
+            'yaho.com': 'yahoo.com', 'yhoo.com': 'yahoo.com', 'yahoo.con': 'yahoo.com',
+            'yahoo.cm': 'yahoo.com', 'yahho.com': 'yahoo.com',
+            'hotmal.com': 'hotmail.com', 'hotmai.com': 'hotmail.com', 'hotamil.com': 'hotmail.com',
+            'hotmail.con': 'hotmail.com', 'hotmial.com': 'hotmail.com',
+            'outlok.com': 'outlook.com', 'outllok.com': 'outlook.com', 'outlook.con': 'outlook.com',
+            'iclod.com': 'icloud.com', 'icoud.com': 'icloud.com', 'icloud.con': 'icloud.com',
+            'aol.con': 'aol.com', 'live.con': 'live.com', 'comcast.ne': 'comcast.net',
+        };
+        const fix = TYPO_MAP[domain];
+        if (!fix) { hintEl.style.display = 'none'; return; }
+        const suggested = local + '@' + fix;
+        const es = this.state.language === 'es';
+        hintEl.innerHTML = '';
+        const txt = document.createElement('span');
+        txt.textContent = es ? `¿Quiso decir ${suggested}?` : `Did you mean ${suggested}?`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = es ? `Usar ${fix}` : `Fix to ${fix}`;
+        btn.style.cssText = 'background:#0f2b46;color:#fff;border:none;border-radius:4px;padding:4px 9px;font-size:11.5px;font-weight:600;cursor:pointer;flex-shrink:0;';
+        btn.addEventListener('click', () => {
+            emailEl.value = suggested;
+            hintEl.style.display = 'none';
+            this._checkApplicationCredit();
+            if (typeof this.saveProgress === 'function') this.saveProgress();
+        });
+        hintEl.appendChild(txt);
+        hintEl.appendChild(btn);
+        hintEl.style.display = 'flex';
     }
 
     async _checkApplicationCredit() {

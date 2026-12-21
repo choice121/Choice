@@ -167,6 +167,8 @@ Deno.serve(async (req: Request) => {
           ? `Recordatorio: Firma de Contrato Pendiente — ${remProp} (Ref: ${app.app_id})`
           : `Reminder: Lease Pending Signature — ${remProp} (Ref: ${app.app_id})`,
         html,
+        threadKey: app.app_id,
+        preferThread: true,
       });
       await supabase.from('email_logs').insert({
         app_id: app.app_id,

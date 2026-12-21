@@ -160,99 +160,74 @@ function getESignText(state: string): string {
 export const POLICY_BASE_URL = 'https://choice-properties-site.pages.dev';
 
 const EMAIL_BASE_CSS = `
-  * { margin:0; padding:0; box-sizing:border-box; }
-  body { margin:0; padding:0; background:#f2f5f8; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif; -webkit-font-smoothing:antialiased; color:#18212b; }
-  .email-wrapper { max-width:620px; margin:24px auto; background:#ffffff; border:1px solid #d9e1ea; border-radius:6px; overflow:hidden; }
-  .email-brand-bar { width:100%; border-collapse:collapse; background:#0f2b46; }
-  .email-brand-bar td { padding:16px 36px; vertical-align:middle; }
-  .brand-wordmark { font-size:15px; font-weight:700; letter-spacing:1.1px; text-transform:uppercase; color:#ffffff; }
-  .brand-division { font-size:11px; letter-spacing:0.6px; text-transform:uppercase; color:#b8cde0; }
-  .email-header { background:#ffffff; padding:28px 36px 20px; border-bottom:1px solid #e6ecf2; }
-  .header-eyebrow { font-size:11px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; color:#4b647d; margin-bottom:8px; }
-  .header-title { font-size:22px; font-weight:700; color:#0f2b46; line-height:1.28; margin-bottom:8px; }
-  .header-ref { font-size:12px; color:#5e7184; font-family:'SFMono-Regular',Consolas,Monaco,monospace; background:#f4f7fa; display:inline-block; padding:3px 9px; border-radius:3px; border:1px solid #dde5ee; }
-  .status-line { padding:11px 36px; font-size:12px; font-weight:700; letter-spacing:0.3px; border-bottom:1px solid #e6ecf2; }
-  .st-navy     { background:#f0f5fa; color:#0f2b46; }
-  .st-amber    { background:#fef7ec; color:#92400e; }
-  .st-green    { background:#effaf3; color:#166534; }
-  .st-red      { background:#fef2f2; color:#991b1b; }
-  .st-blue     { background:#eff6ff; color:#1e40af; }
-  .st-slate    { background:#f8fafc; color:#334155; }
-  .email-body { padding:30px 36px; }
-  .greeting   { font-size:15px; font-weight:600; color:#0f2b46; margin-bottom:12px; }
-  .intro-text { font-size:14px; color:#374554; line-height:1.68; margin-bottom:22px; }
-  .section { margin-bottom:24px; }
-  .section-label { font-size:11px; font-weight:700; letter-spacing:1.1px; text-transform:uppercase; color:#526579; margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid #e6ecf2; }
-  .info-table { width:100%; border-collapse:collapse; }
-  .info-table tr td { padding:9px 0; font-size:13.5px; vertical-align:top; border-bottom:1px solid #f0f4f8; line-height:1.5; }
-  .info-table tr:last-child td { border-bottom:none; }
-  .info-table td:first-child { width:40%; font-weight:600; color:#4f6072; padding-right:12px; }
-  .info-table td:last-child { color:#18212b; }
-  .data-table { width:100%; border-collapse:collapse; margin-top:6px; border:1px solid #e2e8f0; }
-  .data-table th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:0.6px; color:#4f6072; background:#f7f9fc; padding:8px 10px; border-bottom:1px solid #e2e8f0; }
-  .data-table td { font-size:12.5px; color:#24313f; padding:8px 10px; border-bottom:1px solid #eef2f6; vertical-align:top; line-height:1.45; }
-  .data-table tr:last-child td { border-bottom:none; }
-  .callout { border-left:3px solid #0f2b46; padding:14px 16px; margin:18px 0; background:#f7f9fc; border-radius:0 4px 4px 0; }
-  .callout.green { border-color:#166534; background:#f2fbf5; }
-  .callout.amber { border-color:#b45309; background:#fef9f0; }
-  .callout.red   { border-color:#991b1b; background:#fef5f5; }
-  .callout.blue  { border-color:#1e40af; background:#f3f7ff; }
-  .callout h4 { font-size:13px; font-weight:700; color:#0f2b46; margin-bottom:5px; }
-  .callout.green h4 { color:#14532d; }
-  .callout.amber h4 { color:#78350f; }
-  .callout.red h4   { color:#7f1d1d; }
-  .callout p  { font-size:13px; color:#374554; line-height:1.6; margin-bottom:6px; }
-  .callout p:last-child { margin-bottom:0; }
-  .callout ul { margin:6px 0 0 18px; font-size:13px; color:#374554; line-height:1.6; }
-  .steps-list { list-style:none; margin:0; padding:0; }
-  .steps-list li { padding:10px 0; border-bottom:1px solid #f0f4f8; font-size:13.5px; color:#263342; line-height:1.58; }
-  .steps-list li:last-child { border-bottom:none; }
-  .step-badge { display:inline-block; min-width:22px; height:22px; line-height:22px; text-align:center; background:#0f2b46; color:#ffffff; border-radius:50%; font-size:11px; font-weight:700; margin-right:8px; }
-  .progress-bar { width:100%; border-collapse:collapse; margin:6px 0 22px; }
-  .progress-bar td { text-align:center; font-size:10px; font-weight:700; letter-spacing:0.3px; text-transform:uppercase; padding:7px 4px; border-bottom:3px solid #dde5ee; color:#7a8b9d; }
-  .progress-bar td.done { border-bottom-color:#166534; color:#166534; }
-  .progress-bar td.active { border-bottom-color:#0f2b46; color:#0f2b46; }
-  .cta-wrap { text-align:center; margin:26px 0 18px; }
-  .cta-btn { display:inline-block; background:#0f2b46; color:#ffffff !important; text-decoration:none; padding:13px 32px; border-radius:4px; font-size:13.5px; font-weight:700; letter-spacing:0.3px; }
-  .cta-note { font-size:11px; color:#708294; text-align:center; margin-top:7px; word-break:break-all; }
-  .contact-row { padding:13px 16px; background:#f7f9fc; border:1px solid #e6ecf2; border-radius:4px; margin:22px 0 6px; font-size:12.5px; color:#3d4d5e; line-height:1.55; }
-  .email-closing { margin-top:24px; padding-top:16px; border-top:1px solid #e6ecf2; }
-  .closing-text { font-size:13px; color:#526579; line-height:1.6; margin-bottom:10px; }
-  .sign-off { font-size:13.5px; font-weight:700; color:#0f2b46; }
-  .sign-company { font-size:12px; color:#64748b; }
-  .policy-links { font-size:11px; color:#64748b; margin-top:8px; }
-  .policy-links a { color:#0f2b46; text-decoration:underline; }
-  .email-footer { background:#f7f9fc; border-top:1px solid #e2e8f0; padding:18px 36px; text-align:center; }
-  .footer-name { font-size:12.5px; font-weight:700; color:#0f2b46; margin-bottom:3px; }
-  .footer-details { font-size:11px; color:#6b7d90; line-height:1.65; }
-  .pay-pill { display:inline-block; border:1px solid #cbd5e1; background:#ffffff; border-radius:3px; padding:4px 10px; font-size:12px; color:#24313f; margin:3px 4px 3px 0; font-weight:600; }
-  .money-total { font-size:15px; font-weight:700; color:#0f2b46; }
-  @media only screen and (max-width:600px) {
-    .email-brand-bar td { padding:14px 20px; }
-    .email-header    { padding:22px 20px 16px; }
-    .status-line     { padding:10px 20px; }
-    .email-body      { padding:22px 20px; }
-    .email-footer    { padding:16px 20px; }
-    .cta-btn         { padding:12px 22px; }
-    .brand-division  { display:none; }
-  }
+  body{margin:0;padding:0;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#18212b;-webkit-font-smoothing:antialiased}
+  .email-wrapper{max-width:600px;margin:0 auto;padding:24px 20px;background:#ffffff}
+  .letterhead{width:100%;border-collapse:collapse;border-bottom:2px solid #b8924a;padding-bottom:10px;margin-bottom:18px}
+  .brand-wordmark{font-size:15px;font-weight:700;color:#0f2b46;letter-spacing:0.3px}
+  .brand-division{font-size:11.5px;color:#5e7184}
+  .email-header{margin:0 0 16px}
+  .header-title{font-size:19px;font-weight:700;color:#0f2b46;line-height:1.3;margin:0 0 6px}
+  .header-ref{font-size:12px;color:#5e7184;font-family:'SFMono-Regular',Consolas,monospace}
+  .status-line{padding:8px 12px;font-size:12.5px;font-weight:600;border-left:3px solid #0f2b46;margin:0 0 18px;background:#f8fafc}
+  .st-navy{border-left-color:#0f2b46;color:#0f2b46}
+  .st-amber{border-left-color:#b45309;color:#92400e;background:#fffbeb}
+  .st-green{border-left-color:#0d6e4e;color:#0a563c;background:#f2fbf5}
+  .st-red{border-left-color:#991b1b;color:#991b1b;background:#fef5f5}
+  .st-blue{border-left-color:#1a4b7a;color:#0f2b46;background:#f4f8fc}
+  .st-slate{border-left-color:#475569;color:#334155}
+  .email-body{padding:0}
+  .greeting{font-size:14.5px;font-weight:600;color:#0f2b46;margin:0 0 10px}
+  .intro-text{font-size:14px;color:#2c3a47;line-height:1.65;margin:0 0 18px}
+  .section{margin:0 0 20px}
+  .section-label{font-size:11px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:#526579;margin:0 0 8px;padding-bottom:4px;border-bottom:1px solid #e6ecf2}
+  .info-table,.data-table{width:100%;border-collapse:collapse}
+  .info-table td{padding:7px 0;font-size:13.5px;vertical-align:top;border-bottom:1px solid #f0f4f8;line-height:1.45}
+  .info-table tr:last-child td,.data-table tr:last-child td{border-bottom:none}
+  .info-table td:first-child{width:40%;font-weight:600;color:#4f6072;padding-right:10px}
+  .info-table td:last-child{color:#18212b}
+  .data-table{margin-top:6px;border:1px solid #e2e8f0}
+  .data-table th{text-align:left;font-size:11px;text-transform:uppercase;color:#4f6072;background:#f8fafc;padding:7px 9px;border-bottom:1px solid #e2e8f0}
+  .data-table td{font-size:12.5px;color:#24313f;padding:7px 9px;border-bottom:1px solid #eef2f6;vertical-align:top;line-height:1.45}
+  .callout{border-left:3px solid #0f2b46;padding:11px 14px;margin:14px 0;background:#f8fafc}
+  .callout.green{border-color:#0d6e4e;background:#f4fbf7}
+  .callout.amber{border-color:#b45309;background:#fffbeb}
+  .callout.red{border-color:#991b1b;background:#fef5f5}
+  .callout.blue{border-color:#1a4b7a;background:#f4f8fc}
+  .callout h4{font-size:13px;font-weight:700;color:#0f2b46;margin:0 0 4px}
+  .callout.green h4{color:#0a563c}.callout.amber h4{color:#78350f}.callout.red h4{color:#7f1d1d}
+  .callout p{font-size:13px;color:#374554;line-height:1.58;margin:0 0 5px}.callout p:last-child{margin-bottom:0}
+  .callout ul{margin:5px 0 0 18px;font-size:13px;color:#374554;line-height:1.58}
+  .steps-list{list-style:none;margin:0;padding:0}
+  .steps-list li{padding:8px 0;border-bottom:1px solid #f0f4f8;font-size:13.5px;color:#263342;line-height:1.55}
+  .steps-list li:last-child{border-bottom:none}
+  .step-badge{display:inline-block;min-width:20px;height:20px;line-height:20px;text-align:center;background:#0f2b46;color:#fff;border-radius:50%;font-size:11px;font-weight:700;margin-right:8px}
+  .progress-bar{width:100%;border-collapse:collapse;margin:4px 0 16px}
+  .progress-bar td{text-align:center;font-size:10px;font-weight:700;padding:6px 4px;border-bottom:2px solid #dde5ee;color:#7a8b9d}
+  .progress-bar td.done{border-bottom-color:#0d6e4e;color:#0d6e4e}
+  .progress-bar td.active{border-bottom-color:#0f2b46;color:#0f2b46}
+  .cta-wrap{margin:20px 0 14px}
+  .cta-btn{display:inline-block;background:#0f2b46;color:#ffffff !important;text-decoration:none;padding:11px 22px;border-radius:4px;font-size:13.5px;font-weight:600}
+  .contact-row{padding:10px 12px;background:#f8fafc;border-left:2px solid #b8924a;margin:18px 0 6px;font-size:12.5px;color:#3d4d5e;line-height:1.5}
+  .email-closing{margin:16px 0 0;padding-top:12px;border-top:1px solid #e6ecf2}
+  .closing-text{font-size:13px;color:#526579;line-height:1.55;margin:0 0 8px}
+  .sign-off{font-size:13.5px;font-weight:700;color:#0f2b46;margin:0}
+  .sign-company{font-size:12px;color:#64748b;margin:2px 0 0}
+  .email-footer{margin-top:20px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:11px;color:#6b7d90;line-height:1.55}
+  .policy-links a{color:#0f2b46;text-decoration:underline}
+  .pay-pill{display:inline-block;border:1px solid #cbd5e1;background:#ffffff;border-radius:3px;padding:3px 8px;font-size:12px;color:#24313f;margin:2px 4px 2px 0;font-weight:600}
+  .money-total{font-size:14.5px;font-weight:700;color:#0f2b46}
+  @media only screen and (max-width:600px){.email-wrapper{padding:16px 14px}.brand-division{display:none}}
 `;
 
 function renderFooter(locale: EmailLocale): string {
   const es = locale === 'es';
   return `
   <div class="email-footer">
-    <div class="footer-name">Choice Properties</div>
-    <div class="footer-details">
-      ${es ? 'Operaciones de Arrendamiento y Servicios al Residente &middot; Notificación Transaccional Segura' : 'Leasing Operations &amp; Resident Services &middot; Secure Transactional Notification'}
-    </div>
-    <div class="policy-links">
-      <a href="${POLICY_BASE_URL}/policies.html">${es ? 'Políticas y Términos de Solicitud' : 'Application &amp; Leasing Policies'}</a>
-    </div>
-    <div class="footer-details" style="margin-top:8px;font-size:10px;color:#8899aa;">
+    <div><strong>Choice Properties</strong> &middot; <span class="policy-links"><a href="${POLICY_BASE_URL}/policies.html">${es ? 'Políticas de Solicitud y Reserva' : 'Application &amp; Leasing Policies'}</a></span></div>
+    <div style="margin-top:4px;color:#7c8d9e;">
       ${es
-        ? 'Este mensaje corresponde a su solicitud o contrato en curso. Si tiene preguntas, responda directamente a este correo.'
-        : 'Sent regarding your active application, reservation, or lease. Have a question? Simply reply to this email.'}
+        ? 'Mensaje sobre su solicitud o contrato en curso. Si tiene preguntas, responda directamente a este correo.'
+        : 'Regarding your active application, reservation, or lease. Questions? Simply reply to this email.'}
     </div>
   </div>`;
 }
@@ -269,7 +244,6 @@ function renderShell(opts: {
 }): string {
   const loc = opts.locale || 'en';
   const div = loc === 'es' ? 'Operaciones de Arrendamiento' : 'Leasing Operations';
-  const refLabel = loc === 'es' ? 'Ref' : 'Ref';
   return `<!DOCTYPE html><html lang="${loc}"><head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -277,16 +251,15 @@ function renderShell(opts: {
   <style>${EMAIL_BASE_CSS}</style>
 </head><body>
 <div class="email-wrapper">
-  <table class="email-brand-bar" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  <table class="letterhead" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
     <tr>
-      <td align="left"><span class="brand-wordmark">Choice Properties</span></td>
-      <td align="right" class="brand-division">${div}</td>
+      <td align="left" style="padding-bottom:8px;"><span class="brand-wordmark">Choice Properties</span></td>
+      <td align="right" class="brand-division" style="padding-bottom:8px;">${div}</td>
     </tr>
   </table>
   <div class="email-header">
-    ${opts.eyebrow ? `<div class="header-eyebrow">${escapeHtml(opts.eyebrow)}</div>` : ''}
     <div class="header-title">${escapeHtml(opts.title)}</div>
-    ${opts.appId ? `<div class="header-ref">${refLabel}: ${escapeHtml(opts.appId)}</div>` : ''}
+    ${opts.appId ? `<div class="header-ref">Ref: ${escapeHtml(opts.appId)}</div>` : ''}
   </div>
   ${opts.statusText ? `<div class="status-line ${opts.statusClass || 'st-navy'}">${escapeHtml(opts.statusText)}</div>` : ''}
   <div class="email-body">
@@ -360,7 +333,7 @@ function renderHoldingRefundTable(locale: EmailLocale): string {
       </tr>
       <tr>
         <td><strong>${es ? 'Después de 48 horas o tras firmar el contrato' : 'After 48 hours, or after lease execution'}</strong></td>
-        <td>${es ? 'Generalmente no reembolsable (sujeto a excepciones de protección al inquilino).' : 'Generally non-refundable (subject to Tenant Protection exceptions below).'}</td>
+        <td>${es ? 'Aplican términos de protección al inquilino (ver excepciones abajo).' : 'Subject to Tenant Protection refund exceptions noted below.'}</td>
       </tr>
     </tbody>
   </table>
@@ -691,7 +664,7 @@ export function statusUpdateHtml(
       </div>
       ${safeReason ? `<div class="callout green"><p>${safeReason}</p></div>` : ''}
       <div class="callout amber">
-        <h4>${es ? 'Distincion Importante y Siguiente Paso' : 'Important Notice &amp; Next Step'}</h4>
+        <h4>${es ? 'Distinción Importante y Siguiente Paso' : 'Key Distinction &amp; Next Step'}</h4>
         <p>${es
           ? 'La aprobación confirma que su solicitud califica, pero <strong>aún no retira la propiedad del mercado ni constituye un contrato de arrendamiento</strong>. En breve recibirá instrucciones por separado para su <strong>depósito de reserva</strong> (100% acreditado a sus costos de mudanza al firmar el contrato, con ventana de reserva exclusiva de 7 a 14 días).'
           : 'Approval confirms your eligibility—it does <strong>not yet remove the property from active availability or create an executed lease</strong>. You will receive separate written instructions regarding your <strong>holding deposit</strong> (credited 100% toward your move-in costs upon lease execution, providing an exclusive 7 to 14 day hold window).'}</p>
@@ -1708,9 +1681,9 @@ export function clientWithdrawalHtml(opts: {
     holding_stage: 'El retiro en etapa de reserva se rige por la Política de Depósito de Reserva (reembolso completo dentro de 24 horas del pago; parcial entre 24–48 horas; sujeto a revisión después de 48 horas).',
   } : {
     unpaid: 'Your application has been cancelled at no charge. Any existing application credits remain unaffected.',
-    paid_pre_review: 'Because you withdrew after payment but before active screening began, the application fee is non-refundable—however, you automatically receive 2 application credits under our Application Credit Policy.',
-    paid_in_review: 'Because active screening review had already started, the application fee is non-refundable and credits are not automatically issued. Please contact our team if you have extenuating circumstances.',
-    holding_stage: 'Withdrawal during the reservation stage is governed by our Holding Deposit Policy (full refund within 24 hours of payment; partial refund review between 24–48 hours; generally non-refundable after 48 hours unless an exception applies).',
+    paid_pre_review: 'Because you withdrew after payment but before active screening began, your fee converts automatically into 2 reusable application credits under our Application Credit Policy.',
+    paid_in_review: 'Because active screening review had already started, credits are not automatically issued for this withdrawal. Please reply if you have extenuating circumstances.',
+    holding_stage: 'Withdrawal during the reservation stage is governed by our Holding Deposit Policy (full refund within 24 hours of payment; partial refund review between 24–48 hours; exception review after 48 hours).',
   };
   const body = `
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
@@ -1766,7 +1739,7 @@ export function transactionCancellationHtml(opts: {
   return {
     subject: es
       ? `Aviso Importante: Cancelación y Reembolso — ${shortProp(opts.propertyAddress)}`
-      : `Important Notice: Transaction Cancellation & Refund — ${shortProp(opts.propertyAddress)}`,
+      : `Transaction Cancellation & Refund Update — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
     html: renderShell({
       title: es ? 'Cancelación de Transacción y Reembolso' : 'Transaction Cancellation & Full Refund',
       eyebrow: es ? 'Garantia de Protección al Inquilino' : 'Tenant Protection Guarantee',

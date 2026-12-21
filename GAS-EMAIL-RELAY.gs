@@ -1,7 +1,8 @@
 // ============================================================
 // Choice Properties — Email Relay (Google Apps Script)
 //
-// Send-only HMAC-SHA256 verified mail relay.
+// Send-only HMAC-SHA256 verified mail relay with safe
+// per-recipient Gmail conversation threading.
 // All email HTML templates, translations, and copy live in
 // Supabase Edge Functions (`supabase/functions/_shared/email.ts`)
 // and are delivered via `raw_html` mode.
@@ -13,7 +14,7 @@
 //   4. Copy Web App URL -> Supabase Secret GAS_EMAIL_URL
 // ============================================================
 
-var RELAY_VERSION = '2026.12.21-deliverability';
+var RELAY_VERSION = '2026.12.21-thread-safe';
 
 function getConfig() {
   var props = PropertiesService.getScriptProperties();
@@ -122,6 +123,8 @@ function doPost(e) {
     var data = body.data || {};
     var subject = data.subject || body.subject || cfg.companyName;
     var htmlBody = data.html || body.html || '';
+    var threadKey = String(data._threadKey || body.threadKey || '').trim();
+    var preferThread = Boolean(data._preferThread || body.preferThread);
 
     if (!to) return respond({ success: false, error: 'Missing to field' });
     if (template !== 'raw_html' && !htmlBody) {
@@ -129,8 +132,8 @@ function doPost(e) {
     }
     if (!htmlBody) return respond({ success: false, error: 'Missing email html content' });
 
-    sendEmailMessage(to, cc, subject, htmlBody, cfg);
-    return respond({ success: true, template: 'raw_html', to: to });
+    var threaded = sendEmailMessage(to, cc, subject, htmlBody, cfg, threadKey, preferThread);
+    return respond({ success: true, template: 'raw_html', to: to, threaded: Boolean(threaded) });
   } catch (err) {
     console.error('GAS relay error:', err);
     return respond({ success: false, error: err.toString() });
@@ -145,12 +148,13 @@ function doGet() {
 function htmlToPlainText(html) {
   if (!html) return '';
   var text = html;
+  text = text.replace(/<style[\s\S]*?<\/style>/gi, '');
+  text = text.replace(/<script[\s\S]*?<\/script>/gi, '');
+  text = text.replace(/<li[^>]*>/gi, '\n• ');
   text = text.replace(/<br\s*[\/]?>/gi, '\n');
-  text = text.replace(/<\/p>/gi, '\n\n');
-  text = text.replace(/<\/tr>/gi, '\n');
-  text = text.replace(/<\/div>/gi, '\n');
-  text = text.replace(/<\/h[1-6]>/gi, '\n\n');
+  text = text.replace(/<\/(p|h[1-6]|div|tr)>/gi, '\n\n');
   text = text.replace(/<\/li>/gi, '\n');
+  text = text.replace(/<\/(td|th)>/gi, '  ');
   var seenUrls = {};
   text = text.replace(/<a\s+(?:[^>]*?\s+)?href=["']([^"']*)["'][^>]*>(.*?)<\/a>/gi, function(_m, url, label) {
     var cleanLabel = label.replace(/<[^>]+>/g, '').trim();
@@ -163,8 +167,6 @@ function htmlToPlainText(html) {
     seenUrls[url] = true;
     return cleanLabel + ': ' + url;
   });
-  text = text.replace(/<style[\s\S]*?<\/style>/gi, '');
-  text = text.replace(/<script[\s\S]*?<\/script>/gi, '');
   text = text.replace(/<[^>]+>/g, '');
   text = text.replace(/&nbsp;/gi, ' ')
              .replace(/&amp;/gi, '&')
@@ -173,14 +175,56 @@ function htmlToPlainText(html) {
              .replace(/&lt;/gi, '<')
              .replace(/&gt;/gi, '>')
              .replace(/&middot;/gi, '·')
+             .replace(/&mdash;/gi, '—')
+             .replace(/&#10003;/g, '✓')
              .replace(/&#x23F3;/gi, '⏳')
              .replace(/&#x2713;/gi, '✓');
+  text = text.replace(/[ \t]+\n/g, '\n');
   return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
+// ── Safe Per-Recipient Thread Lookup (only replies when client participated) ─
+function findInboundMessageInThread(recipientEmail, threadKey, activeEmail) {
+  if (!recipientEmail || !threadKey) return null;
+  if (recipientEmail.indexOf(',') >= 0) return null;
+  var safeAddr = recipientEmail.replace(/[^a-zA-Z0-9@._+-]/g, '');
+  var safeKey = threadKey.replace(/["'\\]/g, '').trim();
+  if (!safeAddr || safeKey.length < 4) return null;
+
+  try {
+    var q = 'to:' + safeAddr + ' "' + safeKey + '"';
+    var threads = GmailApp.search(q, 0, 5);
+    var lowerTarget = safeAddr.toLowerCase();
+    var lowerActive = String(activeEmail || '').toLowerCase();
+
+    for (var i = 0; i < threads.length; i++) {
+      var msgs = threads[i].getMessages();
+      // Confirm no foreign recipient exists on the thread before reusing it
+      var clean = true;
+      var inboundMatch = null;
+      for (var j = 0; j < msgs.length; j++) {
+        var m = msgs[j];
+        var mFrom = String(m.getFrom() || '').toLowerCase();
+        var mTo = String(m.getTo() || '').toLowerCase();
+        var mCc = String(m.getCc() || '').toLowerCase();
+        if (mCc) { clean = false; break; }
+        if (mFrom.indexOf(lowerTarget) >= 0 && (!lowerActive || mFrom.indexOf(lowerActive) === -1)) {
+          inboundMatch = m;
+        } else if (lowerActive && mFrom.indexOf(lowerActive) >= 0) {
+          if (mTo.indexOf(lowerTarget) === -1) { clean = false; break; }
+        }
+      }
+      if (clean && inboundMatch) return inboundMatch;
+    }
+  } catch (e) {
+    console.warn('Thread lookup skipped:', e);
+  }
+  return null;
+}
+
 // ── Send helper using GmailApp (native Google DKIM & authentic delivery) ───
-function sendEmailMessage(to, cc, subject, htmlBody, cfg) {
-  var recipients = Array.isArray(to) ? to.join(',') : to;
+function sendEmailMessage(to, cc, subject, htmlBody, cfg, threadKey, preferThread) {
+  var recipients = Array.isArray(to) ? to.join(',') : String(to);
   var plainText = htmlToPlainText(htmlBody);
 
   var activeEmail = '';
@@ -205,6 +249,20 @@ function sendEmailMessage(to, cc, subject, htmlBody, cfg) {
     opts.replyTo = cfg.companyEmail;
   }
 
+  // Only thread follow-up replies when the recipient has already replied on this Ref
+  // so RFC In-Reply-To / References headers keep future emails in Primary Inbox
+  if (preferThread && threadKey && !opts.cc) {
+    var inbound = findInboundMessageInThread(recipients.trim(), threadKey, activeEmail);
+    if (inbound) {
+      try {
+        inbound.reply(plainText, opts);
+        return true;
+      } catch (replyErr) {
+        console.warn('Threaded reply failed, sending standalone:', replyErr);
+      }
+    }
+  }
+
   try {
     GmailApp.sendEmail(recipients, subject, plainText, opts);
   } catch (err) {
@@ -220,4 +278,5 @@ function sendEmailMessage(to, cc, subject, htmlBody, cfg) {
     if (opts.replyTo) mailOpts.replyTo = opts.replyTo;
     MailApp.sendEmail(mailOpts);
   }
+  return false;
 }

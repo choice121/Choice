@@ -148,8 +148,22 @@ Deno.serve(async (req: Request) => {
   if (!auth.ok) return jsonErr(401, auth.error || 'Unauthorized');
 
   let dryRun = false;
+  let forceSend = false;
   if (req.method === 'POST') {
-    try { const b = await req.json(); dryRun = !!b?.dry_run; } catch { /* no body fine */ }
+    try {
+      const b = await req.json();
+      dryRun = !!b?.dry_run;
+      forceSend = b?.force_send === true;
+    } catch { /* no body fine */ }
+  }
+
+  // Protect personal Gmail sender reputation from unsolicited draft-expiry blasts
+  if (!dryRun && !forceSend) {
+    return jsonOk({
+      skipped: true,
+      nudged: 0,
+      paused_reason: 'Cold draft-expiry nudges are paused to protect Primary Inbox deliverability. Pass force_send: true to override.',
+    });
   }
 
   const now = Date.now();
