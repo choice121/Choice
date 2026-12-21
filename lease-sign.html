@@ -1,353 +1,471 @@
 <!DOCTYPE html>
-  <html lang="en" data-theme="light">
-  <head>
-  <script src="/js/cp-error-reporter.js?v=1797206121979"></script>
-    <meta charset="UTF-8">
-    <meta name="theme-color" content="#ffffff">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <meta name="robots" content="noindex, nofollow">
-    <title>Sign Your Lease — Choice Properties</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-    <link rel="stylesheet" href="/css/cp-design.css?v=1797206121979">
-    <script defer src="/config.js"></script>
-    <script defer src="/js/tenant/lease-sign.js?v=1797206121979"></script>
-    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-    <style>
-      /* Skip navigation — WCAG 2.1 AA 2.4.1 */
-      .skip-link{position:absolute;top:-100%;left:0;z-index:9999;padding:10px 18px;background:#1d4ed8;color:#fff;font-size:.88rem;font-weight:700;border-radius:0 0 8px 0;text-decoration:none;transition:top .1s}
-      .skip-link:focus{top:0;outline:3px solid #fff;outline-offset:2px}
+<html lang="en" data-theme="light">
+<head>
+  <script src="/js/cp-error-reporter.js?v=20261221_lease"></script>
+  <meta charset="UTF-8">
+  <meta name="theme-color" content="#0f2b46">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Sign Your Lease — Choice Properties</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/css/cp-design.css?v=20261221_lease">
+  <script defer src="/config.js"></script>
+  <script defer src="/js/tenant/lease-sign.js?v=20261221_lease"></script>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <style>
+    :root{
+      --cp-navy:#0f2b46;
+      --cp-navy-mid:#193b5c;
+      --cp-gold:#b8924a;
+      --cp-gold-soft:#fdf9f0;
+      --cp-emerald:#0d6e4e;
+      --cp-emerald-dk:#0a563c;
+      --reader-font-size:.82rem;
+    }
 
-      .header{background:var(--surface);border-bottom:1px solid var(--border);padding:14px 24px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:100}
-      .header-mark{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#1d4ed8,#3b82f6);display:flex;align-items:center;justify-content:center;color:#fff;font-size:.85rem;font-weight:800;flex-shrink:0}
-      .header-logo{color:var(--text);font-size:.97rem;font-weight:700}
-      .header-sub{color:var(--muted);font-size:.7rem;margin-top:2px}
+    /* Skip navigation — WCAG 2.1 AA 2.4.1 */
+    .skip-link{position:absolute;top:-100%;left:0;z-index:9999;padding:10px 18px;background:var(--cp-navy);color:#fff;font-size:.88rem;font-weight:700;border-radius:0 0 8px 0;text-decoration:none;transition:top .1s}
+    .skip-link:focus{top:0;outline:3px solid var(--cp-gold);outline-offset:2px}
 
-      .container{max-width:760px;margin:28px auto;padding:0 16px 60px}
-      .card{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 1px 3px rgba(15,23,42,.04);overflow:hidden}
-      .card-header{background:var(--surface-2);border-bottom:1px solid var(--border);padding:18px 24px}
-      .card-header h2{font-size:1rem;font-weight:700;color:var(--text)}
-      .card-header p{font-size:.8rem;color:var(--muted);margin-top:4px}
-      .card-body{padding:22px 24px}
+    /* Executive Header */
+    .header{background:var(--surface);border-bottom:2px solid var(--cp-gold);padding:13px 24px;display:flex;align-items:center;justify-content:space-between;gap:14px;position:sticky;top:0;z-index:100;box-shadow:0 2px 10px rgba(15,43,70,.06)}
+    .header-brand{display:flex;align-items:center;gap:12px;min-width:0}
+    .header-mark{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,var(--cp-navy),var(--cp-navy-mid));border:1.5px solid var(--cp-gold);display:flex;align-items:center;justify-content:center;color:#efdfbe;font-size:.86rem;font-weight:800;letter-spacing:.04em;flex-shrink:0}
+    .header-logo{color:var(--text);font-size:.98rem;font-weight:800;letter-spacing:-.01em}
+    .header-sub{color:var(--muted);font-size:.71rem;margin-top:1px}
+    .header-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+    .hdr-btn{background:var(--surface-2);border:1px solid var(--border-strong);color:var(--text);font-size:.72rem;font-weight:700;padding:6px 11px;border-radius:8px;cursor:pointer;font-family:inherit;transition:background .15s,border-color .15s}
+    .hdr-btn:hover{border-color:var(--cp-gold);background:var(--surface)}
+    .hdr-btn:focus{outline:2px solid var(--cp-gold);outline-offset:2px}
 
-      /* Phase 03 — signer-mode badge */
-      .signer-banner{padding:10px 14px;border-radius:8px;font-size:.78rem;font-weight:600;margin-bottom:16px;display:flex;align-items:center;gap:10px}
-      .signer-banner.tenant{background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe}
-      .signer-banner.coapp {background:#f5f3ff;color:#5b21b6;border:1px solid #ddd6fe}
-      .signer-banner.amend {background:#fffbeb;color:#92400e;border:1px solid #fde68a}
-      .signer-banner .b-mark{width:24px;height:24px;border-radius:50%;background:currentColor;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.72rem;opacity:.85}
+    .container{max-width:780px;margin:26px auto;padding:0 16px 64px}
+    .card{background:var(--surface);border:1px solid var(--border-strong);border-radius:14px;box-shadow:0 4px 18px rgba(15,43,70,.06);overflow:hidden}
+    .card-header{background:linear-gradient(135deg,var(--cp-navy),var(--cp-navy-mid));border-bottom:2.5px solid var(--cp-gold);padding:18px 24px}
+    .card-header h2{font-size:1.05rem;font-weight:700;color:#fff;margin:0}
+    .card-header p{font-size:.79rem;color:#cbd5e1;margin-top:4px;margin-bottom:0}
+    .card-header strong{color:#efdfbe}
+    .card-body{padding:22px 24px}
 
-      /* Phase 12 — at-a-glance summary */
-      .atag-section{margin-bottom:18px;border:1px solid var(--border);border-radius:10px;overflow:hidden}
-      .atag-header{background:linear-gradient(135deg,#1d4ed8,#3b82f6);padding:12px 18px;display:flex;align-items:center;gap:10px}
-      .atag-header h3{color:#fff;font-size:.9rem;font-weight:700;margin:0}
-      .atag-body{background:var(--surface-2);padding:14px 18px}
-      .atag-rent{font-size:1.8rem;font-weight:800;color:#1d4ed8;margin-bottom:10px;line-height:1}
-      .atag-rent-label{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:4px}
-      .atag-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 16px;margin-bottom:14px}
-      .atag-field{display:flex;flex-direction:column;gap:2px}
-      .atag-label{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-      .atag-val{font-size:.84rem;font-weight:600;color:var(--text)}
-      .atag-notices{display:flex;flex-direction:column;gap:7px;margin-top:4px}
-      .atag-notice{display:flex;gap:8px;align-items:flex-start;font-size:.78rem;color:var(--text);line-height:1.5}
-      .atag-notice-icon{flex-shrink:0;width:18px;height:18px;border-radius:50%;background:#1d4ed8;color:#fff;display:flex;align-items:center;justify-content:center;font-size:.6rem;font-weight:800;margin-top:1px}
+    /* 3-Step Guided Progress Tracker */
+    .step-progress{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:18px;padding:12px 14px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px}
+    .step-pill{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:9px;font-size:.75rem;font-weight:600;color:var(--muted);background:var(--surface);border:1px solid var(--border);transition:all .15s}
+    .step-num{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:.7rem;font-weight:800;flex-shrink:0;background:var(--surface-2);color:var(--muted);border:1px solid var(--border-strong)}
+    .step-pill.active{color:var(--cp-navy);border-color:var(--cp-gold);background:var(--cp-gold-soft);font-weight:700}
+    .step-pill.active .step-num{background:var(--cp-navy);color:#efdfbe;border-color:var(--cp-navy)}
+    .step-pill.done{color:var(--cp-emerald);border-color:#a7f3d0;background:#ecfdf5}
+    .step-pill.done .step-num{background:var(--cp-emerald);color:#fff;border-color:var(--cp-emerald)}
 
-      .info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px 20px;margin-bottom:22px;padding:14px 18px;background:var(--surface-2);border-radius:8px;border:1px solid var(--border)}
-      .info-item{display:flex;flex-direction:column;gap:3px}
-      .info-label{font-size:.62rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-      .info-val{font-size:.86rem;font-weight:600;color:var(--text)}
+    /* Signer-mode badge */
+    .signer-banner{padding:11px 14px;border-radius:9px;font-size:.79rem;font-weight:600;margin-bottom:16px;display:flex;align-items:center;gap:10px}
+    .signer-banner.tenant{background:#f0f5fa;color:var(--cp-navy);border:1px solid #cbd5e1}
+    .signer-banner.coapp {background:#f5f3ff;color:#4c1d95;border:1px solid #ddd6fe}
+    .signer-banner.amend {background:var(--cp-gold-soft);color:#78350f;border:1px solid #ecd9b0}
+    .signer-banner .b-mark{width:24px;height:24px;border-radius:50%;background:currentColor;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.72rem;flex-shrink:0}
 
-      .lease-text-wrap{border:1px solid var(--border);border-radius:8px;margin-bottom:22px;overflow:hidden}
-      .lease-text-header{background:var(--surface-2);padding:10px 16px;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
-      .lease-text-body{padding:18px;max-height:360px;overflow-y:auto;font-size:.78rem;line-height:1.7;color:var(--text);white-space:pre-wrap;font-family:'Georgia',serif;background:var(--surface)}
+    /* Executive At-a-Glance Summary */
+    .atag-section{margin-bottom:18px;border:1px solid var(--border-strong);border-radius:12px;overflow:hidden;box-shadow:0 2px 8px rgba(15,43,70,.04)}
+    .atag-header{background:linear-gradient(135deg,var(--cp-navy),var(--cp-navy-mid));border-bottom:2px solid var(--cp-gold);padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .atag-header h3{color:#fff;font-size:.9rem;font-weight:700;margin:0;display:flex;align-items:center;gap:8px}
+    .atag-body{background:var(--surface-2);padding:16px 18px}
+    .atag-fin-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+    .atag-fin-card{background:var(--surface);border:1px solid var(--border-strong);border-radius:10px;padding:12px 14px;border-left:3.5px solid var(--cp-navy)}
+    .atag-fin-card.gold{border-left-color:var(--cp-gold)}
+    .atag-rent-label{font-size:.63rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:3px}
+    .atag-rent{font-size:1.72rem;font-weight:800;color:var(--cp-navy);line-height:1.1}
+    .atag-sub-val{font-size:1.22rem;font-weight:800;color:var(--text);line-height:1.2}
+    .atag-credit-pill{display:inline-flex;align-items:center;gap:5px;margin-top:6px;padding:3px 9px;border-radius:6px;background:#ecfdf5;border:1px solid #a7f3d0;color:var(--cp-emerald);font-size:.71rem;font-weight:700}
+    .atag-net-line{margin-top:5px;font-size:.75rem;font-weight:700;color:var(--cp-navy)}
+    .atag-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 16px;margin-bottom:14px;padding:11px 14px;background:var(--surface);border:1px solid var(--border);border-radius:9px}
+    .atag-field{display:flex;flex-direction:column;gap:2px}
+    .atag-label{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+    .atag-val{font-size:.84rem;font-weight:600;color:var(--text)}
+    .atag-notices{display:flex;flex-direction:column;gap:7px;margin-top:4px}
+    .atag-notice{display:flex;gap:8px;align-items:flex-start;font-size:.78rem;color:var(--text);line-height:1.5}
+    .atag-notice-icon{flex-shrink:0;width:19px;height:19px;border-radius:50%;background:var(--cp-navy);color:#efdfbe;display:flex;align-items:center;justify-content:center;font-size:.65rem;font-weight:800;margin-top:1px}
 
-      /* Phase 04 — required addenda section */
-      .addenda-section{margin-bottom:22px}
-      .addenda-intro{padding:14px 16px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;margin-bottom:14px;font-size:.82rem;line-height:1.55;color:#78350f;display:flex;gap:10px;align-items:flex-start}
-      .addenda-intro .a-icon{flex-shrink:0;width:22px;height:22px;border-radius:50%;background:#d97706;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.74rem;margin-top:1px}
-      .addenda-counter{font-size:.74rem;color:var(--muted);font-weight:600;text-align:right;margin-bottom:10px}
-      .addenda-counter strong{color:#15803d}
-      .addendum-card{border:1px solid var(--border);border-radius:10px;margin-bottom:12px;overflow:hidden;background:var(--surface);transition:border-color .15s,box-shadow .15s}
-      .addendum-card.acked{border-color:#86efac;background:#f0fdf4;box-shadow:0 1px 3px rgba(34,197,94,.10)}
-      .addendum-head{padding:12px 16px;background:var(--surface-2);border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:10px;cursor:pointer;user-select:none}
-      .addendum-card.acked .addendum-head{background:#dcfce7;border-bottom-color:#bbf7d0}
-      .addendum-jurisdiction-pill{flex-shrink:0;padding:2px 8px;border-radius:10px;font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;background:#1d4ed8;color:#fff;align-self:center}
-      .addendum-jurisdiction-pill.federal{background:#7c3aed}
-      .addendum-jurisdiction-pill.common {background:#0891b2}
-      .addendum-titlebox{flex:1;min-width:0}
-      .addendum-titlebox .a-title{font-size:.88rem;font-weight:700;color:var(--text);line-height:1.3;margin-bottom:2px}
-      .addendum-titlebox .a-citation{font-size:.7rem;color:var(--muted);font-style:italic;line-height:1.4;word-break:break-word}
-      .addendum-toggle{flex-shrink:0;font-size:.7rem;color:#1d4ed8;font-weight:700;align-self:center;padding:4px 8px;border:1px solid #bfdbfe;border-radius:6px;background:#eff6ff;cursor:pointer}
-      .addendum-body{padding:16px 18px;font-size:.78rem;line-height:1.65;color:var(--text);white-space:pre-wrap;font-family:'Georgia',serif;max-height:280px;overflow-y:auto;background:var(--surface);border-bottom:1px solid var(--border);display:none}
-      .addendum-body.expanded{display:block}
-      .addendum-ack{padding:12px 16px;background:#fafbff;display:flex;align-items:flex-start;gap:10px;cursor:pointer}
-      .addendum-card.acked .addendum-ack{background:#f0fdf4}
-      .addendum-ack input{width:18px;height:18px;flex-shrink:0;margin-top:2px;cursor:pointer;accent-color:#1d4ed8}
-      .addendum-card.acked .addendum-ack input{accent-color:#15803d}
-      .addendum-ack span{font-size:.8rem;color:var(--text);line-height:1.5;font-weight:600}
+    .info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px 20px;margin-bottom:20px;padding:14px 18px;background:var(--surface-2);border-radius:10px;border:1px solid var(--border)}
+    .info-item{display:flex;flex-direction:column;gap:3px}
+    .info-label{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+    .info-val{font-size:.86rem;font-weight:600;color:var(--text)}
 
-      .sign-section{background:var(--surface-2);border-radius:10px;border:1px solid var(--border);padding:20px}
-      .sign-section h3{font-size:.92rem;font-weight:700;color:var(--text);margin-bottom:4px}
-      .sign-section p{font-size:.78rem;color:var(--muted);margin-bottom:16px}
+    /* Enhanced Lease Reader */
+    .lease-text-wrap{border:1px solid var(--border-strong);border-radius:10px;margin-bottom:22px;overflow:hidden;box-shadow:0 2px 6px rgba(15,43,70,.03)}
+    .lease-text-header{background:var(--surface-2);padding:10px 14px;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--cp-navy);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+    .reader-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .reader-btn{background:var(--surface);border:1px solid var(--border-strong);color:var(--text);font-size:.7rem;font-weight:700;padding:4px 9px;border-radius:6px;cursor:pointer;font-family:inherit;text-transform:none;letter-spacing:0;transition:border-color .15s,background .15s}
+    .reader-btn:hover{border-color:var(--cp-gold)}
+    .reader-btn.accent{background:var(--cp-navy);color:#efdfbe;border-color:var(--cp-navy)}
+    .lease-text-body{padding:20px 22px;max-height:380px;overflow-y:auto;font-size:var(--reader-font-size);line-height:1.72;color:var(--text);white-space:pre-wrap;font-family:'Georgia','Times New Roman',serif;background:var(--surface);transition:max-height .2s ease}
+    .lease-text-body.expanded{max-height:700px}
 
-      .sig-input{width:100%;padding:11px 14px;font-size:1rem;font-family:'Georgia',serif;font-style:italic;border:1.5px solid var(--border);border-radius:8px;color:var(--text);background:var(--surface);transition:border-color .15s}
-      .sig-input:focus{outline:3px solid rgba(29,78,216,.45);outline-offset:2px;border-color:#1d4ed8;box-shadow:none}
+    /* Required Addenda */
+    .addenda-section{margin-bottom:22px}
+    .addenda-intro{padding:14px 16px;background:var(--cp-gold-soft);border:1px solid #ecd9b0;border-left:3.5px solid var(--cp-gold);border-radius:8px;margin-bottom:14px;font-size:.82rem;line-height:1.55;color:#5c3d0c;display:flex;gap:10px;align-items:flex-start}
+    .addenda-intro .a-icon{flex-shrink:0;width:22px;height:22px;border-radius:50%;background:var(--cp-gold);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.74rem;margin-top:1px}
+    .addenda-counter{font-size:.75rem;color:var(--muted);font-weight:600;text-align:right;margin-bottom:10px}
+    .addenda-counter strong{color:var(--cp-emerald)}
+    .addendum-card{border:1px solid var(--border-strong);border-radius:10px;margin-bottom:12px;overflow:hidden;background:var(--surface);transition:border-color .15s,box-shadow .15s}
+    .addendum-card.acked{border-color:#86efac;background:#f0fdf4;box-shadow:0 1px 4px rgba(13,110,78,.10)}
+    .addendum-head{padding:12px 16px;background:var(--surface-2);border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:10px;cursor:pointer;user-select:none}
+    .addendum-card.acked .addendum-head{background:#dcfce7;border-bottom-color:#bbf7d0}
+    .addendum-jurisdiction-pill{flex-shrink:0;padding:2px 8px;border-radius:6px;font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;background:var(--cp-navy);color:#efdfbe;align-self:center}
+    .addendum-jurisdiction-pill.federal{background:#5b21b6;color:#fff}
+    .addendum-jurisdiction-pill.common {background:#0e7490;color:#fff}
+    .addendum-titlebox{flex:1;min-width:0}
+    .addendum-titlebox .a-title{font-size:.88rem;font-weight:700;color:var(--text);line-height:1.3;margin-bottom:2px}
+    .addendum-titlebox .a-citation{font-size:.7rem;color:var(--muted);font-style:italic;line-height:1.4;word-break:break-word}
+    .addendum-toggle{flex-shrink:0;font-size:.7rem;color:var(--cp-navy);font-weight:700;align-self:center;padding:4px 10px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);cursor:pointer}
+    .addendum-body{padding:16px 18px;font-size:.8rem;line-height:1.68;color:var(--text);white-space:pre-wrap;font-family:'Georgia',serif;max-height:300px;overflow-y:auto;background:var(--surface);border-bottom:1px solid var(--border);display:none}
+    .addendum-body.expanded{display:block}
+    .addendum-ack{padding:12px 16px;background:var(--surface);display:flex;align-items:flex-start;gap:10px;cursor:pointer}
+    .addendum-card.acked .addendum-ack{background:#f0fdf4}
+    .addendum-ack input{width:18px;height:18px;flex-shrink:0;margin-top:2px;cursor:pointer;accent-color:var(--cp-navy)}
+    .addendum-card.acked .addendum-ack input{accent-color:var(--cp-emerald)}
+    .addendum-ack span{font-size:.8rem;color:var(--text);line-height:1.5;font-weight:600}
 
-      .sig-preview{min-height:54px;padding:12px 16px;background:var(--surface);border-radius:8px;border:2px dashed var(--border);margin-top:10px;font-size:1.25rem;font-family:'Georgia',serif;font-style:italic;color:var(--text);transition:all .15s;display:flex;align-items:center}
-      .sig-preview.filled{border-color:#1d4ed8;border-style:solid;background:#eff6ff}
+    /* Signature Section & Calligraphic Specimen Card */
+    .sign-section{background:var(--surface-2);border-radius:12px;border:1px solid var(--border-strong);padding:22px}
+    .sign-section h3{font-size:.96rem;font-weight:800;color:var(--cp-navy);margin-bottom:4px}
+    .sign-section p{font-size:.79rem;color:var(--muted);margin-bottom:16px}
 
-      /* Phase 03 — drawn signature pad */
-      .pad-wrap{margin-top:16px}
-      .pad-label{font-size:.78rem;font-weight:600;color:var(--text);display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
-      .pad-label .pad-hint{font-weight:400;color:var(--muted);font-size:.72rem}
-      .pad-canvas{width:100%;height:140px;border:2px dashed var(--border);border-radius:8px;background:#fff;touch-action:none;display:block;cursor:crosshair}
-      .pad-canvas:focus{outline:3px solid rgba(29,78,216,.45);outline-offset:2px}
-      .pad-canvas.filled{border-style:solid;border-color:#1d4ed8;background:#fafbff}
-      .pad-row{display:flex;justify-content:flex-end;margin-top:6px}
-      .pad-clear{background:none;border:none;color:#1d4ed8;font-size:.74rem;font-weight:600;cursor:pointer;padding:4px 8px}
-      .pad-clear:focus{outline:3px solid rgba(29,78,216,.45);outline-offset:2px;border-radius:4px}
+    .sig-input{width:100%;padding:11px 14px;font-size:1rem;font-family:'Georgia',serif;font-style:italic;border:1.5px solid var(--border-strong);border-radius:8px;color:var(--text);background:var(--surface);transition:border-color .15s}
+    .sig-input:focus{outline:3px solid rgba(15,43,70,.3);outline-offset:2px;border-color:var(--cp-navy);box-shadow:none}
 
-      .checkbox-row{display:flex;align-items:flex-start;gap:10px;margin:16px 0;cursor:pointer}
-      .checkbox-row input{width:18px;height:18px;flex-shrink:0;margin-top:2px;cursor:pointer;accent-color:#1d4ed8}
-      .checkbox-row span{font-size:.82rem;color:var(--text);line-height:1.55}
+    .sig-specimen-wrap{margin-top:12px;border-radius:10px;border:1.5px dashed var(--border-strong);background:var(--surface);overflow:hidden;transition:all .15s}
+    .sig-specimen-wrap.filled{border-style:solid;border-color:var(--cp-gold);box-shadow:0 2px 10px rgba(15,43,70,.06)}
+    .sig-specimen-cap{padding:5px 14px;font-size:.62rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);background:var(--surface-2);border-bottom:1px solid var(--border)}
+    .sig-specimen-wrap.filled .sig-specimen-cap{background:var(--cp-navy);color:#efdfbe;border-bottom-color:var(--cp-gold)}
+    .sig-preview{min-height:56px;padding:12px 16px;font-size:1.35rem;font-family:'Georgia','Times New Roman',serif;font-style:italic;color:var(--muted);display:flex;align-items:center}
+    .sig-preview.filled{color:var(--cp-navy);font-weight:600}
 
-      /* Phase 05 -- E-SIGN consent step (15 USC 7001(c)) */
-      .consent-section{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:22px;margin-bottom:18px}
-      .consent-banner{padding:12px 16px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;margin-bottom:18px;font-size:.82rem;line-height:1.6;color:#1e3a8a;display:flex;gap:10px;align-items:flex-start}
-      .consent-banner .c-icon{flex-shrink:0;width:24px;height:24px;border-radius:50%;background:#1d4ed8;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.75rem;margin-top:1px}
-      .consent-banner strong{color:#1d4ed8;font-weight:700}
-      .consent-h{font-size:1rem;font-weight:700;color:var(--text);margin-bottom:6px}
-      .consent-sub{font-size:.78rem;color:var(--muted);margin-bottom:16px;line-height:1.6}
-      .consent-ack{padding:14px 16px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;margin-bottom:10px;display:flex;align-items:flex-start;gap:12px;cursor:pointer;transition:background .15s,border-color .15s}
-      .consent-ack:hover{background:#f8fafc}
-      .consent-ack.checked{background:#f0fdf4;border-color:#86efac}
-      .consent-ack input{width:20px;height:20px;flex-shrink:0;margin-top:2px;cursor:pointer;accent-color:#1d4ed8}
-      .consent-ack.checked input{accent-color:#15803d}
-      .consent-ack-text{flex:1;min-width:0}
-      .consent-ack-title{font-size:.84rem;font-weight:700;color:var(--text);margin-bottom:4px;line-height:1.4}
-      .consent-ack-body{font-size:.76rem;color:var(--muted);line-height:1.55}
-      .consent-procedures{margin-top:14px;padding:12px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;font-size:.74rem;color:#78350f;line-height:1.6}
-      .consent-procedures strong{color:#7c2d12}
-      .btn-consent{width:100%;padding:13px;background:linear-gradient(135deg,#1d4ed8,#3b82f6);color:#fff;border:none;border-radius:10px;font-size:.92rem;font-weight:700;cursor:pointer;margin-top:14px;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 4px 14px rgba(29,78,216,.25);font-family:inherit;transition:opacity .15s}
-      .btn-consent:hover:not(:disabled){opacity:.92}
-      .btn-consent:focus{outline:3px solid rgba(29,78,216,.45);outline-offset:2px}
-      .btn-consent:disabled{background:var(--surface);color:var(--muted);border:1px solid var(--border);box-shadow:none;cursor:not-allowed}
-      .consent-email-block{margin-bottom:16px}
-      .consent-email-label{font-size:.78rem;font-weight:600;color:var(--text);display:block;margin-bottom:6px}
+    /* Drawn signature pad */
+    .pad-wrap{margin-top:16px}
+    .pad-label{font-size:.78rem;font-weight:600;color:var(--text);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+    .pad-label .pad-hint{font-weight:400;color:var(--muted);font-size:.72rem}
+    .pad-canvas{width:100%;height:140px;border:2px dashed var(--border-strong);border-radius:9px;background:#fff;touch-action:none;display:block;cursor:crosshair}
+    .pad-canvas:focus{outline:3px solid rgba(15,43,70,.3);outline-offset:2px}
+    .pad-canvas.filled{border-style:solid;border-color:var(--cp-navy);background:#fbfcfe}
+    .pad-row{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+    .pad-btn{background:none;border:none;color:var(--cp-navy);font-size:.74rem;font-weight:700;cursor:pointer;padding:4px 8px;border-radius:5px}
+    .pad-btn:hover:not(:disabled){background:var(--surface)}
+    .pad-btn:disabled{color:var(--muted);opacity:.5;cursor:not-allowed}
+    .pad-btn:focus{outline:2px solid var(--cp-gold);outline-offset:2px}
 
-      .btn-sign{width:100%;padding:14px;background:linear-gradient(135deg,#15803d,#22c55e);color:#fff;border:none;border-radius:10px;font-size:.96rem;font-weight:700;cursor:pointer;transition:opacity .15s;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 4px 14px rgba(34,197,94,.25);font-family:inherit}
-      .btn-sign:hover:not(:disabled){opacity:.9}
-      .btn-sign:focus{outline:3px solid rgba(21,128,61,.55);outline-offset:2px}
-      .btn-sign:disabled{background:var(--surface);color:var(--muted);border:1px solid var(--border);box-shadow:none;cursor:not-allowed}
+    .checkbox-row{display:flex;align-items:flex-start;gap:10px;margin:18px 0;cursor:pointer}
+    .checkbox-row input{width:18px;height:18px;flex-shrink:0;margin-top:2px;cursor:pointer;accent-color:var(--cp-navy)}
+    .checkbox-row span{font-size:.82rem;color:var(--text);line-height:1.55}
 
-      .state-loading,.state-error,.state-success{text-align:center;padding:60px 24px}
-      .state-loading h3,.state-error h3,.state-success h3{font-size:1.15rem;font-weight:700;margin-bottom:8px}
-      .state-loading p,.state-error p,.state-success p{font-size:.86rem;color:var(--muted);margin-bottom:0}
-      .state-loading h3{color:var(--text)}
-      .state-error h3{color:#b91c1c}
-      .state-success h3{color:#15803d}
-      .spinner{width:36px;height:36px;border:3px solid var(--border);border-top-color:#1d4ed8;border-radius:50%;animation:spin .7s linear infinite;margin:0 auto 16px}
-      @keyframes spin{to{transform:rotate(360deg)}}
+    /* E-SIGN consent step */
+    .consent-section{background:var(--surface);border:1px solid var(--border-strong);border-radius:12px;padding:22px;margin-bottom:18px}
+    .consent-banner{padding:12px 16px;background:#f0f5fa;border:1px solid #cbd5e1;border-left:3.5px solid var(--cp-navy);border-radius:8px;margin-bottom:18px;font-size:.82rem;line-height:1.6;color:var(--cp-navy);display:flex;gap:10px;align-items:flex-start}
+    .consent-banner .c-icon{flex-shrink:0;width:24px;height:24px;border-radius:50%;background:var(--cp-navy);color:#efdfbe;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.75rem;margin-top:1px}
+    .consent-banner strong{color:var(--cp-navy);font-weight:700}
+    .consent-h{font-size:1rem;font-weight:700;color:var(--text);margin-bottom:6px}
+    .consent-sub{font-size:.78rem;color:var(--muted);margin-bottom:16px;line-height:1.6}
+    .consent-ack{padding:14px 16px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;margin-bottom:10px;display:flex;align-items:flex-start;gap:12px;cursor:pointer;transition:background .15s,border-color .15s}
+    .consent-ack:hover{border-color:var(--cp-gold)}
+    .consent-ack.checked{background:#ecfdf5;border-color:#86efac}
+    .consent-ack input{width:20px;height:20px;flex-shrink:0;margin-top:2px;cursor:pointer;accent-color:var(--cp-navy)}
+    .consent-ack.checked input{accent-color:var(--cp-emerald)}
+    .consent-ack-text{flex:1;min-width:0}
+    .consent-ack-title{font-size:.84rem;font-weight:700;color:var(--text);margin-bottom:4px;line-height:1.4}
+    .consent-ack-body{font-size:.76rem;color:var(--muted);line-height:1.55}
+    .consent-procedures{margin-top:14px;padding:12px 14px;background:var(--cp-gold-soft);border:1px solid #ecd9b0;border-radius:8px;font-size:.74rem;color:#5c3d0c;line-height:1.6}
+    .consent-procedures strong{color:#452c06}
+    .btn-consent{width:100%;padding:13px;background:linear-gradient(135deg,var(--cp-navy),var(--cp-navy-mid));color:#fff;border:1px solid var(--cp-gold);border-radius:10px;font-size:.92rem;font-weight:700;cursor:pointer;margin-top:14px;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 4px 14px rgba(15,43,70,.22);font-family:inherit;transition:opacity .15s}
+    .btn-consent:hover:not(:disabled){opacity:.93}
+    .btn-consent:focus{outline:3px solid rgba(184,146,74,.55);outline-offset:2px}
+    .btn-consent:disabled{background:var(--surface);color:var(--muted);border:1px solid var(--border);box-shadow:none;cursor:not-allowed}
+    .consent-email-block{margin-bottom:16px}
+    .consent-email-label{font-size:.78rem;font-weight:600;color:var(--text);display:block;margin-bottom:6px}
 
-      .error-msg{background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px 16px;color:#b91c1c;font-size:.82rem;margin-top:12px;display:none}
-      .footer-line{text-align:center;font-size:.74rem;color:var(--muted);margin-top:18px;line-height:1.7}
-      .footer-line a{color:#1d4ed8;text-decoration:none}
+    .btn-sign{width:100%;padding:14px;background:linear-gradient(135deg,var(--cp-emerald),var(--cp-emerald-dk));color:#fff;border:none;border-radius:10px;font-size:.96rem;font-weight:700;cursor:pointer;transition:opacity .15s;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 4px 14px rgba(13,110,78,.28);font-family:inherit}
+    .btn-sign:hover:not(:disabled){opacity:.93}
+    .btn-sign:focus{outline:3px solid rgba(13,110,78,.5);outline-offset:2px}
+    .btn-sign:disabled{background:var(--surface);color:var(--muted);border:1px solid var(--border);box-shadow:none;cursor:not-allowed}
 
-      @media(max-width:600px){.container{padding:0 12px 40px}.card-body,.card-header{padding:16px 18px}.header{padding:12px 16px}.pad-canvas{height:120px}}
-    </style>
-  </head>
-  <body data-portal="tenant" data-page-title="Sign Your Lease">
+    .state-loading,.state-error,.state-success{text-align:center;padding:54px 24px}
+    .state-loading h3,.state-error h3,.state-success h3{font-size:1.18rem;font-weight:800;margin-bottom:8px}
+    .state-loading p,.state-error p,.state-success p{font-size:.86rem;color:var(--muted);margin-bottom:0;max-width:520px;margin-left:auto;margin-right:auto}
+    .state-loading h3{color:var(--text)}
+    .state-error h3{color:#b91c1c}
+    .state-success h3{color:var(--cp-emerald)}
+    .success-badge{width:62px;height:62px;border-radius:50%;background:linear-gradient(135deg,var(--cp-emerald),var(--cp-emerald-dk));border:2.5px solid var(--cp-gold);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:1.7rem;font-weight:800;margin-bottom:14px;box-shadow:0 4px 14px rgba(13,110,78,.25)}
+    .success-pill{display:inline-block;margin:12px auto 0;padding:5px 13px;border-radius:999px;font-size:.73rem;font-weight:700;background:var(--cp-gold-soft);color:#78350f;border:1px solid #ecd9b0}
+    .success-actions{margin-top:22px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+    .btn-cta-navy{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;background:linear-gradient(135deg,var(--cp-navy),var(--cp-navy-mid));color:#fff;border:1px solid var(--cp-gold);border-radius:10px;font-size:.86rem;font-weight:700;text-decoration:none}
+    .btn-cta-outline{display:inline-flex;align-items:center;gap:8px;padding:12px 20px;background:var(--surface);color:var(--cp-navy);border:1.5px solid var(--cp-navy);border-radius:10px;font-size:.86rem;font-weight:700;text-decoration:none}
+    .spinner{width:36px;height:36px;border:3px solid var(--border);border-top-color:var(--cp-navy);border-radius:50%;animation:spin .7s linear infinite;margin:0 auto 16px}
+    @keyframes spin{to{transform:rotate(360deg)}}
 
-  <!-- Phase 12 WCAG 2.1 AA — skip navigation -->
-  <a href="#main-content" class="skip-link">Skip to main content</a>
+    .error-msg{background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px 16px;color:#b91c1c;font-size:.82rem;margin-top:12px;display:none}
+    .footer-line{text-align:center;font-size:.74rem;color:var(--muted);margin-top:18px;line-height:1.7}
+    .footer-line a{color:var(--cp-navy);text-decoration:none;font-weight:600}
 
-  <header class="header" role="banner">
+    /* Dark theme refinements */
+    html[data-theme="dark"]{--cp-gold-soft:rgba(184,146,74,.14)}
+    html[data-theme="dark"] .atag-rent,
+    html[data-theme="dark"] .atag-net-line,
+    html[data-theme="dark"] .sign-section h3,
+    html[data-theme="dark"] .sig-preview.filled,
+    html[data-theme="dark"] .pad-btn,
+    html[data-theme="dark"] .lease-text-header{color:#efdfbe}
+    html[data-theme="dark"] .signer-banner.tenant{background:rgba(15,43,70,.55);color:#e2e8f0;border-color:rgba(184,146,74,.4)}
+    html[data-theme="dark"] .consent-banner{background:rgba(15,43,70,.55);color:#e2e8f0;border-color:rgba(184,146,74,.4)}
+    html[data-theme="dark"] .consent-banner strong{color:#efdfbe}
+    html[data-theme="dark"] .consent-procedures,
+    html[data-theme="dark"] .addenda-intro{color:#f3dfb6;border-color:rgba(184,146,74,.4)}
+    html[data-theme="dark"] .consent-procedures strong{color:#fff}
+    html[data-theme="dark"] .consent-ack.checked,
+    html[data-theme="dark"] .addendum-card.acked,
+    html[data-theme="dark"] .addendum-card.acked .addendum-ack{background:rgba(13,110,78,.16);border-color:rgba(52,211,153,.4)}
+    html[data-theme="dark"] .addendum-card.acked .addendum-head{background:rgba(13,110,78,.28)}
+    html[data-theme="dark"] .step-pill.active{color:#efdfbe;background:rgba(184,146,74,.16)}
+    html[data-theme="dark"] .step-pill.done{color:#6ee7b7;background:rgba(13,110,78,.2);border-color:rgba(52,211,153,.4)}
+    html[data-theme="dark"] .btn-cta-outline{color:#efdfbe;border-color:var(--cp-gold)}
+    html[data-theme="dark"] .footer-line a{color:#efdfbe}
+
+    @media(max-width:640px){
+      .container{padding:0 12px 40px}
+      .card-body,.card-header{padding:16px 18px}
+      .header{padding:11px 14px}
+      .pad-canvas{height:120px}
+      .step-progress{grid-template-columns:1fr;gap:6px}
+      .atag-fin-row{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body data-portal="tenant" data-page-title="Sign Your Lease">
+
+<a href="#main-content" class="skip-link">Skip to main content</a>
+
+<header class="header" role="banner">
+  <div class="header-brand">
     <div class="header-mark" aria-hidden="true">CP</div>
     <div>
       <div class="header-logo">Choice Properties</div>
       <div class="header-sub" id="header-sub-text">Lease Signing Portal</div>
     </div>
-  </header>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="hdr-btn" id="lang-toggle-btn" aria-label="Switch language">Espa&ntilde;ol</button>
+    <button type="button" class="hdr-btn" id="theme-toggle-btn" aria-label="Toggle dark or light appearance">&#9790;</button>
+  </div>
+</header>
 
-  <main id="main-content" class="container">
+<main id="main-content" class="container">
 
-    <div class="card" id="state-loading" role="status" aria-live="polite">
-      <div class="card-body">
-        <div class="state-loading">
-          <div class="spinner" aria-hidden="true"></div>
-          <h3 id="loading-heading">Loading your lease…</h3>
-          <p id="loading-sub">Please wait a moment.</p>
-        </div>
+  <div class="card" id="state-loading" role="status" aria-live="polite">
+    <div class="card-body">
+      <div class="state-loading">
+        <div class="spinner" aria-hidden="true"></div>
+        <h3 id="loading-heading">Loading your lease&hellip;</h3>
+        <p id="loading-sub">Please wait a moment.</p>
       </div>
     </div>
+  </div>
 
-    <div class="card" id="state-error" style="display:none" role="alert">
-      <div class="card-body">
-        <div class="state-error">
-          <h3 id="err-title">Lease Not Found</h3>
-          <p id="err-message">This signing link is invalid or has already been used.</p>
-          <p style="margin-top:16px;font-size:.82rem;color:var(--muted)">If you believe this is an error, please return to your <a href="/tenant/portal.html" style="color:#1d4ed8">Tenant Portal</a> or reply to your lease notification email.</p>
-        </div>
+  <div class="card" id="state-error" style="display:none" role="alert">
+    <div class="card-body">
+      <div class="state-error">
+        <h3 id="err-title">Lease Not Found</h3>
+        <p id="err-message">This signing link is invalid or has already been used.</p>
+        <p style="margin-top:16px;font-size:.82rem;color:var(--muted)" id="err-portal-note">If you believe this is an error, please return to your <a href="/tenant/portal.html">Resident Portal</a> or reply to your lease notification email.</p>
       </div>
     </div>
+  </div>
 
-    <div class="card" id="state-success" style="display:none" role="region" aria-label="Signing complete">
-      <div class="card-body">
-        <div class="state-success">
-          <div style="font-size:48px;margin-bottom:14px" aria-hidden="true">&#10003;</div>
-          <h3 id="success-title">Lease Signed Successfully</h3>
-          <p id="success-message">Thank you! Your signature has been recorded and a confirmation email is on its way to you.</p>
-          <div style="margin-top:20px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
-            <a id="portal-link-btn" href="/tenant/portal.html" style="display:inline-flex;align-items:center;gap:8px;padding:12px 22px;background:linear-gradient(135deg,#1d4ed8,#3b82f6);color:#fff;border-radius:10px;font-size:.86rem;font-weight:700;text-decoration:none">&#8595; <span id="success-view-text">View &amp; Download</span></a>
-          </div>
-          <p style="margin-top:16px;font-size:.78rem;color:var(--muted)">Questions? View your lease status anytime in your <a href="/tenant/portal.html" style="color:#1d4ed8">Tenant Portal</a>.</p>
+  <div class="card" id="state-success" style="display:none" role="region" aria-label="Signing complete">
+    <div class="card-body">
+      <div class="state-success">
+        <div class="success-badge" aria-hidden="true">&#10003;</div>
+        <h3 id="success-title">Lease Signed Successfully</h3>
+        <p id="success-message">Thank you! Your signature has been recorded and a confirmation email is on its way to you.</p>
+        <div class="success-pill" id="success-status-pill">Signed &mdash; Pending Management Countersignature</div>
+        <div class="success-actions">
+          <a id="portal-link-btn" href="/tenant/portal.html" class="btn-cta-navy">&#8599; <span id="success-view-text">Open Resident Portal</span></a>
+          <a id="download-pdf-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn-cta-outline" style="display:none">&#8595; <span id="success-download-text">Download Signed PDF</span></a>
         </div>
+        <p id="verify-wrap" style="margin-top:14px;font-size:.78rem;display:none">
+          <a id="verify-link-btn" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--cp-emerald);font-weight:700">Verify Document Cryptographic Seal &rarr;</a>
+        </p>
+        <p id="success-portal-note" style="margin-top:14px;font-size:.78rem;color:var(--muted)">Questions? View your lease status anytime in your <a href="/tenant/portal.html">Resident Portal</a>.</p>
       </div>
     </div>
+  </div>
 
-    <div id="state-form" style="display:none">
-      <div class="card" style="margin-bottom:18px">
-        <div class="card-header">
-          <h2 id="form-title">Lease Agreement — <span id="form-prop"></span></h2>
-          <p><span id="card-subhead-text">Application ID:</span> <strong id="form-appid"></strong> &nbsp;&middot;&nbsp; <span id="card-review-text">Please review carefully before signing.</span></p>
-        </div>
-        <div class="card-body">
+  <div id="state-form" style="display:none">
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-header">
+        <h2 id="form-title">Lease Agreement &mdash; <span id="form-prop"></span></h2>
+        <p><span id="card-subhead-text">Application ID:</span> <strong id="form-appid"></strong> &nbsp;&middot;&nbsp; <span id="card-review-text">Please review carefully before signing.</span></p>
+      </div>
+      <div class="card-body">
 
-          <div class="signer-banner" id="signer-banner" style="display:none" role="status"></div>
-          <div id="household-signers-strip" style="display:none;margin-bottom:16px"></div>
+        <!-- Guided 3-step signing progress bar -->
+        <nav class="step-progress" id="step-progress" aria-label="Signing progress">
+          <div class="step-pill" id="step-1-pill">
+            <span class="step-num" id="step-1-num">1</span>
+            <span id="step-1-label">E-SIGN Consent</span>
+          </div>
+          <div class="step-pill" id="step-2-pill">
+            <span class="step-num" id="step-2-num">2</span>
+            <span id="step-2-label">Review &amp; Addenda</span>
+          </div>
+          <div class="step-pill" id="step-3-pill">
+            <span class="step-num" id="step-3-num">3</span>
+            <span id="step-3-label">Sign &amp; Execute</span>
+          </div>
+        </nav>
 
-          <!-- Phase 12 — plain-language at-a-glance section (injected by JS) -->
-          <div id="atag-section"></div>
+        <div class="signer-banner" id="signer-banner" style="display:none" role="status"></div>
+        <div id="household-signers-strip" style="display:none;margin-bottom:16px"></div>
 
-          <div class="info-grid" id="info-grid" role="region" aria-label="Lease key terms"></div>
+        <!-- Plain-language at-a-glance section (injected by JS) -->
+        <div id="atag-section"></div>
 
-          <!-- Phase 05 -- E-SIGN consent step (hidden until consent_required=true) -->
-          <div class="consent-section" id="consent-section" style="display:none" role="region" aria-label="Electronic signature consent">
-            <div class="consent-banner">
-              <span class="c-icon" aria-hidden="true">!</span>
-              <span><strong>One-time consent required.</strong> Before you can view and sign this document electronically, federal law requires us to collect your consent on three specific points. This is a one-time step.</span>
-            </div>
+        <div class="info-grid" id="info-grid" role="region" aria-label="Lease key terms"></div>
 
-            <div class="consent-h">Electronic Signature Consent (E-SIGN Act)</div>
-            <div class="consent-sub" id="consent-intro"></div>
-
-            <div class="consent-email-block">
-              <label for="consent-email" class="consent-email-label">Confirm your email address (the one we contacted you at)</label>
-              <input class="sig-input" id="consent-email" type="email"
-                placeholder="e.g. jane@email.com"
-                autocomplete="email" spellcheck="false"
-                style="font-style:normal;font-size:.92rem"
-                aria-required="true"
-                aria-describedby="consent-error">
-            </div>
-
-            <label class="consent-ack" for="ack-hardware">
-              <input type="checkbox" id="ack-hardware" aria-required="true">
-              <div class="consent-ack-text">
-                <div class="consent-ack-title">1. System Requirements</div>
-                <div class="consent-ack-body" id="ack-hardware-body"></div>
-              </div>
-            </label>
-
-            <label class="consent-ack" for="ack-paper">
-              <input type="checkbox" id="ack-paper" aria-required="true">
-              <div class="consent-ack-text">
-                <div class="consent-ack-title">2. Right to a Paper Copy</div>
-                <div class="consent-ack-body" id="ack-paper-body"></div>
-              </div>
-            </label>
-
-            <label class="consent-ack" for="ack-withdrawal">
-              <input type="checkbox" id="ack-withdrawal" aria-required="true">
-              <div class="consent-ack-text">
-                <div class="consent-ack-title">3. Right to Withdraw Consent</div>
-                <div class="consent-ack-body" id="ack-withdrawal-body"></div>
-              </div>
-            </label>
-
-            <div class="consent-procedures" id="consent-procedures"></div>
-
-            <div class="error-msg" id="consent-error" role="alert" aria-live="assertive"></div>
-
-            <button class="btn-consent" id="btn-consent" type="button" disabled aria-disabled="true">
-              <span id="btn-consent-text">I Consent &mdash; Continue to the Document</span>
-            </button>
+        <!-- E-SIGN consent step (hidden until consent_required=true) -->
+        <div class="consent-section" id="consent-section" style="display:none" role="region" aria-label="Electronic signature consent">
+          <div class="consent-banner">
+            <span class="c-icon" aria-hidden="true">!</span>
+            <span id="consent-banner-text"><strong>One-time consent required.</strong> Before you can view and sign this document electronically, federal law requires us to collect your consent on three specific points. This is a one-time step.</span>
           </div>
 
-          <div class="lease-text-wrap" role="region" aria-label="Lease agreement text">
-            <div class="lease-text-header">
-              <span id="lease-text-label">Lease Agreement</span>
-              <span id="rendered-notice" style="font-size:.68rem;color:var(--muted)" aria-live="polite"></span>
-            </div>
-            <div class="lease-text-body" id="lease-text-body" tabindex="0" aria-label="Full lease agreement text">Loading…</div>
-          </div>
+          <div class="consent-h" id="consent-heading">Electronic Signature Consent (E-SIGN Act)</div>
+          <div class="consent-sub" id="consent-intro"></div>
 
-          <!-- Phase 04 — required addenda section, populated by JS -->
-          <div class="addenda-section" id="addenda-section" style="display:none" role="region" aria-label="Required addenda">
-            <div class="addenda-intro">
-              <span class="a-icon" aria-hidden="true">!</span>
-              <span id="addenda-intro-text"><strong>Required disclosures and addenda.</strong> The following documents form an integral part of your lease and are required by federal, state, or local law. <strong>Please review each one and check the acknowledgment box</strong> before signing the lease below.</span>
-            </div>
-            <div class="addenda-counter" id="addenda-counter" aria-live="polite"></div>
-            <div id="addenda-list"></div>
-          </div>
-
-          <div class="sign-section" role="region" aria-label="Signature section">
-            <h3 id="sign-section-title">Sign Your Lease</h3>
-            <p id="sign-section-help">Type your full legal name as your electronic signature, optionally draw your signature below, then check the agreement box.</p>
-
-            <label for="signer-email" style="font-size:.78rem;font-weight:600;color:var(--text);display:block;margin-bottom:6px" id="signer-email-label">Your Email Address (the one we contacted you at)</label>
-            <input class="sig-input" id="signer-email" type="email"
+          <div class="consent-email-block">
+            <label for="consent-email" class="consent-email-label" id="consent-email-label">Confirm your email address (the one we contacted you at)</label>
+            <input class="sig-input" id="consent-email" type="email"
               placeholder="e.g. jane@email.com"
               autocomplete="email" spellcheck="false"
-              style="font-style:normal;font-size:.92rem;margin-bottom:16px"
+              style="font-style:normal;font-size:.92rem"
               aria-required="true"
-              aria-describedby="sign-error">
-
-            <label for="sig-input" style="font-size:.78rem;font-weight:600;color:var(--text);display:block;margin-bottom:6px" id="sig-input-label">Full Legal Name (as it appears on your ID)</label>
-            <input class="sig-input" id="sig-input" type="text"
-              placeholder="e.g. Jane Marie Doe"
-              autocomplete="name" spellcheck="false"
-              aria-required="true"
-              aria-describedby="sign-error">
-
-            <div class="sig-preview" id="sig-preview" aria-live="polite" aria-label="Signature preview">Your signature will appear here</div>
-
-            <div class="pad-wrap">
-              <div class="pad-label" id="pad-label-text">
-                <span>Draw your signature (optional)</span>
-                <span class="pad-hint" id="pad-hint-text">For added verification &middot; the typed name above is what is legally binding</span>
-              </div>
-              <canvas class="pad-canvas" id="sig-canvas" width="600" height="140"
-                role="img"
-                aria-label="Signature drawing pad — optional. Use mouse or touch to draw your signature."
-                tabindex="0"></canvas>
-              <div class="pad-row">
-                <button type="button" class="pad-clear" id="pad-clear" aria-label="Clear signature drawing">Clear drawing</button>
-              </div>
-            </div>
-
-            <div class="checkbox-row">
-              <input type="checkbox" id="agree-check" aria-required="true" aria-describedby="agree-label">
-              <span id="agree-label">I have read and agree to all terms and conditions of this lease agreement and to each of the required addenda above. I understand this constitutes a legally binding electronic signature under the federal E-SIGN Act.</span>
-            </div>
-
-            <div class="error-msg" id="sign-error" role="alert" aria-live="assertive"></div>
-
-            <button class="btn-sign" id="btn-sign" type="button" disabled aria-disabled="true">
-              <span id="btn-sign-text">Sign Lease Agreement</span>
-            </button>
+              aria-describedby="consent-error">
           </div>
+
+          <label class="consent-ack" for="ack-hardware">
+            <input type="checkbox" id="ack-hardware" aria-required="true">
+            <div class="consent-ack-text">
+              <div class="consent-ack-title" id="ack-hardware-title">1. System Requirements</div>
+              <div class="consent-ack-body" id="ack-hardware-body"></div>
+            </div>
+          </label>
+
+          <label class="consent-ack" for="ack-paper">
+            <input type="checkbox" id="ack-paper" aria-required="true">
+            <div class="consent-ack-text">
+              <div class="consent-ack-title" id="ack-paper-title">2. Right to a Paper Copy</div>
+              <div class="consent-ack-body" id="ack-paper-body"></div>
+            </div>
+          </label>
+
+          <label class="consent-ack" for="ack-withdrawal">
+            <input type="checkbox" id="ack-withdrawal" aria-required="true">
+            <div class="consent-ack-text">
+              <div class="consent-ack-title" id="ack-withdrawal-title">3. Right to Withdraw Consent</div>
+              <div class="consent-ack-body" id="ack-withdrawal-body"></div>
+            </div>
+          </label>
+
+          <div class="consent-procedures" id="consent-procedures"></div>
+
+          <div class="error-msg" id="consent-error" role="alert" aria-live="assertive"></div>
+
+          <button class="btn-consent" id="btn-consent" type="button" disabled aria-disabled="true">
+            <span id="btn-consent-text">I Consent &mdash; Continue to the Document</span>
+          </button>
+        </div>
+
+        <div class="lease-text-wrap" role="region" aria-label="Lease agreement text">
+          <div class="lease-text-header">
+            <div>
+              <span id="lease-text-label">Lease Agreement</span>
+              <span id="rendered-notice" style="font-size:.68rem;color:var(--muted);font-weight:500;margin-left:8px" aria-live="polite"></span>
+            </div>
+            <div class="reader-tools">
+              <button type="button" class="reader-btn" id="font-dec" aria-label="Decrease document font size">A-</button>
+              <button type="button" class="reader-btn" id="font-inc" aria-label="Increase document font size">A+</button>
+              <button type="button" class="reader-btn" id="reader-expand">Expand</button>
+              <button type="button" class="reader-btn accent" id="jump-to-sign">Jump to Sign &darr;</button>
+            </div>
+          </div>
+          <div class="lease-text-body" id="lease-text-body" tabindex="0" aria-label="Full lease agreement text">Loading&hellip;</div>
+        </div>
+
+        <!-- Required addenda section, populated by JS -->
+        <div class="addenda-section" id="addenda-section" style="display:none" role="region" aria-label="Required addenda">
+          <div class="addenda-intro">
+            <span class="a-icon" aria-hidden="true">!</span>
+            <span id="addenda-intro-text"><strong>Required disclosures and addenda.</strong> The following documents form an integral part of your lease and are required by federal, state, or local law. <strong>Please review each one and check the acknowledgment box</strong> before signing the lease below.</span>
+          </div>
+          <div class="addenda-counter" id="addenda-counter" aria-live="polite"></div>
+          <div id="addenda-list"></div>
+        </div>
+
+        <div class="sign-section" id="sign-section" role="region" aria-label="Signature section">
+          <h3 id="sign-section-title">Sign Your Lease</h3>
+          <p id="sign-section-help">Type your full legal name as your electronic signature, optionally draw your signature below, then check the agreement box.</p>
+
+          <label for="signer-email" style="font-size:.78rem;font-weight:600;color:var(--text);display:block;margin-bottom:6px" id="signer-email-label">Your Email Address (the one we contacted you at)</label>
+          <input class="sig-input" id="signer-email" type="email"
+            placeholder="e.g. jane@email.com"
+            autocomplete="email" spellcheck="false"
+            style="font-style:normal;font-size:.92rem;margin-bottom:16px"
+            aria-required="true"
+            aria-describedby="sign-error">
+
+          <label for="sig-input" style="font-size:.78rem;font-weight:600;color:var(--text);display:block;margin-bottom:6px" id="sig-input-label">Full Legal Name (as it appears on your ID)</label>
+          <input class="sig-input" id="sig-input" type="text"
+            placeholder="e.g. Jane Marie Doe"
+            autocomplete="name" spellcheck="false"
+            aria-required="true"
+            aria-describedby="sign-error">
+
+          <div class="sig-specimen-wrap" id="sig-specimen-wrap">
+            <div class="sig-specimen-cap" id="sig-specimen-cap">Electronic Signature Specimen</div>
+            <div class="sig-preview" id="sig-preview" aria-live="polite" aria-label="Signature preview">Your signature will appear here</div>
+          </div>
+
+          <div class="pad-wrap">
+            <div class="pad-label" id="pad-label-text">
+              <span>Draw your signature (optional)</span>
+              <span class="pad-hint" id="pad-hint-text">For added verification &middot; the typed name above is what is legally binding</span>
+            </div>
+            <canvas class="pad-canvas" id="sig-canvas" width="600" height="140"
+              role="img"
+              aria-label="Signature drawing pad — optional. Use mouse or touch to draw your signature."
+              tabindex="0"></canvas>
+            <div class="pad-row">
+              <button type="button" class="pad-btn" id="pad-undo" disabled aria-label="Undo last signature stroke">Undo stroke</button>
+              <button type="button" class="pad-btn" id="pad-clear" aria-label="Clear signature drawing">Clear drawing</button>
+            </div>
+          </div>
+
+          <div class="checkbox-row">
+            <input type="checkbox" id="agree-check" aria-required="true" aria-describedby="agree-label">
+            <span id="agree-label">I have read and agree to all terms and conditions of this lease agreement and to each of the required addenda above. I understand this constitutes a legally binding electronic signature under the federal E-SIGN Act.</span>
+          </div>
+
+          <div class="error-msg" id="sign-error" role="alert" aria-live="assertive"></div>
+
+          <button class="btn-sign" id="btn-sign" type="button" disabled aria-disabled="true">
+            <span id="btn-sign-text">Sign Lease Agreement</span>
+          </button>
         </div>
       </div>
-
-      <p class="footer-line">
-        &copy; Choice Properties
-      </p>
     </div>
 
-  </main>
+    <p class="footer-line">
+      &copy; Choice Properties &middot; Electronic Signature Portal
+    </p>
+  </div>
 
-  </body>
-  </html>
+</main>
+
+</body>
+</html>

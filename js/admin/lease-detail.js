@@ -366,14 +366,29 @@
       : '<div class="text-sm muted" style="padding:8px 0">No admin actions logged yet.</div>';
 
     const pdfsHtml = pdfs.length
-      ? pdfs.map(p => `<div class="pdf-row">
-            <div style="flex:1;min-width:0">
-              <span class="pdf-num">v${p.version_number}</span>
-              <span class="text-xs" style="margin-left:6px">${S.esc(pdfEventLabel(p.event))}</span>
-              <div class="text-xs muted" style="margin-top:2px">${S.esc(fmt(p.created_at))} ${p.created_by ? '· '+S.esc(p.created_by) : ''}</div>
+      ? pdfs.map(p => {
+          const kbLabel = typeof p.size_bytes === 'number' && p.size_bytes > 0
+            ? ` &middot; ${(p.size_bytes / 1024).toFixed(0)} KB` : '';
+          const certPill = p.certificate_appended
+            ? `<span class="badge success" style="margin-left:6px">Cert + QR</span>` : '';
+          const verifyBtn = p.qr_verify_token
+            ? `<a class="btn btn-ghost btn-sm" href="/verify-lease.html?t=${encodeURIComponent(p.qr_verify_token)}" target="_blank" rel="noopener noreferrer">Verify</a>` : '';
+          return `<div class="pdf-row" style="flex-wrap:wrap;gap:8px">
+            <div style="flex:1;min-width:220px">
+              <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">
+                <span class="pdf-num">v${p.version_number}</span>
+                <span class="text-xs">${S.esc(pdfEventLabel(p.event))}</span>
+                ${certPill}
+              </div>
+              <div class="text-xs muted" style="margin-top:2px">${S.esc(fmt(p.created_at))}${p.created_by ? ' &middot; '+S.esc(p.created_by) : ''}${kbLabel}</div>
             </div>
-            <button class="btn btn-ghost btn-sm" data-action="dl-pdf" data-path="${S.esc(p.storage_path)}">Download</button>
-          </div>`).join('')
+            <div class="row-flex gap-2">
+              ${verifyBtn}
+              <button class="btn btn-ghost btn-sm" data-action="preview-pdf" data-path="${S.esc(p.storage_path)}" data-label="Version ${p.version_number}">Preview</button>
+              <button class="btn btn-ghost btn-sm" data-action="dl-pdf" data-path="${S.esc(p.storage_path)}">Download</button>
+            </div>
+          </div>`;
+        }).join('')
       : '<div class="text-sm muted" style="padding:14px;text-align:center">No PDF versions yet.</div>';
 
     // Phase 05 -- signing-token registry rows
@@ -470,7 +485,7 @@
               <div class="text-strong" style="font-size:1.1rem">${S.esc(name)}</div>
               <div class="text-sm muted">${S.esc(app.property_address||'—')}</div>
               <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-                <span class="badge">${S.esc(app.lease_status||'—')}</span>
+                <span class="badge ${({active:'success',fully_signed:'success',countersigned:'success',signed:'warn',sent:'warn',awaiting_co_sign:'warn',partially_signed:'warn',voided:'error',expired:'error'})[app.lease_status] || ''}">${S.esc((app.lease_status||'—').replace(/_/g,' '))}</span>
                 ${app.management_cosigned ? '<span class="badge success">Countersigned</span>' : ''}
                 ${app.co_applicant_count > 0 || app.has_co_applicant ? '<span class="badge">Co-applicant(s)</span>' : ''}
                 ${app.guarantor_count > 0 ? '<span class="badge">Guarantor(s)</span>' : ''}
@@ -480,7 +495,7 @@
             </div>
             <div class="row-flex gap-2" style="flex-wrap:wrap">
               <button class="btn btn-primary btn-sm" data-action="new-amendment">+ New Amendment</button>
-              ${app.lease_pdf_url ? `<button class="btn btn-ghost btn-sm" data-action="dl-latest">Download latest PDF</button>` : ''}
+              ${app.lease_pdf_url ? `<button class="btn btn-ghost btn-sm" data-action="preview-latest">Preview PDF</button><button class="btn btn-ghost btn-sm" data-action="dl-latest">Download latest PDF</button>` : ''}
               ${currentLeaseId ? `<button class="btn btn-ghost btn-sm" data-action="gen-renewal" data-lease-id="${S.esc(currentLeaseId)}">&#x1F504; Renew Lease</button>` : ''}
               ${currentLeaseId ? `<button class="btn btn-ghost btn-sm" data-action="gen-termination" data-lease-id="${S.esc(currentLeaseId)}">&#x26A0; Termination Notice</button>` : ''}
               ${currentLeaseId ? `<button class="btn btn-ghost btn-sm" data-action="gen-rent-increase" data-lease-id="${S.esc(currentLeaseId)}">&#x1F4C8; Rent Increase</button>` : ''}
@@ -564,6 +579,29 @@
         </div>
       </div>
     `;
+  }
+
+  function closePdfPreview() {
+    const modal = document.getElementById('pdf-preview-modal');
+    const frame = document.getElementById('pdf-modal-frame');
+    if (modal) modal.classList.remove('open');
+    if (frame) frame.src = 'about:blank';
+  }
+
+  async function previewPath(path, label) {
+    if (!path) { S.toast('No file path', 'error'); return; }
+    const sb = CP.sb();
+    const { data, error } = await sb.storage.from('lease-pdfs').createSignedUrl(path, 600);
+    if (error || !data?.signedUrl) { S.toast('Could not load PDF preview: ' + (error?.message||'unknown'), 'error'); return; }
+    const modal = document.getElementById('pdf-preview-modal');
+    const title = document.getElementById('pdf-modal-title');
+    const frame = document.getElementById('pdf-modal-frame');
+    const dl    = document.getElementById('pdf-modal-dl');
+    if (!modal || !frame) { downloadPath(path); return; }
+    if (title) title.textContent = `Lease PDF Preview${label ? ' — ' + label : ''}`;
+    if (dl) dl.href = data.signedUrl;
+    frame.src = data.signedUrl;
+    modal.classList.add('open');
   }
 
   async function downloadPath(path) {
@@ -812,8 +850,13 @@
     document.addEventListener('click', e => {
       const dl = e.target.closest('[data-action="dl-pdf"]');
       if (dl) return downloadPath(dl.dataset.path);
+      const pvPdf = e.target.closest('[data-action="preview-pdf"]');
+      if (pvPdf) return previewPath(pvPdf.dataset.path, pvPdf.dataset.label || '');
+      const pvLatest = e.target.closest('[data-action="preview-latest"]');
+      if (pvLatest && _app) return previewPath(_app.lease_pdf_url, 'Latest Version');
       const dlLatest = e.target.closest('[data-action="dl-latest"]');
       if (dlLatest && _app) return downloadPath(_app.lease_pdf_url);
+      if (e.target.id === 'pdf-modal-close' || e.target.id === 'pdf-preview-modal') return closePdfPreview();
       const newAmd = e.target.closest('[data-action="new-amendment"]');
       if (newAmd) return newAmendment();
       // Phase 05 -- signing-token actions
@@ -830,6 +873,7 @@
       if (genRi) return generateRentIncreaseLetter(genRi.dataset.leaseId);
     });
 
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closePdfPreview(); });
     const okAuth = await S.requireAdmin();
     if (!okAuth) return;
     try {

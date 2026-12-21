@@ -1,23 +1,19 @@
-// ============================================================
-// verify-lease.js -- Phase 06
-//
-// Public lease-PDF verification page. Reads the QR token from the
-// query string, calls the verify-lease edge function, and renders
-// the integrity result + signer summary. NO PII is requested or
-// shown -- the edge function only emits first-name + last-initial.
-// ============================================================
+// Choice Properties -- public lease PDF cryptographic verification page
+// Reads ?t=<qr_verify_token> from the URL, calls GET /functions/v1/verify-lease?t=...
+// Displays only masked PII returned by the server.
+
 (function () {
   'use strict';
 
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[c]);
+  }
   function el(html) {
     const t = document.createElement('template');
     t.innerHTML = html.trim();
-    return t.content.firstChild;
-  }
-  function esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    return t.content;
   }
   function fmtDate(iso) {
     if (!iso) return '—';
@@ -38,22 +34,31 @@
       return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: '2-digit' });
     } catch { return iso; }
   }
+  function fmtBytes(n) {
+    if (typeof n !== 'number' || !Number.isFinite(n)) return '—';
+    if (n < 1024) return `${n} bytes`;
+    const kb = (n / 1024).toFixed(1);
+    return `${kb} KB (${n.toLocaleString('en-US')} bytes)`;
+  }
   function roleLabel(r) {
     return ({
-      tenant:        'Tenant',
-      co_applicant:  'Co-Applicant',
-      management:    'Landlord',
+      tenant:       'Tenant',
+      co_applicant: 'Co-Applicant',
+      guarantor:    'Guarantor',
+      co_signer:    'Co-Signer',
+      management:   'Landlord',
+      amendment:    'Amendment Signer',
     })[r] || r;
   }
   function eventLabel(e) {
     return ({
-      pre_sign:       'Issued for signing',
-      tenant_signed:  'Signed by tenant',
-      co_signed:      'Signed by co-applicant',
-      countersigned:  'Fully executed',
-      amended:        'Amended',
-      renewed:        'Renewed',
-      manual:         'Manual revision',
+      pre_sign:      'Issued for signing',
+      tenant_signed: 'Signed by tenant',
+      co_signed:     'Signed by co-applicant',
+      countersigned: 'Fully executed',
+      amended:       'Amended',
+      renewed:       'Renewed',
+      manual:        'Manual revision',
     })[e] || e || '—';
   }
 
@@ -72,16 +77,12 @@
       return;
     }
 
-    if (state.kind === 'loading') {
-      // initial pending markup is already in the DOM
-      return;
-    }
+    if (state.kind === 'loading') return;
 
-    // state.kind === 'result'
     const r       = state.result || {};
     const summary = r.summary || {};
     const ok      = r.hash_match === true;
-    const reason  = r.reason || (ok ? 'PDF matches recorded hash' : 'PDF bytes differ from the recorded hash');
+    const reason  = r.reason || (ok ? 'PDF matches recorded SHA-256 digest' : 'PDF bytes differ from the recorded hash');
 
     const signersHtml = (summary.signers || []).map(s => `
       <div class="signer-row">
@@ -105,11 +106,14 @@
     body.innerHTML = '';
     body.appendChild(el(`
       <div class="verify-status ${ok ? 'ok' : 'fail'}">
-        <div class="vs-icon">${ok ? '✓' : '✗'}</div>
-        <div>
-          <div class="vs-title">${ok ? 'Document verified' : 'Document NOT verified'}</div>
-          <div class="vs-sub">${esc(reason)}</div>
+        <div class="verify-status-main">
+          <div class="vs-icon" aria-hidden="true">${ok ? '✓' : '✗'}</div>
+          <div>
+            <div class="vs-title">${ok ? 'Document Verified Authentic' : 'Document NOT Verified'}</div>
+            <div class="vs-sub">${esc(reason)}</div>
+          </div>
         </div>
+        <span class="seal-badge ${ok ? 'ok' : 'fail'}">${ok ? 'SHA-256 SEAL VALID' : 'HASH MISMATCH'}</span>
       </div>
 
       <div class="info-grid">
@@ -138,8 +142,8 @@
           <span class="info-val">${esc(fmtDate(summary.created_at))}</span>
         </div>
         <div class="info-item">
-          <span class="info-label">Cert page</span>
-          <span class="info-val">${summary.certificate_appended ? 'Yes' : 'No'}</span>
+          <span class="info-label">Audit Certificate</span>
+          <span class="info-val">${summary.certificate_appended ? 'Embedded' : 'None'}</span>
         </div>
         <div class="info-item">
           <span class="info-label">E-SIGN consents</span>
@@ -161,7 +165,7 @@
         <br><br>
         <span class="h-label">Verified at</span>
         ${esc(fmtDate(r.verified_at))}
-        ${typeof r.size_bytes === 'number' ? `<br><br><span class="h-label">PDF size</span>${esc(r.size_bytes)} bytes` : ''}
+        ${typeof r.size_bytes === 'number' ? `<br><br><span class="h-label">PDF size</span>${esc(fmtBytes(r.size_bytes))}` : ''}
       </div>
 
       ${auditNote}

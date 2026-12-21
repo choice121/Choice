@@ -148,6 +148,8 @@ Deno.serve(async (req: Request) => {
 
   // Phase 10 -- mirror tenant signature into the lease row + advance lifecycle
   let mirroredLeaseId: string | null = null;
+  let pdfSignedUrl: string | null = null;
+  let verifyUrl: string | null = null;
   if (appSigned) {
     const mir = await mirrorAppToLease(supabase, appSigned, 'tenant_signed');
     if (mir.ok) mirroredLeaseId = mir.lease_id;
@@ -193,7 +195,21 @@ Deno.serve(async (req: Request) => {
             }],
           },
         });
-        if (!fin.ok) console.error('PDF finalize failed:', fin.error);
+        if (!fin.ok) {
+          console.error('PDF finalize failed:', fin.error);
+        } else {
+          if (fin.qr_verify_token) {
+            verifyUrl = `${getSiteUrl().replace(/\/+$/, '')}/verify-lease.html?t=${fin.qr_verify_token}`;
+          }
+          if (fin.storage_path) {
+            try {
+              const { data: signedUrlData } = await supabase.storage
+                .from('lease-pdfs')
+                .createSignedUrl(fin.storage_path, 3600);
+              if (signedUrlData?.signedUrl) pdfSignedUrl = signedUrlData.signedUrl;
+            } catch (_) {}
+          }
+        }
       } catch (e) { console.error('PDF re-gen failed (non-fatal):', (e as Error).message); }
     }
 
@@ -336,5 +352,12 @@ Deno.serve(async (req: Request) => {
     } catch (_) {}
   }
 
-  return jsonOk({ success: true, lease_id: mirroredLeaseId, message: 'Lease signed successfully.' });
+  return jsonOk({
+    success: true,
+    lease_id: mirroredLeaseId,
+    lease_status: appSigned?.lease_status || null,
+    pdf_signed_url: pdfSignedUrl,
+    verify_url: verifyUrl,
+    message: 'Lease signed successfully.',
+  });
 });

@@ -62,7 +62,9 @@ Deno.serve(async (req: Request) => {
     .select(
       'app_id,first_name,last_name,email,phone,property_address,' +
       'lease_start_date,lease_end_date,monthly_rent,security_deposit,move_in_costs,' +
-      'lease_notes,lease_status,lease_pdf_url,' +
+      'lease_notes,lease_status,lease_pdf_url,negotiation_language,preferred_language,' +
+      'holding_fee_paid,holding_fee_amount,holding_fee_credit_amount,' +
+      'first_month_rent,prorated_first_month,last_month_rent,pet_deposit,admin_fee,key_deposit,parking_fee,cleaning_fee,cleaning_fee_refundable,rent_due_day_of_month,' +
       'lease_landlord_name,lease_landlord_address,lease_late_fee_flat,lease_late_fee_daily,' +
       'lease_state_code,lease_pets_policy,lease_smoking_policy,desired_lease_term,' +
       'signature_timestamp,tenant_signature,co_applicant_signature,has_co_applicant,co_applicant_count,' +
