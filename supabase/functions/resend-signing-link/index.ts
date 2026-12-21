@@ -99,7 +99,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: app } = await supabase
     .from('applications')
-    .select('first_name, last_name, email, property_address, has_co_applicant, current_lease_id')
+    .select('first_name, last_name, email, property_address, has_co_applicant, current_lease_id, preferred_language, negotiation_language, desired_lease_term, lease_start_date, lease_end_date, monthly_rent, security_deposit, move_in_costs, lease_state_code, state, holding_fee_paid, holding_fee_credit_amount, holding_fee_amount')
     .eq('app_id', app_id)
     .single();
 
@@ -144,11 +144,21 @@ Deno.serve(async (req: Request) => {
   let emailed = false;
   if (sendNow && toEmail) {
     try {
+      const resendLocale = String(app?.negotiation_language || app?.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
+      const resendCredit = app?.holding_fee_paid === true
+        ? Math.max(0, Number(app?.holding_fee_credit_amount ?? app?.holding_fee_amount ?? 0) || 0)
+        : 0;
       const subject = role === 'co_applicant'
-        ? `\u{1F4DD} New ${coRoleLabel} Signing Link -- Choice Properties (Ref: ${app_id})`
+        ? (resendLocale === 'es'
+            ? `Nuevo Enlace de Firma (${coRoleLabel}) — Choice Properties (Ref: ${app_id})`
+            : `New ${coRoleLabel} Signing Link — Choice Properties (Ref: ${app_id})`)
         : role === 'amendment'
-          ? `\u{1F4DD} New Amendment Signing Link -- Choice Properties (Ref: ${app_id})`
-          : `\u{1F4DD} New Lease Signing Link -- Choice Properties (Ref: ${app_id})`;
+          ? (resendLocale === 'es'
+              ? `Nuevo Enlace de Firma de Enmienda — Choice Properties (Ref: ${app_id})`
+              : `New Amendment Signing Link — Choice Properties (Ref: ${app_id})`)
+          : (resendLocale === 'es'
+              ? `Nuevo Enlace para Firmar Contrato — Choice Properties (Ref: ${app_id})`
+              : `New Lease Signing Link — Choice Properties (Ref: ${app_id})`);
       const html = role === 'co_applicant'
         ? coApplicantInviteHtml(
             toName,
@@ -157,8 +167,19 @@ Deno.serve(async (req: Request) => {
             signingUrl,
             app_id,
             coRoleLabel,
+            resendLocale,
           )
-        : signingEmailHtml(toName, app?.property_address || '', signingUrl, app_id);
+        : signingEmailHtml(toName, app?.property_address || '', signingUrl, app_id, {
+            term: app?.desired_lease_term || undefined,
+            startDate: app?.lease_start_date || undefined,
+            endDate: app?.lease_end_date || undefined,
+            rent: app?.monthly_rent || undefined,
+            deposit: app?.security_deposit || undefined,
+            moveInCosts: app?.move_in_costs || undefined,
+            propertyState: app?.lease_state_code || app?.state || undefined,
+            reservationCredit: resendCredit > 0 ? resendCredit : undefined,
+            locale: resendLocale,
+          });
 
       const resendResult = await sendEmail({ to: toEmail, subject, html });
       await logEmail(

@@ -1238,9 +1238,14 @@ function nextStepFor(app){
       sub:'You\'ve signed — we\'re waiting for all required household signers (co-applicants / guarantors / co-signers) to complete their signatures.' };
   }
   if(lease === 'signed' || lease === 'co_signed'){
-    return { tone:'success', eyebrow:'Lease executed', title:'Your lease is signed.',
-      sub: app.lease_start_date ? 'Lease starts ' + fmtDate(app.lease_start_date) + '. Move-in details to follow.' : 'Move-in scheduling next. Your team will be in touch.',
-      ctaLabel:'Download lease', ctaAction:'download-lease', ctaIcon:'i-download' };
+    if(app.management_cosigned === true){
+      return { tone:'success', eyebrow:'Lease fully executed', title:'Your lease is fully executed.',
+        sub: app.lease_start_date ? 'Lease starts ' + fmtDate(app.lease_start_date) + '. Move-in details to follow.' : 'Move-in scheduling next. Your team will be in touch.',
+        ctaLabel:'Download lease', ctaAction:'download-lease', ctaIcon:'i-download' };
+    }
+    return { tone:'info', eyebrow:'Awaiting countersignature', title:'Signature received — awaiting countersignature.',
+      sub:'All household signatures are recorded. Your executed PDF will be finalized once Choice Properties countersigns.',
+      ctaLabel:'Download signed copy', ctaAction:'download-lease', ctaIcon:'i-download' };
   }
 
   // Reservation workflow
@@ -1765,7 +1770,15 @@ function renderPortal(app){
   };
   const leaseBadge=(s)=>{
     if(!s||s==='none')return `<span class="badge b-none">No Lease</span>`;
-    const l={sent:'Lease Sent',signed:'Lease Signed',co_signed:'Fully Executed',awaiting_co_sign:'Awaiting Co-Sign',voided:'Voided',expired:'Expired'};
+    const executed = app.management_cosigned === true;
+    const l={
+      sent:'Lease Sent',
+      signed: executed ? 'Fully Executed' : 'Signed · Awaiting Countersign',
+      co_signed: executed ? 'Fully Executed' : 'Signed · Awaiting Countersign',
+      awaiting_co_sign:'Awaiting Co-Sign',
+      voided:'Voided',
+      expired:'Expired',
+    };
     return `<span class="badge b-sent">${l[s]||s}</span>`;
   };
 
@@ -1817,10 +1830,18 @@ function renderPortal(app){
             : 'Decisions typically arrive within 24 to 48 hours after screening completes.',
     },
     {
-      done:['signed','co_signed'].includes(leaseStatus),
-      active:leaseStatus==='sent'||leaseStatus==='awaiting_co_sign',
-      label:leaseStatus==='co_signed'?'Lease Fully Executed':leaseStatus==='signed'?'Lease Signed':leaseStatus==='sent'?'Lease Ready to Sign':leaseStatus==='awaiting_co_sign'?'Awaiting Co-Signature':'Lease Agreement',
-      sub:leaseStatus==='co_signed'?'All parties have signed — fully executed.':leaseStatus==='signed'?'Signed on '+fmtDateShort(app.lease_signed_date):leaseStatus==='sent'?'Your lease is ready. Please sign as soon as possible.':leaseStatus==='awaiting_co_sign'?'Waiting for all required household signers.':'Will be prepared after approval.',
+      done:(leaseStatus==='signed'||leaseStatus==='co_signed') && app.management_cosigned===true,
+      active:leaseStatus==='sent'||leaseStatus==='awaiting_co_sign'||((leaseStatus==='signed'||leaseStatus==='co_signed')&&app.management_cosigned!==true),
+      label:(leaseStatus==='signed'||leaseStatus==='co_signed')
+        ? (app.management_cosigned===true ? 'Lease Fully Executed' : 'Signed — Awaiting Countersignature')
+        : leaseStatus==='sent' ? 'Lease Ready to Sign'
+        : leaseStatus==='awaiting_co_sign' ? 'Awaiting Co-Signature'
+        : 'Lease Agreement',
+      sub:(leaseStatus==='signed'||leaseStatus==='co_signed')
+        ? (app.management_cosigned===true ? 'All parties including Choice Properties have signed.' : 'Household signatures complete — pending Choice Properties countersignature.')
+        : leaseStatus==='sent' ? 'Your lease is ready. Please sign as soon as possible.'
+        : leaseStatus==='awaiting_co_sign' ? 'Waiting for all required household signers.'
+        : 'Will be prepared after approval.',
     },
     {
       done:miStatus==='confirmed'||miStatus==='completed',
@@ -1866,7 +1887,7 @@ function renderPortal(app){
   }
 
   // Phase 8 closeout — Move-in / move-out inspection wizard CTA.
-  if(leaseStatus==='co_signed' && app.id){
+  if((leaseStatus==='signed'||leaseStatus==='co_signed') && app.id){
     leaseHtml += `<div class="lease-section" style="margin-top:var(--sp-3)">`
       + `<a href="/tenant/inspection.html?app=${esc(app.id)}&amp;app_id=${esc(app.app_id||'')}&amp;type=move_in" class="btn-sign" style="background:linear-gradient(135deg,#0891b2,#06b6d4);box-shadow:0 4px 14px rgba(8,145,178,.25)">`
       +   `&#128247; Complete Move-In Inspection`
@@ -2602,7 +2623,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
           'holding_fee_requested,holding_fee_amount,holding_fee_due_date,holding_fee_paid,holding_fee_paid_at,'+
           'payment_confirmed_at,payment_amount_collected,payment_method_confirmed,'+
           'first_name,last_name,email,property_address,property_id,'+
-          'lease_status,lease_sent_date,lease_signed_date,lease_start_date,lease_end_date,'+
+          'lease_status,lease_sent_date,lease_signed_date,lease_start_date,lease_end_date,management_cosigned,'+
           'monthly_rent,security_deposit,move_in_costs,'+
           'move_in_status,move_in_date_actual,move_in_notes,'+
           'tenant_sign_token,has_co_applicant,co_applicant_count,combined_monthly_income,monthly_income,credit_applied_id,last_contacted_at,desired_lease_term';

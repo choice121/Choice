@@ -52,15 +52,15 @@
       list.innerHTML = AdminShell.skeletonRows(3, { avatar:false });
       document.getElementById('page-sub').textContent = 'Loading…';
       let filters;
-      if(_filter === 'signed' || _filter === 'all_signed') filters = { lease_status: 'co_signed' };
-      else filters = { lease_status: 'co_signed', move_in_status: _filter };
+      if(_filter === 'signed' || _filter === 'all_signed') filters = {};
+      else filters = { move_in_status: _filter };
       const { ok, data, error } = await CP.Applications.getAll(filters);
       if(!ok){
         list.innerHTML = '<div class="empty"><svg class="i"><use href="#i-alert"/></svg><h3>Error loading</h3><p>'+AdminShell.esc(error||'')+'</p></div>';
         document.getElementById('page-sub').textContent = 'Error';
         return;
       }
-      let rows = data || [];
+      let rows = (data || []).filter(r => r.lease_status === 'co_signed' || r.lease_status === 'signed');
       if(_filter === 'signed') rows = rows.filter(r => r.move_in_status !== 'confirmed');
       _all = rows;
       document.getElementById('page-sub').textContent = rows.length+' record'+(rows.length===1?'':'s');

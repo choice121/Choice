@@ -237,10 +237,13 @@ Deno.serve(async (req: Request) => {
         : (co.role || 'Co-Applicant');
 
     try {
+      const coSignedLoc = String(appSigned.negotiation_language || appSigned.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
       const coResult = await sendEmail({
         to:      co.email,
-        subject: `\u{2705} ${signerRoleLabel} Signature Received -- Choice Properties (Ref: ${appSigned.app_id})`,
-        html:    coApplicantSignedHtml(co.first_name || signerRoleLabel, appSigned.property_address || '', appSigned.app_id, signerRoleLabel),
+        subject: coSignedLoc === 'es'
+          ? `Firma Registrada (${signerRoleLabel}) — Choice Properties (Ref: ${appSigned.app_id})`
+          : `${signerRoleLabel} Signature Received — Choice Properties (Ref: ${appSigned.app_id})`,
+        html:    coApplicantSignedHtml(co.first_name || signerRoleLabel, appSigned.property_address || '', appSigned.app_id, signerRoleLabel, coSignedLoc),
       });
       await logEmail(appSigned.app_id, 'co_applicant_signed_confirm', co.email, coResult.ok ? 'sent' : 'failed', coResult.provider, coResult.ok ? null : (coResult.error || 'failed'));
     } catch (e) { console.error('Co-applicant confirm email failed:', (e as Error).message); }

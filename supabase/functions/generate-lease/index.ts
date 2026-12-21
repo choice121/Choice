@@ -383,10 +383,27 @@ Deno.serve(async (req: Request) => {
   if (updatedApp?.email && updatedApp?.tenant_sign_token) {
     const signingUrl = `${getSiteUrl()}/lease-sign.html?token=${updatedApp.tenant_sign_token}`;
     try {
+      const leaseLocale = String(updatedApp.negotiation_language || updatedApp.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
+      const propShortSig = (updatedApp.property_address || '').split(',')[0].trim() || app_id;
+      const resCredit = updatedApp.holding_fee_paid === true
+        ? Math.max(0, Number(updatedApp.holding_fee_credit_amount ?? updatedApp.holding_fee_amount ?? 0) || 0)
+        : 0;
       const sigResult = await sendEmail({
         to:      updatedApp.email,
-        subject: `\u{1F4DC} Your Lease is Ready to Sign - Choice Properties (Ref: ${app_id})`,
-        html:    signingEmailHtml(updatedApp.first_name || 'Applicant', updatedApp.property_address || '', signingUrl, app_id),
+        subject: leaseLocale === 'es'
+          ? `Contrato Listo para Firma — ${propShortSig} | Choice Properties (Ref: ${app_id})`
+          : `Your Lease Agreement Is Ready to Sign — ${propShortSig} | Choice Properties (Ref: ${app_id})`,
+        html:    signingEmailHtml(updatedApp.first_name || 'Applicant', updatedApp.property_address || '', signingUrl, app_id, {
+          term: updatedApp.desired_lease_term || undefined,
+          startDate: updatedApp.lease_start_date || undefined,
+          endDate: updatedApp.lease_end_date || undefined,
+          rent: updatedApp.monthly_rent || undefined,
+          deposit: updatedApp.security_deposit || undefined,
+          moveInCosts: updatedApp.move_in_costs || undefined,
+          propertyState: updatedApp.lease_state_code || updatedApp.state || undefined,
+          reservationCredit: resCredit > 0 ? resCredit : undefined,
+          locale: leaseLocale,
+        }),
       });
       await logEmail(app_id, 'lease_signing_invite', updatedApp.email, sigResult.ok ? 'sent' : 'failed', sigResult.provider, sigResult.ok ? null : (sigResult.error || 'failed'));
     } catch (e) { console.error('Signing email failed (non-fatal):', (e as Error).message); }

@@ -52,7 +52,7 @@ Deno.serve(async (req: Request) => {
 
   let query = supabase
     .from('applications')
-    .select('app_id,first_name,last_name,email,phone,property_address,lease_status,lease_sent_date,lease_end_date,tenant_sign_token,has_co_applicant,co_applicant_email,co_applicant_lease_token')
+    .select('app_id,first_name,last_name,email,phone,property_address,lease_status,lease_sent_date,lease_end_date,tenant_sign_token,has_co_applicant,co_applicant_email,co_applicant_lease_token,preferred_language,negotiation_language')
     .eq('status', 'approved')
     .in('lease_status', ['sent', 'awaiting_co_sign'])
     .lt('lease_sent_date', cutoffIso)
@@ -150,6 +150,8 @@ Deno.serve(async (req: Request) => {
 
     for (const target of targets) {
       const portalUrl = getDirectTenantPortalUrl(app.app_id);
+      const remLoc = String(app.negotiation_language || app.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
+      const remProp = (app.property_address || '').split(',')[0] || app.app_id;
       const html = leaseSigningReminderHtml(
         target.firstName,
         app.property_address || '',
@@ -157,10 +159,13 @@ Deno.serve(async (req: Request) => {
         undefined,
         app.app_id,
         target.signingUrl,
+        remLoc,
       );
       const res = await sendEmail({
         to: target.email,
-        subject: `Reminder — Lease Pending Signature | ${(app.property_address || '').split(',')[0] || app.app_id} (Ref: ${app.app_id})`,
+        subject: remLoc === 'es'
+          ? `Recordatorio: Firma de Contrato Pendiente — ${remProp} (Ref: ${app.app_id})`
+          : `Reminder: Lease Pending Signature — ${remProp} (Ref: ${app.app_id})`,
         html,
       });
       await supabase.from('email_logs').insert({

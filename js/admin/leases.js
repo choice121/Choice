@@ -54,9 +54,10 @@
   function renderCard(app){
     const name = ((app.first_name||'') + ' ' + (app.last_name||'')).trim() || '(no name)';
     const prop = app.property_address || app.property_id || '—';
-    const tone = leaseBadgeTone(app.lease_status);
-    const labelText = leaseBadgeLabel(app.lease_status);
     const isCounter = !!app.management_cosigned;
+    const isAwaitingCounter = (app.lease_status === 'signed' || app.lease_status === 'co_signed') && !isCounter;
+    const tone = isAwaitingCounter ? 'warn' : leaseBadgeTone(app.lease_status);
+    const labelText = isAwaitingCounter ? 'Signed · Awaiting countersign' : leaseBadgeLabel(app.lease_status);
     const sentLine   = app.lease_sent_date   ? `Sent ${S.esc(fmtDate(app.lease_sent_date))}` : '';
     const signedLine = app.lease_signed_date ? `Signed ${S.esc(fmtDate(app.lease_signed_date))}` : '';
     const generateLabel = ['sent','signed','co_signed'].includes(app.lease_status) ? 'Regenerate & Send' : 'Generate & Send';

@@ -136,7 +136,7 @@ async function issueApplicationCreditsIfEligible(
     if (existingForApp) {
       return {
         issued: false,
-        count: Number(existingForApp.remaining_credits || 2),
+        count: Number(existingForApp.remaining_credits ?? 0),
         expiresAt: existingForApp.expires_at,
         reason,
       };
@@ -195,6 +195,7 @@ Deno.serve(async (req: Request) => {
     type: string;
     message?: string;
     locale?: string;
+    update_status?: boolean;
     fee_amount?: number;
     due_date?: string;
     hold_days?: number;
@@ -267,8 +268,12 @@ Deno.serve(async (req: Request) => {
       startDate: app.lease_start_date || app.requested_move_in_date,
       term: app.desired_lease_term,
     });
+    if (body.update_status !== false && app.status !== 'approved') {
+      await safeUpdateApp(app_id, { status: 'approved', updated_at: now });
+      app.status = 'approved';
+    }
   } else if (type === 'conditional_approval') {
-    const condText = body.condition_text || message || (es ? 'Por favor revise su portal para confirmar la condicion indicada.' : 'Please review your portal to confirm the required condition.');
+    const condText = body.condition_text || message || (es ? 'Por favor revise su portal para confirmar la condición indicada.' : 'Please review your portal to confirm the required condition.');
     const out = conditionalApprovalHtml({
       appId: app_id,
       firstName: name,
@@ -289,13 +294,17 @@ Deno.serve(async (req: Request) => {
   } else if (type === 'denied') {
     creditNotice = await issueApplicationCreditsIfEligible(app as Record<string, unknown>, 'denial');
     subject = es
-      ? `Decision de Solicitud — ${propShort} | Choice Properties (Ref: ${app_id})`
+      ? `Decisión de Solicitud — ${propShort} | Choice Properties (Ref: ${app_id})`
       : `Application Decision — ${propShort} | Choice Properties (Ref: ${app_id})`;
     html = statusUpdateHtml(app_id, name, 'denied', message, portalLink, prop, app.property_name || undefined, stateCode, fullName, {
       locale,
       cra: body.cra,
       creditNotice,
     });
+    if (body.update_status !== false && app.status !== 'denied') {
+      await safeUpdateApp(app_id, { status: 'denied', updated_at: now });
+      app.status = 'denied';
+    }
   } else if (type === 'application_incomplete') {
     const out = applicationIncompleteHtml({
       appId: app_id,
@@ -323,12 +332,16 @@ Deno.serve(async (req: Request) => {
     html = out.html;
   } else if (type === 'under_review') {
     subject = es
-      ? `Su Solicitud Esta en Revision (24–48 hrs) — ${propShort} (Ref: ${app_id})`
+      ? `Su Solicitud Está en Revisión (24–48 hrs) — ${propShort} (Ref: ${app_id})`
       : `Your Application Is Under Review (24–48 hrs) — ${propShort} (Ref: ${app_id})`;
     html = statusUpdateHtml(app_id, name, 'under_review', message, portalLink, prop, app.property_name || undefined, stateCode, fullName, { locale });
+    if (body.update_status !== false && (app.status === 'pending' || app.status === 'additional_info_required')) {
+      await safeUpdateApp(app_id, { status: 'under_review', updated_at: now });
+      app.status = 'under_review';
+    }
   } else if (type === 'additional_info_required') {
     subject = es
-      ? `Informacion Adicional Solicitada — ${propShort} (Ref: ${app_id})`
+      ? `Información Adicional Solicitada — ${propShort} (Ref: ${app_id})`
       : `Action Requested: Additional Information Needed — ${propShort} (Ref: ${app_id})`;
     if (message) {
       await safeUpdateApp(app_id, { additional_info_note: message, updated_at: now });
@@ -336,13 +349,17 @@ Deno.serve(async (req: Request) => {
     html = statusUpdateHtml(app_id, name, 'additional_info_required', message || app.additional_info_note || undefined, portalLink, prop, app.property_name || undefined, stateCode, fullName, { locale });
   } else if (type === 'waitlisted') {
     subject = es
-      ? `Actualizacion: Lista de Espera — ${propShort} (Ref: ${app_id})`
+      ? `Actualización: Lista de Espera — ${propShort} (Ref: ${app_id})`
       : `Application Update — Waitlisted for ${propShort} (Ref: ${app_id})`;
     html = statusUpdateHtml(app_id, name, 'waitlisted', message, portalLink, prop, app.property_name || undefined, stateCode, fullName, { locale });
+    if (body.update_status !== false && app.status !== 'waitlisted') {
+      await safeUpdateApp(app_id, { status: 'waitlisted', updated_at: now });
+      app.status = 'waitlisted';
+    }
   } else if (type === 'holding_fee_request') {
     const holdDays = body.hold_days || app.holding_period_days || undefined;
     subject = es
-      ? `Instrucciones para Deposito de Reserva — ${propShort} (Ref: ${app_id})`
+      ? `Instrucciones para Depósito de Reserva — ${propShort} (Ref: ${app_id})`
       : `Holding Deposit & Reservation Instructions — ${propShort} (Ref: ${app_id})`;
     html = holdingFeeRequestHtml(
       name,
@@ -377,7 +394,7 @@ Deno.serve(async (req: Request) => {
     html = out.html;
   } else if (type === 'holding_fee_received') {
     subject = es
-      ? `Deposito de Reserva Confirmado — ${propShort} | Choice Properties (Ref: ${app_id})`
+      ? `Depósito de Reserva Confirmado — ${propShort} | Choice Properties (Ref: ${app_id})`
       : `Holding Deposit Confirmed — ${propShort} | Choice Properties (Ref: ${app_id})`;
     const paidAmount = Number(body.fee_amount ?? app.holding_fee_amount ?? 0);
     if (!Number.isFinite(paidAmount) || paidAmount <= 0) {
@@ -528,7 +545,7 @@ Deno.serve(async (req: Request) => {
   } else if (type === 'move_in_prep') {
     const fin = computeGrossAndBalance(app as Record<string, unknown>);
     subject = es
-      ? `Guia de Preparacion de Mudanza — ${propShort} (Ref: ${app_id})`
+      ? `Guía de Preparación de Mudanza — ${propShort} (Ref: ${app_id})`
       : `Move-In Preparation Guide — ${propShort} (Ref: ${app_id})`;
     html = moveInPrepHtml(name, prop, message, app_id, {
       rent: app.monthly_rent,
@@ -590,7 +607,7 @@ Deno.serve(async (req: Request) => {
       appId: app_id,
       firstName: name,
       propertyAddress: prop,
-      dueDate: body.due_date ? formatDate(body.due_date, locale) : (es ? 'en 2 dias' : 'in 2 days'),
+      dueDate: body.due_date ? formatDate(body.due_date, locale) : (es ? 'en 2 días' : 'in 2 days'),
       portalUrl: portalLink,
       locale,
     });
@@ -603,7 +620,7 @@ Deno.serve(async (req: Request) => {
       firstName: name,
       propertyAddress: prop,
       amount: body.fee_amount ?? app.monthly_rent ?? 0,
-      dueDate: body.due_date ? formatDate(body.due_date, locale) : (es ? 'el 1ro del proximo mes' : 'the 1st of next month'),
+      dueDate: body.due_date ? formatDate(body.due_date, locale) : (es ? 'el 1ro del próximo mes' : 'the 1st of next month'),
       prorationNote: body.proration_note || message,
       portalUrl: portalLink,
       locale,

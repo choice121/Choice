@@ -953,7 +953,9 @@ Deno.serve(async (req: Request) => {
 
   const applicationUuid = insertedApp.id as string;
 
-  // Redeem application credit atomically if used
+  // Redeem application credit safely if used (guard against race conditions)
+  let remainingCreditsAfter = 0;
+  let creditRedeemed = false;
   if (appliedCreditId) {
     try {
       const { data: cr } = await supabase
@@ -963,11 +965,15 @@ Deno.serve(async (req: Request) => {
         .single();
       if (cr && cr.remaining_credits > 0) {
         const nextRem = cr.remaining_credits - 1;
-        await supabase.from('application_credits').update({
+        const { data: updatedCr } = await supabase.from('application_credits').update({
           remaining_credits: nextRem,
           status: nextRem === 0 ? 'exhausted' : 'active',
           used_app_ids: [...(cr.used_app_ids || []), appId],
-        }).eq('id', appliedCreditId);
+        }).eq('id', appliedCreditId).gt('remaining_credits', 0).select('remaining_credits').maybeSingle();
+        if (updatedCr) {
+          remainingCreditsAfter = Number(updatedCr.remaining_credits ?? 0);
+          creditRedeemed = true;
+        }
       }
     } catch (e) { console.warn('Credit deduction warning:', (e as Error).message); }
   }
@@ -1355,6 +1361,8 @@ Deno.serve(async (req: Request) => {
     'Third Choice Payment Method Other': '',
     '_householdPaymentMode': householdPaymentMode,
     '_initialAmountDue': initialAmountDue,
+    '_creditApplied': !!appliedCreditId && (creditRedeemed || initialPaymentStatus === 'waived'),
+    '_remainingCredits': remainingCreditsAfter,
     '_coApplicantsList': coApplicants.map(c => {
       const auth = isMemberAuthorizedByPrimary(c, termsConsent);
       return {
@@ -1379,8 +1387,8 @@ Deno.serve(async (req: Request) => {
   };
 
   const confSubject = locale === 'es'
-    ? `Solicitud Recibida — ${propLabel.split(',')[0]} | Choice Properties (Ref: ${appId})`
-    : `Application Received — ${propLabel.split(',')[0]} | Choice Properties (Ref: ${appId})`;
+    ? `Solicitud Recibida${appliedCreditId ? ' (Crédito Aplicado)' : ''} — ${propLabel.split(',')[0]} | Choice Properties (Ref: ${appId})`
+    : `Application Received${appliedCreditId ? ' (Credit Applied)' : ''} — ${propLabel.split(',')[0]} | Choice Properties (Ref: ${appId})`;
 
   const emailJobs = [
     sendEmail({

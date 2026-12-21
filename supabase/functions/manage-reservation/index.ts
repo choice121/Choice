@@ -200,7 +200,7 @@ Deno.serve(async (req: Request) => {
         return jsonErr(400, 'Reservation amount must be greater than zero');
       }
       const paymentDueAt = String(body.payment_due_at || '').trim();
-      const holdingHours = Math.round(Number(body.holding_period_hours || 48));
+      const holdingHours = Math.round(Number(body.holding_period_hours || 168));
       const viewingHours = Math.round(Number(body.viewing_period_hours || 48));
       if (!paymentDueAt) return jsonErr(400, 'Payment deadline is required');
 
@@ -296,6 +296,8 @@ Deno.serve(async (req: Request) => {
         try {
           const ledger = computeFinancialLedger(updatedApp, resRow);
           const portalLink = await generateMagicLoginUrl(supabase, updatedApp.email, { appId });
+          const resLocale = String(updatedApp.negotiation_language || updatedApp.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
+          const resPropShort = (updatedApp.property_address || 'Your Property').split(',')[0];
           const html = holdingFeeReceivedHtml(
             updatedApp.first_name || 'Applicant',
             updatedApp.property_address || 'your property',
@@ -306,10 +308,13 @@ Deno.serve(async (req: Request) => {
             appId,
             receiptUrl,
             receipt?.receipt_number,
+            resLocale,
           );
           const res = await sendEmail({
             to: updatedApp.email,
-            subject: `\u{2713} Reservation Payment Confirmed — ${(updatedApp.property_address || 'Your Property').split(',')[0]} | Choice Properties (Ref: ${appId})`,
+            subject: resLocale === 'es'
+              ? `Depósito de Reserva Confirmado — ${resPropShort} | Choice Properties (Ref: ${appId})`
+              : `Holding Deposit Confirmed — ${resPropShort} | Choice Properties (Ref: ${appId})`,
             html,
           });
           emailSent = res.ok;

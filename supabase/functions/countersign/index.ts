@@ -220,7 +220,8 @@ Deno.serve(async (req: Request) => {
     const netBalance = grossMoveIn > 0 && creditNum > 0
       ? Math.max(0, Math.round((grossMoveIn - creditNum) * 100) / 100)
       : undefined;
-    const leaseData = (app.lease_start_date || app.monthly_rent || app.move_in_costs) ? {
+    const execLocale = String(app.negotiation_language || app.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
+    const leaseData = {
       startDate:         app.lease_start_date || undefined,
       endDate:           app.lease_end_date   || undefined,
       rent:              app.monthly_rent     || undefined,
@@ -228,7 +229,8 @@ Deno.serve(async (req: Request) => {
       moveInCost:        app.move_in_costs    || (grossMoveIn > 0 ? grossMoveIn : undefined),
       reservationCredit: creditNum > 0 ? creditNum : undefined,
       remainingBalance:  netBalance,
-    } : undefined;
+      locale:            execLocale,
+    };
 
     const recipients: Array<{ email: string; firstName: string }> = [];
     if (app.email) {
@@ -243,7 +245,7 @@ Deno.serve(async (req: Request) => {
     for (const rec of recipients) {
       const execResult = await sendEmail({
         to:      rec.email,
-        subject: `\u{2713} Your Lease Has Been Fully Executed — Choice Properties (Ref: ${app.app_id})`,
+        subject: execLocale === 'es' ? `Su Contrato Está Totalmente Ejecutado — Choice Properties (Ref: ${app.app_id})` : `Your Lease Is Fully Executed — Choice Properties (Ref: ${app.app_id})`,
         html:    leaseFullyExecutedHtml(rec.firstName, app.property_address || '', getDirectTenantPortalUrl(app.app_id), app.app_id, leaseData),
       });
       await logEmail(app_id, 'lease_fully_executed', rec.email, execResult.ok ? 'sent' : 'failed', execResult.provider, execResult.ok ? null : (execResult.error || 'failed'));

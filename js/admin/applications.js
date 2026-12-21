@@ -1464,7 +1464,15 @@
 
   function bulkSetStatus(status){
     const label = ({ approved:'Approve', under_review:'Set Under Review', denied:'Mark Not Approved', waitlisted:'Waitlist', archived:'Archive', withdrawn:'Withdraw' })[status] || 'Update status';
-    return runBulk(label, (id) => CP.Applications.updateStatus(id, status), { danger: status === 'denied' });
+    const willEmail = ['approved','denied','waitlisted','under_review','additional_info_required'].includes(status);
+    return runBulk(label, async (id) => {
+      const res = await CP.Applications.updateStatus(id, status, undefined, { sendEmail: false });
+      if(res && res.ok !== false && willEmail){
+        const appRow = _allData.find(a => String(a.id) === String(id));
+        if(appRow && appRow.app_id) await autoSendEmail(appRow.app_id, status);
+      }
+      return res;
+    }, { danger: status === 'denied' });
   }
   function bulkMarkPaid(){
     return runBulk('Mark paid', (id) => CP.Applications.updatePayment(id, 'paid'));
@@ -1804,21 +1812,25 @@
       submit: 'Create Offer',
       fields: [
         { name:'fee_amount', label:'Property reservation amount ($)', type:'number', value:curAmt, placeholder:'Enter property reservation amount' },
-        { name:'due_date',   label:'Payment deadline', type:'date', value: dueStr, help:'Property remains OPEN to other applicants until reservation payment is verified.' },
-        { name:'payment_instructions', label:'Payment instructions', type:'textarea', rows:2, placeholder:'Coordinate Cash App / ACH / payment routing with Choice Properties coordinator.' },
-        { name:'refund_policy', label:'Documented refund policy', type:'textarea', rows:2, placeholder:'100% credited to move-in upon lease execution.' }
+        { name:'due_date',   label:'Payment deadline (24–48 hr window)', type:'date', value: dueStr, help:'Property remains OPEN to other applicants until reservation payment is verified.' },
+        { name:'hold_days',  label:'Exclusive hold window (days, 7–14)', type:'number', value:'7', help:'Published Holding Deposit Policy window: 7 to 14 days once paid.' },
+        { name:'payment_instructions', label:'Payment instructions', type:'textarea', rows:2, placeholder:'Coordinate payment privately via the applicant preferred method.' },
+        { name:'refund_policy', label:'Documented refund policy', type:'textarea', rows:2, placeholder:'100% credited to move-in upon lease execution.' },
+        { name:'send_email', label:'Send Holding Deposit Instructions email (T-08) now', type:'checkbox', value:true }
       ]
     });
     if(!data) return;
     const amount = data.fee_amount ? parseFloat(data.fee_amount) : null;
     const dueIso = data.due_date ? new Date(data.due_date + 'T23:59:59').toISOString() : null;
+    const holdDaysRaw = data.hold_days ? Math.round(Number(data.hold_days)) : 7;
+    const holdDays = Number.isFinite(holdDaysRaw) && holdDaysRaw >= 1 && holdDaysRaw <= 30 ? holdDaysRaw : 7;
     if(!amount || amount <= 0){ S.toast('Enter a valid reservation amount greater than zero.', 'error'); return; }
     if(!dueIso){ S.toast('Select a valid payment deadline.', 'error'); return; }
     const res = await CP.Applications.manageReservation('create_offer', {
       app_id: appId,
       amount,
       payment_due_at: dueIso,
-      holding_period_hours: 48,
+      holding_period_hours: holdDays * 24,
       viewing_period_hours: 48,
       payment_instructions: (data.payment_instructions || '').trim() || undefined,
       refund_policy: (data.refund_policy || '').trim() || undefined,
@@ -1827,7 +1839,14 @@
       S.toast('Could not create reservation offer: ' + (res.error || 'Error'), 'error');
       return;
     }
-    S.toast('Reservation offer created. Property stays open until payment is verified.', 'success');
+    if(data.send_email){
+      await autoSendEmail(appId, 'holding_fee_request', (data.payment_instructions || '').trim() || undefined, {
+        fee_amount: amount,
+        due_date: dueIso,
+        hold_days: holdDays,
+      });
+    }
+    S.toast('Reservation offer created (' + holdDays + '-day hold). Property stays open until payment is verified.', 'success');
     await loadApps();
     await toggleDetail(dbId, true);
   }
@@ -2166,7 +2185,7 @@
       submit: 'Send email',
       fields: [
         { name:'type', label:'Email template (EN + ES)', type:'select', value:defaultType, options },
-        { name:'locale', label:'Language', type:'select', value:'', options:[{ value:'', label:'Auto (Applicant preference)' }, { value:'en', label:'English' }, { value:'es', label:'Spanish (Espanol)' }] },
+        { name:'locale', label:'Language', type:'select', value:'', options:[{ value:'', label:'Auto (Applicant preference)' }, { value:'en', label:'English' }, { value:'es', label:'Spanish (Español)' }] },
         { name:'hold_days', label:'Hold window days (optional, 7–14 for Holding Deposit)', type:'number', value:'' },
         { name:'withdrawal_stage', label:'Withdrawal stage (only for T-24)', type:'select', value:'paid_pre_review', options:[{ value:'unpaid', label:'Before payment ($0)' }, { value:'paid_pre_review', label:'Paid, before review (auto 2 credits)' }, { value:'paid_in_review', label:'Paid, during/after review' }, { value:'holding_stage', label:'Holding deposit stage' }] },
         { name:'message', label:'Optional custom note / condition / reason', type:'textarea', rows:3, help:'Included cleanly in templates supporting custom notes, conditions, or reasons.' }
@@ -2206,7 +2225,7 @@
         : `LOCKED TEMPLATE: Reservation payment has NOT been verified and recorded for ${appId}. Verify payment first in the application detail Reservation panel before confirming any hold.`,
       lease: `Hello ${firstName}, your official Residential Lease Agreement for ${address} is prepared by Choice Properties and ready for electronic signature!\n\nPlease review and execute your agreement securely using your signing link:\n${signingUrl}\n\nA direct signing copy was also dispatched to ${email}. Please check your spam or promotions folder if needed.`,
       executed: `Welcome home, ${firstName}! Your lease for ${address} has been fully countersigned and finalized by Choice Properties.\n\nYour executed lease package and move-in orientation guide are now available in your resident portal:\n${portalUrl}\n\nWe also emailed your executed documents to ${email}.`,
-      handover: `Hello ${firstName}, today is your official move-in day for ${address} with Choice Properties!\n\nYour electronic lockbox / keypad access code is: [ENTER_CODE]\n(Code activates at 9:00 AM local time).\n\nPlease complete your 48-Hour Move-In Condition Checklist in your portal:\n${portalUrl}\n\nFull move-in packet has been emailed to ${email}.`,
+      handover: `Hello ${firstName}, today is your official move-in day for ${address} with Choice Properties!\n\nYour electronic lockbox / keypad access code is: [ENTER_CODE]\n(Code activates at 9:00 AM local time).\n\nPlease complete your 7-Day Move-In Condition Report in your portal:\n${portalUrl}\n\nFull move-in packet has been emailed to ${email}.`,
     };
     const stages = [
       ['intake', 'Stage 1 · New application'],

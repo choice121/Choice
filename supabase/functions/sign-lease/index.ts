@@ -234,9 +234,12 @@ Deno.serve(async (req: Request) => {
           }
           if (!coEmail) continue;
           const signingUrl = `${getSiteUrl()}/lease-sign.html?token=${tok.token}`;
+          const coLoc = String(appSigned.negotiation_language || appSigned.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
           const coResult = await sendEmail({
             to:      coEmail,
-            subject: `\u{1F4DD} Your ${coRoleLabel} Lease Signature is Requested - Choice Properties (Ref: ${appSigned.app_id})`,
+            subject: coLoc === 'es'
+              ? `Solicitud de Firma (${coRoleLabel}) — Choice Properties (Ref: ${appSigned.app_id})`
+              : `${coRoleLabel} Lease Signature Requested — Choice Properties (Ref: ${appSigned.app_id})`,
             html:    coApplicantInviteHtml(
               coFirst,
               primaryFullName,
@@ -244,6 +247,7 @@ Deno.serve(async (req: Request) => {
               signingUrl,
               appSigned.app_id,
               coRoleLabel,
+              coLoc,
             ),
           });
           await logEmail(appSigned.app_id, 'co_applicant_invite', coEmail, coResult.ok ? 'sent' : 'failed', coResult.provider, coResult.ok ? null : (coResult.error || 'failed'));
@@ -256,15 +260,20 @@ Deno.serve(async (req: Request) => {
         const coEmail = co?.email || appSigned.co_applicant_email;
         if (coEmail) {
           const signingUrl = `${getSiteUrl()}/lease-sign.html?token=${appSigned.co_applicant_lease_token}`;
+          const coLocLeg = String(appSigned.negotiation_language || appSigned.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
           const coResult = await sendEmail({
             to:      coEmail,
-            subject: `\u{1F4DD} Your Co-Applicant Lease is Ready to Sign - Choice Properties (Ref: ${appSigned.app_id})`,
+            subject: coLocLeg === 'es'
+              ? `Solicitud de Firma (Co-solicitante) — Choice Properties (Ref: ${appSigned.app_id})`
+              : `Co-Applicant Lease Signature Requested — Choice Properties (Ref: ${appSigned.app_id})`,
             html:    coApplicantInviteHtml(
               co?.first_name || 'Co-Applicant',
               primaryFullName,
               appSigned.property_address || '',
               signingUrl,
               appSigned.app_id,
+              'Co-Applicant',
+              coLocLeg,
             ),
           });
           await logEmail(appSigned.app_id, 'co_applicant_invite', coEmail, coResult.ok ? 'sent' : 'failed', coResult.provider, coResult.ok ? null : (coResult.error || 'failed'));
@@ -274,15 +283,20 @@ Deno.serve(async (req: Request) => {
     } catch (e) { console.error('Co-applicant invite email failed (non-fatal):', (e as Error).message); }
 
     try {
-      const leaseData = (appSigned.lease_start_date || appSigned.monthly_rent || appSigned.move_in_costs) ? {
+      const sigLocale = String(appSigned.negotiation_language || appSigned.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
+      const propShortSigned = (appSigned.property_address || '').split(',')[0].trim() || appSigned.app_id;
+      const leaseData = {
         startDate:   appSigned.lease_start_date || undefined,
         endDate:     appSigned.lease_end_date   || undefined,
         rent:        appSigned.monthly_rent     || undefined,
         moveInCost:  appSigned.move_in_costs    || undefined,
-      } : undefined;
+        locale:      sigLocale,
+      };
       const tenantResult = await sendEmail({
         to:      appSigned.email,
-        subject: `\u{1F389} Lease Signed - Welcome to Choice Properties (Ref: ${appSigned.app_id})`,
+        subject: sigLocale === 'es'
+          ? `Firma Recibida — Pendiente de Contrafirma | ${propShortSigned} (Ref: ${appSigned.app_id})`
+          : `Signature Received — Awaiting Countersignature | ${propShortSigned} (Ref: ${appSigned.app_id})`,
         html:    signedConfirmHtml(appSigned.first_name || 'Applicant', appSigned.property_address || '', appSigned.app_id, leaseData),
       });
       await logEmail(appSigned.app_id, 'lease_signed_confirm', appSigned.email, tenantResult.ok ? 'sent' : 'failed', tenantResult.provider, tenantResult.ok ? null : (tenantResult.error || 'failed'));

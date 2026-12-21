@@ -163,7 +163,8 @@ const EMAIL_BASE_CSS = `
   * { margin:0; padding:0; box-sizing:border-box; }
   body { margin:0; padding:0; background:#f2f5f8; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif; -webkit-font-smoothing:antialiased; color:#18212b; }
   .email-wrapper { max-width:620px; margin:24px auto; background:#ffffff; border:1px solid #d9e1ea; border-radius:6px; overflow:hidden; }
-  .email-brand-bar { background:#0f2b46; padding:16px 36px; display:flex; justify-content:space-between; align-items:center; }
+  .email-brand-bar { width:100%; border-collapse:collapse; background:#0f2b46; }
+  .email-brand-bar td { padding:16px 36px; vertical-align:middle; }
   .brand-wordmark { font-size:15px; font-weight:700; letter-spacing:1.1px; text-transform:uppercase; color:#ffffff; }
   .brand-division { font-size:11px; letter-spacing:0.6px; text-transform:uppercase; color:#b8cde0; }
   .email-header { background:#ffffff; padding:28px 36px 20px; border-bottom:1px solid #e6ecf2; }
@@ -227,7 +228,7 @@ const EMAIL_BASE_CSS = `
   .pay-pill { display:inline-block; border:1px solid #cbd5e1; background:#ffffff; border-radius:3px; padding:4px 10px; font-size:12px; color:#24313f; margin:3px 4px 3px 0; font-weight:600; }
   .money-total { font-size:15px; font-weight:700; color:#0f2b46; }
   @media only screen and (max-width:600px) {
-    .email-brand-bar { padding:14px 20px; }
+    .email-brand-bar td { padding:14px 20px; }
     .email-header    { padding:22px 20px 16px; }
     .status-line     { padding:10px 20px; }
     .email-body      { padding:22px 20px; }
@@ -243,12 +244,12 @@ function renderFooter(locale: EmailLocale): string {
   <div class="email-footer">
     <div class="footer-name">Choice Properties</div>
     <div class="footer-details">
-      ${es ? 'Operaciones de Arrendamiento y Servicios al Residente &middot; Notificacion Transaccional Segura' : 'Leasing Operations &amp; Resident Services &middot; Secure Transactional Notification'}
+      ${es ? 'Operaciones de Arrendamiento y Servicios al Residente &middot; Notificación Transaccional Segura' : 'Leasing Operations &amp; Resident Services &middot; Secure Transactional Notification'}
     </div>
     <div class="policy-links">
-      <a href="${POLICY_BASE_URL}/rental-application-policy.html">${es ? 'Politica de Solicitud' : 'Application Policy'}</a> &middot;
-      <a href="${POLICY_BASE_URL}/application-credit-policy.html">${es ? 'Politica de Creditos' : 'Credit Policy'}</a> &middot;
-      <a href="${POLICY_BASE_URL}/holding-deposit-policy.html">${es ? 'Deposito de Reserva' : 'Holding Deposit Policy'}</a>
+      <a href="${POLICY_BASE_URL}/rental-application-policy.html">${es ? 'Política de Solicitud' : 'Application Policy'}</a> &middot;
+      <a href="${POLICY_BASE_URL}/application-credit-policy.html">${es ? 'Política de Créditos' : 'Credit Policy'}</a> &middot;
+      <a href="${POLICY_BASE_URL}/holding-deposit-policy.html">${es ? 'Depósito de Reserva' : 'Holding Deposit Policy'}</a>
     </div>
     <div class="footer-details" style="margin-top:8px;font-size:10px;color:#8899aa;">
       ${es
@@ -278,10 +279,12 @@ function renderShell(opts: {
   <style>${EMAIL_BASE_CSS}</style>
 </head><body>
 <div class="email-wrapper">
-  <div class="email-brand-bar">
-    <span class="brand-wordmark">Choice Properties</span>
-    <span class="brand-division">${div}</span>
-  </div>
+  <table class="email-brand-bar" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+    <tr>
+      <td align="left"><span class="brand-wordmark">Choice Properties</span></td>
+      <td align="right" class="brand-division">${div}</td>
+    </tr>
+  </table>
   <div class="email-header">
     ${opts.eyebrow ? `<div class="header-eyebrow">${escapeHtml(opts.eyebrow)}</div>` : ''}
     <div class="header-title">${escapeHtml(opts.title)}</div>
@@ -298,7 +301,7 @@ function renderShell(opts: {
 
 function renderProgressBar(activeStep: 1 | 2 | 3 | 4 | 5 | 6, locale: EmailLocale): string {
   const labels = locale === 'es'
-    ? ['Recibida', 'Revision', 'Decision', 'Reserva', 'Contrato', 'Entrega']
+    ? ['Recibida', 'Revisión', 'Decisión', 'Reserva', 'Contrato', 'Entrega']
     : ['Received', 'Screening', 'Decision', 'Reserved', 'Lease', 'Move-In'];
   return `<table class="progress-bar"><tr>${labels.map((lbl, i) => {
     const idx = i + 1;
@@ -311,13 +314,13 @@ function renderClosing(locale: EmailLocale, team?: string): string {
   const es = locale === 'es';
   return `
   <div class="contact-row">
-    <strong>${es ? 'Necesita asistencia?' : 'Questions or need assistance?'}</strong>&nbsp;
+    <strong>${es ? '¿Necesita asistencia?' : 'Questions or need assistance?'}</strong>&nbsp;
     ${es
       ? 'Responda directamente a este correo o consulte su Portal del Solicitante en cualquier momento.'
       : 'Reply directly to this email or review your live status anytime in your Applicant Portal.'}
   </div>
   <div class="email-closing">
-    <p class="sign-off">${escapeHtml(team || (es ? 'Equipo de Arrendamiento y Verificacion' : 'Leasing Operations & Verification Desk'))}</p>
+    <p class="sign-off">${escapeHtml(team || (es ? 'Equipo de Arrendamiento y Verificación' : 'Leasing Operations & Verification Desk'))}</p>
     <p class="sign-company">Choice Properties</p>
   </div>`;
 }
@@ -327,12 +330,12 @@ function renderCraBlock(cra: CraDisclosure | undefined, locale: EmailLocale): st
   const es = locale === 'es';
   return `
   <div class="callout slate" style="border-color:#475569;background:#f8fafc;">
-    <h4>${es ? 'Aviso de Accion Adversa — Informe del Consumidor (FCRA)' : 'Fair Credit Reporting Act (FCRA) — Consumer Report Notice'}</h4>
+    <h4>${es ? 'Aviso de Acción Adversa — Informe del Consumidor (FCRA)' : 'Fair Credit Reporting Act (FCRA) — Consumer Report Notice'}</h4>
     <p>${es
-      ? `Esta decision se baso total o parcialmente en informacion de un informe del consumidor proporcionado por <strong>${escapeHtml(cra.name)}</strong>${cra.address ? `, ${escapeHtml(cra.address)}` : ''}${cra.phone ? `, Tel: ${escapeHtml(cra.phone)}` : ''}${cra.website ? ` (${escapeHtml(cra.website)})` : ''}.`
+      ? `Esta decisión se basó total o parcialmente en información de un informe del consumidor proporcionado por <strong>${escapeHtml(cra.name)}</strong>${cra.address ? `, ${escapeHtml(cra.address)}` : ''}${cra.phone ? `, Tel: ${escapeHtml(cra.phone)}` : ''}${cra.website ? ` (${escapeHtml(cra.website)})` : ''}.`
       : `This decision was based in whole or in part on information contained in a consumer report furnished by <strong>${escapeHtml(cra.name)}</strong>${cra.address ? `, ${escapeHtml(cra.address)}` : ''}${cra.phone ? `, Phone: ${escapeHtml(cra.phone)}` : ''}${cra.website ? ` (${escapeHtml(cra.website)})` : ''}.`}</p>
     <p>${es
-      ? `${escapeHtml(cra.name)} no tomo la decision de arrendamiento y no puede explicar las razones especificas. Usted tiene derecho a obtener una copia gratuita de su informe dentro de 60 dias y a disputar cualquier informacion inexacta o incompleta directamente con la agencia.`
+      ? `${escapeHtml(cra.name)} no tomó la decisión de arrendamiento y no puede explicar las razones específicas. Usted tiene derecho a obtener una copia gratuita de su informe dentro de 60 días y a disputar cualquier información inexacta o incompleta directamente con la agencia.`
       : `${escapeHtml(cra.name)} did not make this leasing decision and cannot explain the specific reasons for it. Under the FCRA, you have the right to obtain a free copy of your report within 60 days and to dispute inaccurate or incomplete information directly with ${escapeHtml(cra.name)}.`}</p>
     ${cra.creditScore !== undefined && cra.creditScore !== '' ? `<p><strong>${es ? 'Puntaje utilizado' : 'Credit Score Used'}:</strong> ${escapeHtml(cra.creditScore)}${cra.scoreRange ? ` (${es ? 'Rango' : 'Range'}: ${escapeHtml(cra.scoreRange)})` : ''}${cra.keyFactors?.length ? `<br><strong>${es ? 'Factores clave' : 'Key Factors'}:</strong> ${cra.keyFactors.map(escapeHtml).join('; ')}` : ''}</p>` : ''}
   </div>`;
@@ -354,18 +357,18 @@ function renderHoldingRefundTable(locale: EmailLocale): string {
         <td>${es ? 'Reembolso completo por cualquier motivo — sin explicacion requerida.' : 'Full refund available for any reason — no explanation required.'}</td>
       </tr>
       <tr>
-        <td><strong>${es ? 'De 24 a 48 horas despues del pago' : '24 to 48 hours after payment'}</strong></td>
+        <td><strong>${es ? 'De 24 a 48 horas después del pago' : '24 to 48 hours after payment'}</strong></td>
         <td>${es ? 'Reembolso parcial disponible — revisado caso por caso.' : 'Partial refund may be available — reviewed case by case.'}</td>
       </tr>
       <tr>
-        <td><strong>${es ? 'Despues de 48 horas o tras firmar el contrato' : 'After 48 hours, or after lease execution'}</strong></td>
-        <td>${es ? 'Generalmente no reembolsable (sujeto a excepciones de proteccion al inquilino).' : 'Generally non-refundable (subject to Tenant Protection exceptions below).'}</td>
+        <td><strong>${es ? 'Después de 48 horas o tras firmar el contrato' : 'After 48 hours, or after lease execution'}</strong></td>
+        <td>${es ? 'Generalmente no reembolsable (sujeto a excepciones de protección al inquilino).' : 'Generally non-refundable (subject to Tenant Protection exceptions below).'}</td>
       </tr>
     </tbody>
   </table>
   <p style="font-size:12px;color:#526579;margin-top:8px;line-height:1.55;">
     ${es
-      ? 'Excepciones: diferencia material con el anuncio, retiro del propietario, error de plataforma o circunstancias documentadas fuera de su control pueden calificar para reembolso independientemente del plazo. Una vez firmado el contrato por todas las partes, el deposito se rige por los terminos del contrato.'
+      ? 'Excepciones: diferencia material con el anuncio, retiro del propietario, error de plataforma o circunstancias documentadas fuera de su control pueden calificar para reembolso independientemente del plazo. Una vez firmado el contrato por todas las partes, el depósito se rige por los términos del contrato.'
       : 'Exceptions: material listing misrepresentation, landlord withdrawal, platform-side error, or documented circumstances beyond your control may qualify for a refund regardless of timing. Once the lease is fully executed by all parties, the deposit is governed by the executed Lease Agreement.'}
   </p>`;
 }
@@ -373,22 +376,22 @@ function renderHoldingRefundTable(locale: EmailLocale): string {
 function renderCreditPolicyBox(credit: CreditNoticeInfo | undefined, locale: EmailLocale): string {
   const es = locale === 'es';
   const count = credit?.count ?? 2;
-  const expText = credit?.expiresAt ? formatDate(credit.expiresAt, locale) : (es ? '30 dias desde la emision' : '30 days from issuance');
+  const expText = credit?.expiresAt ? formatDate(credit.expiresAt, locale) : (es ? '30 días desde la emision' : '30 days from issuance');
   const capped = credit?.reason === 'already_capped';
   return `
   <div class="callout blue">
-    <h4>${es ? 'Beneficio de Creditos de Solicitud (Politica de 2 Creditos)' : 'Application Credit Policy (2-Credit Protection)'}</h4>
+    <h4>${es ? 'Beneficio de Créditos de Solicitud (Política de 2 Créditos)' : 'Application Credit Policy (2-Credit Protection)'}</h4>
     ${capped
       ? `<p>${es
-          ? 'Su correo electronico ya cuenta con el maximo permitido de <strong>2 creditos de solicitud activos</strong>. No se emitieron creditos adicionales en esta ocasion.'
+          ? 'Su correo electrónico ya cuenta con el maximo permitido de <strong>2 créditos de solicitud activos</strong>. No se emitieron créditos adicionales en esta ocasion.'
           : 'Your email address already holds the maximum of <strong>2 active application credits</strong>. No additional credits were issued with this update.'}</p>`
       : `<p>${es
-          ? `Se ${credit?.issued === false ? 'encuentran disponibles' : 'han emitido automaticamente'} <strong>${count} creditos de solicitud</strong> asociados a su correo electronico. Cada credito cubre por completo la tarifa de solicitud en una nueva propiedad disponible.`
+          ? `Se ${credit?.issued === false ? 'encuentran disponibles' : 'han emitido automáticamente'} <strong>${count} créditos de solicitud</strong> asociados a su correo electrónico. Cada crédito cubre por completo la tarifa de solicitud en una nueva propiedad disponible.`
           : `You have automatically received <strong>${count} application credit${count === 1 ? '' : 's'}</strong> tied to your email address. Each credit covers the full application fee on another eligible listing—regardless of that listing's fee amount.`}</p>`}
     <ul>
-      <li>${es ? `<strong>Vigencia:</strong> 30 dias (${escapeHtml(expText)}).` : `<strong>Validity:</strong> 30 days (${escapeHtml(expText)}). Expired credits cannot be extended.`}</li>
-      <li>${es ? '<strong>Limite:</strong> Maximo 2 creditos activos a la vez; 1 credito por solicitud; sin valor en efectivo y no transferible.' : '<strong>Limit:</strong> Maximum 2 active credits at any time; 1 credit per application; non-transferable and no cash value.'}</li>
-      <li>${es ? '<strong>Uso automatico:</strong> Al iniciar una nueva solicitud con el mismo correo, el sistema detectara y aplicara su credito automaticamente.' : '<strong>Automatic Use:</strong> When you start a new application with the same email, your credit balance is detected and applied automatically.'}</li>
+      <li>${es ? `<strong>Vigencia:</strong> 30 días (${escapeHtml(expText)}).` : `<strong>Validity:</strong> 30 days (${escapeHtml(expText)}). Expired credits cannot be extended.`}</li>
+      <li>${es ? '<strong>Limite:</strong> Maximo 2 créditos activos a la vez; 1 crédito por solicitud; sin valor en efectivo y no transferible.' : '<strong>Limit:</strong> Maximum 2 active credits at any time; 1 credit per application; non-transferable and no cash value.'}</li>
+      <li>${es ? '<strong>Uso automatico:</strong> Al iniciar una nueva solicitud con el mismo correo, el sistema detectara y aplicara su crédito automáticamente.' : '<strong>Automatic Use:</strong> When you start a new application with the same email, your credit balance is detected and applied automatically.'}</li>
     </ul>
   </div>`;
 }
@@ -415,7 +418,7 @@ export function applicationConfirmationHtml(
   const creditApplied = Boolean(fields?.['_creditApplied'] || fields?.['creditApplied']);
   const rawRemainingCredits = Number(fields?.['_remainingCredits'] ?? 0);
   const feeText = creditApplied
-    ? (es ? '$0.00 (Cubierto por Credito de Solicitud)' : '$0.00 (Covered by Application Credit)')
+    ? (es ? '$0.00 (Cubierto por Crédito de Solicitud)' : '$0.00 (Covered by Application Credit)')
     : (Number.isFinite(feeAmount) && feeAmount > 0 ? formatMoney(feeAmount) : '$50.00 / adult');
   const preferredMethods = [
     fields?.['Primary Payment Method'],
@@ -430,7 +433,7 @@ export function applicationConfirmationHtml(
     ${renderProgressBar(1, loc)}
     <p class="greeting">${es ? `Estimado/a ${safeName},` : `Dear ${safeName},`}</p>
     <p class="intro-text">${es
-      ? `Hemos recibido su solicitud de arrendamiento para <strong>${safeProp}</strong>. Su expediente ha sido registrado oficialmente bajo el numero de referencia indicado arriba.`
+      ? `Hemos recibido su solicitud de arrendamiento para <strong>${safeProp}</strong>. Su expediente ha sido registrado oficialmente bajo el número de referencia indicado arriba.`
       : `Choice Properties has officially received your rental application for <strong>${safeProp}</strong>. Your file has been logged under the reference number shown above.`}</p>
 
     <div class="section">
@@ -440,22 +443,22 @@ export function applicationConfirmationHtml(
         <tr><td>${es ? 'Referencia' : 'Reference ID'}</td><td style="font-family:monospace;">${escapeHtml(appId)}</td></tr>
         <tr><td>${es ? 'Fecha de inicio deseada' : 'Requested Move-In'}</td><td>${escapeHtml(fields?.['Requested Move-in Date'] || (es ? 'Por confirmar' : 'To be confirmed'))}</td></tr>
         <tr><td>${es ? 'Tarifa de solicitud' : 'Application Fee'}</td><td><strong>${escapeHtml(feeText)}</strong></td></tr>
-        ${preferredMethods.length ? `<tr><td>${es ? 'Metodo(s) preferido(s)' : 'Preferred Method(s)'}</td><td>${preferredMethods.map((m) => `<span class="pay-pill">${escapeHtml(m)}</span>`).join('')}</td></tr>` : ''}
+        ${preferredMethods.length ? `<tr><td>${es ? 'Método(s) preferido(s)' : 'Preferred Method(s)'}</td><td>${preferredMethods.map((m) => `<span class="pay-pill">${escapeHtml(m)}</span>`).join('')}</td></tr>` : ''}
         ${coList.length ? `<tr><td>${es ? 'Miembros adicionales' : 'Additional Members'}</td><td>${coList.length}</td></tr>` : ''}
       </table>
     </div>
 
     ${creditApplied ? `
       <div class="callout green">
-        <h4>${es ? 'Credito de Solicitud Aplicado' : 'Application Credit Applied'}</h4>
+        <h4>${es ? 'Crédito de Solicitud Aplicado' : 'Application Credit Applied'}</h4>
         <p>${es
-          ? `Se aplico 1 credito a esta solicitud y su tarifa queda cubierta.${rawRemainingCredits > 0 ? ` Le queda(n) <strong>${rawRemainingCredits}</strong> credito(s) disponible(s).` : ''}`
+          ? `Se aplicó 1 crédito a esta solicitud y su tarifa queda cubierta.${rawRemainingCredits > 0 ? ` Le queda(n) <strong>${rawRemainingCredits}</strong> crédito(s) disponible(s).` : ''}`
           : `1 application credit has been applied to cover this application fee.${rawRemainingCredits > 0 ? ` You have <strong>${rawRemainingCredits}</strong> credit(s) remaining.` : ''}`}</p>
       </div>` : `
       <div class="callout amber">
-        <h4>${es ? 'Siguiente Paso: Confirmacion de Tarifa de Solicitud' : 'Next Step: Application Fee Arrangement'}</h4>
+        <h4>${es ? 'Siguiente Paso: Confirmación de Tarifa de Solicitud' : 'Next Step: Application Fee Arrangement'}</h4>
         <p>${es
-          ? 'Un coordinador de arrendamiento de Choice Properties se pondra en contacto con usted en breve mediante su metodo de contacto preferido para coordinar el pago de su tarifa de solicitud. La revision de verificacion y evaluacion (24 a 48 horas) se activa tan pronto como se confirme el pago.'
+          ? 'Un coordinador de arrendamiento de Choice Properties se pondrá en contacto con usted en breve mediante su método de contacto preferido para coordinar el pago de su tarifa de solicitud. La revisión de verificación y evaluación (24 a 48 horas) se activa tan pronto como se confirme el pago.'
           : 'A Choice Properties leasing coordinator will contact you shortly via your preferred contact method to arrange your application fee. Verification and screening review (24 to 48 hours) begins promptly once payment is confirmed.'}</p>
       </div>`}
 
@@ -463,22 +466,22 @@ export function applicationConfirmationHtml(
       <div class="callout blue">
         <h4>${es ? 'Autorizacion de Miembros Adicionales Enviada' : 'Additional Household Member Invitations Sent'}</h4>
         <p>${es
-          ? 'Hemos enviado enlaces privados seguros a los miembros adicionales de su hogar para completar sus datos y autorizacion de evaluacion sin generar solicitudes duplicadas.'
+          ? 'Hemos enviado enlaces privados seguros a los miembros adicionales de su hogar para completar sus datos y autorizacion de evaluación sin generar solicitudes duplicadas.'
           : 'Secure private links have been sent to your additional household member(s) to complete their details and screening authorization—without creating duplicate applications or duplicate fees.'}</p>
       </div>` : ''}
 
     <div class="section">
       <div class="section-label">${es ? 'QUE SUCEDE DESPUES' : 'WHAT HAPPENS NEXT'}</div>
       <ul class="steps-list">
-        <li><span class="step-badge">1</span>${es ? '<strong>Verificacion de expediente:</strong> Confirmacion de integridad documental y tarifa de solicitud.' : '<strong>File Verification:</strong> Confirmation of application completeness and fee clearance.'}</li>
-        <li><span class="step-badge">2</span>${es ? '<strong>Evaluacion (24–48 horas):</strong> Verificacion de identidad, ingresos (meta 3x renta para ocupantes), historial de arrendamiento y evaluacion correspondiente.' : '<strong>Screening &amp; Review (24–48 hours):</strong> Identity, income (3&times; rent standard for occupying applicants), rental history, and applicable screening evaluation.'}</li>
-        <li><span class="step-badge">3</span>${es ? '<strong>Decision por escrito:</strong> Recibira una notificacion formal por correo electronico en cuanto se emita la decision.' : '<strong>Written Decision:</strong> You will receive a formal email notification as soon as underwriting review is complete.'}</li>
+        <li><span class="step-badge">1</span>${es ? '<strong>Verificación de expediente:</strong> Confirmación de integridad documental y tarifa de solicitud.' : '<strong>File Verification:</strong> Confirmation of application completeness and fee clearance.'}</li>
+        <li><span class="step-badge">2</span>${es ? '<strong>Evaluación (24–48 horas):</strong> Verificación de identidad, ingresos (meta 3x renta para ocupantes), historial de arrendamiento y evaluación correspondiente.' : '<strong>Screening &amp; Review (24–48 hours):</strong> Identity, income (3&times; rent standard for occupying applicants), rental history, and applicable screening evaluation.'}</li>
+        <li><span class="step-badge">3</span>${es ? '<strong>Decisión por escrito:</strong> Recibirá una notificación formal por correo electrónico en cuanto se emita la decisión.' : '<strong>Written Decision:</strong> You will receive a formal email notification as soon as underwriting review is complete.'}</li>
       </ul>
     </div>
 
     <div class="callout">
       <p>${es
-        ? '<strong>Aviso importante:</strong> La recepcion de esta solicitud confirma que su expediente esta registrado. <strong>No garantiza la aprobacion ni retira la propiedad del mercado.</strong> La propiedad permanece disponible hasta que se confirme un deposito de reserva. La tarifa no es reembolsable una vez procesada, salvo mediante nuestra Politica de Creditos de Solicitud (2 creditos en caso de no aprobacion o retiro previo al inicio de la revision).'
+        ? '<strong>Aviso importante:</strong> La recepcion de esta solicitud confirma que su expediente está registrado. <strong>No garantiza la aprobación ni retira la propiedad del mercado.</strong> La propiedad permanece disponible hasta que se confirme un depósito de reserva. La tarifa no es reembolsable una vez procesada, salvo mediante nuestra Política de Créditos de Solicitud (2 créditos en caso de no aprobación o retiro previo al inicio de la revisión).'
         : '<strong>Important Notice:</strong> Receipt of this application logs your file—it does <strong>not guarantee approval or reserve the property</strong>. The listing remains open until a holding deposit is confirmed. Once processed, the application fee is non-refundable except as protected under our Application Credit Policy (2 credits upon denial or pre-review withdrawal).'}</p>
     </div>
 
@@ -490,11 +493,11 @@ export function applicationConfirmationHtml(
 
   return renderShell({
     title: es ? 'Solicitud Recibida' : 'Application Received',
-    eyebrow: es ? 'Confirmacion Oficial de Expediente' : 'Official File Confirmation',
+    eyebrow: es ? 'Confirmación Oficial de Expediente' : 'Official File Confirmation',
     appId,
     statusText: creditApplied
-      ? (es ? 'Estado: Recibida — Tarifa Cubierta por Credito' : 'Status: Received — Fee Covered by Credit')
-      : (es ? 'Estado: Recibida — Pendiente de Confirmacion de Tarifa' : 'Status: Received — Awaiting Fee Confirmation'),
+      ? (es ? 'Estado: Recibida — Tarifa Cubierta por Crédito' : 'Status: Received — Fee Covered by Credit')
+      : (es ? 'Estado: Recibida — Pendiente de Confirmación de Tarifa' : 'Status: Received — Awaiting Fee Confirmation'),
     statusClass: creditApplied ? 'st-green' : 'st-amber',
     body,
     locale: loc,
@@ -519,17 +522,17 @@ export function applicationIncompleteHtml(opts: {
   const due = opts.dueDate ? formatDate(opts.dueDate, loc) : (es ? '48 horas desde este correo' : '48 hours from this notice');
   const items = (opts.missingItems && opts.missingItems.length)
     ? opts.missingItems
-    : (opts.message ? [opts.message] : [es ? 'Documentacion de respaldo pendiente o autorizacion de miembro del hogar.' : 'Supporting verification documents or household member consent.']);
+    : (opts.message ? [opts.message] : [es ? 'Documentación de respaldo pendiente o autorizacion de miembro del hogar.' : 'Supporting verification documents or household member consent.']);
 
   const subject = es
-    ? `Accion Requerida: Elementos Pendientes — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+    ? `Acción Requerida: Elementos Pendientes — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
     : `Action Required: Incomplete Application — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`;
 
   const body = `
     ${renderProgressBar(1, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Gracias por enviar su solicitud para <strong>${escapeHtml(opts.propertyAddress)}</strong>. Antes de iniciar la revision de evaluacion (24 a 48 horas), necesitamos los siguientes elementos pendientes:`
+      ? `Gracias por enviar su solicitud para <strong>${escapeHtml(opts.propertyAddress)}</strong>. Antes de iniciar la revisión de evaluación (24 a 48 horas), necesitamos los siguientes elementos pendientes:`
       : `Thank you for submitting your application for <strong>${escapeHtml(opts.propertyAddress)}</strong>. Before we can initiate verification and screening review (24 to 48 hours), the following item(s) are required:`}</p>
     <div class="callout amber">
       <h4>${es ? 'Elementos Pendientes' : 'Missing Items Required'}</h4>
@@ -537,7 +540,7 @@ export function applicationIncompleteHtml(opts: {
       <p style="margin-top:8px;"><strong>${es ? 'Fecha limite recomendada' : 'Requested Completion By'}:</strong> ${escapeHtml(due)}</p>
     </div>
     <p class="intro-text" style="font-size:13px;">${es
-      ? 'La propiedad permanece disponible mientras su expediente esta incompleto. Por su seguridad, suba documentos unicamente a traves de su portal seguro.'
+      ? 'La propiedad permanece disponible mientras su expediente está incompleto. Por su seguridad, suba documentos únicamente a través de su portal seguro.'
       : 'The property remains open while your file is incomplete. For your security, please upload all documents directly through your secure portal rather than sending sensitive files by regular email.'}</p>
     <div class="cta-wrap">
       <a class="cta-btn" href="${portal}">${es ? 'Completar Mi Solicitud' : 'Complete My Application'}</a>
@@ -551,7 +554,7 @@ export function applicationIncompleteHtml(opts: {
       title: es ? 'Elementos Pendientes en Su Solicitud' : 'Additional Items Needed to Begin Review',
       eyebrow: es ? 'Control de Expediente' : 'Application Intake',
       appId: opts.appId,
-      statusText: es ? 'Estado: Incompleta — Accion Requerida' : 'Status: Incomplete — Action Required',
+      statusText: es ? 'Estado: Incompleta — Acción Requerida' : 'Status: Incomplete — Action Required',
       statusClass: 'st-amber',
       body,
       locale: loc,
@@ -595,22 +598,22 @@ export function statusUpdateHtml(
       ${renderProgressBar(2, loc)}
       <p class="greeting">${es ? `Estimado/a ${safeName},` : `Dear ${safeName},`}</p>
       <p class="intro-text">${es
-        ? `Su solicitud para <strong>${safeProp}</strong> se encuentra actualmente en <strong>revision activa de verificacion y evaluacion</strong>.`
+        ? `Su solicitud para <strong>${safeProp}</strong> se encuentra actualmente en <strong>revisión activa de verificación y evaluación</strong>.`
         : `Your rental application for <strong>${safeProp}</strong> is currently in <strong>active verification and underwriting review</strong>.`}</p>
       <div class="callout blue">
         <h4>${es ? 'Plazo estimado: 24 a 48 horas' : 'Expected Review Window: 24 to 48 Hours'}</h4>
         <p>${es
-          ? 'Nuestro equipo esta completando la verificacion de identidad, ingresos, historial de arrendamiento y evaluacion correspondiente. No se requiere ninguna accion adicional en este momento.'
+          ? 'Nuestro equipo esta completando la verificación de identidad, ingresos, historial de arrendamiento y evaluación correspondiente. No se requiere ninguna acción adicional en este momento.'
           : 'Our Verification &amp; Underwriting Desk is completing identity verification, income validation, rental history review, and applicable screening checks. No action is needed from you right now.'}</p>
       </div>
       ${safeReason ? `<div class="callout"><p>${safeReason}</p></div>` : ''}
       <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado en Vivo' : 'View Live Status'}</a><p class="cta-note">${portal}</p></div>
       ${renderClosing(loc)}`;
     return renderShell({
-      title: es ? 'Su Solicitud Esta en Revision' : 'Your Application Is Under Review',
-      eyebrow: es ? 'Actualizacion de Evaluacion' : 'Verification & Underwriting',
+      title: es ? 'Su Solicitud Esta en Revisión' : 'Your Application Is Under Review',
+      eyebrow: es ? 'Actualización de Evaluación' : 'Verification & Underwriting',
       appId,
-      statusText: es ? 'Estado: En Revision Activa (24–48 horas)' : 'Status: Under Active Review (24–48 hours)',
+      statusText: es ? 'Estado: En Revisión Activa (24–48 horas)' : 'Status: Under Active Review (24–48 hours)',
       statusClass: 'st-blue',
       body,
       locale: loc,
@@ -622,22 +625,22 @@ export function statusUpdateHtml(
       ${renderProgressBar(2, loc)}
       <p class="greeting">${es ? `Estimado/a ${safeName},` : `Dear ${safeName},`}</p>
       <p class="intro-text">${es
-        ? `Para finalizar la evaluacion de su solicitud para <strong>${safeProp}</strong>, necesitamos informacion o documentacion adicional.`
+        ? `Para finalizar la evaluación de su solicitud para <strong>${safeProp}</strong>, necesitamos información o documentación adicional.`
         : `To finalize underwriting review for your application at <strong>${safeProp}</strong>, we require the following additional information or documentation.`}</p>
       <div class="callout amber">
-        <h4>${es ? 'Informacion Solicitada' : 'Requested Information'}</h4>
-        <p>${safeReason || (es ? 'Por favor ingrese a su portal seguro para revisar y subir la documentacion solicitada.' : 'Please sign in to your secure portal to review and upload the requested verification item(s).')}</p>
+        <h4>${es ? 'Información Solicitada' : 'Requested Information'}</h4>
+        <p>${safeReason || (es ? 'Por favor ingrese a su portal seguro para revisar y subir la documentación solicitada.' : 'Please sign in to your secure portal to review and upload the requested verification item(s).')}</p>
       </div>
       <p class="intro-text" style="font-size:13px;">${es
-        ? 'No se ha tomado una decision final todavia. Responder con prontitud nos permite mantener su plazo de revision de 24 a 48 horas.'
+        ? 'No se ha tomado una decisión final todavia. Responder con prontitud nos permite mantener su plazo de revisión de 24 a 48 horas.'
         : 'No final decision has been made yet. Prompt submission keeps your 24 to 48 hour review timeline on track.'}</p>
-      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Subir Documentacion Segura' : 'Upload Requested Items'}</a><p class="cta-note">${portal}</p></div>
+      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Subir Documentación Segura' : 'Upload Requested Items'}</a><p class="cta-note">${portal}</p></div>
       ${renderClosing(loc)}`;
     return renderShell({
-      title: es ? 'Informacion Adicional Solicitada' : 'Additional Information Requested',
-      eyebrow: es ? 'Verificacion en Curso' : 'Underwriting Follow-Up',
+      title: es ? 'Información Adicional Solicitada' : 'Additional Information Requested',
+      eyebrow: es ? 'Verificación en Curso' : 'Underwriting Follow-Up',
       appId,
-      statusText: es ? 'Estado: Informacion Adicional Requerida' : 'Status: Additional Information Required',
+      statusText: es ? 'Estado: Información Adicional Requerida' : 'Status: Additional Information Required',
       statusClass: 'st-amber',
       body,
       locale: loc,
@@ -654,14 +657,14 @@ export function statusUpdateHtml(
       ${safeReason ? `<div class="callout amber"><p>${safeReason}</p></div>` : ''}
       <div class="callout">
         <p>${es
-          ? 'No se requiere ningun deposito de reserva mientras se encuentra en lista de espera. Si la propiedad vuelve a estar disponible, nos comunicaremos con usted de inmediato.'
+          ? 'No se requiere ningun depósito de reserva mientras se encuentra en lista de espera. Si la propiedad vuelve a estar disponible, nos comunicaremos con usted de inmediato.'
           : 'No holding deposit is required while you are waitlisted. If the property becomes available, our leasing team will contact you promptly with next steps.'}</p>
       </div>
       <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado de Solicitud' : 'View Application Status'}</a><p class="cta-note">${portal}</p></div>
       ${renderClosing(loc)}`;
     return renderShell({
-      title: es ? 'Actualizacion: Lista de Espera' : 'Application Update — Waitlisted',
-      eyebrow: es ? 'Decision de Solicitud' : 'Application Decision',
+      title: es ? 'Actualización: Lista de Espera' : 'Application Update — Waitlisted',
+      eyebrow: es ? 'Decisión de Solicitud' : 'Application Decision',
       appId,
       statusText: es ? 'Estado: En Lista de Espera' : 'Status: Waitlisted',
       statusClass: 'st-amber',
@@ -682,7 +685,7 @@ export function statusUpdateHtml(
         <table class="info-table">
           <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${safeProp}</strong></td></tr>
           ${opts?.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td><strong>${formatMoney(opts.rent)}</strong></td></tr>` : ''}
-          ${opts?.deposit ? `<tr><td>${es ? 'Deposito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.deposit)}</td></tr>` : ''}
+          ${opts?.deposit ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.deposit)}</td></tr>` : ''}
           ${opts?.startDate ? `<tr><td>${es ? 'Fecha de inicio objetivo' : 'Target Move-In'}</td><td>${escapeHtml(opts.startDate)}</td></tr>` : ''}
           ${opts?.term ? `<tr><td>${es ? 'Duracion del contrato' : 'Lease Term'}</td><td>${escapeHtml(opts.term)}</td></tr>` : ''}
         </table>
@@ -691,14 +694,14 @@ export function statusUpdateHtml(
       <div class="callout amber">
         <h4>${es ? 'Distincion Importante y Siguiente Paso' : 'Important Notice &amp; Next Step'}</h4>
         <p>${es
-          ? 'La aprobacion confirma que su solicitud califica, pero <strong>aun no retira la propiedad del mercado ni constituye un contrato de arrendamiento</strong>. En breve recibira instrucciones por separado para su <strong>deposito de reserva</strong> (100% acreditado a sus costos de mudanza al firmar el contrato, con ventana de reserva exclusiva de 7 a 14 dias).'
+          ? 'La aprobación confirma que su solicitud califica, pero <strong>aún no retira la propiedad del mercado ni constituye un contrato de arrendamiento</strong>. En breve recibirá instrucciones por separado para su <strong>depósito de reserva</strong> (100% acreditado a sus costos de mudanza al firmar el contrato, con ventana de reserva exclusiva de 7 a 14 días).'
           : 'Approval confirms your eligibility—it does <strong>not yet remove the property from active availability or create an executed lease</strong>. You will receive separate written instructions regarding your <strong>holding deposit</strong> (credited 100% toward your move-in costs upon lease execution, providing an exclusive 7 to 14 day hold window).'}</p>
       </div>
       <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir a Mi Portal' : 'Open Applicant Portal'}</a><p class="cta-note">${portal}</p></div>
       ${renderClosing(loc)}`;
     return renderShell({
       title: es ? 'Solicitud Aprobada' : 'Application Approved',
-      eyebrow: es ? 'Decision Oficial de Evaluacion' : 'Official Underwriting Decision',
+      eyebrow: es ? 'Decision Oficial de Evaluación' : 'Official Underwriting Decision',
       appId,
       statusText: es ? 'Estado: Aprobada — Lista para Reserva' : 'Status: Approved — Eligible for Reservation',
       statusClass: 'st-green',
@@ -712,7 +715,7 @@ export function statusUpdateHtml(
     ${renderProgressBar(3, loc)}
     <p class="greeting">${es ? `Estimado/a ${safeName},` : `Dear ${safeName},`}</p>
     <p class="intro-text">${es
-      ? `Gracias por su interes en <strong>${safeProp}</strong>. Tras una evaluacion cuidadosa de su expediente conforme a nuestros criterios objetivos publicados, lamentamos informarle que <strong>no podemos aprobar esta solicitud</strong> en este momento.`
+      ? `Gracias por su interes en <strong>${safeProp}</strong>. Tras una evaluación cuidadosa de su expediente conforme a nuestros criterios objetivos publicados, lamentamos informarle que <strong>no podemos aprobar esta solicitud</strong> en este momento.`
       : `Thank you for applying for <strong>${safeProp}</strong>. After completing a careful evaluation against our published rental criteria, we regret to inform you that we are <strong>unable to approve your application</strong> for this property.`}</p>
     ${safeReason ? `<div class="callout red"><h4>${es ? 'Detalle de la Decision' : 'Decision Summary'}</h4><p>${safeReason}</p></div>` : ''}
     ${renderCraBlock(opts?.cra, loc)}
@@ -721,8 +724,8 @@ export function statusUpdateHtml(
     ${renderClosing(loc)}`;
 
   return renderShell({
-    title: es ? 'Decision de Solicitud: No Aprobada' : 'Application Decision — Not Approved',
-    eyebrow: es ? 'Notificacion Oficial' : 'Official Decision Notice',
+    title: es ? 'Decisión de Solicitud: No Aprobada' : 'Application Decision — Not Approved',
+    eyebrow: es ? 'Notificación Oficial' : 'Official Decision Notice',
     appId,
     statusText: es ? 'Estado: No Aprobada' : 'Status: Not Approved',
     statusClass: 'st-red',
@@ -760,23 +763,23 @@ export function processingUpdateHtml(opts: {
     ${renderProgressBar(2, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Le compartimos una breve actualizacion sobre su solicitud para <strong>${escapeHtml(opts.propertyAddress)}</strong>. Su expediente permanece en <strong>evaluacion activa</strong>.`
+      ? `Le compartimos una breve actualización sobre su solicitud para <strong>${escapeHtml(opts.propertyAddress)}</strong>. Su expediente permanece en <strong>evaluación activa</strong>.`
       : `This is a brief update on your application for <strong>${escapeHtml(opts.propertyAddress)}</strong>. Your file remains in <strong>active verification and underwriting review</strong>.`}</p>
     ${opts.message ? `<div class="callout blue"><p>${escapeHtml(opts.message)}</p></div>` : ''}
     <p class="intro-text">${es
-      ? `No se requiere ninguna accion de su parte. Esperamos compartir su proxima actualizacion o decision final <strong>${escapeHtml(eta)}</strong>.`
+      ? `No se requiere ninguna acción de su parte. Esperamos compartir su próxima actualización o decision final <strong>${escapeHtml(eta)}</strong>.`
       : `No action is required from you right now. We expect to provide your next update or final decision <strong>${escapeHtml(eta)}</strong>.`}</p>
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Seguir Estado' : 'Check Application Status'}</a></div>
     ${renderClosing(loc)}`;
   return {
     subject: es
-      ? `Actualizacion: Solicitud en Revision — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+      ? `Actualización: Solicitud en Revisión — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
       : `Status Update: Application Under Review — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
     html: renderShell({
-      title: es ? 'Revision de Solicitud en Curso' : 'Application Review in Progress',
-      eyebrow: es ? 'Actualizacion de Estado' : 'Review Status Update',
+      title: es ? 'Revisión de Solicitud en Curso' : 'Application Review in Progress',
+      eyebrow: es ? 'Actualización de Estado' : 'Review Status Update',
       appId: opts.appId,
-      statusText: es ? 'Estado: Verificacion en Progreso' : 'Status: Active Verification in Progress',
+      statusText: es ? 'Estado: Verificación en Progreso' : 'Status: Active Verification in Progress',
       statusClass: 'st-blue',
       body,
       locale: loc,
@@ -808,10 +811,10 @@ export function conditionalApprovalHtml(opts: {
     ${renderProgressBar(3, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Tras evaluar su solicitud para <strong>${escapeHtml(opts.propertyAddress)}</strong>, nos complace ofrecerle una <strong>Aprobacion Condicional</strong> sujeta a los siguientes requisitos:`
+      ? `Tras evaluar su solicitud para <strong>${escapeHtml(opts.propertyAddress)}</strong>, nos complace ofrecerle una <strong>Aprobación Condicional</strong> sujeta a los siguientes requisitos:`
       : `Following review of your application for <strong>${escapeHtml(opts.propertyAddress)}</strong>, Choice Properties is pleased to offer <strong>Conditional Approval</strong> subject to the requirement(s) below:`}</p>
     <div class="callout amber">
-      <h4>${es ? 'Condicion(es) para Aprobacion Final' : 'Condition(s) Required for Final Approval'}</h4>
+      <h4>${es ? 'Condición(es) para Aprobación Final' : 'Condition(s) Required for Final Approval'}</h4>
       <p>${escapeHtml(opts.conditionText)}</p>
       <p style="margin-top:6px;"><strong>${es ? 'Fecha limite de respuesta' : 'Response Deadline'}:</strong> ${escapeHtml(due)}</p>
     </div>
@@ -820,25 +823,25 @@ export function conditionalApprovalHtml(opts: {
       <div class="section-label">${es ? 'TERMINOS PROPUESTOS' : 'PROPOSED TERMS'}</div>
       <table class="info-table">
         ${opts.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td><strong>${formatMoney(opts.rent)}</strong></td></tr>` : ''}
-        ${opts.deposit ? `<tr><td>${es ? 'Deposito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.deposit)}</td></tr>` : ''}
+        ${opts.deposit ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.deposit)}</td></tr>` : ''}
         ${opts.startDate ? `<tr><td>${es ? 'Fecha objetivo' : 'Target Move-In'}</td><td>${escapeHtml(opts.startDate)}</td></tr>` : ''}
         ${opts.term ? `<tr><td>${es ? 'Plazo' : 'Lease Term'}</td><td>${escapeHtml(opts.term)}</td></tr>` : ''}
       </table>
     </div>` : ''}
     ${renderCraBlock(opts.cra, loc)}
     <div class="callout"><p>${es
-      ? 'La propiedad <strong>no esta reservada</strong> ni se emite contrato definitivo hasta que las condiciones sean aceptadas y completadas y se confirme el deposito de reserva.'
+      ? 'La propiedad <strong>no está reservada</strong> ni se emite contrato definitivo hasta que las condiciones sean aceptadas y completadas y se confirme el depósito de reserva.'
       : 'Note: The property is <strong>not reserved</strong> and final lease issuance does not begin until all conditions are fulfilled and reservation steps are completed.'}</p></div>
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Responder en Mi Portal' : 'Respond in My Portal'}</a></div>
     ${renderClosing(loc)}`;
 
   return {
     subject: es
-      ? `Aprobacion Condicional — Accion Requerida | ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+      ? `Aprobación Condicional — Acción Requerida | ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
       : `Conditional Approval — Action Required | ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
     html: renderShell({
-      title: es ? 'Aprobacion Condicional' : 'Conditional Approval Offered',
-      eyebrow: es ? 'Decision de Evaluacion' : 'Underwriting Decision',
+      title: es ? 'Aprobación Condicional' : 'Conditional Approval Offered',
+      eyebrow: es ? 'Decisión de Evaluación' : 'Underwriting Decision',
       appId: opts.appId,
       statusText: es ? 'Estado: Aprobada Condicionalmente — Respuesta Requerida' : 'Status: Conditionally Approved — Response Required',
       statusClass: 'st-amber',
@@ -877,14 +880,14 @@ export function paymentConfirmedHtml(
     ${renderProgressBar(2, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Confirmamos que su pago para <strong>${propLabel}</strong> ha sido recibido y verificado. Su expediente avanza a revision activa (plazo estimado: <strong>24 a 48 horas</strong>).`
+      ? `Confirmamos que su pago para <strong>${propLabel}</strong> ha sido recibido y verificado. Su expediente avanza a revisión activa (plazo estimado: <strong>24 a 48 horas</strong>).`
       : `This confirms your payment for <strong>${propLabel}</strong> has been received and verified. Your application is now moving into active verification and underwriting review (<strong>24 to 48 hours</strong>).`}</p>
     <div class="section">
       <div class="section-label">${es ? 'RECIBO OFICIAL DE PAGO' : 'OFFICIAL PAYMENT RECEIPT'}</div>
       <table class="info-table">
         ${opts.receiptNumber ? `<tr><td>${es ? 'Recibo #' : 'Receipt #'}</td><td style="font-family:monospace;"><strong>${escapeHtml(opts.receiptNumber)}</strong></td></tr>` : ''}
         ${amount !== undefined && amount !== '' ? `<tr><td>${es ? 'Monto confirmado' : 'Amount Verified'}</td><td><strong>${formatMoney(amount)}</strong></td></tr>` : ''}
-        ${method ? `<tr><td>${es ? 'Metodo' : 'Method'}</td><td>${escapeHtml(method)}</td></tr>` : ''}
+        ${method ? `<tr><td>${es ? 'Método' : 'Method'}</td><td>${escapeHtml(method)}</td></tr>` : ''}
         ${ref ? `<tr><td>${es ? 'Referencia' : 'Transaction Ref'}</td><td style="font-family:monospace;">${escapeHtml(ref)}</td></tr>` : ''}
         <tr><td>${es ? 'Propiedad' : 'Property'}</td><td>${propLabel}</td></tr>
       </table>
@@ -902,7 +905,7 @@ export function paymentConfirmedHtml(
       <div class="callout amber">
         <h4>${es ? 'Autorizacion de Hogar Pendiente' : 'Pending Household Authorization'}</h4>
         <p>${es
-          ? `Aun faltan <strong>${opts.pendingConsentCount}</strong> miembro(s) por completar su autorizacion de evaluacion. Recuerdeles revisar su correo privado para no retrasar el plazo de 24–48 horas.`
+          ? `Aún faltan <strong>${opts.pendingConsentCount}</strong> miembro(s) por completar su autorizacion de evaluación. Recuerdeles revisar su correo privado para no retrasar el plazo de 24–48 horas.`
           : `<strong>${opts.pendingConsentCount}</strong> household member(s) still need to complete screening authorization. Prompt completion ensures your 24–48 hour review proceeds without delay.`}</p>
       </div>` : ''}
     <div class="cta-wrap">
@@ -916,7 +919,7 @@ export function paymentConfirmedHtml(
     title: es ? 'Pago Confirmado' : 'Payment Confirmed',
     eyebrow: es ? 'Comprobante Oficial' : 'Official Receipt',
     appId,
-    statusText: es ? 'Estado: Pago Verificado — Revision Activada (24–48 hrs)' : 'Status: Payment Verified — Review Active (24–48 hrs)',
+    statusText: es ? 'Estado: Pago Verificado — Revisión Activada (24–48 hrs)' : 'Status: Payment Verified — Review Active (24–48 hrs)',
     statusClass: 'st-green',
     body,
     locale: loc,
@@ -940,36 +943,36 @@ export function holdingFeeRequestHtml(
   const portal = escapeHtml(getDirectTenantPortalUrl(appId));
   const amountText = (feeAmount !== undefined && feeAmount !== null && feeAmount !== '' && Number(feeAmount) > 0)
     ? formatMoney(feeAmount)
-    : (es ? 'Segun lo indicado por escrito' : 'As specified in writing');
+    : (es ? 'Según lo indicado por escrito' : 'As specified in writing');
   const deadlineText = dueDate
     ? formatDate(dueDate, loc)
     : (es ? '24 a 48 horas desde este correo' : '24 to 48 hours from this notice');
   const holdText = opts?.holdDays
-    ? (es ? `${opts.holdDays} dias exclusivos` : `${opts.holdDays} exclusive days`)
-    : (es ? '7 a 14 dias exclusivos (confirmado por escrito)' : '7 to 14 exclusive days (confirmed in writing)');
+    ? (es ? `${opts.holdDays} días exclusivos` : `${opts.holdDays} exclusive days`)
+    : (es ? '7 a 14 días exclusivos (confirmado por escrito)' : '7 to 14 exclusive days (confirmed in writing)');
 
   const body = `
     ${renderProgressBar(4, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Su solicitud aprobada para <strong>${escapeHtml(propertyAddress)}</strong> ya es elegible para reserva. Para retirar la propiedad de la disponibilidad activa y reservarla exclusivamente para su hogar mientras se prepara su contrato, se requiere el siguiente <strong>deposito de reserva</strong>:`
+      ? `Su solicitud aprobada para <strong>${escapeHtml(propertyAddress)}</strong> ya es elegible para reserva. Para retirar la propiedad de la disponibilidad activa y reservarla exclusivamente para su hogar mientras se prepara su contrato, se requiere el siguiente <strong>depósito de reserva</strong>:`
       : `Your approved application for <strong>${escapeHtml(propertyAddress)}</strong> is now eligible for exclusive reservation. To remove the property from active availability while your lease agreement is prepared, the following <strong>holding deposit</strong> is required:`}</p>
 
     <div class="section">
       <div class="section-label">${es ? 'TERMINOS DE RESERVA' : 'RESERVATION TERMS'}</div>
       <table class="info-table">
         <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${escapeHtml(propertyAddress)}</strong></td></tr>
-        <tr><td>${es ? 'Deposito de reserva' : 'Holding Deposit'}</td><td><strong class="money-total">${escapeHtml(amountText)}</strong></td></tr>
+        <tr><td>${es ? 'Depósito de reserva' : 'Holding Deposit'}</td><td><strong class="money-total">${escapeHtml(amountText)}</strong></td></tr>
         <tr><td>${es ? 'Plazo de pago' : 'Payment Window'}</td><td><strong>${escapeHtml(deadlineText)}</strong></td></tr>
-        <tr><td>${es ? 'Periodo de reserva exclusiva' : 'Exclusive Hold Period'}</td><td>${escapeHtml(holdText)}</td></tr>
-        <tr><td>${es ? 'Aplicacion al contrato' : 'Move-In Credit'}</td><td><strong>${es ? '100% acreditado a sus costos de mudanza' : '100% credited toward move-in costs'}</strong></td></tr>
+        <tr><td>${es ? 'Período de reserva exclusiva' : 'Exclusive Hold Period'}</td><td>${escapeHtml(holdText)}</td></tr>
+        <tr><td>${es ? 'Aplicación al contrato' : 'Move-In Credit'}</td><td><strong>${es ? '100% acreditado a sus costos de mudanza' : '100% credited toward move-in costs'}</strong></td></tr>
       </table>
     </div>
 
     <div class="callout amber">
       <h4>${es ? 'Como Completar Su Pago de Reserva' : 'Completing Your Holding Deposit'}</h4>
       <p>${es
-        ? 'Un coordinador de arrendamiento de Choice Properties se pondra en contacto con usted mediante su canal preferido para finalizar el pago de forma privada. La propiedad permanece abierta a otros solicitantes aprobados hasta que se confirme el deposito.'
+        ? 'Un coordinador de arrendamiento de Choice Properties se pondrá en contacto con usted mediante su canal preferido para finalizar el pago de forma privada. La propiedad permanece abierta a otros solicitantes aprobados hasta que se confirme el depósito.'
         : 'A Choice Properties leasing coordinator will follow up with you privately via your preferred contact method to finalize payment. The property remains available to other approved applicants until payment is confirmed.'}</p>
     </div>
 
@@ -982,7 +985,7 @@ export function holdingFeeRequestHtml(
 
     <div class="callout">
       <p>${es
-        ? '<strong>Aviso:</strong> El deposito de reserva no constituye un contrato de arrendamiento ni autorizacion de ocupacion. Sera acreditado en su totalidad al deposito de seguridad / costos de mudanza una vez ejecutado el contrato por todas las partes.'
+        ? '<strong>Aviso:</strong> El depósito de reserva no constituye un contrato de arrendamiento ni autorizacion de ocupacion. Será acreditado en su totalidad al depósito de seguridad / costos de mudanza una vez ejecutado el contrato por todas las partes.'
         : '<strong>Important:</strong> A holding deposit reserves the property exclusively for lease preparation and does <strong>not</strong> constitute a lease or right of occupancy. It is credited in full (typically to your security deposit) upon lease execution—never an extra charge.'}</p>
     </div>
 
@@ -990,10 +993,10 @@ export function holdingFeeRequestHtml(
     ${renderClosing(loc)}`;
 
   return renderShell({
-    title: es ? 'Instrucciones para Deposito de Reserva' : 'Holding Deposit & Reservation Instructions',
+    title: es ? 'Instrucciones para Depósito de Reserva' : 'Holding Deposit & Reservation Instructions',
     eyebrow: es ? 'Etapa de Reserva' : 'Property Reservation',
     appId,
-    statusText: es ? 'Estado: Aprobada — Pendiente de Deposito de Reserva' : 'Status: Approved — Awaiting Holding Deposit',
+    statusText: es ? 'Estado: Aprobada — Pendiente de Depósito de Reserva' : 'Status: Approved — Awaiting Holding Deposit',
     statusClass: 'st-amber',
     body,
     locale: loc,
@@ -1019,11 +1022,11 @@ export function holdingPaymentReminderHtml(opts: {
     ${renderProgressBar(4, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Le recordamos que su ventana para completar el deposito de reserva de <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.feeAmount ? ` (<strong>${formatMoney(opts.feeAmount)}</strong>)` : ''} finaliza el <strong>${escapeHtml(due)}</strong>.`
+      ? `Le recordamos que su ventana para completar el depósito de reserva de <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.feeAmount ? ` (<strong>${formatMoney(opts.feeAmount)}</strong>)` : ''} finaliza el <strong>${escapeHtml(due)}</strong>.`
       : `This is a reminder that your reservation window to complete the holding deposit for <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.feeAmount ? ` (<strong>${formatMoney(opts.feeAmount)}</strong>)` : ''} closes on <strong>${escapeHtml(due)}</strong>.`}</p>
     <div class="callout amber">
       <p>${es
-        ? 'Sin el deposito confirmado dentro del plazo indicado, la propiedad podra ser liberada para otros solicitantes aprobados. Si necesita una extension o tiene alguna pregunta, comuniquese con nuestro equipo antes del vencimiento.'
+        ? 'Sin el depósito confirmado dentro del plazo indicado, la propiedad podrá ser liberada para otros solicitantes aprobados. Si necesita una extension o tiene alguna pregunta, comuniquese con nuestro equipo antes del vencimiento.'
         : 'Without a confirmed holding deposit within the stated timeframe, the property may be released to other approved applicants. If you need a brief extension or have questions, please reach out before the deadline.'}</p>
     </div>
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir a Mi Portal' : 'Open Applicant Portal'}</a></div>
@@ -1033,7 +1036,7 @@ export function holdingPaymentReminderHtml(opts: {
       ? `Recordatorio de Reserva — Vence ${due} | ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
       : `Reminder: Reservation Window Closing | ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
     html: renderShell({
-      title: es ? 'Recordatorio: Deposito de Reserva' : 'Reminder: Holding Deposit Pending',
+      title: es ? 'Recordatorio: Depósito de Reserva' : 'Reminder: Holding Deposit Pending',
       eyebrow: es ? 'Aviso de Plazo' : 'Reservation Deadline Reminder',
       appId: opts.appId,
       statusText: es ? 'Estado: Ventana de Reserva por Vencer' : 'Status: Reservation Window Closing Soon',
@@ -1065,23 +1068,23 @@ export function holdingFeeReceivedHtml(
     ${renderProgressBar(4, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Confirmamos la recepcion y verificacion de su <strong>deposito de reserva</strong> para <strong>${escapeHtml(propertyAddress)}</strong>. La propiedad ha sido reservada exclusivamente para su hogar y retirada de la disponibilidad activa.`
+      ? `Confirmamos la recepcion y verificación de su <strong>depósito de reserva</strong> para <strong>${escapeHtml(propertyAddress)}</strong>. La propiedad ha sido reservada exclusivamente para su hogar y retirada de la disponibilidad activa.`
       : `Choice Properties confirms receipt and verification of your <strong>holding deposit</strong> for <strong>${escapeHtml(propertyAddress)}</strong>. Your unit is now reserved exclusively for your household and removed from active availability.`}</p>
     <div class="section">
       <div class="section-label">${es ? 'COMPROBANTE DE RESERVA' : 'OFFICIAL HOLDING DEPOSIT RECEIPT'}</div>
       <table class="info-table">
         ${receiptNumber ? `<tr><td>${es ? 'Recibo #' : 'Receipt #'}</td><td style="font-family:monospace;"><strong>${escapeHtml(receiptNumber)}</strong></td></tr>` : ''}
         <tr><td>${es ? 'Propiedad reservada' : 'Reserved Property'}</td><td><strong>${escapeHtml(propertyAddress)}</strong></td></tr>
-        ${feeAmount !== undefined && Number(feeAmount) > 0 ? `<tr><td>${es ? 'Deposito acreditado' : 'Holding Deposit Verified'}</td><td><strong>${formatMoney(feeAmount)}</strong></td></tr>` : ''}
+        ${feeAmount !== undefined && Number(feeAmount) > 0 ? `<tr><td>${es ? 'Depósito acreditado' : 'Holding Deposit Verified'}</td><td><strong>${formatMoney(feeAmount)}</strong></td></tr>` : ''}
         ${remainingBalance !== undefined && Number(remainingBalance) >= 0 ? `<tr><td>${es ? 'Saldo est. de mudanza' : 'Est. Remaining Move-In Balance'}</td><td>${formatMoney(remainingBalance)}</td></tr>` : ''}
-        <tr><td>${es ? 'Aplicacion' : 'Application'}</td><td>${es ? '100% acreditado al contrato de arrendamiento' : '100% credited toward move-in costs upon lease execution'}</td></tr>
+        <tr><td>${es ? 'Aplicación' : 'Application'}</td><td>${es ? '100% acreditado al contrato de arrendamiento' : '100% credited toward move-in costs upon lease execution'}</td></tr>
       </table>
     </div>
     ${message ? `<div class="callout green"><p>${escapeHtml(message)}</p></div>` : ''}
     <div class="callout blue">
-      <h4>${es ? 'Recordatorio de Proteccion y Plazo' : 'Protection &amp; Timeline Summary'}</h4>
+      <h4>${es ? 'Recordatorio de Protección y Plazo' : 'Protection &amp; Timeline Summary'}</h4>
       <p>${es
-        ? 'Su solicitud de reembolso completo es valida por escrito dentro de las <strong>24 horas posteriores al pago</strong> por cualquier motivo. Por favor espere la confirmacion de <strong>Contrato Totalmente Ejecutado</strong> antes de cancelar su vivienda actual o contratar mudanza.'
+        ? 'Su solicitud de reembolso completo es válida por escrito dentro de las <strong>24 horas posteriores al pago</strong> por cualquier motivo. Por favor espere la confirmación de <strong>Contrato Totalmente Ejecutado</strong> antes de cancelar su vivienda actual o contratar mudanza.'
         : 'Under our Holding Deposit Policy, a written request submitted within <strong>24 hours of payment</strong> qualifies for a full refund for any reason. Please wait until you receive confirmation of a <strong>Fully Executed Lease</strong> before giving notice at your current home or scheduling movers.'}</p>
     </div>
     <div class="cta-wrap">
@@ -1092,7 +1095,7 @@ export function holdingFeeReceivedHtml(
     ${renderClosing(loc, es ? 'Operaciones Financieras y Reservas' : 'Financial Operations & Reservations')}`;
 
   return renderShell({
-    title: es ? 'Deposito de Reserva Confirmado' : 'Holding Deposit Confirmed',
+    title: es ? 'Depósito de Reserva Confirmado' : 'Holding Deposit Confirmed',
     eyebrow: es ? 'Recibo Oficial de Reserva' : 'Official Reservation Receipt',
     appId,
     statusText: es ? 'Estado: Reservada — Retirada del Mercado Activo' : 'Status: Reserved — Off Active Market',
@@ -1120,7 +1123,7 @@ export function propertyReservedHtml(opts: {
   const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
   const holdText = opts.holdUntil
     ? formatDate(opts.holdUntil, loc)
-    : (opts.holdDays ? `${opts.holdDays} ${es ? 'dias' : 'days'}` : (es ? '7 a 14 dias' : '7 to 14 days'));
+    : (opts.holdDays ? `${opts.holdDays} ${es ? 'días' : 'days'}` : (es ? '7 a 14 días' : '7 to 14 days'));
   const body = `
     ${renderProgressBar(4, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
@@ -1131,14 +1134,14 @@ export function propertyReservedHtml(opts: {
       <div class="section-label">${es ? 'RESUMEN DE LA RESERVA' : 'OFFICIAL RESERVATION SUMMARY'}</div>
       <table class="info-table">
         <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${escapeHtml(opts.propertyAddress)}</strong></td></tr>
-        ${opts.holdingAmount ? `<tr><td>${es ? 'Deposito acreditado' : 'Verified Holding Deposit'}</td><td>${formatMoney(opts.holdingAmount)}</td></tr>` : ''}
+        ${opts.holdingAmount ? `<tr><td>${es ? 'Depósito acreditado' : 'Verified Holding Deposit'}</td><td>${formatMoney(opts.holdingAmount)}</td></tr>` : ''}
         <tr><td>${es ? 'Vigencia exclusiva' : 'Exclusive Hold Window'}</td><td>${escapeHtml(holdText)}</td></tr>
-        <tr><td>${es ? 'Entrega estimada del contrato' : 'Estimated Lease Delivery'}</td><td>${escapeHtml(opts.leaseEta || (es ? '1 a 2 dias habiles' : '1 to 2 business days'))}</td></tr>
+        <tr><td>${es ? 'Entrega estimada del contrato' : 'Estimated Lease Delivery'}</td><td>${escapeHtml(opts.leaseEta || (es ? '1 a 2 días habiles' : '1 to 2 business days'))}</td></tr>
       </table>
     </div>
     <div class="callout amber">
       <p>${es
-        ? '<strong>Recordatorio:</strong> Una propiedad reservada garantiza exclusividad mientras preparamos su contrato; <strong>aun no constituye un contrato ejecutado</strong>. Una vez recibido el contrato, todos los firmantes contaran con 48 a 72 horas para firmar electronicamente.'
+        ? '<strong>Recordatorio:</strong> Una propiedad reservada garantiza exclusividad mientras preparamos su contrato; <strong>aún no constituye un contrato ejecutado</strong>. Una vez recibido el contrato, todos los firmantes contaran con 48 a 72 horas para firmar electronicamente.'
         : '<strong>Important:</strong> Reserved status protects your exclusivity while your lease is prepared; it is <strong>not yet an executed lease</strong>. Once delivered, all required signers will have 48 to 72 hours to complete electronic signature.'}</p>
     </div>
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Mi Reserva' : 'View Reservation Status'}</a></div>
@@ -1149,7 +1152,7 @@ export function propertyReservedHtml(opts: {
       : `Property Officially Reserved — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
     html: renderShell({
       title: es ? 'Propiedad Oficialmente Reservada' : 'Property Officially Reserved',
-      eyebrow: es ? 'Confirmacion de Exclusividad' : 'Exclusivity Confirmed',
+      eyebrow: es ? 'Confirmación de Exclusividad' : 'Exclusivity Confirmed',
       appId: opts.appId,
       statusText: es ? 'Estado: Reservada Oficialmente — Preparando Contrato' : 'Status: Officially Reserved — Lease Prep Next',
       statusClass: 'st-green',
@@ -1185,19 +1188,19 @@ export function leasePreparationHtml(opts: {
       ${opts.lesseeNames ? `<tr><td>${es ? 'Nombre(s) legal(es)' : 'Legal Name(s)'}</td><td>${escapeHtml(opts.lesseeNames)}</td></tr>` : ''}
       ${opts.startDate ? `<tr><td>${es ? 'Inicio del contrato' : 'Lease Start Date'}</td><td>${escapeHtml(opts.startDate)}</td></tr>` : ''}
       ${opts.term ? `<tr><td>${es ? 'Plazo' : 'Lease Term'}</td><td>${escapeHtml(opts.term)}</td></tr>` : ''}
-      <tr><td>${es ? 'Entrega estimada' : 'Expected Delivery'}</td><td>${escapeHtml(opts.expectedBy || (es ? '1 a 2 dias habiles' : '1 to 2 business days'))}</td></tr>
+      <tr><td>${es ? 'Entrega estimada' : 'Expected Delivery'}</td><td>${escapeHtml(opts.expectedBy || (es ? '1 a 2 días habiles' : '1 to 2 business days'))}</td></tr>
     </table>
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Revisar Mi Portal' : 'Open Applicant Portal'}</a></div>
-    ${renderClosing(loc, es ? 'Coordinacion de Contratos' : 'Lease Coordination Desk')}`;
+    ${renderClosing(loc, es ? 'Coordinación de Contratos' : 'Lease Coordination Desk')}`;
   return {
     subject: es
-      ? `Preparacion de Contrato en Curso — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+      ? `Preparación de Contrato en Curso — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
       : `Lease Preparation in Progress — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
     html: renderShell({
-      title: es ? 'Contrato en Preparacion' : 'Lease Preparation in Progress',
-      eyebrow: es ? 'Coordinacion de Contratos' : 'Lease Preparation',
+      title: es ? 'Contrato en Preparación' : 'Lease Preparation in Progress',
+      eyebrow: es ? 'Coordinación de Contratos' : 'Lease Preparation',
       appId: opts.appId,
-      statusText: es ? 'Estado: Preparando Documentacion del Contrato' : 'Status: Preparing Lease Packet',
+      statusText: es ? 'Estado: Preparando Documentación del Contrato' : 'Status: Preparing Lease Packet',
       statusClass: 'st-blue',
       body,
       locale: loc,
@@ -1222,7 +1225,7 @@ export function signingEmailHtml(
     ${renderProgressBar(5, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Su Contrato de Arrendamiento y anexos para <strong>${escapeHtml(propertyAddress)}</strong> estan listos para su revision y firma electronica. Revise el resumen de terminos clave abajo y lea el documento completo antes de firmar.`
+      ? `Su Contrato de Arrendamiento y anexos para <strong>${escapeHtml(propertyAddress)}</strong> están listos para su revisión y firma electrónica. Revise el resumen de términos clave abajo y lea el documento completo antes de firmar.`
       : `Your Lease Agreement and required addenda for <strong>${escapeHtml(propertyAddress)}</strong> are ready for review and electronic signature. Please review the Key Terms Snapshot below and read the complete Lease Agreement carefully before signing.`}</p>
     <div class="section">
       <div class="section-label">${es ? 'RESUMEN DE TERMINOS CLAVE' : 'KEY TERMS SNAPSHOT'}</div>
@@ -1232,8 +1235,8 @@ export function signingEmailHtml(
         ${leaseData?.endDate ? `<tr><td>${es ? 'Fin' : 'Lease End'}</td><td>${escapeHtml(leaseData.endDate)}</td></tr>` : ''}
         ${leaseData?.term ? `<tr><td>${es ? 'Plazo' : 'Term'}</td><td>${escapeHtml(leaseData.term)}</td></tr>` : ''}
         ${leaseData?.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td><strong>${formatMoney(leaseData.rent)}</strong></td></tr>` : ''}
-        ${leaseData?.deposit ? `<tr><td>${es ? 'Deposito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
-        ${leaseData?.reservationCredit ? `<tr><td>${es ? 'Credito de reserva' : 'Holding Deposit Credit'}</td><td>&minus;${formatMoney(leaseData.reservationCredit)}</td></tr>` : ''}
+        ${leaseData?.deposit ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
+        ${leaseData?.reservationCredit ? `<tr><td>${es ? 'Crédito de reserva' : 'Holding Deposit Credit'}</td><td>&minus;${formatMoney(leaseData.reservationCredit)}</td></tr>` : ''}
         ${leaseData?.moveInCosts ? `<tr><td>${es ? 'Total estimado mudanza' : 'Estimated Move-In Total'}</td><td><strong>${formatMoney(leaseData.moveInCosts)}</strong></td></tr>` : ''}
       </table>
     </div>
@@ -1246,12 +1249,12 @@ export function signingEmailHtml(
       <a class="cta-btn" href="${safeUrl}">${es ? 'Revisar y Firmar Contrato' : 'Review &amp; Sign Lease'}</a>
       <p class="cta-note">${safeUrl}</p>
     </div>
-    <p style="font-size:11px;color:#708294;line-height:1.5;margin-top:12px;">${es ? 'Firma electronica respaldada conforme a' : 'Electronic signature governed by'} ${escapeHtml(esignLaw)}.</p>
-    ${renderClosing(loc, es ? 'Coordinacion de Contratos' : 'Lease Coordination Desk')}`;
+    <p style="font-size:11px;color:#708294;line-height:1.5;margin-top:12px;">${es ? 'Firma electrónica respaldada conforme a' : 'Electronic signature governed by'} ${escapeHtml(esignLaw)}.</p>
+    ${renderClosing(loc, es ? 'Coordinación de Contratos' : 'Lease Coordination Desk')}`;
 
   return renderShell({
     title: es ? 'Contrato Listo para Firma' : 'Lease Ready for Review & Signature',
-    eyebrow: es ? 'Firma Electronica Segura' : 'Secure E-Signature Packet',
+    eyebrow: es ? 'Firma Electrónica Segura' : 'Secure E-Signature Packet',
     appId,
     statusText: es ? 'Estado: Enviado — Pendiente de Firma(s)' : 'Status: Sent — Awaiting Signature(s)',
     statusClass: 'st-blue',
@@ -1278,19 +1281,19 @@ export function leaseSigningReminderHtml(
     ${renderProgressBar(5, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Le recordamos que su firma electronica en el Contrato de Arrendamiento para <strong>${escapeHtml(propertyAddress)}</strong> sigue pendiente.`
+      ? `Le recordamos que su firma electrónica en el Contrato de Arrendamiento para <strong>${escapeHtml(propertyAddress)}</strong> sigue pendiente.`
       : `This is a friendly reminder that your electronic signature on the Lease Agreement for <strong>${escapeHtml(propertyAddress)}</strong> is still pending.`}</p>
     ${message ? `<div class="callout amber"><p>${escapeHtml(message)}</p></div>` : ''}
     <p class="intro-text" style="font-size:13px;">${es
       ? 'Completar su firma a tiempo mantiene activa su reserva y evita retrasos en su fecha de entrega. Si necesita aclaracion sobre alguna clausula, responda antes de firmar.'
       : 'Signing promptly keeps your reservation active and keeps your move-in schedule on track. Please reach out before signing if any section requires clarification.'}</p>
     <div class="cta-wrap"><a class="cta-btn" href="${target}">${es ? 'Completar Firma' : 'Complete Lease Signature'}</a><p class="cta-note">${target}</p></div>
-    ${renderClosing(loc, es ? 'Coordinacion de Contratos' : 'Lease Coordination Desk')}`;
+    ${renderClosing(loc, es ? 'Coordinación de Contratos' : 'Lease Coordination Desk')}`;
   return renderShell({
     title: es ? 'Recordatorio: Firma de Contrato Pendiente' : 'Reminder: Lease Signature Pending',
     eyebrow: es ? 'Recordatorio de Firma' : 'Signature Reminder',
     appId,
-    statusText: es ? 'Estado: Accion Requerida — Firma Pendiente' : 'Status: Action Required — Signature Pending',
+    statusText: es ? 'Estado: Acción Requerida — Firma Pendiente' : 'Status: Action Required — Signature Pending',
     statusClass: 'st-amber',
     body,
     locale: loc,
@@ -1312,20 +1315,20 @@ export function signedConfirmHtml(
     ${renderProgressBar(5, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Hemos registrado su firma electronica en el contrato para <strong>${escapeHtml(propertyAddress)}</strong>. Su documento se encuentra ahora pendiente de contrafirma final por parte de Choice Properties (y demas firmantes si aplica).`
+      ? `Hemos registrado su firma electrónica en el contrato para <strong>${escapeHtml(propertyAddress)}</strong>. Su documento se encuentra ahora pendiente de contrafirma final por parte de Choice Properties (y demás firmantes si aplica).`
       : `Your electronic signature for <strong>${escapeHtml(propertyAddress)}</strong> has been recorded. Your agreement is now awaiting any remaining signatures and final countersignature by Choice Properties.`}</p>
     <div class="callout blue">
       <p>${es
-        ? '<strong>Recordatorio:</strong> Recibira una confirmacion oficial de <strong>Contrato Totalmente Ejecutado</strong> junto con su PDF final en cuanto todas las firmas concluyan.'
+        ? '<strong>Recordatorio:</strong> Recibirá una confirmación oficial de <strong>Contrato Totalmente Ejecutado</strong> junto con su PDF final en cuanto todas las firmas concluyan.'
         : '<strong>Important:</strong> You will receive an official <strong>Lease Fully Executed Confirmation</strong> with your locked final PDF once all signatures—including Choice Properties\' countersignature—are complete.'}</p>
     </div>
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado del Contrato' : 'View Lease Status'}</a></div>
-    ${renderClosing(loc, es ? 'Coordinacion de Contratos' : 'Lease Coordination Desk')}`;
+    ${renderClosing(loc, es ? 'Coordinación de Contratos' : 'Lease Coordination Desk')}`;
   return renderShell({
     title: es ? 'Firma Registrada — Pendiente de Contrafirma' : 'Signature Received — Awaiting Countersignature',
-    eyebrow: es ? 'Confirmacion Parcial' : 'Signature Logged',
+    eyebrow: es ? 'Confirmación Parcial' : 'Signature Logged',
     appId,
-    statusText: es ? 'Estado: Firmado por Inquilino — Pendiente de Ejecucion Final' : 'Status: Tenant Signed — Awaiting Final Execution',
+    statusText: es ? 'Estado: Firmado por Inquilino — Pendiente de Ejecución Final' : 'Status: Tenant Signed — Awaiting Final Execution',
     statusClass: 'st-blue',
     body,
     locale: loc,
@@ -1357,21 +1360,21 @@ export function leaseFullyExecutedHtml(
         ${leaseData?.startDate ? `<tr><td>${es ? 'Inicio' : 'Start Date'}</td><td>${escapeHtml(leaseData.startDate)}</td></tr>` : ''}
         ${leaseData?.endDate ? `<tr><td>${es ? 'Fin' : 'End Date'}</td><td>${escapeHtml(leaseData.endDate)}</td></tr>` : ''}
         ${leaseData?.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td>${formatMoney(leaseData.rent)}</td></tr>` : ''}
-        ${leaseData?.deposit ? `<tr><td>${es ? 'Deposito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
-        ${leaseData?.reservationCredit ? `<tr><td>${es ? 'Credito de reserva aplicado' : 'Holding Deposit Credit'}</td><td>&minus;${formatMoney(leaseData.reservationCredit)}</td></tr>` : ''}
+        ${leaseData?.deposit ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
+        ${leaseData?.reservationCredit ? `<tr><td>${es ? 'Crédito de reserva aplicado' : 'Holding Deposit Credit'}</td><td>&minus;${formatMoney(leaseData.reservationCredit)}</td></tr>` : ''}
         ${leaseData?.remainingBalance !== undefined ? `<tr><td>${es ? 'Saldo restante de mudanza' : 'Remaining Move-In Balance'}</td><td><strong class="money-total">${formatMoney(leaseData.remainingBalance)}</strong></td></tr>` : ''}
       </table>
     </div>
     <div class="callout amber">
       <p>${es
-        ? '<strong>Siguiente paso antes de la entrega de llaves:</strong> La ejecucion del contrato establece su arrendamiento; las llaves y el acceso se entregan una vez confirmado el saldo de mudanza y los requisitos previos (servicios y seguro, si aplica). Su copia PDF ejecutada esta disponible en su portal.'
+        ? '<strong>Siguiente paso antes de la entrega de llaves:</strong> La ejecución del contrato establece su arrendamiento; las llaves y el acceso se entregan una vez confirmado el saldo de mudanza y los requisitos previos (servicios y seguro, si aplica). Su copia PDF ejecutada esta disponible en su portal.'
         : '<strong>Next Step Before Keys:</strong> Lease execution establishes your contract; keys and entry access are released after remaining move-in funds are confirmed and pre-move-in steps (utilities and insurance, if required) are complete. Your executed PDF copy is ready in your portal.'}</p>
     </div>
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Descargar Contrato Ejecutado' : 'View Executed Lease PDF'}</a><p class="cta-note">${portal}</p></div>
-    ${renderClosing(loc, es ? 'Coordinacion de Contratos' : 'Lease Coordination Desk')}`;
+    ${renderClosing(loc, es ? 'Coordinación de Contratos' : 'Lease Coordination Desk')}`;
   return renderShell({
     title: es ? 'Contrato Totalmente Ejecutado' : 'Lease Fully Executed',
-    eyebrow: es ? 'Confirmacion Contractual' : 'Executed Agreement',
+    eyebrow: es ? 'Confirmación Contractual' : 'Executed Agreement',
     appId,
     statusText: es ? 'Estado: Ejecutado — Todas las Firmas Completadas' : 'Status: Executed — All Signatures Complete',
     statusClass: 'st-green',
@@ -1407,15 +1410,15 @@ export function moveInStatementHtml(opts: {
     ${renderProgressBar(6, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Con su contrato ejecutado para <strong>${escapeHtml(opts.propertyAddress)}</strong>, a continuacion presentamos su <strong>Estado de Cuenta de Mudanza</strong>:`
+      ? `Con su contrato ejecutado para <strong>${escapeHtml(opts.propertyAddress)}</strong>, a continuación presentamos su <strong>Estado de Cuenta de Mudanza</strong>:`
       : `With your lease executed for <strong>${escapeHtml(opts.propertyAddress)}</strong>, below is your itemized <strong>Move-In Statement</strong>:`}</p>
     <table class="info-table">
-      ${opts.securityDeposit ? `<tr><td>${es ? 'Deposito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.securityDeposit)}</td></tr>` : ''}
+      ${opts.securityDeposit ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.securityDeposit)}</td></tr>` : ''}
       ${opts.firstMonthRent ? `<tr><td>${es ? 'Renta primer mes' : 'First Month Rent'}</td><td>${formatMoney(opts.firstMonthRent)}</td></tr>` : ''}
-      ${opts.petDeposit ? `<tr><td>${es ? 'Deposito de mascota' : 'Pet Deposit'}</td><td>${formatMoney(opts.petDeposit)}</td></tr>` : ''}
+      ${opts.petDeposit ? `<tr><td>${es ? 'Depósito de mascota' : 'Pet Deposit'}</td><td>${formatMoney(opts.petDeposit)}</td></tr>` : ''}
       ${opts.otherCharges ? `<tr><td>${es ? 'Otros cargos autorizados' : 'Other Lease Charges'}</td><td>${formatMoney(opts.otherCharges)}</td></tr>` : ''}
       <tr><td><strong>${es ? 'Subtotal' : 'Gross Move-In Total'}</strong></td><td><strong>${formatMoney(opts.grossTotal)}</strong></td></tr>
-      <tr><td>${es ? 'Menos: Credito de reserva' : 'Less: Verified Holding Credit'}</td><td style="color:#166534;"><strong>&minus;${formatMoney(opts.holdingCredit)}</strong></td></tr>
+      <tr><td>${es ? 'Menos: Crédito de reserva' : 'Less: Verified Holding Credit'}</td><td style="color:#166534;"><strong>&minus;${formatMoney(opts.holdingCredit)}</strong></td></tr>
       <tr><td><strong>${es ? 'SALDO NETO PENDIENTE' : 'NET BALANCE DUE'}</strong></td><td><strong class="money-total">${formatMoney(opts.netBalance)}</strong></td></tr>
       <tr><td>${es ? 'Fecha limite' : 'Payment Due'}</td><td><strong>${escapeHtml(due)}</strong></td></tr>
     </table>
@@ -1470,15 +1473,15 @@ export function moveInPrepHtml(
     <ul class="steps-list">
       <li><span class="step-badge">1</span>${es ? '<strong>Servicios publicos:</strong> Active electrico, gas, agua/basura e internet a partir de su fecha de inicio.' : '<strong>Utilities:</strong> Schedule electric, gas, water/trash, and internet activation effective on your lease start date.'}</li>
       <li><span class="step-badge">2</span>${es ? '<strong>Seguro de inquilino (si aplica):</strong> Prepare su comprobante de poliza activa conforme al contrato.' : '<strong>Renters Insurance (if required):</strong> Confirm active coverage meeting your lease requirements.'}</li>
-      <li><span class="step-badge">3</span>${es ? '<strong>Identificacion y logistica:</strong> Traiga identificacion oficial con foto y confirme si aplica reservacion de elevador/HOA.' : '<strong>ID &amp; Building Logistics:</strong> Bring valid government photo ID; confirm any HOA or elevator booking rules if applicable.'}</li>
-      ${netBalance != null ? `<li><span class="step-badge">4</span>${es ? `<strong>Saldo de mudanza:</strong> Verifique liquidacion de <strong>${formatMoney(netBalance)}</strong>${creditNum > 0 ? ` (incluye credito de reserva de ${formatMoney(creditNum)})` : ''}.` : `<strong>Move-In Balance:</strong> Confirm settlement of <strong>${formatMoney(netBalance)}</strong>${creditNum > 0 ? ` (reflects ${formatMoney(creditNum)} holding deposit credit)` : ''}.`}</li>` : ''}
+      <li><span class="step-badge">3</span>${es ? '<strong>Identificación y logistica:</strong> Traiga identificación oficial con foto y confirme si aplica reservacion de elevador/HOA.' : '<strong>ID &amp; Building Logistics:</strong> Bring valid government photo ID; confirm any HOA or elevator booking rules if applicable.'}</li>
+      ${netBalance != null ? `<li><span class="step-badge">4</span>${es ? `<strong>Saldo de mudanza:</strong> Verifique liquidacion de <strong>${formatMoney(netBalance)}</strong>${creditNum > 0 ? ` (incluye crédito de reserva de ${formatMoney(creditNum)})` : ''}.` : `<strong>Move-In Balance:</strong> Confirm settlement of <strong>${formatMoney(netBalance)}</strong>${creditNum > 0 ? ` (reflects ${formatMoney(creditNum)} holding deposit credit)` : ''}.`}</li>` : ''}
     </ul>
     ${message ? `<div class="callout blue"><p>${escapeHtml(message)}</p></div>` : ''}
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Lista de Mudanza' : 'Open Move-In Checklist'}</a></div>
-    ${renderClosing(loc, es ? 'Administracion de Propiedades' : 'Property Management')}`;
+    ${renderClosing(loc, es ? 'Administración de Propiedades' : 'Property Management')}`;
 
   return renderShell({
-    title: es ? 'Preparacion para Su Mudanza' : 'Move-In Preparation Guide',
+    title: es ? 'Preparación para Su Mudanza' : 'Move-In Preparation Guide',
     eyebrow: es ? 'Lista Previa a la Entrega' : 'Pre-Move-In Readiness',
     appId,
     statusText: es ? 'Estado: Preparando Entrega de Propiedad' : 'Status: Preparing for Handover',
@@ -1509,10 +1512,10 @@ export function moveinEmailHtml(
       : `Your move-in and key handover for <strong>${escapeHtml(propertyAddress)}</strong> is <strong>confirmed</strong>${moveInDate ? ` for <strong>${escapeHtml(moveInDate)}</strong>` : ''}.`}</p>
     ${message ? `<div class="callout green"><p>${escapeHtml(message)}</p></div>` : ''}
     <div class="callout"><p>${es
-      ? 'Traiga una identificacion oficial con foto. Las llaves y codigos de acceso se entregan exclusivamente en la cita programada.'
+      ? 'Traiga una identificación oficial con foto. Las llaves y codigos de acceso se entregan exclusivamente en la cita programada.'
       : 'Please bring valid government photo ID. Keys and access credentials are issued directly upon handover verification.'}</p></div>
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Detalles de Entrega' : 'View Move-In Details'}</a></div>
-    ${renderClosing(loc, es ? 'Administracion de Propiedades' : 'Property Management')}`;
+    ${renderClosing(loc, es ? 'Administración de Propiedades' : 'Property Management')}`;
   return renderShell({
     title: es ? 'Fecha de Mudanza Confirmada' : 'Move-In Date Confirmed',
     eyebrow: es ? 'Entrega Programada' : 'Scheduled Handover',
@@ -1539,31 +1542,31 @@ export function handoverConfirmationHtml(opts: {
   const loc = normalizeLocale(opts.locale);
   const es = loc === 'es';
   const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
-  const condDue = opts.conditionDueDate ? formatDate(opts.conditionDueDate, loc) : (es ? '7 dias calendario desde hoy' : '7 calendar days from today');
+  const condDue = opts.conditionDueDate ? formatDate(opts.conditionDueDate, loc) : (es ? '7 días calendario desde hoy' : '7 calendar days from today');
   const body = `
     ${renderProgressBar(6, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Confirmamos la entrega oficial de posesion de <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.possessionDate ? ` el <strong>${escapeHtml(opts.possessionDate)}</strong>` : ''}.`
+      ? `Confirmamos la entrega oficial de posesión de <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.possessionDate ? ` el <strong>${escapeHtml(opts.possessionDate)}</strong>` : ''}.`
       : `This confirms official transfer of possession for <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.possessionDate ? ` on <strong>${escapeHtml(opts.possessionDate)}</strong>` : ''}.`}</p>
     <table class="info-table">
       ${opts.keysIssued ? `<tr><td>${es ? 'Llaves / Accesos entregados' : 'Keys &amp; Access Issued'}</td><td>${escapeHtml(opts.keysIssued)}</td></tr>` : ''}
-      <tr><td>${es ? 'Plazo informe de condicion' : 'Condition Report Window'}</td><td><strong>${escapeHtml(condDue)}</strong></td></tr>
+      <tr><td>${es ? 'Plazo informe de condición' : 'Condition Report Window'}</td><td><strong>${escapeHtml(condDue)}</strong></td></tr>
     </table>
     <div class="callout blue"><p>${es
-      ? 'Revise el informe base en su portal y registre cualquier observacion preexistente antes de la fecha limite para proteger su registro de deposito de seguridad.'
+      ? 'Revise el informe base en su portal y registre cualquier observación preexistente antes de la fecha limite para proteger su registro de depósito de seguridad.'
       : 'Please review the baseline inspection report in your portal and submit any pre-existing condition notes/photos by the deadline above to protect your security deposit records.'}</p></div>
-    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Abrir Informe de Condicion' : 'Open Inspection Report'}</a></div>
-    ${renderClosing(loc, es ? 'Administracion de Propiedades' : 'Property Management')}`;
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Abrir Informe de Condición' : 'Open Inspection Report'}</a></div>
+    ${renderClosing(loc, es ? 'Administración de Propiedades' : 'Property Management')}`;
   return {
     subject: es
-      ? `Posesion Confirmada e Informe de Entrega — ${shortProp(opts.propertyAddress)}`
+      ? `Posesión Confirmada e Informe de Entrega — ${shortProp(opts.propertyAddress)}`
       : `Possession Confirmed & Move-In Report — ${shortProp(opts.propertyAddress)}`,
     html: renderShell({
       title: es ? 'Entrega de Propiedad Confirmada' : 'Property Handover Confirmed',
-      eyebrow: es ? 'Transferencia Oficial de Posesion' : 'Possession Confirmed',
+      eyebrow: es ? 'Transferencia Oficial de Posesión' : 'Possession Confirmed',
       appId: opts.appId,
-      statusText: es ? 'Estado: Mudanza Completada — Posesion Entregada' : 'Status: Move-In Complete — Possession Transferred',
+      statusText: es ? 'Estado: Mudanza Completada — Posesión Entregada' : 'Status: Move-In Complete — Possession Transferred',
       statusClass: 'st-green',
       body,
       locale: loc,
@@ -1586,19 +1589,19 @@ export function welcomeHomeHtml(opts: {
   const body = `
     <p class="greeting">${es ? `Bienvenido/a a su nuevo hogar, ${escapeHtml(opts.firstName)}.` : `Welcome home, ${escapeHtml(opts.firstName)}.`}</p>
     <p class="intro-text">${es
-      ? `Nos alegra darle la bienvenida a <strong>${escapeHtml(opts.propertyAddress)}</strong>. Aqui tiene una guia rapida para sus primeras semanas:`
+      ? `Nos alegra darle la bienvenida a <strong>${escapeHtml(opts.propertyAddress)}</strong>. Aquí tiene una guía rapida para sus primeras semanas:`
       : `We are glad to welcome you to <strong>${escapeHtml(opts.propertyAddress)}</strong>. Here is a quick-reference guide for your first weeks:`}</p>
     <ul class="steps-list">
       <li><span class="step-badge">1</span>${es ? '<strong>Portal del Residente:</strong> Consulte su contrato, recibos y estado de cuenta en cualquier momento.' : '<strong>Resident Portal:</strong> Access your lease, receipts, and account balance anytime.'}</li>
-      <li><span class="step-badge">2</span>${es ? '<strong>Mantenimiento rutinario:</strong> Reporte solicitudes desde su portal con breve descripcion y foto.' : '<strong>Routine Maintenance:</strong> Submit requests through your portal with a brief description and photo.'}</li>
-      <li><span class="step-badge">3</span>${es ? '<strong>Emergencias 24/7:</strong> En caso de fuga activa, falta de calefaccion en clima extremo, falla electrica o cerradura insegura, contacte de inmediato' : '<strong>Urgent Issues:</strong> For active leaks, loss of heat in extreme weather, major electrical issues, or insecure locks, contact us immediately'}${opts.emergencyPhone ? `: <strong>${escapeHtml(opts.emergencyPhone)}</strong>.` : '.'}</li>
+      <li><span class="step-badge">2</span>${es ? '<strong>Mantenimiento rutinario:</strong> Reporte solicitudes desde su portal con breve descripción y foto.' : '<strong>Routine Maintenance:</strong> Submit requests through your portal with a brief description and photo.'}</li>
+      <li><span class="step-badge">3</span>${es ? '<strong>Emergencias 24/7:</strong> En caso de fuga activa, falta de calefacción en clima extremo, falla eléctrica o cerradura insegura, contacte de inmediato' : '<strong>Urgent Issues:</strong> For active leaks, loss of heat in extreme weather, major electrical issues, or insecure locks, contact us immediately'}${opts.emergencyPhone ? `: <strong>${escapeHtml(opts.emergencyPhone)}</strong>.` : '.'}</li>
     </ul>
     ${opts.message ? `<div class="callout green"><p>${escapeHtml(opts.message)}</p></div>` : ''}
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir al Portal del Residente' : 'Open Resident Portal'}</a></div>
     ${renderClosing(loc, es ? 'Servicios al Residente' : 'Resident Services')}`;
   return {
     subject: es
-      ? `Bienvenido/a a Casa — Guia del Residente | ${shortProp(opts.propertyAddress)}`
+      ? `Bienvenido/a a Casa — Guía del Residente | ${shortProp(opts.propertyAddress)}`
       : `Welcome Home — Resident Guide | ${shortProp(opts.propertyAddress)}`,
     html: renderShell({
       title: es ? 'Bienvenido/a a Su Nuevo Hogar' : 'Welcome to Your New Home',
@@ -1626,10 +1629,10 @@ export function postMoveInFollowUpHtml(opts: {
   const body = `
     <p class="greeting">${es ? `Hola ${escapeHtml(opts.firstName)},` : `Hello ${escapeHtml(opts.firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Ahora que lleva aproximadamente 48 horas en <strong>${escapeHtml(opts.propertyAddress)}</strong>, queremos confirmar que todo funcione correctamente: cerraduras, electrodomesticos, calefaccion/aire acondicionado, agua caliente y servicios.`
+      ? `Ahora que lleva aproximadamente 48 horas en <strong>${escapeHtml(opts.propertyAddress)}</strong>, queremos confirmar que todo funcione correctamente: cerraduras, electrodomesticos, calefacción/aire acondicionado, agua caliente y servicios.`
       : `Now that you have had about 48 hours to settle into <strong>${escapeHtml(opts.propertyAddress)}</strong>, we are checking in to ensure everything is working smoothly—locks, appliances, heating/cooling, hot water, and utilities.`}</p>
     <div class="callout blue"><p>${es
-      ? `Si algo requiere atencion, responda a este correo o reporte el detalle en su portal.${opts.conditionDueDate ? ` Recordatorio: la ventana del informe de condicion vence el <strong>${escapeHtml(formatDate(opts.conditionDueDate, loc))}</strong>.` : ''}`
+      ? `Si algo requiere atención, responda a este correo o reporte el detalle en su portal.${opts.conditionDueDate ? ` Recordatorio: la ventana del informe de condición vence el <strong>${escapeHtml(formatDate(opts.conditionDueDate, loc))}</strong>.` : ''}`
       : `If anything needs attention, simply reply or submit a quick note in your portal.${opts.conditionDueDate ? ` Friendly reminder: your Move-In Condition Report window remains open through <strong>${escapeHtml(formatDate(opts.conditionDueDate, loc))}</strong>.` : ''}`}</p></div>
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir al Portal del Residente' : 'Open Resident Portal'}</a></div>
     ${renderClosing(loc, es ? 'Servicios al Residente' : 'Resident Services')}`;
@@ -1668,7 +1671,7 @@ export function missedDeadlineHtml(opts: {
       ? `El plazo para completar <strong>${escapeHtml(action)}</strong> respecto a <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.deadlineDate ? ` (${escapeHtml(opts.deadlineDate)})` : ''} ha vencido.`
       : `Our deadline to complete <strong>${escapeHtml(action)}</strong> for <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.deadlineDate ? ` (${escapeHtml(opts.deadlineDate)})` : ''} has passed.`}</p>
     <div class="callout amber"><p>${escapeHtml(opts.message || (es
-      ? 'La propiedad podra ser liberada a otros solicitantes aprobados. Si ya completo este paso o necesita asistencia inmediata, responda a este correo hoy mismo.'
+      ? 'La propiedad podrá ser liberada a otros solicitantes aprobados. Si ya completo este paso o necesita asistencia inmediata, responda a este correo hoy mismo.'
       : 'The property may now be released to other approved applicants. If you have already completed this step or need urgent assistance, please reply today.'))}</p></div>
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado Actual' : 'Check Current Status'}</a></div>
     ${renderClosing(loc)}`;
@@ -1678,7 +1681,7 @@ export function missedDeadlineHtml(opts: {
       : `Missed Deadline Notice — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
     html: renderShell({
       title: es ? 'Aviso de Plazo Vencido' : 'Missed Deadline Notice',
-      eyebrow: es ? 'Actualizacion de Expediente' : 'File Update',
+      eyebrow: es ? 'Actualización de Expediente' : 'File Update',
       appId: opts.appId,
       statusText: es ? 'Estado: Plazo Vencido' : 'Status: Deadline Passed',
       statusClass: 'st-amber',
@@ -1701,10 +1704,10 @@ export function clientWithdrawalHtml(opts: {
   const es = loc === 'es';
   const stage = opts.stage || 'paid_pre_review';
   const summaryMap: Record<string, string> = es ? {
-    unpaid: 'Su solicitud fue cancelada sin cargo alguno. Sus creditos existentes no se ven afectados.',
-    paid_pre_review: 'Como su retiro ocurrio antes del inicio de la revision activa, aunque la tarifa de solicitud no es reembolsable, se han aplicado automaticamente sus 2 creditos de solicitud conforme a nuestra Politica de Creditos.',
-    paid_in_review: 'Debido a que la revision activa ya habia iniciado, la tarifa de solicitud no es reembolsable y no se emiten creditos de solicitud de manera automatica. Si existen circunstancias excepcionales, contacte a nuestro equipo.',
-    holding_stage: 'El retiro en etapa de reserva se rige por la Politica de Deposito de Reserva (reembolso completo dentro de 24 horas del pago; parcial entre 24–48 horas; sujeto a revision despues de 48 horas).',
+    unpaid: 'Su solicitud fue cancelada sin cargo alguno. Sus créditos existentes no se ven afectados.',
+    paid_pre_review: 'Como su retiro ocurrio antes del inicio de la revisión activa, aunque la tarifa de solicitud no es reembolsable, se han aplicado automáticamente sus 2 créditos de solicitud conforme a nuestra Política de Créditos.',
+    paid_in_review: 'Debido a que la revisión activa ya habia iniciado, la tarifa de solicitud no es reembolsable y no se emiten créditos de solicitud de manera automatica. Si existen circunstancias excepcionales, contacte a nuestro equipo.',
+    holding_stage: 'El retiro en etapa de reserva se rige por la Política de Depósito de Reserva (reembolso completo dentro de 24 horas del pago; parcial entre 24–48 horas; sujeto a revisión después de 48 horas).',
   } : {
     unpaid: 'Your application has been cancelled at no charge. Any existing application credits remain unaffected.',
     paid_pre_review: 'Because you withdrew after payment but before active screening began, the application fee is non-refundable—however, you automatically receive 2 application credits under our Application Credit Policy.',
@@ -1724,7 +1727,7 @@ export function clientWithdrawalHtml(opts: {
     ${renderClosing(loc)}`;
   return {
     subject: es
-      ? `Confirmacion de Retiro — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+      ? `Confirmación de Retiro — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
       : `Withdrawal Confirmed — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
     html: renderShell({
       title: es ? 'Retiro de Solicitud Confirmado' : 'Application Withdrawal Confirmed',
@@ -1755,20 +1758,20 @@ export function transactionCancellationHtml(opts: {
       ? `Lamentamos informarle que, debido a ${escapeHtml(opts.reason || 'circunstancias imprevistas con la disponibilidad de la propiedad')}, Choice Properties no puede continuar con su proceso para <strong>${escapeHtml(opts.propertyAddress)}</strong>.`
       : `We regret to inform you that due to ${escapeHtml(opts.reason || 'unforeseen property availability circumstances')}, Choice Properties is unable to proceed with your transaction for <strong>${escapeHtml(opts.propertyAddress)}</strong>.`}</p>
     <div class="callout green">
-      <h4>${es ? 'Garantia de Proteccion al Inquilino — Reembolso Total' : 'Tenant Protection Guarantee — Full Refund'}</h4>
+      <h4>${es ? 'Garantia de Protección al Inquilino — Reembolso Total' : 'Tenant Protection Guarantee — Full Refund'}</h4>
       <p>${es
-        ? `Dado que esta cancelacion no se debe a su accion, <strong>el 100% de los pagos aplicables</strong>${opts.refundAmount ? ` (<strong>${formatMoney(opts.refundAmount)}</strong>)` : ''} sera reembolsado${opts.refundWindow ? ` dentro de ${escapeHtml(opts.refundWindow)}` : ''}. Ademas, podemos darle prioridad para una propiedad comparable disponible.`
+        ? `Dado que esta cancelación no se debe a su acción, <strong>el 100% de los pagos aplicables</strong>${opts.refundAmount ? ` (<strong>${formatMoney(opts.refundAmount)}</strong>)` : ''} será reembolsado${opts.refundWindow ? ` dentro de ${escapeHtml(opts.refundWindow)}` : ''}. Además, podemos darle prioridad para una propiedad comparable disponible.`
         : `Because this cancellation is not due to your actions, <strong>100% of applicable payments received</strong>${opts.refundAmount ? ` (<strong>${formatMoney(opts.refundAmount)}</strong>)` : ''} will be refunded${opts.refundWindow ? ` within ${escapeHtml(opts.refundWindow)}` : ''}. We can also prioritize a rematch to a comparable available listing if desired.`}</p>
     </div>
     <div class="cta-wrap"><a class="cta-btn" href="${POLICY_BASE_URL}/listings.html">${es ? 'Ver Propiedades Comparables' : 'Explore Comparable Homes'}</a></div>
     ${renderClosing(loc, es ? 'Gerencia de Operaciones' : 'Operations Management')}`;
   return {
     subject: es
-      ? `Aviso Importante: Cancelacion y Reembolso — ${shortProp(opts.propertyAddress)}`
+      ? `Aviso Importante: Cancelación y Reembolso — ${shortProp(opts.propertyAddress)}`
       : `Important Notice: Transaction Cancellation & Refund — ${shortProp(opts.propertyAddress)}`,
     html: renderShell({
-      title: es ? 'Cancelacion de Transaccion y Reembolso' : 'Transaction Cancellation & Full Refund',
-      eyebrow: es ? 'Garantia de Proteccion al Inquilino' : 'Tenant Protection Guarantee',
+      title: es ? 'Cancelación de Transacción y Reembolso' : 'Transaction Cancellation & Full Refund',
+      eyebrow: es ? 'Garantia de Protección al Inquilino' : 'Tenant Protection Guarantee',
       appId: opts.appId,
       statusText: es ? 'Estado: Cancelada — Reembolso Completo' : 'Status: Cancelled — Full Refund Initiated',
       statusClass: 'st-red',
@@ -1826,7 +1829,7 @@ export function firstRentReminderHtml(opts: {
   const body = `
     <p class="greeting">${es ? `Hola ${escapeHtml(opts.firstName)},` : `Hello ${escapeHtml(opts.firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Le recordamos que su proximo pago de renta para <strong>${escapeHtml(opts.propertyAddress)}</strong> vence el <strong>${escapeHtml(opts.dueDate)}</strong>.`
+      ? `Le recordamos que su próximo pago de renta para <strong>${escapeHtml(opts.propertyAddress)}</strong> vence el <strong>${escapeHtml(opts.dueDate)}</strong>.`
       : `This is a friendly reminder that your upcoming rent payment for <strong>${escapeHtml(opts.propertyAddress)}</strong> is due on <strong>${escapeHtml(opts.dueDate)}</strong>.`}</p>
     <table class="info-table">
       <tr><td>${es ? 'Monto programado' : 'Scheduled Amount'}</td><td><strong class="money-total">${formatMoney(opts.amount)}</strong></td></tr>
@@ -1864,20 +1867,20 @@ export function conditionReportReminderHtml(opts: {
   const body = `
     <p class="greeting">${es ? `Hola ${escapeHtml(opts.firstName)},` : `Hello ${escapeHtml(opts.firstName)},`}</p>
     <p class="intro-text">${es
-      ? `Recordatorio amigable: el plazo para enviar sus notas o fotos del <strong>Informe de Condicion de Mudanza</strong> para <strong>${escapeHtml(opts.propertyAddress)}</strong> finaliza el <strong>${escapeHtml(opts.dueDate)}</strong>.`
+      ? `Recordatorio amigable: el plazo para enviar sus notas o fotos del <strong>Informe de Condición de Mudanza</strong> para <strong>${escapeHtml(opts.propertyAddress)}</strong> finaliza el <strong>${escapeHtml(opts.dueDate)}</strong>.`
       : `Friendly reminder: your window to submit notes or photos for your <strong>Move-In Condition Report</strong> at <strong>${escapeHtml(opts.propertyAddress)}</strong> closes on <strong>${escapeHtml(opts.dueDate)}</strong>.`}</p>
     <div class="callout blue"><p>${es
-      ? 'Documentar cualquier detalle preexistente protege su deposito de seguridad al finalizar el contrato.'
+      ? 'Documentar cualquier detalle preexistente protege su depósito de seguridad al finalizar el contrato.'
       : 'Documenting any pre-existing wear helps protect your security deposit record at move-out.'}</p></div>
-    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Enviar Notas de Condicion' : 'Submit Condition Notes'}</a></div>
-    ${renderClosing(loc, es ? 'Administracion de Propiedades' : 'Property Management')}`;
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Enviar Notas de Condición' : 'Submit Condition Notes'}</a></div>
+    ${renderClosing(loc, es ? 'Administración de Propiedades' : 'Property Management')}`;
   return {
     subject: es
-      ? `Recordatorio: Informe de Condicion Vence ${opts.dueDate} — ${shortProp(opts.propertyAddress)}`
+      ? `Recordatorio: Informe de Condición Vence ${opts.dueDate} — ${shortProp(opts.propertyAddress)}`
       : `Reminder: Move-In Condition Notes Due ${opts.dueDate} — ${shortProp(opts.propertyAddress)}`,
     html: renderShell({
-      title: es ? 'Recordatorio: Informe de Condicion' : 'Move-In Condition Report Reminder',
-      eyebrow: es ? 'Proteccion del Deposito' : 'Deposit Protection',
+      title: es ? 'Recordatorio: Informe de Condición' : 'Move-In Condition Report Reminder',
+      eyebrow: es ? 'Protección del Depósito' : 'Deposit Protection',
       appId: opts.appId,
       statusClass: 'st-blue',
       body,
@@ -1925,12 +1928,12 @@ export function coApplicantScreeningConsentHtml(
   const body = `
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName || role)},` : `Dear ${escapeHtml(firstName || role)},`}</p>
     <p class="intro-text">${es
-      ? `${primary} le ha agregado como <strong>${role}</strong> en una solicitud para <strong>${prop}</strong>. Complete este enlace privado seguro ${isInvited ? 'para ingresar sus datos, documentos y autorizacion de evaluacion' : 'para revisar y autorizar la evaluacion correspondiente'} — sin generar solicitudes duplicadas.`
+      ? `${primary} le ha agregado como <strong>${role}</strong> en una solicitud para <strong>${prop}</strong>. Complete este enlace privado seguro ${isInvited ? 'para ingresar sus datos, documentos y autorizacion de evaluación' : 'para revisar y autorizar la evaluación correspondiente'} — sin generar solicitudes duplicadas.`
       : `${primary} has included you as a <strong>${role}</strong> on a rental application for <strong>${prop}</strong>. Please use your secure private link below ${isInvited ? 'to complete your details, documents, and screening authorization' : 'to review and authorize screening'}—without creating a duplicate application.`}</p>
     <div class="cta-wrap"><a class="cta-btn" href="${safeLink}">${es ? 'Completar y Autorizar' : 'Complete &amp; Authorize'}</a><p class="cta-note">${safeLink}</p></div>
     ${renderClosing(loc)}`;
   return renderShell({
-    title: es ? 'Autorizacion de Evaluacion Requerida' : 'Household Member Authorization Required',
+    title: es ? 'Autorizacion de Evaluación Requerida' : 'Household Member Authorization Required',
     eyebrow: es ? 'Enlace Privado de Hogar' : 'Private Household Link',
     appId,
     statusClass: 'st-blue',
@@ -2004,21 +2007,43 @@ export function adminReviewSummaryHtml(
   });
 }
 
-export function coApplicantInviteHtml(coFirstName: string, primaryName: string, propertyAddress: string, signingUrl: string, appId: string, signerRoleLabel = 'Co-Applicant'): string {
+export function coApplicantInviteHtml(coFirstName: string, primaryName: string, propertyAddress: string, signingUrl: string, appId: string, signerRoleLabel = 'Co-Applicant', locale?: string): string {
+  const loc = normalizeLocale(locale);
+  const es = loc === 'es';
   const body = `
-    <p class="greeting">Dear ${escapeHtml(coFirstName)},</p>
-    <p class="intro-text">${escapeHtml(primaryName)} has signed the Lease Agreement for <strong>${escapeHtml(propertyAddress)}</strong>. Your signature as <strong>${escapeHtml(signerRoleLabel)}</strong> is now required to complete execution.</p>
-    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(signingUrl)}">Review &amp; Sign Agreement</a><p class="cta-note">${escapeHtml(signingUrl)}</p></div>
-    ${renderClosing('en', 'Lease Coordination Desk')}`;
-  return renderShell({ title: `${signerRoleLabel} Signature Required`, eyebrow: 'Secure E-Signature Packet', appId, statusClass: 'st-blue', body });
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(coFirstName)},` : `Dear ${escapeHtml(coFirstName)},`}</p>
+    <p class="intro-text">${es
+      ? `${escapeHtml(primaryName)} ha firmado el Contrato de Arrendamiento para <strong>${escapeHtml(propertyAddress)}</strong>. Ahora se requiere su firma como <strong>${escapeHtml(signerRoleLabel)}</strong> para completar la ejecución.`
+      : `${escapeHtml(primaryName)} has signed the Lease Agreement for <strong>${escapeHtml(propertyAddress)}</strong>. Your signature as <strong>${escapeHtml(signerRoleLabel)}</strong> is now required to complete execution.`}</p>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(signingUrl)}">${es ? 'Revisar y Firmar Contrato' : 'Review &amp; Sign Agreement'}</a><p class="cta-note">${escapeHtml(signingUrl)}</p></div>
+    ${renderClosing(loc, es ? 'Coordinación de Contratos' : 'Lease Coordination Desk')}`;
+  return renderShell({
+    title: es ? `Firma Requerida (${signerRoleLabel})` : `${signerRoleLabel} Signature Required`,
+    eyebrow: es ? 'Paquete Seguro de Firma Electrónica' : 'Secure E-Signature Packet',
+    appId,
+    statusClass: 'st-blue',
+    body,
+    locale: loc,
+  });
 }
 
-export function coApplicantSignedHtml(coFirstName: string, propertyAddress: string, appId: string, signerRoleLabel = 'Co-Applicant'): string {
+export function coApplicantSignedHtml(coFirstName: string, propertyAddress: string, appId: string, signerRoleLabel = 'Co-Applicant', locale?: string): string {
+  const loc = normalizeLocale(locale);
+  const es = loc === 'es';
   const body = `
-    <p class="greeting">Dear ${escapeHtml(coFirstName)},</p>
-    <p class="intro-text">Thank you. Your signature as <strong>${escapeHtml(signerRoleLabel)}</strong> for <strong>${escapeHtml(propertyAddress)}</strong> has been recorded. You will receive the fully executed PDF once all required signatures—including Choice Properties' countersignature—are complete.</p>
-    ${renderClosing('en', 'Lease Coordination Desk')}`;
-  return renderShell({ title: 'Signature Recorded', eyebrow: 'Lease Signing Confirmation', appId, statusClass: 'st-green', body });
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(coFirstName)},` : `Dear ${escapeHtml(coFirstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Gracias. Su firma como <strong>${escapeHtml(signerRoleLabel)}</strong> para <strong>${escapeHtml(propertyAddress)}</strong> ha sido registrada. Recibirá el PDF totalmente ejecutado en cuanto concluyan todas las firmas requeridas, incluida la contrafirma de Choice Properties.`
+      : `Thank you. Your signature as <strong>${escapeHtml(signerRoleLabel)}</strong> for <strong>${escapeHtml(propertyAddress)}</strong> has been recorded. You will receive the fully executed PDF once all required signatures—including Choice Properties' countersignature—are complete.`}</p>
+    ${renderClosing(loc, es ? 'Coordinación de Contratos' : 'Lease Coordination Desk')}`;
+  return renderShell({
+    title: es ? 'Firma Registrada' : 'Signature Recorded',
+    eyebrow: es ? 'Confirmación de Firma' : 'Lease Signing Confirmation',
+    appId,
+    statusClass: 'st-green',
+    body,
+    locale: loc,
+  });
 }
 
 export function amendmentRequestHtml(firstName: string, propertyAddress: string, amendmentTitle: string, signingUrl: string, appId: string): string {
@@ -2168,7 +2193,7 @@ export function inquiryReplyHtml(opts: { name: string; message: string; property
     ${renderClosing(loc)}`;
   return {
     subject: es ? `Consulta Recibida — ${opts.propertyLabel} | Choice Properties` : `Inquiry Received — ${opts.propertyLabel} | Choice Properties`,
-    html: renderShell({ title: es ? 'Consulta Recibida' : 'Inquiry Received', eyebrow: es ? 'Confirmacion de Contacto' : 'Contact Confirmation', statusClass: 'st-navy', body, locale: loc }),
+    html: renderShell({ title: es ? 'Consulta Recibida' : 'Inquiry Received', eyebrow: es ? 'Confirmación de Contacto' : 'Contact Confirmation', statusClass: 'st-navy', body, locale: loc }),
   };
 }
 
@@ -2177,7 +2202,7 @@ export function appIdRecoveryHtml(opts: { appId: string; portalUrl: string; lang
   const es = loc === 'es';
   const body = `
     <p class="intro-text">${es
-      ? 'Aqui tiene su numero de referencia de solicitud para acceder a su portal seguro:'
+      ? 'Aquí tiene su número de referencia de solicitud para acceder a su portal seguro:'
       : 'Here is your requested Choice Properties Application ID to access your secure portal:'}</p>
     <div class="callout green"><h4 style="font-family:monospace;font-size:18px;text-align:center;">${escapeHtml(opts.appId)}</h4></div>
     <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(opts.portalUrl)}">${es ? 'Abrir Mi Portal' : 'Open My Portal'}</a></div>`;
