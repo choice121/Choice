@@ -87,13 +87,13 @@ Deno.serve(async (req: Request) => {
   }
 
   let { data: app, error: appError } = await supabase.from('applications')
-    .select('app_id,applicant_user_id,email,co_applicant_email,first_name,last_name,property_address,household_payment_mode,fee_breakdown')
+    .select('app_id,applicant_user_id,email,co_applicant_email,first_name,last_name,property_address,household_payment_mode,fee_breakdown,preferred_language,negotiation_language,monthly_rent,security_deposit,move_in_costs,holding_fee_paid,holding_fee_amount,holding_fee_credit_amount,holding_period_days,credit_applied_id')
     .eq('app_id', appId)
     .maybeSingle();
   if (!app && !appError && appId) {
     const escaped = appId.replace(/[\\%_]/g, (m) => `\\${m}`);
     const ciRes = await supabase.from('applications')
-      .select('app_id,applicant_user_id,email,co_applicant_email,first_name,last_name,property_address,household_payment_mode,fee_breakdown')
+      .select('app_id,applicant_user_id,email,co_applicant_email,first_name,last_name,property_address,household_payment_mode,fee_breakdown,preferred_language,negotiation_language,monthly_rent,security_deposit,move_in_costs,holding_fee_paid,holding_fee_amount,holding_fee_credit_amount,holding_period_days,credit_applied_id')
       .ilike('app_id', escaped)
       .maybeSingle();
     app = ciRes.data;
@@ -145,7 +145,7 @@ Deno.serve(async (req: Request) => {
   }
 
   let receiptQuery = supabase.from('payment_receipts')
-    .select('id,app_id,applicant_id,receipt_type,receipt_number,amount,currency,payment_method,transaction_ref,paid_at,storage_path,status,issued_at,fee_breakdown')
+    .select('id,app_id,applicant_id,receipt_type,receipt_number,amount,currency,payment_method,transaction_ref,paid_at,storage_path,status,issued_at,fee_breakdown,sha256')
     .eq('app_id', app.app_id)
     .eq('status', 'issued');
   if (body.receipt_id) {
@@ -175,9 +175,20 @@ Deno.serve(async (req: Request) => {
       app_id: app.app_id,
       first_name: app.first_name,
       last_name: app.last_name,
+      email: app.email || null,
       property_address: app.property_address,
       household_payment_mode: app.household_payment_mode || 'centralized',
       fee_breakdown: app.fee_breakdown || null,
+      preferred_language: app.preferred_language || 'en',
+      negotiation_language: app.negotiation_language || null,
+      monthly_rent: app.monthly_rent ?? null,
+      security_deposit: app.security_deposit ?? null,
+      move_in_costs: app.move_in_costs ?? null,
+      holding_fee_paid: app.holding_fee_paid ?? false,
+      holding_fee_amount: app.holding_fee_amount ?? null,
+      holding_fee_credit_amount: app.holding_fee_credit_amount ?? null,
+      holding_period_days: app.holding_period_days ?? null,
+      credit_applied_id: app.credit_applied_id ?? null,
     },
     signed_url: signed.signedUrl,
   }, req);

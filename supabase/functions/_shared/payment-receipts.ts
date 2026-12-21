@@ -166,10 +166,13 @@ export async function issuePaymentReceipt(
     ? 'Household Application Screening Fee ($50 per adult applicant, co-applicant, guarantor, or co-signer)'
     : undefined;
 
+  const receiptLocale: 'en' | 'es' = String(app.negotiation_language || app.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
+  const payerEmail = targetApplicant?.email ? String(targetApplicant.email) : (app.email ? String(app.email) : null);
   const bytes = await buildReceiptPDF({
     receiptNumber: String(receipt.receipt_number),
     receiptType,
     tenantName: payerName,
+    tenantEmail: payerEmail,
     propertyAddress: String(app.property_address || 'Property address not recorded'),
     applicationId: appId,
     amount,
@@ -180,6 +183,13 @@ export async function issuePaymentReceipt(
     lineItems,
     arrangementNote,
     jurisdictionNote,
+    locale: receiptLocale,
+    monthlyRent: app.monthly_rent != null ? Number(app.monthly_rent) : null,
+    securityDeposit: app.security_deposit != null ? Number(app.security_deposit) : null,
+    moveInCosts: app.move_in_costs != null ? Number(app.move_in_costs) : null,
+    holdingPeriodDays: app.holding_period_days != null ? Number(app.holding_period_days) : 7,
+    creditApplied: Boolean(app.credit_applied_id),
+    siteUrl: 'https://choice-properties-site.pages.dev',
   });
   const storagePath = `${appId}/receipts/${receipt.id}.pdf`;
   const digest = await crypto.subtle.digest('SHA-256', bytes);
