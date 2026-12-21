@@ -464,11 +464,11 @@ function buildActivity(app){
   }
 
   if(app.holding_fee_requested){
-    push(app.updated_at, 'hf-req', 'warn', 'Holding fee requested',
-      'A holding fee was requested to reserve your unit.');
+    push(app.updated_at, 'hf-req', 'warn', 'Holding deposit requested',
+      'A holding deposit was requested to reserve your unit exclusively (100% credited toward move-in costs upon lease execution).');
   }
   if(app.holding_fee_paid && app.holding_fee_paid_at){
-    push(app.holding_fee_paid_at, 'hf-paid', 'success', 'Holding fee received',
+    push(app.holding_fee_paid_at, 'hf-paid', 'success', 'Holding deposit confirmed',
       'Your unit is now held for you.');
   }
 
@@ -1739,6 +1739,7 @@ function renderPortal(app){
     const m={
       pending:'b-pending',
       under_review:'b-review',
+      conditionally_approved:'b-waitlisted',
       additional_info_required:'b-info-req',
       approved:'b-approved',
       denied:'b-denied',
@@ -1748,6 +1749,7 @@ function renderPortal(app){
     const l={
       pending:'Application Submitted',
       under_review:'Under Review',
+      conditionally_approved:'Conditionally Approved',
       additional_info_required:'Additional Info Required',
       approved:'Approved',
       denied:'Not Approved',

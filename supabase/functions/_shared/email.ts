@@ -1,145 +1,24 @@
-import { getAdminUrl, getDirectTenantPortalUrl, getSiteUrl } from './config.ts';
+// =============================================================================
+// Choice Properties — Unified Transactional Email Library (v3.0 — EN + ES)
+// =============================================================================
+// Institutional, service-ready transactional templates covering Stages 1-8.
+// Delivered via the existing HMAC-SHA256 Google Apps Script relay (GAS).
+//
+// Design & Policy Principles:
+//   - Bilingual English & Spanish ('en' | 'es') on every applicant/tenant email.
+//   - Exact 24 to 48 hour review SLA everywhere.
+//   - Preserves private external payment flow (no bank details, no proof upload).
+//   - Custom per-property holding deposit amount + 7 to 14 day hold window.
+//   - Tiered Holding Deposit Refund Policy (<=24h full / 24-48h partial / >48h).
+//   - Tenant Protection Guarantee (before & after lease execution).
+//   - Automatic 2-Application Credit terms (30-day expiry, max 2 active).
+//   - Optional CRA/FCRA Adverse Action block (renders ONLY when real CRA data is supplied).
+//   - Zero "manual admin" phrasing — clean, service-ready client experience.
+// =============================================================================
 
-// ─── Utilities ────────────────────────────────────────────────────────────────
+import { getDirectTenantPortalUrl } from './config.ts';
 
-export function formatMoney(amount: number | string): string {
-  return '$' + Number(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-export function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-}
-
-function safeFee(val: unknown): string {
-  const n = parseFloat(String(val ?? '').replace(/[^0-9.]/g, ''));
-  return (!isNaN(n) && n > 0) ? n.toFixed(0) : '—';
-}
-
-function escapeHtml(value: unknown): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function getESignText(state: string): string {
-  const map: Record<string, string> = {
-    AL: 'Alabama Uniform Electronic Transactions Act',
-    AK: 'Alaska Uniform Electronic Transactions Act',
-    AZ: 'Arizona Uniform Electronic Transactions Act',
-    CA: 'California Uniform Electronic Transactions Act',
-    CO: 'Colorado Uniform Electronic Transactions Act',
-    FL: 'Florida Electronic Signature Act',
-    GA: 'Georgia Electronic Records and Signatures Act',
-    IL: 'Illinois Electronic Commerce Security Act',
-    MI: 'Michigan Electronic Signature Act (MCL § 450.832 et seq.) and the federal Electronic Signatures in Global and National Commerce Act (E-SIGN)',
-    MN: 'Minnesota Uniform Electronic Transactions Act',
-    NV: 'Nevada Electronic Transactions Act',
-    NJ: 'New Jersey Uniform Electronic Transactions Act',
-    NY: 'New York Electronic Signatures and Records Act',
-    NC: 'North Carolina Uniform Electronic Transactions Act',
-    OH: 'Ohio Uniform Electronic Transactions Act',
-    PA: 'Pennsylvania Electronic Transactions Act',
-    TX: 'Texas Uniform Electronic Transactions Act',
-    WA: 'Washington Uniform Electronic Transactions Act',
-    WI: 'Wisconsin Uniform Electronic Transactions Act',
-  };
-  const law = map[state?.toUpperCase()] || 'applicable state Electronic Transactions Act and the federal E-SIGN Act';
-  return law.includes('federal') ? law : `${law} and the federal Electronic Signatures in Global and National Commerce Act (E-SIGN)`;
-}
-
-// ─── Shared Layout Constants ───────────────────────────────────────────────────
-
-const EMAIL_BASE_CSS = `
-  * { margin:0; padding:0; box-sizing:border-box; }
-  body { margin:0; padding:0; background:#f4f4f4; font-family:Arial,Helvetica,sans-serif; -webkit-font-smoothing:antialiased; color:#1a1a1a; }
-  .email-wrapper { max-width:600px; margin:24px auto; background:#ffffff; border:1px solid #e0e0e0; border-radius:4px; overflow:hidden; }
-  .email-header { background:#ffffff; padding:32px 40px 24px; border-bottom:3px solid #1a5276; }
-  .header-brand { font-size:20px; font-weight:700; color:#1a1a1a; letter-spacing:0.3px; margin-bottom:3px; }
-  .header-sub   { font-size:12px; color:#666666; margin-bottom:14px; }
-  .header-title { font-size:22px; font-weight:700; color:#1a1a1a; line-height:1.3; margin-bottom:8px; }
-  .header-ref   { font-size:12px; color:#888888; font-family:monospace; }
-  .status-line { padding:12px 40px; font-size:13px; font-weight:600; border-bottom:1px solid #e8e8e8; }
-  .status-pending  { color:#b45309; }
-  .status-paid     { color:#166534; }
-  .status-approved { color:#166534; }
-  .status-denied   { color:#991b1b; }
-  .status-lease    { color:#1e40af; }
-  .email-body { padding:36px 40px; }
-  .greeting   { font-size:16px; font-weight:600; color:#1a1a1a; margin-bottom:16px; }
-  .intro-text { font-size:14px; color:#444444; line-height:1.7; margin-bottom:28px; }
-  .section { margin-bottom:28px; }
-  .section-label { font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:#888888; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid #e8e8e8; }
-  .info-table { width:100%; border-collapse:collapse; }
-  .info-table tr td { padding:10px 0; font-size:14px; vertical-align:top; border-bottom:1px solid #f0f0f0; }
-  .info-table tr:last-child td { border-bottom:none; }
-  .info-table td:first-child { width:42%; font-weight:600; color:#555555; padding-right:12px; }
-  .info-table td:last-child  { color:#1a1a1a; }
-  .callout { border-left:3px solid #1a5276; padding:14px 18px; margin:20px 0; background:#ffffff; }
-  .callout.green  { border-color:#166534; }
-  .callout.amber  { border-color:#b45309; }
-  .callout.red    { border-color:#991b1b; }
-  .callout h4 { font-size:13px; font-weight:700; color:#1a1a1a; margin-bottom:6px; }
-  .callout p  { font-size:13px; color:#444444; line-height:1.65; }
-  .steps-list { list-style:none; margin:0; padding:0; }
-  .steps-list li { display:flex; align-items:flex-start; gap:14px; padding:11px 0; border-bottom:1px solid #f0f0f0; font-size:14px; color:#333333; line-height:1.6; }
-  .steps-list li:last-child { border-bottom:none; }
-  .step-num { flex-shrink:0; width:24px; height:24px; background:#1a5276; color:#ffffff; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; }
-  .financial-row { display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid #f0f0f0; font-size:14px; }
-  .financial-row:last-child { border-bottom:none; }
-  .financial-row .f-label { color:#555555; }
-  .financial-row .f-value { font-weight:700; color:#1a1a1a; }
-  .cta-wrap { text-align:center; margin:32px 0 24px; }
-  .cta-btn  { display:inline-block; background:#1a5276; color:#ffffff !important; text-decoration:none; padding:14px 36px; border-radius:4px; font-size:14px; font-weight:700; letter-spacing:0.5px; }
-  .cta-note { font-size:11px; color:#888888; text-align:center; margin-top:8px; word-break:break-all; }
-  .contact-row { padding:16px 0; border-top:1px solid #e8e8e8; border-bottom:1px solid #e8e8e8; margin:24px 0; font-size:13px; color:#444444; }
-  .email-closing { margin-top:28px; padding-top:20px; border-top:1px solid #e8e8e8; }
-  .closing-text { font-size:13px; color:#666666; line-height:1.65; margin-bottom:14px; }
-  .sign-off     { font-size:14px; font-weight:700; color:#1a1a1a; margin-bottom:2px; }
-  .sign-company { font-size:13px; color:#666666; }
-  .email-footer { background:#f8f8f8; border-top:1px solid #e0e0e0; padding:20px 40px; text-align:center; }
-  .footer-name    { font-size:13px; font-weight:700; color:#1a1a1a; margin-bottom:4px; }
-  .footer-details { font-size:12px; color:#888888; line-height:1.7; }
-  .pay-pill { display:inline-block; border:1px solid #cccccc; border-radius:3px; padding:5px 12px; font-size:13px; color:#333333; margin:3px 4px 3px 0; }
-  @media only screen and (max-width:600px) {
-    .email-body   { padding:24px 20px; }
-    .email-header { padding:24px 20px 18px; }
-    .email-footer { padding:16px 20px; }
-    .status-line  { padding:10px 20px; }
-    .cta-btn { padding:13px 24px; }
-  }
-`;
-
-const POLICY_BASE_URL = 'https://choice-properties-site.pages.dev';
-
-const EMAIL_FOOTER = `
-  <div class="email-footer">
-    <div class="footer-name">Choice Properties</div>
-    <div class="footer-details">
-      Nationwide Rental Operations &middot; Secure Transactional Notification
-    </div>
-    <div class="footer-details" style="margin-top:10px;font-size:10px;color:#9aa3af;line-height:1.5;">
-      You are receiving this secure transactional email regarding your rental application or lease. This is not a marketing message.<br>
-      To view your application status or manage your account, please visit your secure Tenant Portal anytime.
-    </div>
-  </div>
-`;
-
-function buildEmailHeader(title: string, appId?: string): string {
-  return `
-  <div class="email-header">
-    <div class="header-brand">Choice Properties</div>
-    <div class="header-sub">Nationwide Rental Marketplace</div>
-    <div class="header-title">${escapeHtml(title)}</div>
-    ${appId ? `<div class="header-ref">Reference: ${escapeHtml(appId)}</div>` : ''}
-  </div>`;
-}
-
-const CONTACT_ROW = `<div class="contact-row"><strong>Questions?</strong> &nbsp; Reply directly to this email or check your Tenant Portal anytime.</div>`;
-
-// ─── Template 1: Application Confirmation (Tenant) ────────────────────────────
+export type EmailLocale = 'en' | 'es';
 
 export interface ApplicationFields {
   'First Name'?: string;
@@ -177,6 +56,345 @@ export interface EmailFeeLine {
   note?: string;
 }
 
+export interface PaymentConfirmedOpts {
+  receiptNumber?: string;
+  receiptUrl?: string;
+  feeBreakdown?: EmailFeeLine[];
+  pendingConsentCount?: number;
+  hasAdditionalMembers?: boolean;
+  locale?: string;
+}
+
+export interface CraDisclosure {
+  name: string;
+  address?: string;
+  phone?: string;
+  website?: string;
+  creditScore?: string | number;
+  scoreRange?: string;
+  keyFactors?: string[];
+}
+
+export interface CreditNoticeInfo {
+  issued: boolean;
+  count: number;
+  activeBalance?: number;
+  expiresAt?: string | null;
+  reason?: 'denial' | 'pre_review_withdrawal' | 'already_capped';
+}
+
+export interface TemplateOutput {
+  subject: string;
+  html: string;
+}
+
+// ─── Formatting & Safety Helpers ──────────────────────────────────────────────
+
+export function normalizeLocale(input?: unknown): EmailLocale {
+  return String(input || '').trim().toLowerCase().startsWith('es') ? 'es' : 'en';
+}
+
+export function formatMoney(amount: number | string): string {
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return '$0.00';
+  return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function formatDate(dateStr: string, locale: EmailLocale = 'en'): string {
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return String(dateStr || '');
+  return d.toLocaleDateString(locale === 'es' ? 'es-US' : 'en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
+
+function safeFee(val: unknown): string {
+  const n = parseFloat(String(val ?? '').replace(/[^0-9.]/g, ''));
+  return (!isNaN(n) && n > 0) ? n.toFixed(0) : '—';
+}
+
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function shortProp(address: string): string {
+  return String(address || 'your property').split(',')[0].trim();
+}
+
+function getESignText(state: string): string {
+  const map: Record<string, string> = {
+    AL: 'Alabama Uniform Electronic Transactions Act',
+    AK: 'Alaska Uniform Electronic Transactions Act',
+    AZ: 'Arizona Uniform Electronic Transactions Act',
+    CA: 'California Uniform Electronic Transactions Act',
+    CO: 'Colorado Uniform Electronic Transactions Act',
+    FL: 'Florida Electronic Signature Act',
+    GA: 'Georgia Electronic Records and Signatures Act',
+    IL: 'Illinois Electronic Commerce Security Act',
+    MI: 'Michigan Electronic Signature Act (MCL § 450.832 et seq.) and the federal Electronic Signatures in Global and National Commerce Act (E-SIGN)',
+    MN: 'Minnesota Uniform Electronic Transactions Act',
+    NV: 'Nevada Uniform Electronic Transactions Act',
+    NJ: 'New Jersey Uniform Electronic Transactions Act',
+    NY: 'New York Electronic Signatures and Records Act',
+    NC: 'North Carolina Uniform Electronic Transactions Act',
+    OH: 'Ohio Uniform Electronic Transactions Act',
+    PA: 'Pennsylvania Electronic Transactions Act',
+    TX: 'Texas Uniform Electronic Transactions Act',
+    WA: 'Washington Uniform Electronic Transactions Act',
+    WI: 'Wisconsin Uniform Electronic Transactions Act',
+  };
+  const law = map[state?.toUpperCase()] || 'applicable state Electronic Transactions Act and the federal E-SIGN Act';
+  return law.includes('federal') ? law : `${law} and the federal Electronic Signatures in Global and National Commerce Act (E-SIGN)`;
+}
+
+// ─── Shared Institutional Design System ───────────────────────────────────────
+
+export const POLICY_BASE_URL = 'https://choice-properties-site.pages.dev';
+
+const EMAIL_BASE_CSS = `
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { margin:0; padding:0; background:#f2f5f8; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif; -webkit-font-smoothing:antialiased; color:#18212b; }
+  .email-wrapper { max-width:620px; margin:24px auto; background:#ffffff; border:1px solid #d9e1ea; border-radius:6px; overflow:hidden; }
+  .email-brand-bar { background:#0f2b46; padding:16px 36px; display:flex; justify-content:space-between; align-items:center; }
+  .brand-wordmark { font-size:15px; font-weight:700; letter-spacing:1.1px; text-transform:uppercase; color:#ffffff; }
+  .brand-division { font-size:11px; letter-spacing:0.6px; text-transform:uppercase; color:#b8cde0; }
+  .email-header { background:#ffffff; padding:28px 36px 20px; border-bottom:1px solid #e6ecf2; }
+  .header-eyebrow { font-size:11px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; color:#4b647d; margin-bottom:8px; }
+  .header-title { font-size:22px; font-weight:700; color:#0f2b46; line-height:1.28; margin-bottom:8px; }
+  .header-ref { font-size:12px; color:#5e7184; font-family:'SFMono-Regular',Consolas,Monaco,monospace; background:#f4f7fa; display:inline-block; padding:3px 9px; border-radius:3px; border:1px solid #dde5ee; }
+  .status-line { padding:11px 36px; font-size:12px; font-weight:700; letter-spacing:0.3px; border-bottom:1px solid #e6ecf2; }
+  .st-navy     { background:#f0f5fa; color:#0f2b46; }
+  .st-amber    { background:#fef7ec; color:#92400e; }
+  .st-green    { background:#effaf3; color:#166534; }
+  .st-red      { background:#fef2f2; color:#991b1b; }
+  .st-blue     { background:#eff6ff; color:#1e40af; }
+  .st-slate    { background:#f8fafc; color:#334155; }
+  .email-body { padding:30px 36px; }
+  .greeting   { font-size:15px; font-weight:600; color:#0f2b46; margin-bottom:12px; }
+  .intro-text { font-size:14px; color:#374554; line-height:1.68; margin-bottom:22px; }
+  .section { margin-bottom:24px; }
+  .section-label { font-size:11px; font-weight:700; letter-spacing:1.1px; text-transform:uppercase; color:#526579; margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid #e6ecf2; }
+  .info-table { width:100%; border-collapse:collapse; }
+  .info-table tr td { padding:9px 0; font-size:13.5px; vertical-align:top; border-bottom:1px solid #f0f4f8; line-height:1.5; }
+  .info-table tr:last-child td { border-bottom:none; }
+  .info-table td:first-child { width:40%; font-weight:600; color:#4f6072; padding-right:12px; }
+  .info-table td:last-child { color:#18212b; }
+  .data-table { width:100%; border-collapse:collapse; margin-top:6px; border:1px solid #e2e8f0; }
+  .data-table th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:0.6px; color:#4f6072; background:#f7f9fc; padding:8px 10px; border-bottom:1px solid #e2e8f0; }
+  .data-table td { font-size:12.5px; color:#24313f; padding:8px 10px; border-bottom:1px solid #eef2f6; vertical-align:top; line-height:1.45; }
+  .data-table tr:last-child td { border-bottom:none; }
+  .callout { border-left:3px solid #0f2b46; padding:14px 16px; margin:18px 0; background:#f7f9fc; border-radius:0 4px 4px 0; }
+  .callout.green { border-color:#166534; background:#f2fbf5; }
+  .callout.amber { border-color:#b45309; background:#fef9f0; }
+  .callout.red   { border-color:#991b1b; background:#fef5f5; }
+  .callout.blue  { border-color:#1e40af; background:#f3f7ff; }
+  .callout h4 { font-size:13px; font-weight:700; color:#0f2b46; margin-bottom:5px; }
+  .callout.green h4 { color:#14532d; }
+  .callout.amber h4 { color:#78350f; }
+  .callout.red h4   { color:#7f1d1d; }
+  .callout p  { font-size:13px; color:#374554; line-height:1.6; margin-bottom:6px; }
+  .callout p:last-child { margin-bottom:0; }
+  .callout ul { margin:6px 0 0 18px; font-size:13px; color:#374554; line-height:1.6; }
+  .steps-list { list-style:none; margin:0; padding:0; }
+  .steps-list li { padding:10px 0; border-bottom:1px solid #f0f4f8; font-size:13.5px; color:#263342; line-height:1.58; }
+  .steps-list li:last-child { border-bottom:none; }
+  .step-badge { display:inline-block; min-width:22px; height:22px; line-height:22px; text-align:center; background:#0f2b46; color:#ffffff; border-radius:50%; font-size:11px; font-weight:700; margin-right:8px; }
+  .progress-bar { width:100%; border-collapse:collapse; margin:6px 0 22px; }
+  .progress-bar td { text-align:center; font-size:10px; font-weight:700; letter-spacing:0.3px; text-transform:uppercase; padding:7px 4px; border-bottom:3px solid #dde5ee; color:#7a8b9d; }
+  .progress-bar td.done { border-bottom-color:#166534; color:#166534; }
+  .progress-bar td.active { border-bottom-color:#0f2b46; color:#0f2b46; }
+  .cta-wrap { text-align:center; margin:26px 0 18px; }
+  .cta-btn { display:inline-block; background:#0f2b46; color:#ffffff !important; text-decoration:none; padding:13px 32px; border-radius:4px; font-size:13.5px; font-weight:700; letter-spacing:0.3px; }
+  .cta-note { font-size:11px; color:#708294; text-align:center; margin-top:7px; word-break:break-all; }
+  .contact-row { padding:13px 16px; background:#f7f9fc; border:1px solid #e6ecf2; border-radius:4px; margin:22px 0 6px; font-size:12.5px; color:#3d4d5e; line-height:1.55; }
+  .email-closing { margin-top:24px; padding-top:16px; border-top:1px solid #e6ecf2; }
+  .closing-text { font-size:13px; color:#526579; line-height:1.6; margin-bottom:10px; }
+  .sign-off { font-size:13.5px; font-weight:700; color:#0f2b46; }
+  .sign-company { font-size:12px; color:#64748b; }
+  .policy-links { font-size:11px; color:#64748b; margin-top:8px; }
+  .policy-links a { color:#0f2b46; text-decoration:underline; }
+  .email-footer { background:#f7f9fc; border-top:1px solid #e2e8f0; padding:18px 36px; text-align:center; }
+  .footer-name { font-size:12.5px; font-weight:700; color:#0f2b46; margin-bottom:3px; }
+  .footer-details { font-size:11px; color:#6b7d90; line-height:1.65; }
+  .pay-pill { display:inline-block; border:1px solid #cbd5e1; background:#ffffff; border-radius:3px; padding:4px 10px; font-size:12px; color:#24313f; margin:3px 4px 3px 0; font-weight:600; }
+  .money-total { font-size:15px; font-weight:700; color:#0f2b46; }
+  @media only screen and (max-width:600px) {
+    .email-brand-bar { padding:14px 20px; }
+    .email-header    { padding:22px 20px 16px; }
+    .status-line     { padding:10px 20px; }
+    .email-body      { padding:22px 20px; }
+    .email-footer    { padding:16px 20px; }
+    .cta-btn         { padding:12px 22px; }
+    .brand-division  { display:none; }
+  }
+`;
+
+function renderFooter(locale: EmailLocale): string {
+  const es = locale === 'es';
+  return `
+  <div class="email-footer">
+    <div class="footer-name">Choice Properties</div>
+    <div class="footer-details">
+      ${es ? 'Operaciones de Arrendamiento y Servicios al Residente &middot; Notificacion Transaccional Segura' : 'Leasing Operations &amp; Resident Services &middot; Secure Transactional Notification'}
+    </div>
+    <div class="policy-links">
+      <a href="${POLICY_BASE_URL}/rental-application-policy.html">${es ? 'Politica de Solicitud' : 'Application Policy'}</a> &middot;
+      <a href="${POLICY_BASE_URL}/application-credit-policy.html">${es ? 'Politica de Creditos' : 'Credit Policy'}</a> &middot;
+      <a href="${POLICY_BASE_URL}/holding-deposit-policy.html">${es ? 'Deposito de Reserva' : 'Holding Deposit Policy'}</a>
+    </div>
+    <div class="footer-details" style="margin-top:8px;font-size:10px;color:#8899aa;">
+      ${es
+        ? 'Usted recibe este correo transaccional respecto a su solicitud o contrato de arrendamiento. Este no es un mensaje promocional.'
+        : 'You are receiving this transactional notice regarding your rental application, reservation, or lease. This is not a marketing message.'}
+    </div>
+  </div>`;
+}
+
+function renderShell(opts: {
+  title: string;
+  eyebrow?: string;
+  appId?: string;
+  statusText?: string;
+  statusClass?: 'st-navy' | 'st-amber' | 'st-green' | 'st-red' | 'st-blue' | 'st-slate';
+  body: string;
+  locale?: EmailLocale;
+  pageTitle?: string;
+}): string {
+  const loc = opts.locale || 'en';
+  const div = loc === 'es' ? 'Operaciones de Arrendamiento' : 'Leasing Operations';
+  const refLabel = loc === 'es' ? 'Ref' : 'Ref';
+  return `<!DOCTYPE html><html lang="${loc}"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${escapeHtml(opts.pageTitle || opts.title)} — Choice Properties</title>
+  <style>${EMAIL_BASE_CSS}</style>
+</head><body>
+<div class="email-wrapper">
+  <div class="email-brand-bar">
+    <span class="brand-wordmark">Choice Properties</span>
+    <span class="brand-division">${div}</span>
+  </div>
+  <div class="email-header">
+    ${opts.eyebrow ? `<div class="header-eyebrow">${escapeHtml(opts.eyebrow)}</div>` : ''}
+    <div class="header-title">${escapeHtml(opts.title)}</div>
+    ${opts.appId ? `<div class="header-ref">${refLabel}: ${escapeHtml(opts.appId)}</div>` : ''}
+  </div>
+  ${opts.statusText ? `<div class="status-line ${opts.statusClass || 'st-navy'}">${escapeHtml(opts.statusText)}</div>` : ''}
+  <div class="email-body">
+    ${opts.body}
+  </div>
+  ${renderFooter(loc)}
+</div>
+</body></html>`;
+}
+
+function renderProgressBar(activeStep: 1 | 2 | 3 | 4 | 5 | 6, locale: EmailLocale): string {
+  const labels = locale === 'es'
+    ? ['Recibida', 'Revision', 'Decision', 'Reserva', 'Contrato', 'Entrega']
+    : ['Received', 'Screening', 'Decision', 'Reserved', 'Lease', 'Move-In'];
+  return `<table class="progress-bar"><tr>${labels.map((lbl, i) => {
+    const idx = i + 1;
+    const cls = idx < activeStep ? 'done' : idx === activeStep ? 'active' : '';
+    return `<td class="${cls}">${idx < activeStep ? '&#10003; ' : ''}${lbl}</td>`;
+  }).join('')}</tr></table>`;
+}
+
+function renderClosing(locale: EmailLocale, team?: string): string {
+  const es = locale === 'es';
+  return `
+  <div class="contact-row">
+    <strong>${es ? 'Necesita asistencia?' : 'Questions or need assistance?'}</strong>&nbsp;
+    ${es
+      ? 'Responda directamente a este correo o consulte su Portal del Solicitante en cualquier momento.'
+      : 'Reply directly to this email or review your live status anytime in your Applicant Portal.'}
+  </div>
+  <div class="email-closing">
+    <p class="sign-off">${escapeHtml(team || (es ? 'Equipo de Arrendamiento y Verificacion' : 'Leasing Operations & Verification Desk'))}</p>
+    <p class="sign-company">Choice Properties</p>
+  </div>`;
+}
+
+function renderCraBlock(cra: CraDisclosure | undefined, locale: EmailLocale): string {
+  if (!cra || !cra.name) return '';
+  const es = locale === 'es';
+  return `
+  <div class="callout slate" style="border-color:#475569;background:#f8fafc;">
+    <h4>${es ? 'Aviso de Accion Adversa — Informe del Consumidor (FCRA)' : 'Fair Credit Reporting Act (FCRA) — Consumer Report Notice'}</h4>
+    <p>${es
+      ? `Esta decision se baso total o parcialmente en informacion de un informe del consumidor proporcionado por <strong>${escapeHtml(cra.name)}</strong>${cra.address ? `, ${escapeHtml(cra.address)}` : ''}${cra.phone ? `, Tel: ${escapeHtml(cra.phone)}` : ''}${cra.website ? ` (${escapeHtml(cra.website)})` : ''}.`
+      : `This decision was based in whole or in part on information contained in a consumer report furnished by <strong>${escapeHtml(cra.name)}</strong>${cra.address ? `, ${escapeHtml(cra.address)}` : ''}${cra.phone ? `, Phone: ${escapeHtml(cra.phone)}` : ''}${cra.website ? ` (${escapeHtml(cra.website)})` : ''}.`}</p>
+    <p>${es
+      ? `${escapeHtml(cra.name)} no tomo la decision de arrendamiento y no puede explicar las razones especificas. Usted tiene derecho a obtener una copia gratuita de su informe dentro de 60 dias y a disputar cualquier informacion inexacta o incompleta directamente con la agencia.`
+      : `${escapeHtml(cra.name)} did not make this leasing decision and cannot explain the specific reasons for it. Under the FCRA, you have the right to obtain a free copy of your report within 60 days and to dispute inaccurate or incomplete information directly with ${escapeHtml(cra.name)}.`}</p>
+    ${cra.creditScore !== undefined && cra.creditScore !== '' ? `<p><strong>${es ? 'Puntaje utilizado' : 'Credit Score Used'}:</strong> ${escapeHtml(cra.creditScore)}${cra.scoreRange ? ` (${es ? 'Rango' : 'Range'}: ${escapeHtml(cra.scoreRange)})` : ''}${cra.keyFactors?.length ? `<br><strong>${es ? 'Factores clave' : 'Key Factors'}:</strong> ${cra.keyFactors.map(escapeHtml).join('; ')}` : ''}</p>` : ''}
+  </div>`;
+}
+
+function renderHoldingRefundTable(locale: EmailLocale): string {
+  const es = locale === 'es';
+  return `
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>${es ? 'Momento de solicitud escrita' : 'Timing of Written Request'}</th>
+        <th>${es ? 'Elegibilidad de reembolso estandar' : 'Standard Refund Eligibility'}</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>${es ? 'Dentro de 24 horas del pago' : 'Within 24 hours of payment'}</strong></td>
+        <td>${es ? 'Reembolso completo por cualquier motivo — sin explicacion requerida.' : 'Full refund available for any reason — no explanation required.'}</td>
+      </tr>
+      <tr>
+        <td><strong>${es ? 'De 24 a 48 horas despues del pago' : '24 to 48 hours after payment'}</strong></td>
+        <td>${es ? 'Reembolso parcial disponible — revisado caso por caso.' : 'Partial refund may be available — reviewed case by case.'}</td>
+      </tr>
+      <tr>
+        <td><strong>${es ? 'Despues de 48 horas o tras firmar el contrato' : 'After 48 hours, or after lease execution'}</strong></td>
+        <td>${es ? 'Generalmente no reembolsable (sujeto a excepciones de proteccion al inquilino).' : 'Generally non-refundable (subject to Tenant Protection exceptions below).'}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p style="font-size:12px;color:#526579;margin-top:8px;line-height:1.55;">
+    ${es
+      ? 'Excepciones: diferencia material con el anuncio, retiro del propietario, error de plataforma o circunstancias documentadas fuera de su control pueden calificar para reembolso independientemente del plazo. Una vez firmado el contrato por todas las partes, el deposito se rige por los terminos del contrato.'
+      : 'Exceptions: material listing misrepresentation, landlord withdrawal, platform-side error, or documented circumstances beyond your control may qualify for a refund regardless of timing. Once the lease is fully executed by all parties, the deposit is governed by the executed Lease Agreement.'}
+  </p>`;
+}
+
+function renderCreditPolicyBox(credit: CreditNoticeInfo | undefined, locale: EmailLocale): string {
+  const es = locale === 'es';
+  const count = credit?.count ?? 2;
+  const expText = credit?.expiresAt ? formatDate(credit.expiresAt, locale) : (es ? '30 dias desde la emision' : '30 days from issuance');
+  const capped = credit?.reason === 'already_capped';
+  return `
+  <div class="callout blue">
+    <h4>${es ? 'Beneficio de Creditos de Solicitud (Politica de 2 Creditos)' : 'Application Credit Policy (2-Credit Protection)'}</h4>
+    ${capped
+      ? `<p>${es
+          ? 'Su correo electronico ya cuenta con el maximo permitido de <strong>2 creditos de solicitud activos</strong>. No se emitieron creditos adicionales en esta ocasion.'
+          : 'Your email address already holds the maximum of <strong>2 active application credits</strong>. No additional credits were issued with this update.'}</p>`
+      : `<p>${es
+          ? `Se ${credit?.issued === false ? 'encuentran disponibles' : 'han emitido automaticamente'} <strong>${count} creditos de solicitud</strong> asociados a su correo electronico. Cada credito cubre por completo la tarifa de solicitud en una nueva propiedad disponible.`
+          : `You have automatically received <strong>${count} application credit${count === 1 ? '' : 's'}</strong> tied to your email address. Each credit covers the full application fee on another eligible listing—regardless of that listing's fee amount.`}</p>`}
+    <ul>
+      <li>${es ? `<strong>Vigencia:</strong> 30 dias (${escapeHtml(expText)}).` : `<strong>Validity:</strong> 30 days (${escapeHtml(expText)}). Expired credits cannot be extended.`}</li>
+      <li>${es ? '<strong>Limite:</strong> Maximo 2 creditos activos a la vez; 1 credito por solicitud; sin valor en efectivo y no transferible.' : '<strong>Limit:</strong> Maximum 2 active credits at any time; 1 credit per application; non-transferable and no cash value.'}</li>
+      <li>${es ? '<strong>Uso automatico:</strong> Al iniciar una nueva solicitud con el mismo correo, el sistema detectara y aplicara su credito automaticamente.' : '<strong>Automatic Use:</strong> When you start a new application with the same email, your credit balance is detected and applied automatically.'}</li>
+    </ul>
+  </div>`;
+}
+
+// ─── T-01: Application Received (Replaces applicationConfirmationHtml) ────────
+
 export function applicationConfirmationHtml(
   firstName: string,
   propertyAddress: string,
@@ -184,444 +402,164 @@ export function applicationConfirmationHtml(
   fields?: ApplicationFields,
   dashboardLink?: string,
   enforcedFee?: number | null,
-  coApplicantConsentInviteSent = false): string {
-  const portal = dashboardLink || getDirectTenantPortalUrl(appId, { email: String(fields?.['Email'] || '') });
-  const safeFirstName = escapeHtml(firstName);
-  const safeLastName = escapeHtml(fields?.['Last Name']);
-  const safeAppId = escapeHtml(appId);
-  const safePropertyAddress = escapeHtml(propertyAddress || 'To be confirmed');
-  const locale = String(fields?.['Preferred Language'] || '').toLowerCase().startsWith('es') ? 'es' : 'en';
-  const isEs = locale === 'es';
-
+  coApplicantConsentInviteSent = false,
+): string {
+  const loc = normalizeLocale(fields?.['Preferred Language'] || fields?.['negotiation_language']);
+  const es = loc === 'es';
+  const portal = escapeHtml(dashboardLink || getDirectTenantPortalUrl(appId, { email: String(fields?.['Email'] || '') }));
+  const safeName = escapeHtml(firstName || (es ? 'Solicitante' : 'Applicant'));
+  const safeProp = escapeHtml(propertyAddress || (es ? 'Por confirmar' : 'To be confirmed'));
+  const feeAmount = enforcedFee !== undefined && enforcedFee !== null
+    ? Number(enforcedFee)
+    : parseFloat(String(fields?.['Application Fee'] ?? '').replace(/[^0-9.]/g, ''));
+  const creditApplied = Boolean(fields?.['_creditApplied'] || fields?.['creditApplied']);
+  const rawRemainingCredits = Number(fields?.['_remainingCredits'] ?? 0);
+  const feeText = creditApplied
+    ? (es ? '$0.00 (Cubierto por Credito de Solicitud)' : '$0.00 (Covered by Application Credit)')
+    : (Number.isFinite(feeAmount) && feeAmount > 0 ? formatMoney(feeAmount) : '$50.00 / adult');
+  const preferredMethods = [
+    fields?.['Primary Payment Method'],
+    fields?.['Alternative Payment Method'],
+    fields?.['Third Choice Payment Method'],
+  ].map((v) => String(v || '').trim()).filter(Boolean);
   const coList = Array.isArray(fields?.['_coApplicantsList'])
     ? (fields!['_coApplicantsList'] as Array<Record<string, unknown>>)
     : [];
-  const hasCoApplicant = coList.length > 0 || ['true', 'yes', '1', 'on'].includes(String(fields?.['Has Co-Applicant'] || '').toLowerCase());
-  const feeBreakdown = Array.isArray(fields?.['_feeBreakdown'])
-    ? (fields!['_feeBreakdown'] as EmailFeeLine[])
-    : [];
-  const jurisdictionNote = fields?.['_jurisdictionFeeNote'] ? String(fields['_jurisdictionFeeNote']) : '';
-  const screenedAdultCount = Number(fields?.['screened_adult_count']) || (1 + coList.length);
-  const occupyingAdultCount = Number(fields?.['occupying_adult_count']) || (1 + coList.filter(c => String(c.applicant_type || '').toLowerCase() === 'co_applicant').length);
-  const feeNum = enforcedFee != null && enforcedFee >= 0 ? Number(enforcedFee) : (feeBreakdown.length > 0
-    ? feeBreakdown.reduce((s, item) => s + Number(item.fee ?? item.standard_fee ?? 0), 0)
-    : 50);
-  const feeDisplay = `$${feeNum.toFixed(0)}`;
 
-  const fmtPref = (method: unknown, other: unknown): string => {
-    const m = String(method || '').trim();
-    const o = String(other || '').trim();
-    if (!m) return '';
-    return m === 'Other' && o ? `Other (${o})` : m;
-  };
-  const pref1 = fmtPref(fields?.['Primary Payment Method'] ?? fields?.['primary_payment_method'], fields?.['Primary Payment Method Other'] ?? fields?.['primary_payment_method_other']);
-  const pref2 = fmtPref(fields?.['Alternative Payment Method'] ?? fields?.['alternative_payment_method'], fields?.['Alternative Payment Method Other'] ?? fields?.['alternative_payment_method_other']);
-  const pref3 = fmtPref(fields?.['Third Choice Payment Method'] ?? fields?.['third_choice_payment_method'], fields?.['Third Choice Payment Method Other'] ?? fields?.['third_choice_payment_method_other']);
-  const prefPills: string[] = [];
-  if (pref1) prefPills.push(`<span class="pay-pill"><strong>1st:</strong> ${escapeHtml(pref1)}</span>`);
-  if (pref2) prefPills.push(`<span class="pay-pill"><strong>2nd:</strong> ${escapeHtml(pref2)}</span>`);
-  if (pref3) prefPills.push(`<span class="pay-pill"><strong>3rd:</strong> ${escapeHtml(pref3)}</span>`);
-  const paymentPillsHtml = prefPills.length > 0
-    ? `<div style="margin:10px 0 6px;">${prefPills.join(' ')}</div>`
-    : '';
-
-  const feeTableHtml = feeBreakdown.length > 0
-    ? `<table style="width:100%;border-collapse:collapse;margin:8px 0 10px;border:1px solid #e5e7eb;background:#fafafa;">
-        <thead><tr>
-          <th style="text-align:left;padding:7px 10px;font-size:11px;text-transform:uppercase;color:#666;border-bottom:1px solid #e5e7eb;">${isEs ? 'Persona / Rol' : 'Member / Role'}</th>
-          <th style="text-align:left;padding:7px 10px;font-size:11px;text-transform:uppercase;color:#666;border-bottom:1px solid #e5e7eb;">${isEs ? 'Detalle' : 'Rule'}</th>
-          <th style="text-align:right;padding:7px 10px;font-size:11px;text-transform:uppercase;color:#666;border-bottom:1px solid #e5e7eb;">${isEs ? 'Tarifa' : 'Fee'}</th>
-        </tr></thead>
-        <tbody>
-          ${feeBreakdown.map((item) => `<tr>
-            <td style="padding:7px 10px;font-size:13px;border-bottom:1px solid #efefef;"><strong>${escapeHtml(item.name || '')}</strong><br><span style="font-size:11px;color:#666;">${escapeHtml(item.role_label || '')}</span></td>
-            <td style="padding:7px 10px;font-size:12px;color:#555;border-bottom:1px solid #efefef;">${escapeHtml(item.note || '')}</td>
-            <td style="padding:7px 10px;font-size:13px;font-weight:700;text-align:right;border-bottom:1px solid #efefef;">$${Number(item.fee ?? 0).toFixed(2)}</td>
-          </tr>`).join('')}
-          <tr>
-            <td colspan="2" style="padding:8px 10px;font-size:13px;font-weight:700;">${isEs ? 'Total de Tarifa del Hogar' : 'Total Household Screening Fee'}</td>
-            <td style="padding:8px 10px;font-size:14px;font-weight:700;text-align:right;">$${feeNum.toFixed(2)}</td>
-          </tr>
-        </tbody>
-      </table>`
-    : `<p><strong>${isEs ? `Total de solicitud: ${feeDisplay}` : `Total household fee: ${feeDisplay}`}</strong></p>`;
-
-  const pendingMembers = coList.filter(c => String(c.submission_method || '') === 'invited' || c.screening_consent === false);
-  const invitedPending = pendingMembers.some(c => String(c.submission_method || '') === 'invited');
-  const hasPendingConsent = coList.length > 0
-    ? pendingMembers.length > 0
-    : (hasCoApplicant || screenedAdultCount > 1);
-  const allMethodAAuthorized = coList.length > 0 && !hasPendingConsent;
-
-  const consentNotice = hasPendingConsent
-    ? `<div class="callout amber"><h4>${isEs ? 'Acción requerida de participantes adicionales' : 'Additional household member action required'}</h4><p>${
-        isEs
-          ? (coApplicantConsentInviteSent
-              ? (invitedPending
-                  ? 'Se envió un enlace privado por correo a cada participante invitado para que complete su información, suba documentos y autorice la evaluación directamente.'
-                  : 'Se envió un enlace privado de autorización de evaluación a cada co-solicitante, garante o co-firmante pendiente.')
-              : 'Los correos de autorización están en proceso. La evaluación de los miembros pendientes comenzará cuando completen su enlace privado.')
-          : (coApplicantConsentInviteSent
-              ? (invitedPending
-                  ? 'A private email link was dispatched to each invited member so they can complete their own details, upload documents, and authorize screening directly.'
-                  : 'A separate screening authorization link was emailed to each pending co-applicant, guarantor, or co-signer.')
-              : 'Additional authorization emails are being processed. Please reach out to our team if not received; screening for pending members requires completing their link.')
-      }</p></div>`
-    : (allMethodAAuthorized
-        ? `<div class="callout green"><h4>${isEs ? 'Evaluación del hogar autorizada por el solicitante principal' : 'Household Screening Authorized by Primary Applicant'}</h4><p>${
-            isEs
-              ? 'Usted completó los datos y autorizó directamente la evaluación de sus participantes adicionales. No se envió enlace privado ni se requiere acción adicional de su parte.'
-              : 'You completed all details and authorized screening directly on behalf of your additional household member(s). No private link was sent and no separate action is required from them.'
-          }</p></div>`
-        : '');
-
-  const membersListHtml = coList.length > 0
-    ? `<tr><td>${isEs ? 'Participantes adicionales' : 'Additional Members'}</td><td>${coList.map((ca) => {
-        const nm = escapeHtml([ca.first_name, ca.last_name].filter(Boolean).join(' ') || '');
-        const roleTxt = escapeHtml(ca.role_label || ca.role || 'Co-Applicant');
-        const meth = String(ca.submission_method || '') === 'invited'
-          ? (isEs ? 'Enlace privado (completa sus datos)' : 'Private invite link (self-completing)')
-          : (ca.screening_consent !== false
-              ? (isEs ? 'Completado y autorizado por el principal · sin enlace privado' : 'Completed & authorized by primary · no private link needed')
-              : (isEs ? 'Datos completados por principal · pendiente autorización' : 'Entered by primary · awaiting consent'));
-        return `<div style="margin-bottom:4px;"><strong>${nm}</strong> — ${roleTxt} <span style="font-size:11px;color:#666;">(${meth})</span></div>`;
-      }).join('')}</td></tr>`
-    : '';
-
-  const paymentSection = `<div class="section"><div class="section-label">${isEs ? 'Tarifa de Solicitud y Preferencias de Pago' : 'Application Fee &amp; Payment Preferences'}</div><div class="callout amber"><h4>${isEs ? `Tarifa de Solicitud — ${feeDisplay}` : `Application Fee \u2014 ${feeDisplay}`}</h4>${feeTableHtml}${jurisdictionNote ? `<p style="font-size:12px;color:#6b7280;margin:6px 0 10px;">${escapeHtml(jurisdictionNote)}</p>` : ''}<p style="margin-bottom:8px;">${
-    feeNum === 0
-      ? (isEs ? 'Su crédito de solicitud cubrió esta tarifa ($0.00 debido).' : 'Your active reapplication credit waived this application fee ($0.00 due).')
-      : (isEs
-          ? `No se realizó ningún cobro en línea al enviar. Un miembro de nuestro equipo se comunicará con usted en breve por mensaje de texto o correo para coordinar el pago de ${feeDisplay} según su método preferido. Su solicitud no será revisada hasta confirmar el pago.`
-          : `No online charge was made upon submission. A Choice Properties team member will reach out via text or email shortly to coordinate your ${feeDisplay} screening fee using your preferred payment method. Application credits remain valid for 30 days on participating listings if not approved. Your application will not be reviewed until payment is received and confirmed.`)
-  }</p>${paymentPillsHtml}</div></div>`;
-
-  const step2TextEs = hasPendingConsent
-    ? '<strong>Autorización y Verificación</strong> — Una vez confirmado el pago y completados los enlaces de los participantes invitados, recibirá su recibo oficial y su expediente pasará a revisión.'
-    : '<strong>Verificación de Pago</strong> — Una vez verificado su pago, le enviaremos su recibo oficial por correo electrónico y comenzaremos la revisión.';
-  const step2TextEn = hasPendingConsent
-    ? '<strong>Payment &amp; Member Authorizations</strong> — Once payment is verified and any invited member links are completed, we will email your official receipt and advance your file to underwriting review.'
-    : '<strong>Payment Verification</strong> — Once your application fee payment is verified, we will email your official receipt and begin processing.';
-
-  const nextSteps = isEs
-    ? `<ul class="steps-list"><li><span class="step-num">1</span><span><strong>Coordinación de Pago</strong> — Nuestro equipo de arrendamiento se comunicará en breve para coordinar su tarifa de ${feeDisplay}.</span></li><li><span class="step-num">2</span><span>${step2TextEs}</span></li><li><span class="step-num">3</span><span><strong>Revisión</strong> — Revisamos su solicitud en 24–48 horas tras confirmar pago y consentimientos.</span></li><li><span class="step-num">4</span><span><strong>Decisión</strong> — Recibirá nuestra decisión por correo y, de aprobarse, su contrato de arrendamiento para firma electrónica.</span></li></ul>`
-    : `<ul class="steps-list"><li><span class="step-num">1</span><span><strong>Payment Coordination</strong> \u2014 A leasing team member will reach out shortly to arrange your ${feeDisplay} application screening fee using your preferred payment method.</span></li><li><span class="step-num">2</span><span>${step2TextEn}</span></li><li><span class="step-num">3</span><span><strong>Application Review</strong> \u2014 Our team will conduct a thorough review within 24\u201348 hours of confirmation.</span></li><li><span class="step-num">4</span><span><strong>Decision Notification</strong> \u2014 You will be notified of our decision via email. If approved, our leasing team will prepare your lease agreement for electronic signature.</span></li></ul>`;
-
-  const agreementFeeLine = isEs
-    ? `La tarifa de solicitud de <strong>${feeDisplay} no es reembolsable</strong> una vez confirmado el pago, salvo lo dispuesto en la <a href="${POLICY_BASE_URL}/application-credit-policy.html" style="color:#1a5276;">Política de Crédito de Solicitud</a>.`
-    : `The <strong>${feeDisplay} application fee is non-refundable</strong> once payment is confirmed, except as described in the <a href="${POLICY_BASE_URL}/application-credit-policy.html" style="color:#1a5276;">Application Credit Policy</a>. Application credits remain valid for 30 days toward move-in costs.`;
-
-  return `<!DOCTYPE html>
-<html lang="${locale}">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${isEs ? 'Solicitud Recibida — Choice Properties' : 'Application Received — Choice Properties'}</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader(isEs ? 'Solicitud Recibida con Éxito' : 'Application Successfully Received', appId)}
-  <div class="status-line status-pending">&#x23F3; &nbsp; ${isEs ? 'Esperando Tarifa de Solicitud · Revisión Pendiente' : 'Awaiting Application Fee · Review Pending'}</div>
-  <div class="email-body">
-    <p class="greeting">${isEs ? `Estimado/a ${safeFirstName}:` : `Dear ${safeFirstName},`}</p>
-    <p class="intro-text">${isEs ? 'Gracias por elegir Choice Properties. Hemos recibido con éxito su solicitud de alquiler y su expediente ha sido registrado en nuestro sistema.' : 'Thank you for choosing Choice Properties. We have successfully received your rental application and your file is now in our system. This confirmation serves as your official acknowledgment that your submission has been recorded.'}</p>
+  const body = `
+    ${renderProgressBar(1, loc)}
+    <p class="greeting">${es ? `Estimado/a ${safeName},` : `Dear ${safeName},`}</p>
+    <p class="intro-text">${es
+      ? `Hemos recibido su solicitud de arrendamiento para <strong>${safeProp}</strong>. Su expediente ha sido registrado oficialmente bajo el numero de referencia indicado arriba.`
+      : `Choice Properties has officially received your rental application for <strong>${safeProp}</strong>. Your file has been logged under the reference number shown above.`}</p>
 
     <div class="section">
-      <div class="section-label">${isEs ? 'Resumen de la Solicitud' : 'Application Summary'}</div>
+      <div class="section-label">${es ? 'RESUMEN DE LA SOLICITUD' : 'APPLICATION SUMMARY'}</div>
       <table class="info-table">
-        <tr><td>${isEs ? 'ID de Solicitud' : 'Application ID'}</td><td><strong>${safeAppId}</strong></td></tr>
-        <tr><td>${isEs ? 'Solicitante Principal' : 'Primary Applicant'}</td><td>${safeFirstName} ${safeLastName}</td></tr>
-        <tr><td>${isEs ? 'Propiedad de Interés' : 'Property of Interest'}</td><td>${safePropertyAddress}</td></tr>
-        <tr><td>${isEs ? 'Fecha de Mudanza Solicitada' : 'Requested Move-In'}</td><td>${escapeHtml(fields?.['Requested Move-in Date'] || (isEs ? 'No especificada' : 'Not specified'))}</td></tr>
-        <tr><td>${isEs ? 'Plazo del Contrato' : 'Lease Term'}</td><td>${escapeHtml(fields?.['Desired Lease Term'] || (isEs ? 'No especificado' : 'Not specified'))}</td></tr>
-        <tr><td>${isEs ? 'Correo en Archivo' : 'Email on File'}</td><td>${escapeHtml(fields?.['Email'] || '')}</td></tr>
-        <tr><td>${isEs ? 'Teléfono en Archivo' : 'Phone on File'}</td><td>${escapeHtml(fields?.['Phone'] || '')}</td></tr>
-        <tr><td>${isEs ? 'Adultos Ocupantes' : 'Occupying Adults'}</td><td>${occupyingAdultCount}</td></tr>
-        ${membersListHtml}
-        <tr><td>${isEs ? 'Total Tarifa de Evaluación' : 'Total Application Fee'}</td><td><strong>${feeDisplay}</strong></td></tr>
-        ${(() => { const dc = fields ? Object.keys(fields).filter(k => k.startsWith('_docFile_') && k.endsWith('_name')).length : 0; return dc > 0 ? `<tr><td>${isEs ? 'Documentos Adjuntos' : 'Documents Submitted'}</td><td><strong>${dc} ${isEs ? 'archivo(s) adjunto(s)' : `file${dc > 1 ? 's' : ''} attached`}</strong></td></tr>` : ''; })()}
+        <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${safeProp}</strong></td></tr>
+        <tr><td>${es ? 'Referencia' : 'Reference ID'}</td><td style="font-family:monospace;">${escapeHtml(appId)}</td></tr>
+        <tr><td>${es ? 'Fecha de inicio deseada' : 'Requested Move-In'}</td><td>${escapeHtml(fields?.['Requested Move-in Date'] || (es ? 'Por confirmar' : 'To be confirmed'))}</td></tr>
+        <tr><td>${es ? 'Tarifa de solicitud' : 'Application Fee'}</td><td><strong>${escapeHtml(feeText)}</strong></td></tr>
+        ${preferredMethods.length ? `<tr><td>${es ? 'Metodo(s) preferido(s)' : 'Preferred Method(s)'}</td><td>${preferredMethods.map((m) => `<span class="pay-pill">${escapeHtml(m)}</span>`).join('')}</td></tr>` : ''}
+        ${coList.length ? `<tr><td>${es ? 'Miembros adicionales' : 'Additional Members'}</td><td>${coList.length}</td></tr>` : ''}
       </table>
     </div>
 
-    ${paymentSection}
-    ${consentNotice}
+    ${creditApplied ? `
+      <div class="callout green">
+        <h4>${es ? 'Credito de Solicitud Aplicado' : 'Application Credit Applied'}</h4>
+        <p>${es
+          ? `Se aplico 1 credito a esta solicitud y su tarifa queda cubierta.${rawRemainingCredits > 0 ? ` Le queda(n) <strong>${rawRemainingCredits}</strong> credito(s) disponible(s).` : ''}`
+          : `1 application credit has been applied to cover this application fee.${rawRemainingCredits > 0 ? ` You have <strong>${rawRemainingCredits}</strong> credit(s) remaining.` : ''}`}</p>
+      </div>` : `
+      <div class="callout amber">
+        <h4>${es ? 'Siguiente Paso: Confirmacion de Tarifa de Solicitud' : 'Next Step: Application Fee Arrangement'}</h4>
+        <p>${es
+          ? 'Un coordinador de arrendamiento de Choice Properties se pondra en contacto con usted en breve mediante su metodo de contacto preferido para coordinar el pago de su tarifa de solicitud. La revision de verificacion y evaluacion (24 a 48 horas) se activa tan pronto como se confirme el pago.'
+          : 'A Choice Properties leasing coordinator will contact you shortly via your preferred contact method to arrange your application fee. Verification and screening review (24 to 48 hours) begins promptly once payment is confirmed.'}</p>
+      </div>`}
+
+    ${coApplicantConsentInviteSent ? `
+      <div class="callout blue">
+        <h4>${es ? 'Autorizacion de Miembros Adicionales Enviada' : 'Additional Household Member Invitations Sent'}</h4>
+        <p>${es
+          ? 'Hemos enviado enlaces privados seguros a los miembros adicionales de su hogar para completar sus datos y autorizacion de evaluacion sin generar solicitudes duplicadas.'
+          : 'Secure private links have been sent to your additional household member(s) to complete their details and screening authorization—without creating duplicate applications or duplicate fees.'}</p>
+      </div>` : ''}
 
     <div class="section">
-      <div class="section-label">${isEs ? 'Qué Sigue' : 'What Happens Next'}</div>
-      ${nextSteps}
+      <div class="section-label">${es ? 'QUE SUCEDE DESPUES' : 'WHAT HAPPENS NEXT'}</div>
+      <ul class="steps-list">
+        <li><span class="step-badge">1</span>${es ? '<strong>Verificacion de expediente:</strong> Confirmacion de integridad documental y tarifa de solicitud.' : '<strong>File Verification:</strong> Confirmation of application completeness and fee clearance.'}</li>
+        <li><span class="step-badge">2</span>${es ? '<strong>Evaluacion (24–48 horas):</strong> Verificacion de identidad, ingresos (meta 3x renta para ocupantes), historial de arrendamiento y evaluacion correspondiente.' : '<strong>Screening &amp; Review (24–48 hours):</strong> Identity, income (3&times; rent standard for occupying applicants), rental history, and applicable screening evaluation.'}</li>
+        <li><span class="step-badge">3</span>${es ? '<strong>Decision por escrito:</strong> Recibira una notificacion formal por correo electronico en cuanto se emita la decision.' : '<strong>Written Decision:</strong> You will receive a formal email notification as soon as underwriting review is complete.'}</li>
+      </ul>
     </div>
 
     <div class="callout">
-      <h4>${isEs ? 'Importante — Guarde su ID de Solicitud' : 'Important — Save Your Application ID'}</h4>
-      <p>${isEs ? `Su ID es <strong>${safeAppId}</strong>. Úselo para dar seguimiento a su solicitud en su portal de inquilino.` : `Your application ID is <strong>${safeAppId}</strong>. Please save this reference number to track your application status and access your tenant portal at any time.`}</p>
+      <p>${es
+        ? '<strong>Aviso importante:</strong> La recepcion de esta solicitud confirma que su expediente esta registrado. <strong>No garantiza la aprobacion ni retira la propiedad del mercado.</strong> La propiedad permanece disponible hasta que se confirme un deposito de reserva. La tarifa no es reembolsable una vez procesada, salvo mediante nuestra Politica de Creditos de Solicitud (2 creditos en caso de no aprobacion o retiro previo al inicio de la revision).'
+        : '<strong>Important Notice:</strong> Receipt of this application logs your file—it does <strong>not guarantee approval or reserve the property</strong>. The listing remains open until a holding deposit is confirmed. Once processed, the application fee is non-refundable except as protected under our Application Credit Policy (2 credits upon denial or pre-review withdrawal).'}</p>
     </div>
 
     <div class="cta-wrap">
-      <a href="${escapeHtml(portal)}" class="cta-btn">${isEs ? 'Seguir Mi Solicitud' : 'Track My Application'}</a>
-      <div class="cta-note">${isEs ? 'O visite:' : 'Or visit:'} ${escapeHtml(portal)}</div>
+      <a class="cta-btn" href="${portal}">${es ? 'Seguir Estado de Mi Solicitud' : 'Track My Application'}</a>
+      <p class="cta-note">${portal}</p>
     </div>
+    ${renderClosing(loc)}`;
 
-    <div class="section">
-      <div class="section-label">${isEs ? 'Acuerdo Registrado' : 'Your Agreement on Record'}</div>
-      <p style="font-size:13px;color:#555;line-height:1.65;">${
-        isEs
-          ? `Al enviar esta solicitud aceptó los <a href="${POLICY_BASE_URL}/terms.html" style="color:#1a5276;">Términos de Servicio</a>, la <a href="${POLICY_BASE_URL}/privacy.html" style="color:#1a5276;">Política de Privacidad</a> y el <a href="${POLICY_BASE_URL}/policies.html" style="color:#1a5276;">Marco de Políticas</a>. ${agreementFeeLine}`
-          : `When you submitted this application you agreed to the <a href="${POLICY_BASE_URL}/terms.html" style="color:#1a5276;">Terms of Service</a> (Sections 18–19), the <a href="${POLICY_BASE_URL}/privacy.html" style="color:#1a5276;">Privacy Policy</a>, and the <a href="${POLICY_BASE_URL}/policies.html" style="color:#1a5276;">Complete Policy &amp; Legal Framework</a> (v2.3). ${agreementFeeLine}`
-      }</p>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">${isEs ? 'Gracias por confiar en Choice Properties.' : 'Should you have any questions prior to hearing from our team, please do not hesitate to reach out.'}</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+  return renderShell({
+    title: es ? 'Solicitud Recibida' : 'Application Received',
+    eyebrow: es ? 'Confirmacion Oficial de Expediente' : 'Official File Confirmation',
+    appId,
+    statusText: creditApplied
+      ? (es ? 'Estado: Recibida — Tarifa Cubierta por Credito' : 'Status: Received — Fee Covered by Credit')
+      : (es ? 'Estado: Recibida — Pendiente de Confirmacion de Tarifa' : 'Status: Received — Awaiting Fee Confirmation'),
+    statusClass: creditApplied ? 'st-green' : 'st-amber',
+    body,
+    locale: loc,
+  });
 }
 
-export function coApplicantScreeningConsentHtml(
-  firstName: string,
-  appId: string,
-  consentLink: string,
-  opts?: {
-    applicantType?: string;
-    roleLabel?: string;
-    submissionMethod?: string;
-    primaryName?: string;
-    propertyAddress?: string;
-    locale?: 'en' | 'es';
-  }): string {
-  const safeFirstName = escapeHtml(firstName);
-  const safeAppId = escapeHtml(appId);
-  const safeLink = escapeHtml(consentLink);
-  const isEs = opts?.locale === 'es';
-  const appType = String(opts?.applicantType || '').toLowerCase();
-  const isInvited = opts?.submissionMethod === 'invited';
-  const isGuarantor = appType === 'guarantor';
-  const isCoSigner = appType === 'co_signer';
-  const roleName = escapeHtml(
-    opts?.roleLabel ||
-      (isGuarantor
-        ? (isEs ? 'Garante (Apoyo Financiero No Ocupante)' : 'Guarantor (Non-Occupying Financial Support)')
-        : isCoSigner
-          ? (isEs ? 'Co-Firmante' : 'Co-Signer')
-          : (isEs ? 'Co-Solicitante (Ocupante)' : 'Co-Applicant (Occupying Adult)'))
-  );
-  const primaryText = opts?.primaryName ? ` by <strong>${escapeHtml(opts.primaryName)}</strong>` : '';
-  const propText = opts?.propertyAddress ? ` for <strong>${escapeHtml(opts.propertyAddress)}</strong>` : '';
-  const headerTitle = isEs
-    ? (isInvited ? 'Complete sus datos y autorice su evaluación' : 'Se requiere su autorización de evaluación')
-    : (isInvited ? 'Complete your details & authorize screening' : 'Your separate screening authorization is needed');
-  const intro = isEs
-    ? `Usted fue incluido/a como <strong>${roleName}</strong> en la solicitud de alquiler ${safeAppId} en Choice Properties${opts?.propertyAddress ? ` para <strong>${escapeHtml(opts.propertyAddress)}</strong>` : ''}. ${isInvited ? 'El solicitante principal eligió enviarle este enlace privado para que complete directamente su información confidencial, adjunte sus documentos y autorice la evaluación.' : 'Antes de iniciar cualquier evaluación sobre usted, debe revisar y enviar personalmente su propia autorización.'}`
-    : `You were listed as a <strong>${roleName}</strong> on Choice Properties rental application <strong>${safeAppId}</strong>${primaryText}${propText}. ${isInvited ? 'The primary applicant chose to send you a private invitation link so you can privately complete your remaining details, upload supporting documents, and submit your screening authorization directly.' : 'Before any screening of you can begin, you must personally review and submit your own authorization.'}`;
-  const authCalloutTitle = isEs ? 'Lo que autoriza y completa' : (isInvited ? 'What you will complete & authorize' : 'What you are authorizing');
-  const authCalloutBody = isEs
-    ? (isGuarantor
-        ? 'Como garante no ocupante, solo recopilaremos sus datos de contacto, residencia actual, situación de vivienda e ingresos para evaluar su capacidad de respaldo financiero — nunca se le harán preguntas de ocupación de inquilino — junto con su autorización FCRA.'
-        : 'Autoriza a Choice Properties y sus proveedores de verificación a comprobar empleo, ingresos, historial y reportes de crédito/antecedentes según la ley aplicable.')
-    : (isGuarantor
-        ? 'As a non-occupying guarantor, you will confirm your residential housing status and financial support details (without unrelated tenant-occupancy questions) and authorize Choice Properties and its consumer reporting providers to verify financial qualification.'
-        : 'You authorize Choice Properties and its designated verification providers to verify employment, income, rental history, and references, and to request consumer reports where applicable under the Fair Credit Reporting Act (FCRA).');
-  const ctaLabel = isEs
-    ? (isInvited ? 'Completar Datos y Autorizar Evaluación' : 'Revisar y Autorizar Evaluación')
-    : (isInvited ? 'Complete Details & Authorize Screening' : 'Review and Authorize Screening');
-  const linkNote = isEs
-    ? 'Este enlace privado es exclusivo para usted, vence en 7 días y es de un solo uso. Cualquier tarifa aplicable se coordina directamente con el solicitante principal.'
-    : 'This private link is unique to you, expires in 7 days, and creates no duplicate application record. Any applicable household screening fee is coordinated directly with the primary applicant.';
+// ─── T-02: Application Incomplete (NEW) ───────────────────────────────────────
 
-  return `<!DOCTYPE html>
-<html lang="${isEs ? 'es' : 'en'}">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${escapeHtml(headerTitle)} — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader(headerTitle, appId)}
-  <div class="email-body">
-    <p class="greeting">${isEs ? `Estimado/a ${safeFirstName}:` : `Dear ${safeFirstName},`}</p>
-    <p class="intro-text">${intro}</p>
+export function applicationIncompleteHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  missingItems?: string[];
+  message?: string;
+  dueDate?: string;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const due = opts.dueDate ? formatDate(opts.dueDate, loc) : (es ? '48 horas desde este correo' : '48 hours from this notice');
+  const items = (opts.missingItems && opts.missingItems.length)
+    ? opts.missingItems
+    : (opts.message ? [opts.message] : [es ? 'Documentacion de respaldo pendiente o autorizacion de miembro del hogar.' : 'Supporting verification documents or household member consent.']);
+
+  const subject = es
+    ? `Accion Requerida: Elementos Pendientes — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+    : `Action Required: Incomplete Application — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`;
+
+  const body = `
+    ${renderProgressBar(1, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Gracias por enviar su solicitud para <strong>${escapeHtml(opts.propertyAddress)}</strong>. Antes de iniciar la revision de evaluacion (24 a 48 horas), necesitamos los siguientes elementos pendientes:`
+      : `Thank you for submitting your application for <strong>${escapeHtml(opts.propertyAddress)}</strong>. Before we can initiate verification and screening review (24 to 48 hours), the following item(s) are required:`}</p>
     <div class="callout amber">
-      <h4>${authCalloutTitle}</h4>
-      <p>${authCalloutBody}</p>
+      <h4>${es ? 'Elementos Pendientes' : 'Missing Items Required'}</h4>
+      <ul>${items.map((it) => `<li>${escapeHtml(it)}</li>`).join('')}</ul>
+      <p style="margin-top:8px;"><strong>${es ? 'Fecha limite recomendada' : 'Requested Completion By'}:</strong> ${escapeHtml(due)}</p>
     </div>
-    <p class="intro-text">${linkNote}</p>
+    <p class="intro-text" style="font-size:13px;">${es
+      ? 'La propiedad permanece disponible mientras su expediente esta incompleto. Por su seguridad, suba documentos unicamente a traves de su portal seguro.'
+      : 'The property remains open while your file is incomplete. For your security, please upload all documents directly through your secure portal rather than sending sensitive files by regular email.'}</p>
     <div class="cta-wrap">
-      <a href="${safeLink}" class="cta-btn">${ctaLabel}</a>
-      <p class="cta-note">${isEs ? 'Si el botón no funciona, copie y pegue este enlace seguro:' : 'If the button does not work, copy and paste this secure link:'} ${safeLink}</p>
+      <a class="cta-btn" href="${portal}">${es ? 'Completar Mi Solicitud' : 'Complete My Application'}</a>
+      <p class="cta-note">${portal}</p>
     </div>
-    <p class="cta-note">${isEs ? 'Referencia:' : 'Application reference:'} ${safeAppId}</p>
-    ${CONTACT_ROW}
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
-}
+    ${renderClosing(loc)}`;
 
-// ─── Template 2: Admin Notification ───────────────────────────────────────────
-
-export function adminNotificationHtml(
-  firstName: string,
-  lastName: string,
-  email: string,
-  propertyAddress: string,
-  appId: string,
-  fields?: ApplicationFields,
-  enforcedFee?: number | null): string {
-  const adminUrl = getAdminUrl();
-  const safeAdminUrl = escapeHtml(adminUrl);
-  const safeFirstName = escapeHtml(firstName);
-  const safeLastName = escapeHtml(lastName);
-  const safeEmail = escapeHtml(email);
-  const safeAppId = escapeHtml(appId);
-  const safePropertyAddress = escapeHtml(propertyAddress || 'Not specified');
-  const coListRaw = fields?.['_coApplicantsList'];
-  const coList = Array.isArray(coListRaw) ? coListRaw as Array<Record<string, unknown>> : [];
-  const hasCoApplicant = coList.length > 0 || ['true', 'yes', '1', 'on'].includes(String(fields?.['Has Co-Applicant'] || '').toLowerCase());
-  const feeBreakdown = Array.isArray(fields?.['_feeBreakdown'])
-    ? (fields!['_feeBreakdown'] as EmailFeeLine[])
-    : [];
-  const financials = (fields?.['_financials'] && typeof fields['_financials'] === 'object')
-    ? (fields['_financials'] as Record<string, unknown>)
-    : null;
-  const screenedAdultCount = Number(fields?.['screened_adult_count']) || (1 + coList.length);
-  const occupyingAdultCount = Number(financials?.occupyingAdultCount ?? fields?.['occupying_adult_count']) || 1;
-  const feeNum = enforcedFee != null && enforcedFee >= 0 ? Number(enforcedFee) : 50;
-  const feeDisplay = `$${feeNum.toFixed(2)}`;
-  const feeSummaryText = feeBreakdown.length > 0
-    ? feeBreakdown.map(f => `${escapeHtml(f.role_label || f.name || '')}: $${Number(f.fee ?? 0).toFixed(0)}`).join(' + ') + ` = ${feeDisplay}`
-    : `${screenedAdultCount} participant(s) · ${feeDisplay} total`;
-
-  const fmtPref = (method: unknown, other: unknown): string => {
-    const m = String(method || '').trim();
-    const o = String(other || '').trim();
-    if (!m) return '';
-    return m === 'Other' && o ? `Other (${o})` : m;
+  return {
+    subject,
+    html: renderShell({
+      title: es ? 'Elementos Pendientes en Su Solicitud' : 'Additional Items Needed to Begin Review',
+      eyebrow: es ? 'Control de Expediente' : 'Application Intake',
+      appId: opts.appId,
+      statusText: es ? 'Estado: Incompleta — Accion Requerida' : 'Status: Incomplete — Action Required',
+      statusClass: 'st-amber',
+      body,
+      locale: loc,
+    }),
   };
-  const pref1 = fmtPref(fields?.['Primary Payment Method'] ?? fields?.['primary_payment_method'], fields?.['Primary Payment Method Other'] ?? fields?.['primary_payment_method_other']);
-  const pref2 = fmtPref(fields?.['Alternative Payment Method'] ?? fields?.['alternative_payment_method'], fields?.['Alternative Payment Method Other'] ?? fields?.['alternative_payment_method_other']);
-  const pref3 = fmtPref(fields?.['Third Choice Payment Method'] ?? fields?.['third_choice_payment_method'], fields?.['Third Choice Payment Method Other'] ?? fields?.['third_choice_payment_method_other']);
-  const prefPills: string[] = [];
-  if (pref1) prefPills.push(`<span class="pay-pill"><strong>1st:</strong> ${escapeHtml(pref1)}</span>`);
-  if (pref2) prefPills.push(`<span class="pay-pill"><strong>2nd:</strong> ${escapeHtml(pref2)}</span>`);
-  if (pref3) prefPills.push(`<span class="pay-pill"><strong>3rd:</strong> ${escapeHtml(pref3)}</span>`);
-
-  const adminPaymentSection = `<div class="section"><div class="section-label" style="color:#1d4ed8;">Payment Preferences &amp; Fee Coordination</div><div class="callout amber"><h4>Application Fee: ${feeDisplay} — ${feeNum === 0 ? 'Waived by Credit' : 'Awaiting Manual Payment Coordination'}</h4><p><strong>${feeSummaryText}</strong></p>${prefPills.length > 0 ? `<div style="margin:8px 0 4px;">${prefPills.join(' ')}</div>` : '<p style="font-size:12px;color:#64748b;margin-top:6px;">No payment preference specified.</p>'}<p style="font-size:12px;color:#475569;margin-top:8px;">${feeNum === 0 ? 'Fee covered by an active reapplication credit ($0.00 due).' : 'Contact applicant shortly via their preferred method (' + escapeHtml(fields?.['Preferred Contact Method'] || 'Text / Call') + ') to arrange payment, then mark Paid in Admin &rarr; Applications to trigger their official PDF receipt.'}</p></div></div>`;
-
-  const householdIncome = financials?.householdMonthlyIncome ?? fields?.['_combinedMonthlyIncome'];
-  const guarantorSupport = Number(financials?.guarantorMonthlyIncome || 0);
-  const coSignerSupport = Number(financials?.coSignerMonthlyIncome || 0);
-  const totalSupport = Number(financials?.totalFinancialSupport || 0);
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>New Application — ${safeAppId}</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('New Application Received', appId)}
-  <div class="status-line status-pending">&#x26A1; &nbsp; ${feeNum === 0 ? 'Fee Waived by Credit — Ready for Review' : 'Awaiting Payment Coordination'}</div>
-  <div class="email-body">
-    <p class="greeting">New Application Alert,</p>
-    <p class="intro-text">A new rental application has been submitted. ${feeNum === 0 ? 'Reapplication credit covered the screening fee.' : 'Please follow up shortly to coordinate the application fee using their preferred payment method below and mark the application Paid in Admin &rarr; Applications.'}</p>
-
-    ${adminPaymentSection}
-
-    <div class="section">
-      <div class="section-label">Applicant Overview</div>
-      <table class="info-table">
-        <tr><td>Full Name</td><td><strong>${safeFirstName} ${safeLastName}</strong></td></tr>
-        <tr><td>Email</td><td>${safeEmail}</td></tr>
-        <tr><td>Phone</td><td><strong>${escapeHtml(fields?.['Phone'] || 'Not provided')}</strong> (Text preferred)</td></tr>
-        <tr><td>Property Requested</td><td>${safePropertyAddress}</td></tr>
-        <tr><td>Requested Move-In</td><td>${escapeHtml(fields?.['Requested Move-in Date'] || 'Not specified')}</td></tr>
-        <tr><td>Lease Term</td><td>${escapeHtml(fields?.['Desired Lease Term'] || 'Not specified')}</td></tr>
-        <tr><td>Occupying Adults</td><td><strong>${occupyingAdultCount}</strong> (Excludes guarantors &amp; co-signers)</td></tr>
-        <tr><td>Screened Individuals</td><td>${screenedAdultCount}</td></tr>
-        ${coList.length > 0 ? coList.map((ca, idx) => {
-          const nm = escapeHtml([ca.first_name, ca.last_name].filter(Boolean).join(' ') || `Additional Person #${idx + 1}`);
-          const rl = escapeHtml(ca.role_label || ca.role || 'Co-Applicant');
-          const em = ca.email ? ` &mdash; ${escapeHtml(ca.email)}` : '';
-          const meth = String(ca.submission_method || '') === 'invited'
-            ? 'Private invite link sent to complete details &amp; consent'
-            : (ca.screening_consent !== false
-                ? 'Completed &amp; screening authorized by primary applicant (no private link needed)'
-                : 'Primary completed details; private screening consent link sent');
-          return `<tr><td>Member #${idx + 2} (${rl})</td><td><strong style="color:#7c3aed;">&#x1F465; ${nm}</strong>${em}<br><span style="font-size:12px;color:#555;">${meth}</span></td></tr>`;
-        }).join('') : (hasCoApplicant ? `<tr><td>Additional Member</td><td><strong style="color:#7c3aed;">${escapeHtml([fields?.['Co-Applicant First Name'], fields?.['Co-Applicant Last Name']].filter(Boolean).join(' ') || 'Yes')}</strong></td></tr>` : '')}
-        <tr><td>Itemized Fee</td><td>${feeSummaryText}</td></tr>
-        ${householdIncome ? `<tr><td>Household Occupant Income</td><td><strong>$${Number(householdIncome).toLocaleString()}</strong>/mo <span style="font-size:11px;color:#666;">(Occupants only)</span></td></tr>` : ''}
-        ${guarantorSupport > 0 ? `<tr><td>Guarantor Support (Separate)</td><td><strong>$${guarantorSupport.toLocaleString()}</strong>/mo</td></tr>` : ''}
-        ${coSignerSupport > 0 ? `<tr><td>Co-Signer Support (Separate)</td><td><strong>$${coSignerSupport.toLocaleString()}</strong>/mo</td></tr>` : ''}
-        ${totalSupport > 0 && (guarantorSupport > 0 || coSignerSupport > 0) ? `<tr><td>Total Financial Support Available</td><td><strong>$${totalSupport.toLocaleString()}</strong>/mo</td></tr>` : ''}
-        ${(() => { const docCount = fields ? Object.keys(fields).filter(k => k.startsWith('_docFile_') && k.endsWith('_name')).length : 0; return docCount > 0 ? `<tr><td>Documents Attached</td><td><strong style="color:#059669;">&#x1F4CE; ${docCount} file${docCount > 1 ? 's' : ''} — view in admin portal</strong></td></tr>` : ''; })()}
-      </table>
-    </div>
-
-    ${fields?.['Employment Status'] ? `
-    <div class="section">
-      <div class="section-label">Employment &amp; Income</div>
-      <table class="info-table">
-        <tr><td>Employment Status</td><td>${escapeHtml(fields?.['Employment Status'] || 'Not specified')}</td></tr>
-        <tr><td>Employer</td><td>${escapeHtml(fields?.['Employer'] || 'N/A')}</td></tr>
-        <tr><td>Job Title</td><td>${escapeHtml(fields?.['Job Title'] || 'N/A')}</td></tr>
-        <tr><td>Monthly Income</td><td>${fields?.['Monthly Income'] ? '$' + Number(fields['Monthly Income']).toLocaleString() : 'Not specified'}</td></tr>
-        <tr><td>Employment Duration</td><td>${escapeHtml(fields?.['Employment Duration'] || 'N/A')}</td></tr>
-      </table>
-    </div>
-    ` : ''}
-
-    ${(String(fields?.['Ever Evicted']).toLowerCase() === 'true' || String(fields?.['Has Criminal History']).toLowerCase() === 'true' || String(fields?.['Has Bankruptcy']).toLowerCase() === 'true' || (String(fields?.['Has Pets']).toLowerCase() === 'true') || String(fields?.['Smoker']).toLowerCase() === 'true') ? `
-    <div class="section">
-      <div class="section-label">Application Flags — Review Required</div>
-      <div class="callout red">
-        <h4>&#x26A0; Disclosed Items</h4>
-        <p>
-          ${String(fields?.['Ever Evicted']).toLowerCase() === 'true' ? '<strong>Prior Eviction:</strong> Applicant disclosed a prior eviction record.<br>' : ''}
-          ${String(fields?.['Has Criminal History']).toLowerCase() === 'true' ? '<strong>Criminal History:</strong> Applicant disclosed criminal history.<br>' : ''}
-          ${String(fields?.['Has Bankruptcy']).toLowerCase() === 'true' ? '<strong>Bankruptcy:</strong> Applicant disclosed prior bankruptcy.<br>' : ''}
-          ${String(fields?.['Has Pets']).toLowerCase() === 'true' ? `<strong>Pets:</strong> ${escapeHtml(fields?.['Pet Details'] || 'Has pets — verify property pet policy.')}<br>` : ''}
-          ${String(fields?.['Smoker']).toLowerCase() === 'true' ? '<strong>Smoker:</strong> Applicant disclosed smoking — verify property policy.<br>' : ''}
-        </p>
-      </div>
-    </div>
-    ` : ''}
-
-    <div class="section">
-      <div class="section-label">Quick Actions</div>
-      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px;">
-        <a href="${safeAdminUrl}" style="display:inline-block;background:#0a1628;color:white;text-decoration:none;padding:11px 22px;border-radius:3px;font-size:13px;font-weight:600;">Admin Dashboard</a>
-        <a href="mailto:${encodeURIComponent(email)}?subject=Your%20Application%20${encodeURIComponent(appId)}%20-%20Choice%20Properties" style="display:inline-block;background:#1d4ed8;color:white;text-decoration:none;padding:11px 22px;border-radius:3px;font-size:13px;font-weight:600;">Email Applicant</a>
-        ${fields?.['Phone'] ? `<a href="sms:${encodeURIComponent(fields['Phone'].toString().replace(/\D/g,''))}?body=Hi%20${encodeURIComponent(firstName)}%2C%20this%20is%20Choice%20Properties%20regarding%20your%20application%20${encodeURIComponent(appId)}" style="display:inline-block;background:#059669;color:white;text-decoration:none;padding:11px 22px;border-radius:3px;font-size:13px;font-weight:600;">Text Applicant</a>` : ''}
-      </div>
-    </div>
-
-    <div class="email-closing">
-      <div class="sign-off">Choice Properties System</div>
-      <div class="sign-company">Automated Admin Notification &mdash; ${safeAppId}</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
 }
 
-// ─── Template 3: Status Update (Approved / Denied / Waitlisted) ───────────────
+// ─── T-03/T-04/T-05/T-07/Waitlisted: statusUpdateHtml (Backwards Compatible) ─
 
 export function statusUpdateHtml(
   appId: string,
@@ -632,246 +570,285 @@ export function statusUpdateHtml(
   propertyAddress: string,
   propertyName?: string,
   propertyState?: string,
-  applicantFullName?: string): string {
-  const portal = dashboardLink || getDirectTenantPortalUrl(appId);
-  const isApproved = status === 'approved';
-  const isWaitlisted = status === 'waitlisted';
-  const isUnderReview = status === 'under_review';
-  const isInfoRequired = status === 'additional_info_required';
-  const propertyLabel = propertyName || propertyAddress;
-  const safeFirstName = escapeHtml(firstName);
-  const safeFullName = escapeHtml((applicantFullName && applicantFullName.trim()) ? applicantFullName.trim() : firstName);
-  const safeAppId = escapeHtml(appId);
-  const safePropertyLabel = escapeHtml(propertyLabel);
-  const safeReason = escapeHtml(reason);
-  const safePortal = escapeHtml(portal);
+  applicantFullName?: string,
+  opts?: {
+    locale?: string;
+    rent?: number | string;
+    deposit?: number | string;
+    startDate?: string;
+    term?: string;
+    holdingAmount?: number | string;
+    cra?: CraDisclosure;
+    creditNotice?: CreditNoticeInfo;
+  },
+): string {
   void propertyState;
+  const loc = normalizeLocale(opts?.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(dashboardLink || getDirectTenantPortalUrl(appId));
+  const safeName = escapeHtml((applicantFullName && applicantFullName.trim()) ? applicantFullName.trim() : firstName);
+  const safeProp = escapeHtml(propertyName || propertyAddress);
+  const safeReason = reason ? escapeHtml(reason) : '';
 
-  if (isApproved) {
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Application Approved — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  <div class="email-header">
-    <div class="header-brand" style="text-transform:uppercase;letter-spacing:1.2px;">CHOICE PROPERTIES</div>
-    <div class="header-sub" style="text-transform:uppercase;letter-spacing:1px;font-weight:600;">NATIONWIDE RENTAL MARKETPLACE</div>
-    <div class="header-title" style="text-transform:uppercase;letter-spacing:0.6px;color:#166534;">APPLICATION APPROVED</div>
-    ${safeAppId ? `<div class="header-ref">Reference: ${safeAppId}</div>` : ''}
-  </div>
-  <div class="status-line status-approved">&#x2713; &nbsp; Application Status: Application Approved</div>
-  <div class="email-body">
-    <p class="greeting">Congratulations, ${safeFirstName}!</p>
-    <p class="intro-text">Your rental application has been approved.</p>
-
-    <div class="section">
-      <div class="section-label">PROPERTY DETAILS</div>
-      <table class="info-table">
-        <tr><td>Property</td><td><strong>${safePropertyLabel || 'Selected Choice Properties Listing'}</strong></td></tr>
-        <tr><td>Applicant</td><td>${safeFullName}</td></tr>
-        ${safeAppId ? `<tr><td>Application Reference</td><td style="font-family:monospace;">${safeAppId}</td></tr>` : ''}
-      </table>
-    </div>
-
-    <div class="section">
-      <div class="section-label">YOUR APPLICATION HAS BEEN APPROVED</div>
-      <div class="callout green" style="margin:0;">
-        <h4>&#x2713; Approved by Choice Properties</h4>
-        <p>Choice Properties has completed your application review and approved you for tenancy. Our leasing team manages your rental transaction directly&mdash;from property reservation and lease preparation through lease execution and move-in coordination.</p>
+  if (status === 'under_review') {
+    const body = `
+      ${renderProgressBar(2, loc)}
+      <p class="greeting">${es ? `Estimado/a ${safeName},` : `Dear ${safeName},`}</p>
+      <p class="intro-text">${es
+        ? `Su solicitud para <strong>${safeProp}</strong> se encuentra actualmente en <strong>revision activa de verificacion y evaluacion</strong>.`
+        : `Your rental application for <strong>${safeProp}</strong> is currently in <strong>active verification and underwriting review</strong>.`}</p>
+      <div class="callout blue">
+        <h4>${es ? 'Plazo estimado: 24 a 48 horas' : 'Expected Review Window: 24 to 48 Hours'}</h4>
+        <p>${es
+          ? 'Nuestro equipo esta completando la verificacion de identidad, ingresos, historial de arrendamiento y evaluacion correspondiente. No se requiere ninguna accion adicional en este momento.'
+          : 'Our Verification &amp; Underwriting Desk is completing identity verification, income validation, rental history review, and applicable screening checks. No action is needed from you right now.'}</p>
       </div>
-    </div>
-
-    ${safeReason ? `<div class="callout"><p>${safeReason}</p></div>` : ''}
-
-    <div class="section">
-      <div class="section-label">NEXT STEP: PROPERTY RESERVATION</div>
-      <div class="callout" style="margin:0;">
-        <h4>How to Reserve This Property</h4>
-        <p style="margin-bottom:8px;">If you choose to move forward, our Choice Properties leasing coordinator will provide your written reservation terms and payment instructions directly.</p>
-        <p style="margin-bottom:0;">Once a reservation payment is received, verified, and recorded by Choice Properties, the property is placed on hold exclusively for you while your lease is prepared, and 100% of that verified reservation payment is credited toward your move-in costs upon lease execution.</p>
-      </div>
-    </div>
-
-    <div class="section">
-      <div class="section-label">IMPORTANT</div>
-      <div class="callout amber" style="margin:0;">
-        <h4>Availability Notice</h4>
-        <p>Application approval confirms that you qualify, but <strong>approval alone does not reserve or take the property off the market</strong>. Availability remains open to other applicants until a verified reservation payment is received and recorded by Choice Properties.</p>
-      </div>
-    </div>
-
-    <div class="cta-wrap">
-      <a href="${safePortal}" class="cta-btn">VIEW MY APPLICATION</a>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">We look forward to assisting you with your next steps at Choice Properties.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+      ${safeReason ? `<div class="callout"><p>${safeReason}</p></div>` : ''}
+      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado en Vivo' : 'View Live Status'}</a><p class="cta-note">${portal}</p></div>
+      ${renderClosing(loc)}`;
+    return renderShell({
+      title: es ? 'Su Solicitud Esta en Revision' : 'Your Application Is Under Review',
+      eyebrow: es ? 'Actualizacion de Evaluacion' : 'Verification & Underwriting',
+      appId,
+      statusText: es ? 'Estado: En Revision Activa (24–48 horas)' : 'Status: Under Active Review (24–48 hours)',
+      statusClass: 'st-blue',
+      body,
+      locale: loc,
+    });
   }
 
-  const pageTitle = isWaitlisted
-    ? 'You\'ve Been Waitlisted'
-    : isUnderReview
-      ? 'Application Under Review'
-      : isInfoRequired
-        ? 'Additional Information Required'
-        : 'Application Update';
+  if (status === 'additional_info_required') {
+    const body = `
+      ${renderProgressBar(2, loc)}
+      <p class="greeting">${es ? `Estimado/a ${safeName},` : `Dear ${safeName},`}</p>
+      <p class="intro-text">${es
+        ? `Para finalizar la evaluacion de su solicitud para <strong>${safeProp}</strong>, necesitamos informacion o documentacion adicional.`
+        : `To finalize underwriting review for your application at <strong>${safeProp}</strong>, we require the following additional information or documentation.`}</p>
+      <div class="callout amber">
+        <h4>${es ? 'Informacion Solicitada' : 'Requested Information'}</h4>
+        <p>${safeReason || (es ? 'Por favor ingrese a su portal seguro para revisar y subir la documentacion solicitada.' : 'Please sign in to your secure portal to review and upload the requested verification item(s).')}</p>
+      </div>
+      <p class="intro-text" style="font-size:13px;">${es
+        ? 'No se ha tomado una decision final todavia. Responder con prontitud nos permite mantener su plazo de revision de 24 a 48 horas.'
+        : 'No final decision has been made yet. Prompt submission keeps your 24 to 48 hour review timeline on track.'}</p>
+      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Subir Documentacion Segura' : 'Upload Requested Items'}</a><p class="cta-note">${portal}</p></div>
+      ${renderClosing(loc)}`;
+    return renderShell({
+      title: es ? 'Informacion Adicional Solicitada' : 'Additional Information Requested',
+      eyebrow: es ? 'Verificacion en Curso' : 'Underwriting Follow-Up',
+      appId,
+      statusText: es ? 'Estado: Informacion Adicional Requerida' : 'Status: Additional Information Required',
+      statusClass: 'st-amber',
+      body,
+      locale: loc,
+    });
+  }
 
-  const bannerClass = (isWaitlisted || isUnderReview)
-    ? 'status-lease'
-    : isInfoRequired
-      ? 'status-pending'
-      : 'status-denied';
+  if (status === 'waitlisted') {
+    const body = `
+      ${renderProgressBar(3, loc)}
+      <p class="greeting">${es ? `Estimado/a ${safeName},` : `Dear ${safeName},`}</p>
+      <p class="intro-text">${es
+        ? `Gracias por su interes en <strong>${safeProp}</strong>. Su solicitud ha sido colocada en <strong>lista de espera (alterno calificado)</strong> mientras se concluye el proceso con una solicitud previa.`
+        : `Thank you for applying for <strong>${safeProp}</strong>. Your application has been placed on our <strong>priority waitlist</strong> as a qualified alternate while an earlier file proceeds.`}</p>
+      ${safeReason ? `<div class="callout amber"><p>${safeReason}</p></div>` : ''}
+      <div class="callout">
+        <p>${es
+          ? 'No se requiere ningun deposito de reserva mientras se encuentra en lista de espera. Si la propiedad vuelve a estar disponible, nos comunicaremos con usted de inmediato.'
+          : 'No holding deposit is required while you are waitlisted. If the property becomes available, our leasing team will contact you promptly with next steps.'}</p>
+      </div>
+      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado de Solicitud' : 'View Application Status'}</a><p class="cta-note">${portal}</p></div>
+      ${renderClosing(loc)}`;
+    return renderShell({
+      title: es ? 'Actualizacion: Lista de Espera' : 'Application Update — Waitlisted',
+      eyebrow: es ? 'Decision de Solicitud' : 'Application Decision',
+      appId,
+      statusText: es ? 'Estado: En Lista de Espera' : 'Status: Waitlisted',
+      statusClass: 'st-amber',
+      body,
+      locale: loc,
+    });
+  }
 
-  const bannerText = isWaitlisted
-    ? '&#x23F3; &nbsp; You Have Been Added to the Waitlist'
-    : isUnderReview
-      ? '&#x1F50D; &nbsp; Your Application Is Now Under Review'
-      : isInfoRequired
-        ? '&#x26A0; &nbsp; Action Requested — Additional Information Required'
-        : '&mdash; &nbsp; Application Decision: Not Approved';
+  if (status === 'approved') {
+    const body = `
+      ${renderProgressBar(3, loc)}
+      <p class="greeting">${es ? `Felicitaciones, ${safeName}.` : `Congratulations, ${safeName}.`}</p>
+      <p class="intro-text">${es
+        ? `Su solicitud de arrendamiento para <strong>${safeProp}</strong> ha sido <strong>aprobada</strong>.`
+        : `Your rental application for <strong>${safeProp}</strong> has been <strong>approved</strong>.`}</p>
+      <div class="section">
+        <div class="section-label">${es ? 'RESUMEN DE TERMINOS APROBADOS' : 'APPROVED TERMS SUMMARY'}</div>
+        <table class="info-table">
+          <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${safeProp}</strong></td></tr>
+          ${opts?.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td><strong>${formatMoney(opts.rent)}</strong></td></tr>` : ''}
+          ${opts?.deposit ? `<tr><td>${es ? 'Deposito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.deposit)}</td></tr>` : ''}
+          ${opts?.startDate ? `<tr><td>${es ? 'Fecha de inicio objetivo' : 'Target Move-In'}</td><td>${escapeHtml(opts.startDate)}</td></tr>` : ''}
+          ${opts?.term ? `<tr><td>${es ? 'Duracion del contrato' : 'Lease Term'}</td><td>${escapeHtml(opts.term)}</td></tr>` : ''}
+        </table>
+      </div>
+      ${safeReason ? `<div class="callout green"><p>${safeReason}</p></div>` : ''}
+      <div class="callout amber">
+        <h4>${es ? 'Distincion Importante y Siguiente Paso' : 'Important Notice &amp; Next Step'}</h4>
+        <p>${es
+          ? 'La aprobacion confirma que su solicitud califica, pero <strong>aun no retira la propiedad del mercado ni constituye un contrato de arrendamiento</strong>. En breve recibira instrucciones por separado para su <strong>deposito de reserva</strong> (100% acreditado a sus costos de mudanza al firmar el contrato, con ventana de reserva exclusiva de 7 a 14 dias).'
+          : 'Approval confirms your eligibility—it does <strong>not yet remove the property from active availability or create an executed lease</strong>. You will receive separate written instructions regarding your <strong>holding deposit</strong> (credited 100% toward your move-in costs upon lease execution, providing an exclusive 7 to 14 day hold window).'}</p>
+      </div>
+      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir a Mi Portal' : 'Open Applicant Portal'}</a><p class="cta-note">${portal}</p></div>
+      ${renderClosing(loc)}`;
+    return renderShell({
+      title: es ? 'Solicitud Aprobada' : 'Application Approved',
+      eyebrow: es ? 'Decision Oficial de Evaluacion' : 'Official Underwriting Decision',
+      appId,
+      statusText: es ? 'Estado: Aprobada — Lista para Reserva' : 'Status: Approved — Eligible for Reservation',
+      statusClass: 'st-green',
+      body,
+      locale: loc,
+    });
+  }
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${pageTitle} — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader(pageTitle, appId)}
-  <div class="status-line ${bannerClass}">
-    ${bannerText}
-  </div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    ${propertyLabel ? `<p style="font-size:13px;color:#64748b;margin:-4px 0 16px;">Property: <strong>${safePropertyLabel}</strong></p>` : ''}
+  // Denied / Not Approved
+  const body = `
+    ${renderProgressBar(3, loc)}
+    <p class="greeting">${es ? `Estimado/a ${safeName},` : `Dear ${safeName},`}</p>
+    <p class="intro-text">${es
+      ? `Gracias por su interes en <strong>${safeProp}</strong>. Tras una evaluacion cuidadosa de su expediente conforme a nuestros criterios objetivos publicados, lamentamos informarle que <strong>no podemos aprobar esta solicitud</strong> en este momento.`
+      : `Thank you for applying for <strong>${safeProp}</strong>. After completing a careful evaluation against our published rental criteria, we regret to inform you that we are <strong>unable to approve your application</strong> for this property.`}</p>
+    ${safeReason ? `<div class="callout red"><h4>${es ? 'Detalle de la Decision' : 'Decision Summary'}</h4><p>${safeReason}</p></div>` : ''}
+    ${renderCraBlock(opts?.cra, loc)}
+    ${renderCreditPolicyBox(opts?.creditNotice, loc)}
+    <div class="cta-wrap"><a class="cta-btn" href="${POLICY_BASE_URL}/listings.html">${es ? 'Explorar Propiedades Disponibles' : 'Browse Available Properties'}</a></div>
+    ${renderClosing(loc)}`;
 
-    ${isUnderReview ? `
-    <p class="intro-text">Your rental application for <strong>${safePropertyLabel}</strong> is actively <strong>Under Review</strong> by our leasing and underwriting team.</p>
-    <div class="callout" style="border-color:#1e40af;">
-      <h4>&#x1F50D; Application Under Review</h4>
-      <p>${safeReason || 'We are verifying your submitted application details, income documentation, and rental history. Typical review takes 24–48 hours.'}</p>
-    </div>
-    <div class="section">
-      <div class="section-label">What Happens Next</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Verification Checks</strong> — Our team reviews employment, income, references, and household screening consents.</span></li>
-        <li><span class="step-num">2</span><span><strong>Track Progress Anytime</strong> — Check your live status updates inside your Applicant Portal.</span></li>
-      </ul>
-    </div>
-    ` : isInfoRequired ? `
-    <p class="intro-text">Our leasing team reviewed your application for <strong>${safePropertyLabel}</strong> and needs a bit of <strong>additional information</strong> before completing underwriting.</p>
-    <div class="callout amber">
-      <h4>&#x26A0; Requested Information</h4>
-      <p>${safeReason ? safeReason : 'Please upload the requested supporting verification documents (such as recent paystubs, ID verification, or income proof) in your Applicant Portal.'}</p>
-    </div>
-    <div class="section">
-      <div class="section-label">How to Respond</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Open Your Applicant Portal</strong> — Use the button below to access your application directly.</span></li>
-        <li><span class="step-num">2</span><span><strong>Upload Requested Documents</strong> — Submit any requested paystubs, IDs, or supporting documents securely in the Document Upload section.</span></li>
-        <li><span class="step-num">3</span><span><strong>Prompt Review</strong> — Once uploaded, our team is automatically notified to resume your review immediately.</span></li>
-      </ul>
-    </div>
-    ` : isWaitlisted ? `
-    <p class="intro-text">Thank you for your application for <strong>${safePropertyLabel}</strong>. We have reviewed your application and have added you to our active waitlist for this property.</p>
-    <div class="callout" style="border-color:#1e40af;">
-      <h4>&#x23F3; You Are on the Active Waitlist</h4>
-      <p>${safeReason || 'Your application is complete and has been placed in our priority waitlist queue. We will contact you as soon as a unit becomes available or a comparable property opens up.'}</p>
-    </div>
-    <div class="section">
-      <div class="section-label">What This Means</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Active Monitoring</strong> — Your application remains active in our system. We review the waitlist regularly and contact applicants as availability changes.</span></li>
-        <li><span class="step-num">2</span><span><strong>Other Properties</strong> — You are encouraged to browse our current listings. If you see another property that interests you, contact us to discuss your application.</span></li>
-        <li><span class="step-num">3</span><span><strong>Stay Reachable</strong> — Please keep your phone and email accessible. When a unit becomes available, we will reach out promptly. A timely response is important.</span></li>
-      </ul>
-    </div>
-    <div class="cta-wrap">
-      <a href="${getSiteUrl()}/listings.html" class="cta-btn">View Available Properties</a>
-    </div>
-    ` : `
-    <p class="intro-text">Thank you for the time and effort you invested in your rental application. After careful and thorough consideration, we regret to inform you that your application is <strong>Not Approved</strong> for tenancy at this time.</p>
-    <div class="callout red">
-      <h4>Application Status — Not Approved</h4>
-      <p>${safeReason ? `After review, the primary consideration relates to: <strong>${safeReason}</strong>. ` : ''}Our decision is based on our standard application review criteria. We understand this is disappointing and we genuinely appreciate the trust you placed in us by applying.</p>
-    </div>
-    <div class="section">
-      <div class="section-label">Looking Ahead</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Reapplication Protection (2 Credits &middot; Valid 30 Days)</strong> — After an initial paid application is not approved, your file automatically receives <strong>2 fee-free reapplication credits valid for 30 days</strong> for the same adults screened across participating Choice Properties listings. Simply use the same email address on the application form or contact our team before payment so the credit waiver is verified. (Any newly added adult not previously screened is subject to the standard $50 fee.)</span></li>
-        <li><span class="step-num">2</span><span><strong>Other Properties</strong> — Choice Properties manages a portfolio of properties. Our team would be happy to discuss alternative options that may be a strong fit for your current profile.</span></li>
-        <li><span class="step-num">3</span><span><strong>Questions</strong> — If you would like to discuss this decision or explore your options, please reach out to our leasing team directly.</span></li>
-      </ul>
-    </div>
-    <div class="callout" style="border-color:#888888;">
-      <p style="font-size:12px;color:#666666;line-height:1.7;"><strong>Fair Housing Notice:</strong> Choice Properties is committed to complying with all applicable Fair Housing laws. We do not discriminate on the basis of race, color, national origin, religion, sex, familial status, disability, or any other class protected by federal, state, or local law. If you believe you have been treated unfairly, you may contact the U.S. Department of Housing and Urban Development (HUD) at hud.gov or call 1-800-669-9777.</p>
-    </div>
-    <div class="cta-wrap" style="margin-bottom:8px;">
-      <a href="${getSiteUrl()}/listings.html" class="cta-btn">Browse Available Properties</a>
-    </div>
-    `}
-
-    <div class="cta-wrap">
-      <a href="${safePortal}" class="cta-btn">${isInfoRequired ? 'Upload Requested Info' : 'View My Application'}</a>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">${(isWaitlisted || isUnderReview || isInfoRequired) ? 'Thank you for your prompt attention and patience during review.' : 'Thank you again for your interest in Choice Properties. We wish you all the best.'}</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+  return renderShell({
+    title: es ? 'Decision de Solicitud: No Aprobada' : 'Application Decision — Not Approved',
+    eyebrow: es ? 'Notificacion Oficial' : 'Official Decision Notice',
+    appId,
+    statusText: es ? 'Estado: No Aprobada' : 'Status: Not Approved',
+    statusClass: 'st-red',
+    body,
+    locale: loc,
+  });
 }
 
-// Backward-compatible wrappers
 export function approvalEmailHtml(firstName: string, propertyAddress: string, message?: string): string {
-  const portal = getDirectTenantPortalUrl();
-  return statusUpdateHtml('', firstName, 'approved', message, portal, propertyAddress);
+  return statusUpdateHtml('', firstName, 'approved', message, getDirectTenantPortalUrl(), propertyAddress);
 }
-
 export function denialEmailHtml(firstName: string, propertyAddress: string, message?: string): string {
-  const portal = getDirectTenantPortalUrl();
-  return statusUpdateHtml('', firstName, 'denied', message, portal, propertyAddress);
+  return statusUpdateHtml('', firstName, 'denied', message, getDirectTenantPortalUrl(), propertyAddress);
 }
-
 export function waitlistedEmailHtml(firstName: string, propertyAddress: string, message?: string): string {
-  const portal = getDirectTenantPortalUrl();
-  return statusUpdateHtml('', firstName, 'waitlisted', message, portal, propertyAddress);
+  return statusUpdateHtml('', firstName, 'waitlisted', message, getDirectTenantPortalUrl(), propertyAddress);
 }
 
-// ─── Template 4: Payment Confirmed ────────────────────────────────────────────
+// ─── T-04: Processing Update (NEW) ────────────────────────────────────────────
 
-export interface PaymentConfirmedOpts {
-  receiptNumber?: string;
-  receiptUrl?: string;
-  feeBreakdown?: EmailFeeLine[];
-  pendingConsentCount?: number;
-  hasAdditionalMembers?: boolean;
+export function processingUpdateHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  expectedBy?: string;
+  message?: string;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const eta = opts.expectedBy ? formatDate(opts.expectedBy, loc) : (es ? 'dentro de las proximas 24 horas' : 'within the next 24 hours');
+  const body = `
+    ${renderProgressBar(2, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Le compartimos una breve actualizacion sobre su solicitud para <strong>${escapeHtml(opts.propertyAddress)}</strong>. Su expediente permanece en <strong>evaluacion activa</strong>.`
+      : `This is a brief update on your application for <strong>${escapeHtml(opts.propertyAddress)}</strong>. Your file remains in <strong>active verification and underwriting review</strong>.`}</p>
+    ${opts.message ? `<div class="callout blue"><p>${escapeHtml(opts.message)}</p></div>` : ''}
+    <p class="intro-text">${es
+      ? `No se requiere ninguna accion de su parte. Esperamos compartir su proxima actualizacion o decision final <strong>${escapeHtml(eta)}</strong>.`
+      : `No action is required from you right now. We expect to provide your next update or final decision <strong>${escapeHtml(eta)}</strong>.`}</p>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Seguir Estado' : 'Check Application Status'}</a></div>
+    ${renderClosing(loc)}`;
+  return {
+    subject: es
+      ? `Actualizacion: Solicitud en Revision — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+      : `Status Update: Application Under Review — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
+    html: renderShell({
+      title: es ? 'Revision de Solicitud en Curso' : 'Application Review in Progress',
+      eyebrow: es ? 'Actualizacion de Estado' : 'Review Status Update',
+      appId: opts.appId,
+      statusText: es ? 'Estado: Verificacion en Progreso' : 'Status: Active Verification in Progress',
+      statusClass: 'st-blue',
+      body,
+      locale: loc,
+    }),
+  };
 }
+
+// ─── T-06: Conditional Approval (NEW) ─────────────────────────────────────────
+
+export function conditionalApprovalHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  conditionText: string;
+  dueDate?: string;
+  rent?: number | string;
+  deposit?: number | string;
+  startDate?: string;
+  term?: string;
+  cra?: CraDisclosure;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const due = opts.dueDate ? formatDate(opts.dueDate, loc) : (es ? '24 a 48 horas desde este aviso' : '24 to 48 hours from this notice');
+  const body = `
+    ${renderProgressBar(3, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Tras evaluar su solicitud para <strong>${escapeHtml(opts.propertyAddress)}</strong>, nos complace ofrecerle una <strong>Aprobacion Condicional</strong> sujeta a los siguientes requisitos:`
+      : `Following review of your application for <strong>${escapeHtml(opts.propertyAddress)}</strong>, Choice Properties is pleased to offer <strong>Conditional Approval</strong> subject to the requirement(s) below:`}</p>
+    <div class="callout amber">
+      <h4>${es ? 'Condicion(es) para Aprobacion Final' : 'Condition(s) Required for Final Approval'}</h4>
+      <p>${escapeHtml(opts.conditionText)}</p>
+      <p style="margin-top:6px;"><strong>${es ? 'Fecha limite de respuesta' : 'Response Deadline'}:</strong> ${escapeHtml(due)}</p>
+    </div>
+    ${(opts.rent || opts.deposit || opts.startDate) ? `
+    <div class="section">
+      <div class="section-label">${es ? 'TERMINOS PROPUESTOS' : 'PROPOSED TERMS'}</div>
+      <table class="info-table">
+        ${opts.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td><strong>${formatMoney(opts.rent)}</strong></td></tr>` : ''}
+        ${opts.deposit ? `<tr><td>${es ? 'Deposito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.deposit)}</td></tr>` : ''}
+        ${opts.startDate ? `<tr><td>${es ? 'Fecha objetivo' : 'Target Move-In'}</td><td>${escapeHtml(opts.startDate)}</td></tr>` : ''}
+        ${opts.term ? `<tr><td>${es ? 'Plazo' : 'Lease Term'}</td><td>${escapeHtml(opts.term)}</td></tr>` : ''}
+      </table>
+    </div>` : ''}
+    ${renderCraBlock(opts.cra, loc)}
+    <div class="callout"><p>${es
+      ? 'La propiedad <strong>no esta reservada</strong> ni se emite contrato definitivo hasta que las condiciones sean aceptadas y completadas y se confirme el deposito de reserva.'
+      : 'Note: The property is <strong>not reserved</strong> and final lease issuance does not begin until all conditions are fulfilled and reservation steps are completed.'}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Responder en Mi Portal' : 'Respond in My Portal'}</a></div>
+    ${renderClosing(loc)}`;
+
+  return {
+    subject: es
+      ? `Aprobacion Condicional — Accion Requerida | ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+      : `Conditional Approval — Action Required | ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
+    html: renderShell({
+      title: es ? 'Aprobacion Condicional' : 'Conditional Approval Offered',
+      eyebrow: es ? 'Decision de Evaluacion' : 'Underwriting Decision',
+      appId: opts.appId,
+      statusText: es ? 'Estado: Aprobada Condicionalmente — Respuesta Requerida' : 'Status: Conditionally Approved — Response Required',
+      statusClass: 'st-amber',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+// ─── T-17: Payment Confirmed Receipt (Replaces paymentConfirmedHtml) ──────────
 
 export function paymentConfirmedHtml(
   firstName: string,
@@ -885,98 +862,68 @@ export function paymentConfirmedHtml(
   propertyName?: string,
   optsOrCount?: PaymentConfirmedOpts | number,
   _legacyFeePerAdult?: number | string,
-  legacyHasCoApplicant = false,
-  legacyCoApplicantConsent?: boolean): string {
-  const portal = getDirectTenantPortalUrl(appId);
-  const feeDisplay = amount != null ? formatMoney(amount) : '—';
-  const opts: PaymentConfirmedOpts = (optsOrCount && typeof optsOrCount === 'object')
-    ? optsOrCount
-    : {
-        hasAdditionalMembers: legacyHasCoApplicant,
-        pendingConsentCount: (legacyHasCoApplicant && legacyCoApplicantConsent !== true) ? 1 : 0,
-      };
-  const consentPending = opts.pendingConsentCount !== undefined
-    ? opts.pendingConsentCount > 0
-    : Boolean(opts.hasAdditionalMembers);
-  const safeFirstName = escapeHtml(firstName);
-  const safeAppId = escapeHtml(appId);
-  const safeProperty = escapeHtml(propertyName || propertyAddress);
-  const safePortal = escapeHtml(portal);
-  const breakdownHtml = Array.isArray(opts.feeBreakdown) && opts.feeBreakdown.length > 0
-    ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid #e5e7eb;">${opts.feeBreakdown.map((item) => `<div class="financial-row" style="font-size:12px;"><span class="f-label">${escapeHtml(item.name || '')} (${escapeHtml(item.role_label || '')})</span><span class="f-value">$${Number(item.fee ?? 0).toFixed(2)}</span></div>`).join('')}</div>`
-    : '';
+  _legacyHasCoApplicant = false,
+  _legacyCoApplicantConsent = false,
+): string {
+  void phone;
+  const opts: PaymentConfirmedOpts = (optsOrCount && typeof optsOrCount === 'object') ? optsOrCount : {};
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(getDirectTenantPortalUrl(appId));
+  const propLabel = escapeHtml(propertyName || propertyAddress);
+  const breakdown = Array.isArray(opts.feeBreakdown) ? opts.feeBreakdown : [];
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Payment Confirmed — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Application Fee Confirmed', appId)}
-  <div class="status-line status-paid">&#x2713; &nbsp; ${consentPending ? 'Payment Received — Waiting for Additional Member Authorization' : 'Payment Received — Application Now Under Review'}</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">${consentPending
-      ? 'We are pleased to confirm that your application fee has been received and successfully recorded. Review will begin after all additional co-applicants, guarantors, or co-signers complete their separate link.'
-      : 'We are pleased to confirm that your application fee has been received and successfully recorded. Your application is now active and has been placed in our review queue. Thank you for completing this step promptly.'}</p>
-
+  const body = `
+    ${renderProgressBar(2, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Confirmamos que su pago para <strong>${propLabel}</strong> ha sido recibido y verificado. Su expediente avanza a revision activa (plazo estimado: <strong>24 a 48 horas</strong>).`
+      : `This confirms your payment for <strong>${propLabel}</strong> has been received and verified. Your application is now moving into active verification and underwriting review (<strong>24 to 48 hours</strong>).`}</p>
     <div class="section">
-      <div class="section-label">Payment Confirmation</div>
-      <div class="callout green">
-        <h4>&#x2713; Payment Successfully Received</h4>
-        ${opts.receiptNumber ? `<div class="financial-row"><span class="f-label">Official Receipt</span><span class="f-value">${escapeHtml(opts.receiptNumber)}</span></div>` : (appId ? `<div class="financial-row"><span class="f-label">Receipt ID</span><span class="f-value">${safeAppId}-PMT</span></div>` : '')}
-        ${appId ? `<div class="financial-row"><span class="f-label">Application ID</span><span class="f-value">${safeAppId}</span></div>` : ''}
-        <div class="financial-row"><span class="f-label">Applicant</span><span class="f-value">${safeFirstName}</span></div>
-        ${propertyAddress || propertyName ? `<div class="financial-row"><span class="f-label">Property</span><span class="f-value">${safeProperty}</span></div>` : ''}
-        <div class="financial-row"><span class="f-label">Amount Paid</span><span class="f-value">${feeDisplay}</span></div>
-        <div class="financial-row"><span class="f-label">Payment Date</span><span class="f-value">${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span></div>
-        ${method ? `<div class="financial-row"><span class="f-label">Payment Method</span><span class="f-value">${escapeHtml(method)}</span></div>` : ''}
-        ${ref ? `<div class="financial-row"><span class="f-label">Reference / Note</span><span class="f-value">${escapeHtml(ref)}</span></div>` : ''}
-        <div class="financial-row"><span class="f-label">Status</span><span class="f-value" style="color:#059669;">${consentPending ? 'Waiting for additional member authorization' : 'Under Review'}</span></div>
-        ${breakdownHtml}
-      </div>
-      ${opts.receiptUrl ? `<p style="margin-top:10px;font-size:13px;"><a href="${escapeHtml(opts.receiptUrl)}" style="color:#1a5276;font-weight:700;">Download Official PDF Receipt &rarr;</a></p>` : ''}
+      <div class="section-label">${es ? 'RECIBO OFICIAL DE PAGO' : 'OFFICIAL PAYMENT RECEIPT'}</div>
+      <table class="info-table">
+        ${opts.receiptNumber ? `<tr><td>${es ? 'Recibo #' : 'Receipt #'}</td><td style="font-family:monospace;"><strong>${escapeHtml(opts.receiptNumber)}</strong></td></tr>` : ''}
+        ${amount !== undefined && amount !== '' ? `<tr><td>${es ? 'Monto confirmado' : 'Amount Verified'}</td><td><strong>${formatMoney(amount)}</strong></td></tr>` : ''}
+        ${method ? `<tr><td>${es ? 'Metodo' : 'Method'}</td><td>${escapeHtml(method)}</td></tr>` : ''}
+        ${ref ? `<tr><td>${es ? 'Referencia' : 'Transaction Ref'}</td><td style="font-family:monospace;">${escapeHtml(ref)}</td></tr>` : ''}
+        <tr><td>${es ? 'Propiedad' : 'Property'}</td><td>${propLabel}</td></tr>
+      </table>
     </div>
-
-    ${message ? `<div class="callout"><p>${escapeHtml(message)}</p></div>` : ''}
-
+    ${breakdown.length ? `
     <div class="section">
-      <div class="section-label">What Happens Next</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>${consentPending ? 'Additional adult authorization' : 'Active Review'}</strong> — ${consentPending ? 'The additional adult must submit their separate screening authorization before review can begin.' : 'Your complete application is now being reviewed by our leasing team. Applications are typically processed within 24–48 hours of payment confirmation.'}</span></li>
-        <li><span class="step-num">2</span><span><strong>Background &amp; Income Verification</strong> — We will conduct standard verification procedures as part of our review process.</span></li>
-        <li><span class="step-num">3</span><span><strong>Decision Notification</strong> — You will receive an email once a decision has been made.${phone ? ` Our team may also reach out via text at <strong>${escapeHtml(phone)}</strong> if additional information is needed.` : ''}</span></li>
-      </ul>
-    </div>
-
-    <div class="callout">
-      <h4>A Note on Our Review Process</h4>
-      <p>We conduct every review with care and fairness. Applications are reviewed in the order completed with all required documentation and fee confirmation.</p>
-    </div>
-
+      <div class="section-label">${es ? 'DESGLOSE DE TARIFAS' : 'FEE BREAKDOWN'}</div>
+      <table class="data-table">
+        <thead><tr><th>${es ? 'Participante' : 'Participant'}</th><th>${es ? 'Rol' : 'Role'}</th><th>${es ? 'Tarifa' : 'Fee'}</th></tr></thead>
+        <tbody>${breakdown.map((ln) => `<tr><td>${escapeHtml(ln.name || 'Member')}</td><td>${escapeHtml(ln.role_label || ln.applicant_type || 'Applicant')}</td><td>${ln.included_free ? (es ? 'Incluido' : 'Included') : formatMoney(ln.fee ?? 0)}</td></tr>`).join('')}</tbody>
+      </table>
+    </div>` : ''}
+    ${message ? `<div class="callout green"><p>${escapeHtml(message)}</p></div>` : ''}
+    ${opts.pendingConsentCount && opts.pendingConsentCount > 0 ? `
+      <div class="callout amber">
+        <h4>${es ? 'Autorizacion de Hogar Pendiente' : 'Pending Household Authorization'}</h4>
+        <p>${es
+          ? `Aun faltan <strong>${opts.pendingConsentCount}</strong> miembro(s) por completar su autorizacion de evaluacion. Recuerdeles revisar su correo privado para no retrasar el plazo de 24–48 horas.`
+          : `<strong>${opts.pendingConsentCount}</strong> household member(s) still need to complete screening authorization. Prompt completion ensures your 24–48 hour review proceeds without delay.`}</p>
+      </div>` : ''}
     <div class="cta-wrap">
-      <a href="${safePortal}" class="cta-btn">Track My Application</a>
+      ${opts.receiptUrl
+        ? `<a class="cta-btn" href="${escapeHtml(opts.receiptUrl)}">${es ? 'Ver / Descargar Recibo' : 'View Official Receipt'}</a>`
+        : `<a class="cta-btn" href="${portal}">${es ? 'Ver Estado en Mi Portal' : 'Open Applicant Portal'}</a>`}
     </div>
+    ${renderClosing(loc, es ? 'Operaciones Financieras' : 'Financial Operations')}`;
 
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">We appreciate your patience as we complete our review. Should you have any questions in the interim, please do not hesitate to contact our leasing team.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+  return renderShell({
+    title: es ? 'Pago Confirmado' : 'Payment Confirmed',
+    eyebrow: es ? 'Comprobante Oficial' : 'Official Receipt',
+    appId,
+    statusText: es ? 'Estado: Pago Verificado — Revision Activada (24–48 hrs)' : 'Status: Payment Verified — Review Active (24–48 hrs)',
+    statusClass: 'st-green',
+    body,
+    locale: loc,
+  });
 }
 
-// ─── Template 5: Holding Fee Request ──────────────────────────────────────────
+// ─── T-08: Holding Deposit Instructions (Replaces holdingFeeRequestHtml) ──────
 
 export function holdingFeeRequestHtml(
   firstName: string,
@@ -985,95 +932,119 @@ export function holdingFeeRequestHtml(
   dueDate?: string,
   message?: string,
   appId?: string,
-  _applicantPaymentMethods?: string[]): string {
+  _applicantPaymentMethods?: string[],
+  opts?: { locale?: string; holdDays?: number | string; securityDeposit?: number | string },
+): string {
+  const loc = normalizeLocale(opts?.locale);
+  const es = loc === 'es';
   const portal = escapeHtml(getDirectTenantPortalUrl(appId));
-  const safeFirstName = escapeHtml(firstName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeMessage = message ? escapeHtml(message) : '';
-  const deadlineText = dueDate ? escapeHtml(new Date(dueDate).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })) : '48 hours from this email';
+  const amountText = (feeAmount !== undefined && feeAmount !== null && feeAmount !== '' && Number(feeAmount) > 0)
+    ? formatMoney(feeAmount)
+    : (es ? 'Segun lo indicado por escrito' : 'As specified in writing');
+  const deadlineText = dueDate
+    ? formatDate(dueDate, loc)
+    : (es ? '24 a 48 horas desde este correo' : '24 to 48 hours from this notice');
+  const holdText = opts?.holdDays
+    ? (es ? `${opts.holdDays} dias exclusivos` : `${opts.holdDays} exclusive days`)
+    : (es ? '7 a 14 dias exclusivos (confirmado por escrito)' : '7 to 14 exclusive days (confirmed in writing)');
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Action Required — Holding Fee</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Holding Fee Request', appId)}
-  <div class="status-line status-lease">&#x1F3E0; &nbsp; Action Required — Reserve Your Unit</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">Congratulations — your application for <strong>${safeProperty}</strong> has been conditionally approved. To formally reserve this unit and remove it from active availability, a holding fee is required.</p>
+  const body = `
+    ${renderProgressBar(4, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Su solicitud aprobada para <strong>${escapeHtml(propertyAddress)}</strong> ya es elegible para reserva. Para retirar la propiedad de la disponibilidad activa y reservarla exclusivamente para su hogar mientras se prepara su contrato, se requiere el siguiente <strong>deposito de reserva</strong>:`
+      : `Your approved application for <strong>${escapeHtml(propertyAddress)}</strong> is now eligible for exclusive reservation. To remove the property from active availability while your lease agreement is prepared, the following <strong>holding deposit</strong> is required:`}</p>
+
+    <div class="section">
+      <div class="section-label">${es ? 'TERMINOS DE RESERVA' : 'RESERVATION TERMS'}</div>
+      <table class="info-table">
+        <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${escapeHtml(propertyAddress)}</strong></td></tr>
+        <tr><td>${es ? 'Deposito de reserva' : 'Holding Deposit'}</td><td><strong class="money-total">${escapeHtml(amountText)}</strong></td></tr>
+        <tr><td>${es ? 'Plazo de pago' : 'Payment Window'}</td><td><strong>${escapeHtml(deadlineText)}</strong></td></tr>
+        <tr><td>${es ? 'Periodo de reserva exclusiva' : 'Exclusive Hold Period'}</td><td>${escapeHtml(holdText)}</td></tr>
+        <tr><td>${es ? 'Aplicacion al contrato' : 'Move-In Credit'}</td><td><strong>${es ? '100% acreditado a sus costos de mudanza' : '100% credited toward move-in costs'}</strong></td></tr>
+      </table>
+    </div>
 
     <div class="callout amber">
-      <h4>&#x23F0; Time-Sensitive — Reserve Within ${deadlineText}</h4>
-      <p>Without a holding fee on file, this property remains open to other qualified applicants until reserved. This fee secures your unit while your lease is being finalized. <strong>This fee is credited in full toward your move-in costs — it is not an additional charge.</strong></p>
+      <h4>${es ? 'Como Completar Su Pago de Reserva' : 'Completing Your Holding Deposit'}</h4>
+      <p>${es
+        ? 'Un coordinador de arrendamiento de Choice Properties se pondra en contacto con usted mediante su canal preferido para finalizar el pago de forma privada. La propiedad permanece abierta a otros solicitantes aprobados hasta que se confirme el deposito.'
+        : 'A Choice Properties leasing coordinator will follow up with you privately via your preferred contact method to finalize payment. The property remains available to other approved applicants until payment is confirmed.'}</p>
+    </div>
+
+    ${message ? `<div class="callout"><p>${escapeHtml(message)}</p></div>` : ''}
+
+    <div class="section">
+      <div class="section-label">${es ? 'POLITICA DE REEMBOLSO DEL DEPOSITO DE RESERVA' : 'HOLDING DEPOSIT REFUND POLICY'}</div>
+      ${renderHoldingRefundTable(loc)}
     </div>
 
     <div class="callout">
-      <h4>Why We Require a Holding Fee</h4>
-      <p style="font-size:13px;color:#555;line-height:1.65;">Approval qualifies you to move forward, but it does not by itself remove the unit from the market. A holding fee is the formal step that takes the property off availability while your lease is prepared. It protects the time we both invest in finalizing your tenancy and confirms mutual commitment before signing.</p>
+      <p>${es
+        ? '<strong>Aviso:</strong> El deposito de reserva no constituye un contrato de arrendamiento ni autorizacion de ocupacion. Sera acreditado en su totalidad al deposito de seguridad / costos de mudanza una vez ejecutado el contrato por todas las partes.'
+        : '<strong>Important:</strong> A holding deposit reserves the property exclusively for lease preparation and does <strong>not</strong> constitute a lease or right of occupancy. It is credited in full (typically to your security deposit) upon lease execution—never an extra charge.'}</p>
     </div>
 
-    ${feeAmount != null ? `
-    <div class="section">
-      <div class="section-label">Holding Fee Details</div>
-      <div class="callout">
-        <div class="financial-row"><span class="f-label">Holding Fee Amount</span><span class="f-value">${formatMoney(feeAmount)}</span></div>
-        <div class="financial-row"><span class="f-label">Due By</span><span class="f-value">${deadlineText}</span></div>
-        <div class="financial-row"><span class="f-label">Applied Toward</span><span class="f-value">Move-In Balance (credited in full)</span></div>
-      </div>
-    </div>
-    ` : ''}
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Detalles en Mi Portal' : 'Review Reservation Details'}</a><p class="cta-note">${portal}</p></div>
+    ${renderClosing(loc)}`;
 
-    <div class="section">
-      <div class="section-label">How to Pay</div>
-      <div class="callout">
-        <h4>A Leasing Team Member Will Provide Payment Instructions</h4>
-        <p>Our leasing team will follow up shortly via email or text to confirm your holding deposit payment instructions and issue your reservation receipt once posted.</p>
-      </div>
-    </div>
-
-    ${safeMessage ? `<div class="callout"><p>${safeMessage}</p></div>` : ''}
-
-    <div class="section">
-      <div class="section-label">After Payment is Confirmed</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span>Our team confirms receipt and records your payment — you will receive an email confirmation.</span></li>
-        <li><span class="step-num">2</span><span>Your unit is formally reserved and removed from active availability.</span></li>
-        <li><span class="step-num">3</span><span>Our team prepares your lease agreement for electronic signature.</span></li>
-      </ul>
-    </div>
-
-    <div class="callout amber">
-      <h4>Refund &amp; Forfeiture Summary</h4>
-      <p style="margin-bottom:8px;"><strong>Fully credited:</strong> the holding deposit is applied 100% toward your move-in costs once the lease is executed.</p>
-      <p style="margin-bottom:8px;"><strong>May be refunded:</strong> if the property becomes unavailable through no fault of yours, or materially differs from how it was advertised — see Section 9 of the <a href="${POLICY_BASE_URL}/policies.html#s9" style="color:#1a5276;">Policy Framework</a>.</p>
-      <p style="margin-bottom:0;"><strong>May be forfeited:</strong> if you withdraw, fail to sign the lease in time, or change your mind — see the <a href="${POLICY_BASE_URL}/holding-deposit-policy.html" style="color:#1a5276;">Holding Deposit Policy</a>.</p>
-    </div>
-
-    <div class="cta-wrap">
-      <a href="${portal}" class="cta-btn">View My Application</a>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">Please act promptly to secure your unit. Our team is here to answer any questions you may have about this step.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+  return renderShell({
+    title: es ? 'Instrucciones para Deposito de Reserva' : 'Holding Deposit & Reservation Instructions',
+    eyebrow: es ? 'Etapa de Reserva' : 'Property Reservation',
+    appId,
+    statusText: es ? 'Estado: Aprobada — Pendiente de Deposito de Reserva' : 'Status: Approved — Awaiting Holding Deposit',
+    statusClass: 'st-amber',
+    body,
+    locale: loc,
+  });
 }
 
-// ─── Template 6: Holding Fee Received ─────────────────────────────────────────
+// ─── T-09: Holding Deposit Reminder (NEW) ─────────────────────────────────────
+
+export function holdingPaymentReminderHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  feeAmount?: number | string;
+  dueDate?: string;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const due = opts.dueDate ? formatDate(opts.dueDate, loc) : (es ? 'proximamente' : 'shortly');
+  const body = `
+    ${renderProgressBar(4, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Le recordamos que su ventana para completar el deposito de reserva de <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.feeAmount ? ` (<strong>${formatMoney(opts.feeAmount)}</strong>)` : ''} finaliza el <strong>${escapeHtml(due)}</strong>.`
+      : `This is a reminder that your reservation window to complete the holding deposit for <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.feeAmount ? ` (<strong>${formatMoney(opts.feeAmount)}</strong>)` : ''} closes on <strong>${escapeHtml(due)}</strong>.`}</p>
+    <div class="callout amber">
+      <p>${es
+        ? 'Sin el deposito confirmado dentro del plazo indicado, la propiedad podra ser liberada para otros solicitantes aprobados. Si necesita una extension o tiene alguna pregunta, comuniquese con nuestro equipo antes del vencimiento.'
+        : 'Without a confirmed holding deposit within the stated timeframe, the property may be released to other approved applicants. If you need a brief extension or have questions, please reach out before the deadline.'}</p>
+    </div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir a Mi Portal' : 'Open Applicant Portal'}</a></div>
+    ${renderClosing(loc)}`;
+  return {
+    subject: es
+      ? `Recordatorio de Reserva — Vence ${due} | ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+      : `Reminder: Reservation Window Closing | ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
+    html: renderShell({
+      title: es ? 'Recordatorio: Deposito de Reserva' : 'Reminder: Holding Deposit Pending',
+      eyebrow: es ? 'Aviso de Plazo' : 'Reservation Deadline Reminder',
+      appId: opts.appId,
+      statusText: es ? 'Estado: Ventana de Reserva por Vencer' : 'Status: Reservation Window Closing Soon',
+      statusClass: 'st-amber',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+// ─── T-10: Holding Deposit Verified Receipt (Replaces holdingFeeReceivedHtml) ─
 
 export function holdingFeeReceivedHtml(
   firstName: string,
@@ -1084,461 +1055,212 @@ export function holdingFeeReceivedHtml(
   remainingBalance?: number | string,
   appId?: string,
   receiptUrl?: string,
-  receiptNumber?: string): string {
+  receiptNumber?: string,
+  locale?: string,
+): string {
+  const loc = normalizeLocale(locale);
+  const es = loc === 'es';
   const portal = escapeHtml(appId ? getDirectTenantPortalUrl(appId) : (portalUrl || getDirectTenantPortalUrl()));
-  const safeFirstName = escapeHtml(firstName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeMessage = message ? escapeHtml(message) : '';
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Holding Fee Received — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Holding Fee Received — Unit Reserved', appId)}
-  <div class="status-line status-approved">&#x2713; &nbsp; Holding Fee Confirmed — Your Unit is Reserved</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">We have received your holding fee for <strong>${safeProperty}</strong>. Your unit is now formally reserved and has been removed from active availability. Thank you for acting promptly.</p>
-
-    <div class="callout green">
-      <h4>&#x2713; Holding Fee Confirmed — Unit Secured</h4>
-      ${receiptNumber ? `<div class="financial-row"><span class="f-label">Official Receipt</span><span class="f-value">${escapeHtml(receiptNumber)}</span></div>` : ''}
-      ${feeAmount != null ? `<div class="financial-row"><span class="f-label">Amount Received</span><span class="f-value">${formatMoney(feeAmount)}</span></div>` : ''}
-      <div class="financial-row"><span class="f-label">Applied Toward</span><span class="f-value">Move-In Balance (credited in full)</span></div>
-      ${remainingBalance != null ? `<div class="financial-row"><span class="f-label">Remaining Move-In Balance</span><span class="f-value">${formatMoney(remainingBalance)}</span></div>` : ''}
-      <div class="financial-row"><span class="f-label">Unit Status</span><span class="f-value" style="color:#059669;">Reserved</span></div>
-    </div>
-    ${receiptUrl ? `<p style="margin-top:10px;font-size:13px;"><a href="${escapeHtml(receiptUrl)}" style="color:#1a5276;font-weight:700;">Download Official PDF Receipt &rarr;</a></p>` : ''}
-
-    ${safeMessage ? `<div class="callout"><p>${safeMessage}</p></div>` : ''}
-
-    <div class="callout amber">
-      <h4>Refund &amp; Forfeiture Summary</h4>
-      <p style="margin-bottom:8px;"><strong>Fully credited:</strong> the holding deposit you just paid will be applied 100% toward your move-in costs once the lease is executed.</p>
-      <p style="margin-bottom:8px;"><strong>May be refunded:</strong> if the property becomes unavailable through no fault of yours, or materially differs from how it was advertised — see Section 9 of the <a href="${POLICY_BASE_URL}/policies.html#s9" style="color:#1a5276;">Policy Framework</a>.</p>
-      <p style="margin-bottom:0;"><strong>May be forfeited:</strong> if you withdraw, fail to sign the lease in time, or change your mind before signing — see the <a href="${POLICY_BASE_URL}/holding-deposit-policy.html" style="color:#1a5276;">Holding Deposit Policy</a>.</p>
-    </div>
-
+  const body = `
+    ${renderProgressBar(4, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Confirmamos la recepcion y verificacion de su <strong>deposito de reserva</strong> para <strong>${escapeHtml(propertyAddress)}</strong>. La propiedad ha sido reservada exclusivamente para su hogar y retirada de la disponibilidad activa.`
+      : `Choice Properties confirms receipt and verification of your <strong>holding deposit</strong> for <strong>${escapeHtml(propertyAddress)}</strong>. Your unit is now reserved exclusively for your household and removed from active availability.`}</p>
     <div class="section">
-      <div class="section-label">What Happens Next</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Property Tour</strong> — Our team will schedule your walkthrough or send you a link to pick your preferred time. Valid Government-issued photo ID is required for adult attendees.</span></li>
-        <li><span class="step-num">2</span><span><strong>Lease Agreement</strong> — Following your walkthrough, your lease agreement will be prepared and sent to you for electronic signature.</span></li>
-        <li><span class="step-num">3</span><span><strong>Remaining Move-In Payment</strong> — Once your lease is signed, the remaining move-in balance will be due before key handoff.</span></li>
-        <li><span class="step-num">4</span><span><strong>Move-In Coordination</strong> — Our team will contact you to confirm your move-in date and key handoff details.</span></li>
-      </ul>
+      <div class="section-label">${es ? 'COMPROBANTE DE RESERVA' : 'OFFICIAL HOLDING DEPOSIT RECEIPT'}</div>
+      <table class="info-table">
+        ${receiptNumber ? `<tr><td>${es ? 'Recibo #' : 'Receipt #'}</td><td style="font-family:monospace;"><strong>${escapeHtml(receiptNumber)}</strong></td></tr>` : ''}
+        <tr><td>${es ? 'Propiedad reservada' : 'Reserved Property'}</td><td><strong>${escapeHtml(propertyAddress)}</strong></td></tr>
+        ${feeAmount !== undefined && Number(feeAmount) > 0 ? `<tr><td>${es ? 'Deposito acreditado' : 'Holding Deposit Verified'}</td><td><strong>${formatMoney(feeAmount)}</strong></td></tr>` : ''}
+        ${remainingBalance !== undefined && Number(remainingBalance) >= 0 ? `<tr><td>${es ? 'Saldo est. de mudanza' : 'Est. Remaining Move-In Balance'}</td><td>${formatMoney(remainingBalance)}</td></tr>` : ''}
+        <tr><td>${es ? 'Aplicacion' : 'Application'}</td><td>${es ? '100% acreditado al contrato de arrendamiento' : '100% credited toward move-in costs upon lease execution'}</td></tr>
+      </table>
     </div>
-
+    ${message ? `<div class="callout green"><p>${escapeHtml(message)}</p></div>` : ''}
+    <div class="callout blue">
+      <h4>${es ? 'Recordatorio de Proteccion y Plazo' : 'Protection &amp; Timeline Summary'}</h4>
+      <p>${es
+        ? 'Su solicitud de reembolso completo es valida por escrito dentro de las <strong>24 horas posteriores al pago</strong> por cualquier motivo. Por favor espere la confirmacion de <strong>Contrato Totalmente Ejecutado</strong> antes de cancelar su vivienda actual o contratar mudanza.'
+        : 'Under our Holding Deposit Policy, a written request submitted within <strong>24 hours of payment</strong> qualifies for a full refund for any reason. Please wait until you receive confirmation of a <strong>Fully Executed Lease</strong> before giving notice at your current home or scheduling movers.'}</p>
+    </div>
     <div class="cta-wrap">
-      <a href="${portal}" class="cta-btn">View My Application</a>
+      ${receiptUrl
+        ? `<a class="cta-btn" href="${escapeHtml(receiptUrl)}">${es ? 'Ver Recibo Oficial' : 'View Official Receipt'}</a>`
+        : `<a class="cta-btn" href="${portal}">${es ? 'Ir a Mi Portal' : 'Open Applicant Portal'}</a>`}
     </div>
+    ${renderClosing(loc, es ? 'Operaciones Financieras y Reservas' : 'Financial Operations & Reservations')}`;
 
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">We look forward to welcoming you as a Choice Properties resident.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+  return renderShell({
+    title: es ? 'Deposito de Reserva Confirmado' : 'Holding Deposit Confirmed',
+    eyebrow: es ? 'Recibo Oficial de Reserva' : 'Official Reservation Receipt',
+    appId,
+    statusText: es ? 'Estado: Reservada — Retirada del Mercado Activo' : 'Status: Reserved — Off Active Market',
+    statusClass: 'st-green',
+    body,
+    locale: loc,
+  });
 }
 
-// ─── Template 7: Lease Ready to Sign ──────────────────────────────────────────
+// ─── T-11: Property Officially Reserved (NEW) ─────────────────────────────────
+
+export function propertyReservedHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  holdingAmount?: number | string;
+  holdDays?: number | string;
+  holdUntil?: string;
+  leaseEta?: string;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const holdText = opts.holdUntil
+    ? formatDate(opts.holdUntil, loc)
+    : (opts.holdDays ? `${opts.holdDays} ${es ? 'dias' : 'days'}` : (es ? '7 a 14 dias' : '7 to 14 days'));
+  const body = `
+    ${renderProgressBar(4, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `<strong>${escapeHtml(opts.propertyAddress)}</strong> esta ahora <strong>oficialmente reservada</strong> para su hogar y ha sido retirada de la disponibilidad publica.`
+      : `<strong>${escapeHtml(opts.propertyAddress)}</strong> is now <strong>officially reserved</strong> exclusively for your household and has been removed from public availability.`}</p>
+    <div class="section">
+      <div class="section-label">${es ? 'RESUMEN DE LA RESERVA' : 'OFFICIAL RESERVATION SUMMARY'}</div>
+      <table class="info-table">
+        <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${escapeHtml(opts.propertyAddress)}</strong></td></tr>
+        ${opts.holdingAmount ? `<tr><td>${es ? 'Deposito acreditado' : 'Verified Holding Deposit'}</td><td>${formatMoney(opts.holdingAmount)}</td></tr>` : ''}
+        <tr><td>${es ? 'Vigencia exclusiva' : 'Exclusive Hold Window'}</td><td>${escapeHtml(holdText)}</td></tr>
+        <tr><td>${es ? 'Entrega estimada del contrato' : 'Estimated Lease Delivery'}</td><td>${escapeHtml(opts.leaseEta || (es ? '1 a 2 dias habiles' : '1 to 2 business days'))}</td></tr>
+      </table>
+    </div>
+    <div class="callout amber">
+      <p>${es
+        ? '<strong>Recordatorio:</strong> Una propiedad reservada garantiza exclusividad mientras preparamos su contrato; <strong>aun no constituye un contrato ejecutado</strong>. Una vez recibido el contrato, todos los firmantes contaran con 48 a 72 horas para firmar electronicamente.'
+        : '<strong>Important:</strong> Reserved status protects your exclusivity while your lease is prepared; it is <strong>not yet an executed lease</strong>. Once delivered, all required signers will have 48 to 72 hours to complete electronic signature.'}</p>
+    </div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Mi Reserva' : 'View Reservation Status'}</a></div>
+    ${renderClosing(loc)}`;
+  return {
+    subject: es
+      ? `Propiedad Oficialmente Reservada — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+      : `Property Officially Reserved — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
+    html: renderShell({
+      title: es ? 'Propiedad Oficialmente Reservada' : 'Property Officially Reserved',
+      eyebrow: es ? 'Confirmacion de Exclusividad' : 'Exclusivity Confirmed',
+      appId: opts.appId,
+      statusText: es ? 'Estado: Reservada Oficialmente — Preparando Contrato' : 'Status: Officially Reserved — Lease Prep Next',
+      statusClass: 'st-green',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+// ─── T-12: Lease Preparation Notice (NEW) ─────────────────────────────────────
+
+export function leasePreparationHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  lesseeNames?: string;
+  startDate?: string;
+  term?: string;
+  expectedBy?: string;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const body = `
+    ${renderProgressBar(5, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Nuestro equipo de contratos esta preparando su Contrato de Arrendamiento y divulgaciones para <strong>${escapeHtml(opts.propertyAddress)}</strong>. Por favor responda dentro de 24 horas si algun dato requiere correccion:`
+      : `Our Lease Coordination team is preparing your Lease Agreement and required disclosures for <strong>${escapeHtml(opts.propertyAddress)}</strong>. Please reply within 24 hours if any detail below needs correction:`}</p>
+    <table class="info-table">
+      ${opts.lesseeNames ? `<tr><td>${es ? 'Nombre(s) legal(es)' : 'Legal Name(s)'}</td><td>${escapeHtml(opts.lesseeNames)}</td></tr>` : ''}
+      ${opts.startDate ? `<tr><td>${es ? 'Inicio del contrato' : 'Lease Start Date'}</td><td>${escapeHtml(opts.startDate)}</td></tr>` : ''}
+      ${opts.term ? `<tr><td>${es ? 'Plazo' : 'Lease Term'}</td><td>${escapeHtml(opts.term)}</td></tr>` : ''}
+      <tr><td>${es ? 'Entrega estimada' : 'Expected Delivery'}</td><td>${escapeHtml(opts.expectedBy || (es ? '1 a 2 dias habiles' : '1 to 2 business days'))}</td></tr>
+    </table>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Revisar Mi Portal' : 'Open Applicant Portal'}</a></div>
+    ${renderClosing(loc, es ? 'Coordinacion de Contratos' : 'Lease Coordination Desk')}`;
+  return {
+    subject: es
+      ? `Preparacion de Contrato en Curso — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+      : `Lease Preparation in Progress — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
+    html: renderShell({
+      title: es ? 'Contrato en Preparacion' : 'Lease Preparation in Progress',
+      eyebrow: es ? 'Coordinacion de Contratos' : 'Lease Preparation',
+      appId: opts.appId,
+      statusText: es ? 'Estado: Preparando Documentacion del Contrato' : 'Status: Preparing Lease Packet',
+      statusClass: 'st-blue',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+// ─── T-13: Lease Ready for Review & Signature (Replaces signingEmailHtml) ─────
 
 export function signingEmailHtml(
   firstName: string,
   propertyAddress: string,
   signingUrl: string,
   appId: string,
-  leaseData?: { term?: string; startDate?: string; endDate?: string; rent?: string | number; deposit?: string | number; moveInCosts?: string | number; propertyState?: string }): string {
-  const eSignText = getESignText(leaseData?.propertyState || '');
-  const safeFirstName = escapeHtml(firstName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeSigningUrl = escapeHtml(signingUrl);
-  const safeAppId = escapeHtml(appId);
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Your Lease Agreement is Ready — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Your Lease Agreement is Ready', appId)}
-  <div class="status-line status-lease">&#x1F4CB; &nbsp; Action Required — Please Review and Sign Within 48 Hours</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">We are pleased to inform you that your lease agreement for <strong>${safeProperty}</strong> has been prepared and is now ready for your review and electronic signature. Please read the agreement carefully in its entirety before signing.</p>
-
-    ${leaseData ? `
+  leaseData?: { term?: string; startDate?: string; endDate?: string; rent?: string | number; deposit?: string | number; moveInCosts?: string | number; propertyState?: string; reservationCredit?: string | number; locale?: string },
+): string {
+  const loc = normalizeLocale(leaseData?.locale);
+  const es = loc === 'es';
+  const esignLaw = getESignText(leaseData?.propertyState || '');
+  const safeUrl = escapeHtml(signingUrl);
+  const body = `
+    ${renderProgressBar(5, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Su Contrato de Arrendamiento y anexos para <strong>${escapeHtml(propertyAddress)}</strong> estan listos para su revision y firma electronica. Revise el resumen de terminos clave abajo y lea el documento completo antes de firmar.`
+      : `Your Lease Agreement and required addenda for <strong>${escapeHtml(propertyAddress)}</strong> are ready for review and electronic signature. Please review the Key Terms Snapshot below and read the complete Lease Agreement carefully before signing.`}</p>
     <div class="section">
-      <div class="section-label">Lease Summary</div>
+      <div class="section-label">${es ? 'RESUMEN DE TERMINOS CLAVE' : 'KEY TERMS SNAPSHOT'}</div>
       <table class="info-table">
-        <tr><td>Property</td><td><strong>${safeProperty}</strong></td></tr>
-        ${leaseData.term ? `<tr><td>Lease Term</td><td>${escapeHtml(leaseData.term)}</td></tr>` : ''}
-        ${leaseData.startDate ? `<tr><td>Lease Start Date</td><td>${escapeHtml(leaseData.startDate)}</td></tr>` : ''}
-        ${leaseData.endDate ? `<tr><td>Lease End Date</td><td>${escapeHtml(leaseData.endDate)}</td></tr>` : ''}
-        ${leaseData.rent ? `<tr><td>Monthly Rent</td><td>${formatMoney(leaseData.rent)}</td></tr>` : ''}
-        ${leaseData.deposit ? `<tr><td>Security Deposit</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
-        ${leaseData.moveInCosts ? `<tr><td>Total Due at Move-In</td><td><strong>${formatMoney(leaseData.moveInCosts)}</strong></td></tr>` : ''}
+        <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${escapeHtml(propertyAddress)}</strong></td></tr>
+        ${leaseData?.startDate ? `<tr><td>${es ? 'Inicio' : 'Lease Start'}</td><td>${escapeHtml(leaseData.startDate)}</td></tr>` : ''}
+        ${leaseData?.endDate ? `<tr><td>${es ? 'Fin' : 'Lease End'}</td><td>${escapeHtml(leaseData.endDate)}</td></tr>` : ''}
+        ${leaseData?.term ? `<tr><td>${es ? 'Plazo' : 'Term'}</td><td>${escapeHtml(leaseData.term)}</td></tr>` : ''}
+        ${leaseData?.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td><strong>${formatMoney(leaseData.rent)}</strong></td></tr>` : ''}
+        ${leaseData?.deposit ? `<tr><td>${es ? 'Deposito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
+        ${leaseData?.reservationCredit ? `<tr><td>${es ? 'Credito de reserva' : 'Holding Deposit Credit'}</td><td>&minus;${formatMoney(leaseData.reservationCredit)}</td></tr>` : ''}
+        ${leaseData?.moveInCosts ? `<tr><td>${es ? 'Total estimado mudanza' : 'Estimated Move-In Total'}</td><td><strong>${formatMoney(leaseData.moveInCosts)}</strong></td></tr>` : ''}
       </table>
     </div>
-    ` : ''}
-
     <div class="callout amber">
-      <h4>&#x23F0; 48-Hour Signing Window</h4>
-      <p>To keep your reservation on schedule, please review and sign your lease within <strong>48 hours</strong> of receiving this email. If you require additional time, please reply to this email or contact our team promptly.</p>
+      <p>${es
+        ? '<strong>Importante:</strong> Todos los firmantes requeridos deben completar su firma (plazo estandar: <strong>48 a 72 horas</strong>). El contrato <strong>no es definitivo ni vinculante</strong> hasta que Choice Properties realice la contrafirma final y entregue su copia ejecutada. Si tiene preguntas, responda <em>antes</em> de firmar.'
+        : '<strong>Important:</strong> All required parties must sign (standard window: <strong>48 to 72 hours</strong>). The lease is <strong>not fully executed</strong> until Choice Properties completes final countersignature and delivers your executed PDF copy. Please contact us <em>before</em> signing if you have any questions.'}</p>
     </div>
-
-    <div class="callout amber">
-      <h4>Holding Deposit — Refund &amp; Forfeiture Reminder</h4>
-      <p style="margin-bottom:8px;"><strong>Fully credited:</strong> once you sign, your holding deposit is applied 100% toward your move-in costs.</p>
-      <p style="margin-bottom:8px;"><strong>May be refunded:</strong> if the property becomes unavailable through no fault of yours, or materially differs from how it was advertised — see Section 9 of the <a href="${POLICY_BASE_URL}/policies.html#s9" style="color:#1a5276;">Policy Framework</a>.</p>
-      <p style="margin-bottom:0;"><strong>May be forfeited:</strong> if you do not sign within the 48-hour window above, withdraw, or change your mind before signing — see the <a href="${POLICY_BASE_URL}/holding-deposit-policy.html" style="color:#1a5276;">Holding Deposit Policy</a>.</p>
-    </div>
-
     <div class="cta-wrap">
-      <a href="${safeSigningUrl}" class="cta-btn">Review &amp; Sign My Lease</a>
-      <div class="cta-note">Or copy this link: ${safeSigningUrl}</div>
+      <a class="cta-btn" href="${safeUrl}">${es ? 'Revisar y Firmar Contrato' : 'Review &amp; Sign Lease'}</a>
+      <p class="cta-note">${safeUrl}</p>
     </div>
+    <p style="font-size:11px;color:#708294;line-height:1.5;margin-top:12px;">${es ? 'Firma electronica respaldada conforme a' : 'Electronic signature governed by'} ${escapeHtml(esignLaw)}.</p>
+    ${renderClosing(loc, es ? 'Coordinacion de Contratos' : 'Lease Coordination Desk')}`;
 
-    <div class="section">
-      <div class="section-label">What to Expect When You Sign</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Review the Full Agreement</strong> — Read every section carefully. The lease outlines your rights, responsibilities, and all financial obligations.</span></li>
-        <li><span class="step-num">2</span><span><strong>Confirm Checkboxes</strong> — You will be asked to confirm your agreement to specific terms before signing.</span></li>
-        <li><span class="step-num">3</span><span><strong>Sign Electronically</strong> — Enter your full legal name as your electronic signature. This is legally binding under the ${escapeHtml(eSignText)}.</span></li>
-        <li><span class="step-num">4</span><span><strong>Receive Confirmation</strong> — You will receive an immediate email confirmation once your signature is recorded.</span></li>
-      </ul>
-    </div>
-
-    <p style="color:#718096;font-size:13px;margin:0 0 8px;">Application ID: <strong>${safeAppId}</strong></p>
-    <p style="color:#718096;font-size:13px;">This signing link is unique to you. Do not share it.</p>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">If you have any questions about the lease terms prior to signing, please contact our leasing team. We are available to clarify any aspect of the agreement.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+  return renderShell({
+    title: es ? 'Contrato Listo para Firma' : 'Lease Ready for Review & Signature',
+    eyebrow: es ? 'Firma Electronica Segura' : 'Secure E-Signature Packet',
+    appId,
+    statusText: es ? 'Estado: Enviado — Pendiente de Firma(s)' : 'Status: Sent — Awaiting Signature(s)',
+    statusClass: 'st-blue',
+    body,
+    locale: loc,
+  });
 }
 
-// ─── Template 8: Lease Signed (Tenant Confirmation) ───────────────────────────
-
-export function signedConfirmHtml(
-  firstName: string,
-  propertyAddress: string,
-  appId: string,
-  leaseData?: { startDate?: string; endDate?: string; rent?: string | number; moveInCost?: string | number; signature?: string }): string {
-  const portal = escapeHtml(getDirectTenantPortalUrl(appId));
-  const safeFirstName = escapeHtml(firstName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeAppId = escapeHtml(appId);
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Lease Signed — Welcome to Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Welcome to Choice Properties', appId)}
-  <div class="status-line status-lease">&#x270D; &nbsp; Signature Received — Awaiting Management Countersignature</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">Your electronic signature for the lease at <strong>${safeProperty}</strong> has been successfully recorded. Your lease is now pending management countersignature. Once management signs, both parties will receive a fully executed copy and your tenancy will be officially confirmed.</p>
-
-    <div class="callout" style="border-color:#1e40af;">
-      <h4>&#x270D; Signature Recorded — Next: Management Countersignature</h4>
-      <div class="financial-row"><span class="f-label">Property</span><span class="f-value">${safeProperty}</span></div>
-      ${leaseData?.startDate ? `<div class="financial-row"><span class="f-label">Move-In Date</span><span class="f-value">${escapeHtml(leaseData.startDate)}</span></div>` : ''}
-      ${leaseData?.endDate ? `<div class="financial-row"><span class="f-label">Lease End Date</span><span class="f-value">${escapeHtml(leaseData.endDate)}</span></div>` : ''}
-      ${leaseData?.rent ? `<div class="financial-row"><span class="f-label">Monthly Rent</span><span class="f-value">${formatMoney(leaseData.rent)}</span></div>` : ''}
-      ${leaseData?.moveInCost ? `<div class="financial-row"><span class="f-label">Move-In Total Due</span><span class="f-value">${formatMoney(leaseData.moveInCost)}</span></div>` : ''}
-      <div class="financial-row"><span class="f-label">Application ID</span><span class="f-value">${safeAppId}</span></div>
-    </div>
-
-    <div class="section">
-      <div class="section-label">What Happens Next</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Management Countersignature</strong> — Our team will countersign your lease. This typically happens within 1–2 business days. You will receive a confirmation email once complete.</span></li>
-        <li><span class="step-num">2</span><span><strong>Fully Executed Copy</strong> — Once both parties have signed, you will receive a final copy of the fully executed lease agreement for your records.</span></li>
-        <li><span class="step-num">3</span><span><strong>Move-In Coordination</strong> — Our team will then contact you to finalize your move-in date, payment, and key handoff.</span></li>
-      </ul>
-    </div>
-
-    <div class="callout amber">
-      <h4>Please Note</h4>
-      <p>Your lease is not legally binding until management has countersigned. Please do not make any moving arrangements until you receive the "Lease Fully Executed" confirmation email.</p>
-    </div>
-
-    <div class="cta-wrap">
-      <a href="${portal}" class="cta-btn">View My Tenant Portal</a>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">We appreciate your patience during this final step. Our team will process your countersignature promptly. If you have any questions in the meantime, please don't hesitate to reach out.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
-}
-
-// ─── Template 9: Lease Fully Executed (Management Countersigned) ───────────────
-
-export function leaseFullyExecutedHtml(
-  firstName: string,
-  propertyAddress: string,
-  portalUrl: string,
-  appId?: string,
-  leaseData?: { startDate?: string; endDate?: string; rent?: string | number; deposit?: string | number; moveInCost?: string | number; reservationCredit?: string | number; remainingBalance?: string | number }): string {
-  const portal = escapeHtml(appId ? getDirectTenantPortalUrl(appId) : (portalUrl || getDirectTenantPortalUrl()));
-  const safeFirstName = escapeHtml(firstName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeAppId = appId ? escapeHtml(appId) : '';
-  const creditNum = leaseData?.reservationCredit != null ? Number(leaseData.reservationCredit) : 0;
-  const netDue = leaseData?.remainingBalance != null ? leaseData.remainingBalance : leaseData?.moveInCost;
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Lease Fully Executed — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Your Lease Has Been Fully Executed', appId)}
-  <div class="status-line status-approved">&#x2713; &nbsp; Both Parties Have Signed — Your Tenancy is Official</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">Congratulations! Your lease for <strong>${safeProperty}</strong> has been fully executed — both you and management have signed. Your tenancy is now officially confirmed. You may download your fully executed lease from your tenant portal.</p>
-
-    <div class="callout green">
-      <h4>&#x2713; Lease Fully Executed — Tenancy Confirmed</h4>
-      <div class="financial-row"><span class="f-label">Property</span><span class="f-value">${safeProperty}</span></div>
-      ${leaseData?.startDate ? `<div class="financial-row"><span class="f-label">Lease Start Date</span><span class="f-value">${escapeHtml(leaseData.startDate)}</span></div>` : ''}
-      ${leaseData?.endDate ? `<div class="financial-row"><span class="f-label">Lease End Date</span><span class="f-value">${escapeHtml(leaseData.endDate)}</span></div>` : ''}
-      ${leaseData?.rent ? `<div class="financial-row"><span class="f-label">Monthly Rent</span><span class="f-value">${formatMoney(leaseData.rent)}</span></div>` : ''}
-      ${leaseData?.deposit ? `<div class="financial-row"><span class="f-label">Security Deposit</span><span class="f-value">${formatMoney(leaseData.deposit)}</span></div>` : ''}
-      ${leaseData?.moveInCost ? `<div class="financial-row"><span class="f-label">Gross Move-In Costs</span><span class="f-value">${formatMoney(leaseData.moveInCost)}</span></div>` : ''}
-      ${creditNum > 0 ? `<div class="financial-row"><span class="f-label">Reservation Deposit Credit (100%)</span><span class="f-value" style="color:#166534;">-${formatMoney(creditNum)}</span></div>` : ''}
-      ${netDue != null ? `<div class="financial-row"><span class="f-label">${creditNum > 0 ? 'Remaining Move-In Balance Due' : 'Move-In Total Due'}</span><span class="f-value"><strong>${formatMoney(netDue)}</strong></span></div>` : ''}
-      ${safeAppId ? `<div class="financial-row"><span class="f-label">Application ID</span><span class="f-value">${safeAppId}</span></div>` : ''}
-      <p style="margin-top:12px;font-size:13px;color:#444444;">Your lease is legally binding. Please retain this email and your lease document for your records.</p>
-    </div>
-
-    <div class="section">
-      <div class="section-label">What Happens Next</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Move-In Payment</strong> — Our team will contact you to coordinate your ${creditNum > 0 ? 'remaining move-in balance' : 'move-in payment'}${netDue != null ? ` of <strong>${formatMoney(netDue)}</strong>` : ''}. This must be received in full before key handoff.</span></li>
-        <li><span class="step-num">2</span><span><strong>Move-In Coordination</strong> — Our team will finalize your move-in date, time, and key handoff logistics with you directly.</span></li>
-        <li><span class="step-num">3</span><span><strong>Download Your Lease</strong> — Your fully executed lease is available in your tenant portal. Save a copy for your records.</span></li>
-      </ul>
-    </div>
-
-    <div class="cta-wrap">
-      <a href="${portal}" class="cta-btn">Go to Tenant Portal</a>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">We look forward to welcoming you to your new home. Our team is here to ensure a smooth and enjoyable move-in experience.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
-}
-
-// ─── Template 10: Move-In Confirmed ───────────────────────────────────────────
-
-export function moveinEmailHtml(
-  firstName: string,
-  propertyAddress: string,
-  moveInDate?: string,
-  message?: string,
-  appId?: string): string {
-  const portal = escapeHtml(getDirectTenantPortalUrl(appId));
-  const safeFirstName = escapeHtml(firstName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeMoveInDate = moveInDate ? escapeHtml(moveInDate) : '';
-  const safeMessage = message ? escapeHtml(message) : '';
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Move-In Confirmed — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Move-In Confirmed', appId)}
-  <div class="status-line status-approved">&#x1F3E0; &nbsp; Your Move-In Date is Confirmed</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">We are excited to confirm your upcoming move-in to <strong>${safeProperty}</strong>. Everything is in order and we look forward to handing you your keys.</p>
-
-    ${safeMoveInDate ? `
-    <div class="callout green">
-      <h4>&#x2713; Move-In Confirmed</h4>
-      <div class="financial-row"><span class="f-label">Move-In Date</span><span class="f-value">${safeMoveInDate}</span></div>
-      <div class="financial-row"><span class="f-label">Property</span><span class="f-value">${safeProperty}</span></div>
-    </div>
-    ` : ''}
-
-    ${safeMessage ? `<div class="callout"><p>${safeMessage}</p></div>` : ''}
-
-    <div class="callout">
-      <h4>Holding Deposit — Now Credited</h4>
-      <p style="margin-bottom:8px;"><strong>Fully credited:</strong> as of move-in, the holding deposit you paid earlier has been applied 100% toward your move-in costs — it was not an additional charge.</p>
-      <p style="margin-bottom:0;">The refund and forfeiture terms that applied prior to move-in are governed by Section 9 of the <a href="${POLICY_BASE_URL}/policies.html#s9" style="color:#1a5276;">Policy Framework</a> and the <a href="${POLICY_BASE_URL}/holding-deposit-policy.html" style="color:#1a5276;">Holding Deposit Policy</a>. From move-in forward, your security deposit and rent obligations are governed by your signed lease.</p>
-    </div>
-
-    <div class="cta-wrap">
-      <a href="${portal}" class="cta-btn">View Tenant Portal</a>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">We are thrilled to welcome you to your new home. If you have any questions before your move-in, please don't hesitate to reach out.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
-}
-
-// ─── Template 11: Move-In Preparation Guide ───────────────────────────────────
-
-export function moveInPrepHtml(
-  firstName: string,
-  _propertyAddress: string,
-  message?: string,
-  appId?: string,
-  leaseData?: { rent?: string | number; deposit?: string | number; moveInCost?: string | number; reservationCredit?: string | number; remainingBalance?: string | number; startDate?: string }): string {
-  const portal = escapeHtml(getDirectTenantPortalUrl(appId));
-  const safeFirstName = escapeHtml(firstName);
-  const safeMessage = message ? escapeHtml(message) : '';
-  const moveInTotal = leaseData?.moveInCost || (leaseData?.rent && leaseData?.deposit ? Number(leaseData.rent) + Number(leaseData.deposit) : null);
-  const creditNum = leaseData?.reservationCredit != null ? Number(leaseData.reservationCredit) : 0;
-  const netBalance = leaseData?.remainingBalance != null
-    ? leaseData.remainingBalance
-    : (moveInTotal != null && creditNum > 0 ? Math.max(0, Number(moveInTotal) - creditNum) : moveInTotal);
-  const startDate = leaseData?.startDate ? escapeHtml(new Date(leaseData.startDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })) : 'As agreed';
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Move-In Preparation Guide — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Your Move-In Preparation Guide', appId)}
-  <div class="status-line status-approved">&#x1F3E0; &nbsp; Your Lease is Signed — Here's How to Prepare</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">Congratulations on signing your lease! This guide covers everything you need to do before your move-in date${leaseData?.startDate ? ` of <strong>${startDate}</strong>` : ''}.</p>
-
-    ${moveInTotal ? `
-    <div class="callout amber">
-      <h4>Move-In Payment Due Before Key Handoff</h4>
-      <p>
-        ${leaseData?.rent ? `<strong>First Month's Rent:</strong> ${formatMoney(leaseData.rent)}<br>` : ''}
-        ${leaseData?.deposit ? `<strong>Security Deposit:</strong> ${formatMoney(leaseData.deposit)}<br>` : ''}
-        <strong>Gross Move-In Costs:</strong> ${formatMoney(moveInTotal)}<br>
-        ${creditNum > 0 ? `<strong>Reservation Deposit Credit (100% Applied):</strong> -${formatMoney(creditNum)}<br>` : ''}
-        <strong>${creditNum > 0 ? 'Remaining Balance Due:' : 'Total Due:'}</strong> ${formatMoney(netBalance ?? moveInTotal)}<br><br>
-        Our team will contact you to confirm payment instructions. <strong>Do not send money before confirming directly with our leasing team.</strong>
-      </p>
-    </div>
-    ` : ''}
-
-    ${safeMessage ? `<div class="callout"><p>${safeMessage}</p></div>` : ''}
-
-    <div class="section">
-      <div class="section-label">What to Bring on Move-In Day</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Government-Issued Photo ID</strong> — Required for all adults 18+ who will reside in the unit.</span></li>
-        <li><span class="step-num">2</span><span><strong>Move-In Payment</strong> — Full move-in amount in the agreed payment form. Our team will confirm the method in advance.</span></li>
-        <li><span class="step-num">3</span><span><strong>Renter's Insurance Proof</strong> — A current binder or declaration page. Your policy must be in effect before key handoff.</span></li>
-      </ul>
-    </div>
-
-    <div class="section">
-      <div class="section-label">Before You Move In</div>
-      <ul class="steps-list">
-        <li><span class="step-num">A</span><span><strong>Set Up Utilities</strong> — Electric, gas, water, and internet accounts should be transferred or opened in your name on or before your lease start date.</span></li>
-        <li><span class="step-num">B</span><span><strong>Obtain Renter's Insurance</strong> — Your lease requires you to maintain renter's insurance for the full lease term. Most policies cost $10–$20/month.</span></li>
-        <li><span class="step-num">C</span><span><strong>Update Your Address</strong> — File a change of address with USPS at usps.com/move and notify your bank, employer, and other services.</span></li>
-        <li><span class="step-num">D</span><span><strong>Review Parking &amp; Rules</strong> — Parking assignments and community rules are outlined in your lease. Please review before your move-in day.</span></li>
-      </ul>
-    </div>
-
-    <div class="callout">
-      <h4>Maintenance &amp; Emergency Contact</h4>
-      <p>For maintenance requests or questions, reply directly to this email or submit a message through your Tenant Portal. For urgent property emergencies (water, electrical, structural), reach out immediately via your Tenant Portal or direct leasing contact.</p>
-    </div>
-
-    <div class="cta-wrap">
-      <a href="${portal}" class="cta-btn">View My Tenant Portal</a>
-    </div>
-
-    <div class="email-closing">
-      <p class="closing-text">We're thrilled to welcome you to your new home. Our team is here to help make your move-in smooth and stress-free.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
-}
-
-// ─── Template 12: Lease Signing Reminder ──────────────────────────────────────
+// ─── T-14: Lease Signature Reminder (Replaces leaseSigningReminderHtml) ───────
 
 export function leaseSigningReminderHtml(
   firstName: string,
@@ -1546,56 +1268,625 @@ export function leaseSigningReminderHtml(
   portalUrl: string,
   message?: string,
   appId?: string,
-  signingUrl?: string): string {
-  const portal = appId ? getDirectTenantPortalUrl(appId) : (portalUrl || getDirectTenantPortalUrl());
-  const actionUrl = escapeHtml(signingUrl || portal);
-  const safeFirstName = escapeHtml(firstName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeMessage = message ? escapeHtml(message) : '';
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Reminder — Sign Your Lease</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Lease Signing Reminder', appId)}
-  <div class="status-line" style="color:#c2410c;">&#x23F3; &nbsp; Action Required — Your Lease Awaits Your Signature</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">This is a friendly reminder that your lease agreement for <strong>${safeProperty}</strong> is still awaiting your electronic signature. Please review and complete your signature at your earliest convenience.</p>
-
-    <div class="callout" style="border-color:#f97316;">
-      <h4 style="color:#c2410c;">Please Sign Within 48 Hours</h4>
-      <p>If your lease remains unsigned, the unit may be released to other applicants. If you have questions or concerns about any clause, please reply to this email before the deadline.</p>
-    </div>
-
-    ${safeMessage ? `<div class="callout"><p>${safeMessage}</p></div>` : ''}
-
-    <div class="cta-wrap">
-      <a href="${actionUrl}" class="cta-btn">Sign My Lease Now &#x2192;</a>
-      ${signingUrl ? `<div class="cta-note">Or copy this link: ${escapeHtml(signingUrl)}</div>` : ''}
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">We're excited to have you as a resident and look forward to getting your home ready. Please don't hesitate to reach out if you have any questions before signing.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+  signingUrl?: string,
+  locale?: string,
+): string {
+  const loc = normalizeLocale(locale);
+  const es = loc === 'es';
+  const target = escapeHtml(signingUrl || portalUrl || getDirectTenantPortalUrl(appId));
+  const body = `
+    ${renderProgressBar(5, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Le recordamos que su firma electronica en el Contrato de Arrendamiento para <strong>${escapeHtml(propertyAddress)}</strong> sigue pendiente.`
+      : `This is a friendly reminder that your electronic signature on the Lease Agreement for <strong>${escapeHtml(propertyAddress)}</strong> is still pending.`}</p>
+    ${message ? `<div class="callout amber"><p>${escapeHtml(message)}</p></div>` : ''}
+    <p class="intro-text" style="font-size:13px;">${es
+      ? 'Completar su firma a tiempo mantiene activa su reserva y evita retrasos en su fecha de entrega. Si necesita aclaracion sobre alguna clausula, responda antes de firmar.'
+      : 'Signing promptly keeps your reservation active and keeps your move-in schedule on track. Please reach out before signing if any section requires clarification.'}</p>
+    <div class="cta-wrap"><a class="cta-btn" href="${target}">${es ? 'Completar Firma' : 'Complete Lease Signature'}</a><p class="cta-note">${target}</p></div>
+    ${renderClosing(loc, es ? 'Coordinacion de Contratos' : 'Lease Coordination Desk')}`;
+  return renderShell({
+    title: es ? 'Recordatorio: Firma de Contrato Pendiente' : 'Reminder: Lease Signature Pending',
+    eyebrow: es ? 'Recordatorio de Firma' : 'Signature Reminder',
+    appId,
+    statusText: es ? 'Estado: Accion Requerida — Firma Pendiente' : 'Status: Action Required — Signature Pending',
+    statusClass: 'st-amber',
+    body,
+    locale: loc,
+  });
 }
 
-// ─── Template 13: Lease Expiry Alert (Admin Internal) ─────────────────────────
+// ─── Tenant Signed Confirmation (Awaiting Countersign) ────────────────────────
+
+export function signedConfirmHtml(
+  firstName: string,
+  propertyAddress: string,
+  appId: string,
+  leaseData?: { startDate?: string; endDate?: string; rent?: string | number; moveInCost?: string | number; signature?: string; locale?: string },
+): string {
+  const loc = normalizeLocale(leaseData?.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(getDirectTenantPortalUrl(appId));
+  const body = `
+    ${renderProgressBar(5, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Hemos registrado su firma electronica en el contrato para <strong>${escapeHtml(propertyAddress)}</strong>. Su documento se encuentra ahora pendiente de contrafirma final por parte de Choice Properties (y demas firmantes si aplica).`
+      : `Your electronic signature for <strong>${escapeHtml(propertyAddress)}</strong> has been recorded. Your agreement is now awaiting any remaining signatures and final countersignature by Choice Properties.`}</p>
+    <div class="callout blue">
+      <p>${es
+        ? '<strong>Recordatorio:</strong> Recibira una confirmacion oficial de <strong>Contrato Totalmente Ejecutado</strong> junto con su PDF final en cuanto todas las firmas concluyan.'
+        : '<strong>Important:</strong> You will receive an official <strong>Lease Fully Executed Confirmation</strong> with your locked final PDF once all signatures—including Choice Properties\' countersignature—are complete.'}</p>
+    </div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado del Contrato' : 'View Lease Status'}</a></div>
+    ${renderClosing(loc, es ? 'Coordinacion de Contratos' : 'Lease Coordination Desk')}`;
+  return renderShell({
+    title: es ? 'Firma Registrada — Pendiente de Contrafirma' : 'Signature Received — Awaiting Countersignature',
+    eyebrow: es ? 'Confirmacion Parcial' : 'Signature Logged',
+    appId,
+    statusText: es ? 'Estado: Firmado por Inquilino — Pendiente de Ejecucion Final' : 'Status: Tenant Signed — Awaiting Final Execution',
+    statusClass: 'st-blue',
+    body,
+    locale: loc,
+  });
+}
+
+// ─── T-15: Lease Fully Executed (Replaces leaseFullyExecutedHtml) ─────────────
+
+export function leaseFullyExecutedHtml(
+  firstName: string,
+  propertyAddress: string,
+  portalUrl: string,
+  appId?: string,
+  leaseData?: { startDate?: string; endDate?: string; rent?: string | number; deposit?: string | number; moveInCost?: string | number; reservationCredit?: string | number; remainingBalance?: string | number; locale?: string },
+): string {
+  const loc = normalizeLocale(leaseData?.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(portalUrl || getDirectTenantPortalUrl(appId));
+  const body = `
+    ${renderProgressBar(5, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Su Contrato de Arrendamiento para <strong>${escapeHtml(propertyAddress)}</strong> esta <strong>totalmente ejecutado</strong>. Todas las firmas requeridas—incluyendo la contrafirma autorizada de Choice Properties—han sido completadas.`
+      : `Your Lease Agreement for <strong>${escapeHtml(propertyAddress)}</strong> is now <strong>fully executed</strong>. All required signatures—including Choice Properties' authorized countersignature—are complete.`}</p>
+    <div class="section">
+      <div class="section-label">${es ? 'RESUMEN DEL CONTRATO EJECUTADO' : 'EXECUTED LEASE SUMMARY'}</div>
+      <table class="info-table">
+        <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${escapeHtml(propertyAddress)}</strong></td></tr>
+        ${leaseData?.startDate ? `<tr><td>${es ? 'Inicio' : 'Start Date'}</td><td>${escapeHtml(leaseData.startDate)}</td></tr>` : ''}
+        ${leaseData?.endDate ? `<tr><td>${es ? 'Fin' : 'End Date'}</td><td>${escapeHtml(leaseData.endDate)}</td></tr>` : ''}
+        ${leaseData?.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td>${formatMoney(leaseData.rent)}</td></tr>` : ''}
+        ${leaseData?.deposit ? `<tr><td>${es ? 'Deposito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
+        ${leaseData?.reservationCredit ? `<tr><td>${es ? 'Credito de reserva aplicado' : 'Holding Deposit Credit'}</td><td>&minus;${formatMoney(leaseData.reservationCredit)}</td></tr>` : ''}
+        ${leaseData?.remainingBalance !== undefined ? `<tr><td>${es ? 'Saldo restante de mudanza' : 'Remaining Move-In Balance'}</td><td><strong class="money-total">${formatMoney(leaseData.remainingBalance)}</strong></td></tr>` : ''}
+      </table>
+    </div>
+    <div class="callout amber">
+      <p>${es
+        ? '<strong>Siguiente paso antes de la entrega de llaves:</strong> La ejecucion del contrato establece su arrendamiento; las llaves y el acceso se entregan una vez confirmado el saldo de mudanza y los requisitos previos (servicios y seguro, si aplica). Su copia PDF ejecutada esta disponible en su portal.'
+        : '<strong>Next Step Before Keys:</strong> Lease execution establishes your contract; keys and entry access are released after remaining move-in funds are confirmed and pre-move-in steps (utilities and insurance, if required) are complete. Your executed PDF copy is ready in your portal.'}</p>
+    </div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Descargar Contrato Ejecutado' : 'View Executed Lease PDF'}</a><p class="cta-note">${portal}</p></div>
+    ${renderClosing(loc, es ? 'Coordinacion de Contratos' : 'Lease Coordination Desk')}`;
+  return renderShell({
+    title: es ? 'Contrato Totalmente Ejecutado' : 'Lease Fully Executed',
+    eyebrow: es ? 'Confirmacion Contractual' : 'Executed Agreement',
+    appId,
+    statusText: es ? 'Estado: Ejecutado — Todas las Firmas Completadas' : 'Status: Executed — All Signatures Complete',
+    statusClass: 'st-green',
+    body,
+    locale: loc,
+  });
+}
+
+// ─── T-16: Outstanding Move-In Payment Statement (NEW) ────────────────────────
+
+export function moveInStatementHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  startDate?: string;
+  dueDate?: string;
+  securityDeposit?: number;
+  firstMonthRent?: number;
+  petDeposit?: number;
+  otherCharges?: number;
+  grossTotal: number;
+  holdingCredit: number;
+  netBalance: number;
+  message?: string;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const due = opts.dueDate ? formatDate(opts.dueDate, loc) : (es ? 'antes de la entrega de llaves' : 'prior to key release');
+  const body = `
+    ${renderProgressBar(6, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Con su contrato ejecutado para <strong>${escapeHtml(opts.propertyAddress)}</strong>, a continuacion presentamos su <strong>Estado de Cuenta de Mudanza</strong>:`
+      : `With your lease executed for <strong>${escapeHtml(opts.propertyAddress)}</strong>, below is your itemized <strong>Move-In Statement</strong>:`}</p>
+    <table class="info-table">
+      ${opts.securityDeposit ? `<tr><td>${es ? 'Deposito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.securityDeposit)}</td></tr>` : ''}
+      ${opts.firstMonthRent ? `<tr><td>${es ? 'Renta primer mes' : 'First Month Rent'}</td><td>${formatMoney(opts.firstMonthRent)}</td></tr>` : ''}
+      ${opts.petDeposit ? `<tr><td>${es ? 'Deposito de mascota' : 'Pet Deposit'}</td><td>${formatMoney(opts.petDeposit)}</td></tr>` : ''}
+      ${opts.otherCharges ? `<tr><td>${es ? 'Otros cargos autorizados' : 'Other Lease Charges'}</td><td>${formatMoney(opts.otherCharges)}</td></tr>` : ''}
+      <tr><td><strong>${es ? 'Subtotal' : 'Gross Move-In Total'}</strong></td><td><strong>${formatMoney(opts.grossTotal)}</strong></td></tr>
+      <tr><td>${es ? 'Menos: Credito de reserva' : 'Less: Verified Holding Credit'}</td><td style="color:#166534;"><strong>&minus;${formatMoney(opts.holdingCredit)}</strong></td></tr>
+      <tr><td><strong>${es ? 'SALDO NETO PENDIENTE' : 'NET BALANCE DUE'}</strong></td><td><strong class="money-total">${formatMoney(opts.netBalance)}</strong></td></tr>
+      <tr><td>${es ? 'Fecha limite' : 'Payment Due'}</td><td><strong>${escapeHtml(due)}</strong></td></tr>
+    </table>
+    <div class="callout amber">
+      <p>${es
+        ? 'Nuestro equipo se comunicara mediante su canal preferido para coordinar la liquidacion del saldo restante. Las llaves se entregan una vez confirmado el pago total.'
+        : 'Our leasing desk will coordinate settlement of your remaining balance via your preferred contact method. Keys and access are released once full payment is confirmed.'}</p>
+    </div>
+    ${opts.message ? `<div class="callout"><p>${escapeHtml(opts.message)}</p></div>` : ''}
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado de Cuenta' : 'View Statement in Portal'}</a></div>
+    ${renderClosing(loc, es ? 'Operaciones Financieras' : 'Financial Operations')}`;
+  return {
+    subject: es
+      ? `Estado de Cuenta de Mudanza — Saldo ${formatMoney(opts.netBalance)} | ${shortProp(opts.propertyAddress)}`
+      : `Move-In Statement — Balance Due ${formatMoney(opts.netBalance)} | ${shortProp(opts.propertyAddress)}`,
+    html: renderShell({
+      title: es ? 'Estado de Cuenta de Mudanza' : 'Move-In Statement & Balance Due',
+      eyebrow: es ? 'Liquidacion Previa a la Entrega' : 'Pre-Move-In Settlement',
+      appId: opts.appId,
+      statusText: es ? `Saldo Neto: ${formatMoney(opts.netBalance)}` : `Net Balance Due: ${formatMoney(opts.netBalance)}`,
+      statusClass: opts.netBalance > 0 ? 'st-amber' : 'st-green',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+// ─── T-18: Move-In Prep (Replaces moveInPrepHtml) ─────────────────────────────
+
+export function moveInPrepHtml(
+  firstName: string,
+  propertyAddress: string,
+  message?: string,
+  appId?: string,
+  leaseData?: { rent?: string | number; deposit?: string | number; moveInCost?: string | number; reservationCredit?: string | number; remainingBalance?: string | number; startDate?: string; locale?: string },
+): string {
+  const loc = normalizeLocale(leaseData?.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(getDirectTenantPortalUrl(appId));
+  const moveInTotal = leaseData?.moveInCost || (leaseData?.rent && leaseData?.deposit ? Number(leaseData.rent) + Number(leaseData.deposit) : null);
+  const creditNum = leaseData?.reservationCredit != null ? Number(leaseData.reservationCredit) : 0;
+  const netBalance = leaseData?.remainingBalance != null
+    ? leaseData.remainingBalance
+    : (moveInTotal != null && creditNum > 0 ? Math.max(0, Number(moveInTotal) - creditNum) : moveInTotal);
+
+  const body = `
+    ${renderProgressBar(6, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Su mudanza a <strong>${escapeHtml(propertyAddress)}</strong>${leaseData?.startDate ? ` el <strong>${escapeHtml(leaseData.startDate)}</strong>` : ''} se acerca. Complete esta lista antes de su cita de entrega de llaves:`
+      : `Your move-in to <strong>${escapeHtml(propertyAddress)}</strong>${leaseData?.startDate ? ` on <strong>${escapeHtml(leaseData.startDate)}</strong>` : ''} is approaching. Please complete the checklist below prior to your handover appointment:`}</p>
+    <ul class="steps-list">
+      <li><span class="step-badge">1</span>${es ? '<strong>Servicios publicos:</strong> Active electrico, gas, agua/basura e internet a partir de su fecha de inicio.' : '<strong>Utilities:</strong> Schedule electric, gas, water/trash, and internet activation effective on your lease start date.'}</li>
+      <li><span class="step-badge">2</span>${es ? '<strong>Seguro de inquilino (si aplica):</strong> Prepare su comprobante de poliza activa conforme al contrato.' : '<strong>Renters Insurance (if required):</strong> Confirm active coverage meeting your lease requirements.'}</li>
+      <li><span class="step-badge">3</span>${es ? '<strong>Identificacion y logistica:</strong> Traiga identificacion oficial con foto y confirme si aplica reservacion de elevador/HOA.' : '<strong>ID &amp; Building Logistics:</strong> Bring valid government photo ID; confirm any HOA or elevator booking rules if applicable.'}</li>
+      ${netBalance != null ? `<li><span class="step-badge">4</span>${es ? `<strong>Saldo de mudanza:</strong> Verifique liquidacion de <strong>${formatMoney(netBalance)}</strong>${creditNum > 0 ? ` (incluye credito de reserva de ${formatMoney(creditNum)})` : ''}.` : `<strong>Move-In Balance:</strong> Confirm settlement of <strong>${formatMoney(netBalance)}</strong>${creditNum > 0 ? ` (reflects ${formatMoney(creditNum)} holding deposit credit)` : ''}.`}</li>` : ''}
+    </ul>
+    ${message ? `<div class="callout blue"><p>${escapeHtml(message)}</p></div>` : ''}
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Lista de Mudanza' : 'Open Move-In Checklist'}</a></div>
+    ${renderClosing(loc, es ? 'Administracion de Propiedades' : 'Property Management')}`;
+
+  return renderShell({
+    title: es ? 'Preparacion para Su Mudanza' : 'Move-In Preparation Guide',
+    eyebrow: es ? 'Lista Previa a la Entrega' : 'Pre-Move-In Readiness',
+    appId,
+    statusText: es ? 'Estado: Preparando Entrega de Propiedad' : 'Status: Preparing for Handover',
+    statusClass: 'st-blue',
+    body,
+    locale: loc,
+  });
+}
+
+// ─── T-19: Move-In Date Confirmed (Replaces moveinEmailHtml) ──────────────────
+
+export function moveinEmailHtml(
+  firstName: string,
+  propertyAddress: string,
+  moveInDate?: string,
+  message?: string,
+  appId?: string,
+  locale?: string,
+): string {
+  const loc = normalizeLocale(locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(getDirectTenantPortalUrl(appId));
+  const body = `
+    ${renderProgressBar(6, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName)},` : `Dear ${escapeHtml(firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Su cita de mudanza y entrega de llaves para <strong>${escapeHtml(propertyAddress)}</strong> esta <strong>confirmada</strong>${moveInDate ? ` para el <strong>${escapeHtml(moveInDate)}</strong>` : ''}.`
+      : `Your move-in and key handover for <strong>${escapeHtml(propertyAddress)}</strong> is <strong>confirmed</strong>${moveInDate ? ` for <strong>${escapeHtml(moveInDate)}</strong>` : ''}.`}</p>
+    ${message ? `<div class="callout green"><p>${escapeHtml(message)}</p></div>` : ''}
+    <div class="callout"><p>${es
+      ? 'Traiga una identificacion oficial con foto. Las llaves y codigos de acceso se entregan exclusivamente en la cita programada.'
+      : 'Please bring valid government photo ID. Keys and access credentials are issued directly upon handover verification.'}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Detalles de Entrega' : 'View Move-In Details'}</a></div>
+    ${renderClosing(loc, es ? 'Administracion de Propiedades' : 'Property Management')}`;
+  return renderShell({
+    title: es ? 'Fecha de Mudanza Confirmada' : 'Move-In Date Confirmed',
+    eyebrow: es ? 'Entrega Programada' : 'Scheduled Handover',
+    appId,
+    statusText: es ? 'Estado: Mudanza Confirmada' : 'Status: Move-In Confirmed',
+    statusClass: 'st-green',
+    body,
+    locale: loc,
+  });
+}
+
+// ─── T-20/T-21/T-22/T-23/T-24/T-25/T-26/T-27/T-28 (NEW) ──────────────────────
+
+export function handoverConfirmationHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  possessionDate?: string;
+  keysIssued?: string;
+  conditionDueDate?: string;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const condDue = opts.conditionDueDate ? formatDate(opts.conditionDueDate, loc) : (es ? '7 dias calendario desde hoy' : '7 calendar days from today');
+  const body = `
+    ${renderProgressBar(6, loc)}
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Confirmamos la entrega oficial de posesion de <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.possessionDate ? ` el <strong>${escapeHtml(opts.possessionDate)}</strong>` : ''}.`
+      : `This confirms official transfer of possession for <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.possessionDate ? ` on <strong>${escapeHtml(opts.possessionDate)}</strong>` : ''}.`}</p>
+    <table class="info-table">
+      ${opts.keysIssued ? `<tr><td>${es ? 'Llaves / Accesos entregados' : 'Keys &amp; Access Issued'}</td><td>${escapeHtml(opts.keysIssued)}</td></tr>` : ''}
+      <tr><td>${es ? 'Plazo informe de condicion' : 'Condition Report Window'}</td><td><strong>${escapeHtml(condDue)}</strong></td></tr>
+    </table>
+    <div class="callout blue"><p>${es
+      ? 'Revise el informe base en su portal y registre cualquier observacion preexistente antes de la fecha limite para proteger su registro de deposito de seguridad.'
+      : 'Please review the baseline inspection report in your portal and submit any pre-existing condition notes/photos by the deadline above to protect your security deposit records.'}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Abrir Informe de Condicion' : 'Open Inspection Report'}</a></div>
+    ${renderClosing(loc, es ? 'Administracion de Propiedades' : 'Property Management')}`;
+  return {
+    subject: es
+      ? `Posesion Confirmada e Informe de Entrega — ${shortProp(opts.propertyAddress)}`
+      : `Possession Confirmed & Move-In Report — ${shortProp(opts.propertyAddress)}`,
+    html: renderShell({
+      title: es ? 'Entrega de Propiedad Confirmada' : 'Property Handover Confirmed',
+      eyebrow: es ? 'Transferencia Oficial de Posesion' : 'Possession Confirmed',
+      appId: opts.appId,
+      statusText: es ? 'Estado: Mudanza Completada — Posesion Entregada' : 'Status: Move-In Complete — Possession Transferred',
+      statusClass: 'st-green',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+export function welcomeHomeHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  portalUrl?: string;
+  emergencyPhone?: string;
+  message?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const body = `
+    <p class="greeting">${es ? `Bienvenido/a a su nuevo hogar, ${escapeHtml(opts.firstName)}.` : `Welcome home, ${escapeHtml(opts.firstName)}.`}</p>
+    <p class="intro-text">${es
+      ? `Nos alegra darle la bienvenida a <strong>${escapeHtml(opts.propertyAddress)}</strong>. Aqui tiene una guia rapida para sus primeras semanas:`
+      : `We are glad to welcome you to <strong>${escapeHtml(opts.propertyAddress)}</strong>. Here is a quick-reference guide for your first weeks:`}</p>
+    <ul class="steps-list">
+      <li><span class="step-badge">1</span>${es ? '<strong>Portal del Residente:</strong> Consulte su contrato, recibos y estado de cuenta en cualquier momento.' : '<strong>Resident Portal:</strong> Access your lease, receipts, and account balance anytime.'}</li>
+      <li><span class="step-badge">2</span>${es ? '<strong>Mantenimiento rutinario:</strong> Reporte solicitudes desde su portal con breve descripcion y foto.' : '<strong>Routine Maintenance:</strong> Submit requests through your portal with a brief description and photo.'}</li>
+      <li><span class="step-badge">3</span>${es ? '<strong>Emergencias 24/7:</strong> En caso de fuga activa, falta de calefaccion en clima extremo, falla electrica o cerradura insegura, contacte de inmediato' : '<strong>Urgent Issues:</strong> For active leaks, loss of heat in extreme weather, major electrical issues, or insecure locks, contact us immediately'}${opts.emergencyPhone ? `: <strong>${escapeHtml(opts.emergencyPhone)}</strong>.` : '.'}</li>
+    </ul>
+    ${opts.message ? `<div class="callout green"><p>${escapeHtml(opts.message)}</p></div>` : ''}
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir al Portal del Residente' : 'Open Resident Portal'}</a></div>
+    ${renderClosing(loc, es ? 'Servicios al Residente' : 'Resident Services')}`;
+  return {
+    subject: es
+      ? `Bienvenido/a a Casa — Guia del Residente | ${shortProp(opts.propertyAddress)}`
+      : `Welcome Home — Resident Guide | ${shortProp(opts.propertyAddress)}`,
+    html: renderShell({
+      title: es ? 'Bienvenido/a a Su Nuevo Hogar' : 'Welcome to Your New Home',
+      eyebrow: es ? 'Servicios al Residente' : 'Resident Services',
+      appId: opts.appId,
+      statusText: es ? 'Estado: Residencia Activa' : 'Status: Active Tenancy',
+      statusClass: 'st-green',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+export function postMoveInFollowUpHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  conditionDueDate?: string;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const body = `
+    <p class="greeting">${es ? `Hola ${escapeHtml(opts.firstName)},` : `Hello ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Ahora que lleva aproximadamente 48 horas en <strong>${escapeHtml(opts.propertyAddress)}</strong>, queremos confirmar que todo funcione correctamente: cerraduras, electrodomesticos, calefaccion/aire acondicionado, agua caliente y servicios.`
+      : `Now that you have had about 48 hours to settle into <strong>${escapeHtml(opts.propertyAddress)}</strong>, we are checking in to ensure everything is working smoothly—locks, appliances, heating/cooling, hot water, and utilities.`}</p>
+    <div class="callout blue"><p>${es
+      ? `Si algo requiere atencion, responda a este correo o reporte el detalle en su portal.${opts.conditionDueDate ? ` Recordatorio: la ventana del informe de condicion vence el <strong>${escapeHtml(formatDate(opts.conditionDueDate, loc))}</strong>.` : ''}`
+      : `If anything needs attention, simply reply or submit a quick note in your portal.${opts.conditionDueDate ? ` Friendly reminder: your Move-In Condition Report window remains open through <strong>${escapeHtml(formatDate(opts.conditionDueDate, loc))}</strong>.` : ''}`}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir al Portal del Residente' : 'Open Resident Portal'}</a></div>
+    ${renderClosing(loc, es ? 'Servicios al Residente' : 'Resident Services')}`;
+  return {
+    subject: es
+      ? `Seguimiento a las 48 Horas de Mudanza — ${shortProp(opts.propertyAddress)}`
+      : `48-Hour Move-In Check-In — ${shortProp(opts.propertyAddress)}`,
+    html: renderShell({
+      title: es ? 'Seguimiento de Mudanza (48 Horas)' : '48-Hour Move-In Check-In',
+      eyebrow: es ? 'Cuidado del Residente' : 'Resident Care',
+      appId: opts.appId,
+      statusClass: 'st-navy',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+export function missedDeadlineHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  deadlineLabel?: string;
+  deadlineDate?: string;
+  message?: string;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const action = opts.deadlineLabel || (es ? 'requisito pendiente' : 'required step');
+  const body = `
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `El plazo para completar <strong>${escapeHtml(action)}</strong> respecto a <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.deadlineDate ? ` (${escapeHtml(opts.deadlineDate)})` : ''} ha vencido.`
+      : `Our deadline to complete <strong>${escapeHtml(action)}</strong> for <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.deadlineDate ? ` (${escapeHtml(opts.deadlineDate)})` : ''} has passed.`}</p>
+    <div class="callout amber"><p>${escapeHtml(opts.message || (es
+      ? 'La propiedad podra ser liberada a otros solicitantes aprobados. Si ya completo este paso o necesita asistencia inmediata, responda a este correo hoy mismo.'
+      : 'The property may now be released to other approved applicants. If you have already completed this step or need urgent assistance, please reply today.'))}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado Actual' : 'Check Current Status'}</a></div>
+    ${renderClosing(loc)}`;
+  return {
+    subject: es
+      ? `Aviso de Plazo Vencido — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+      : `Missed Deadline Notice — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
+    html: renderShell({
+      title: es ? 'Aviso de Plazo Vencido' : 'Missed Deadline Notice',
+      eyebrow: es ? 'Actualizacion de Expediente' : 'File Update',
+      appId: opts.appId,
+      statusText: es ? 'Estado: Plazo Vencido' : 'Status: Deadline Passed',
+      statusClass: 'st-amber',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+export function clientWithdrawalHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  stage?: 'unpaid' | 'paid_pre_review' | 'paid_in_review' | 'holding_stage';
+  creditNotice?: CreditNoticeInfo;
+  message?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const stage = opts.stage || 'paid_pre_review';
+  const summaryMap: Record<string, string> = es ? {
+    unpaid: 'Su solicitud fue cancelada sin cargo alguno. Sus creditos existentes no se ven afectados.',
+    paid_pre_review: 'Como su retiro ocurrio antes del inicio de la revision activa, aunque la tarifa de solicitud no es reembolsable, se han aplicado automaticamente sus 2 creditos de solicitud conforme a nuestra Politica de Creditos.',
+    paid_in_review: 'Debido a que la revision activa ya habia iniciado, la tarifa de solicitud no es reembolsable y no se emiten creditos de solicitud de manera automatica. Si existen circunstancias excepcionales, contacte a nuestro equipo.',
+    holding_stage: 'El retiro en etapa de reserva se rige por la Politica de Deposito de Reserva (reembolso completo dentro de 24 horas del pago; parcial entre 24–48 horas; sujeto a revision despues de 48 horas).',
+  } : {
+    unpaid: 'Your application has been cancelled at no charge. Any existing application credits remain unaffected.',
+    paid_pre_review: 'Because you withdrew after payment but before active screening began, the application fee is non-refundable—however, you automatically receive 2 application credits under our Application Credit Policy.',
+    paid_in_review: 'Because active screening review had already started, the application fee is non-refundable and credits are not automatically issued. Please contact our team if you have extenuating circumstances.',
+    holding_stage: 'Withdrawal during the reservation stage is governed by our Holding Deposit Policy (full refund within 24 hours of payment; partial refund review between 24–48 hours; generally non-refundable after 48 hours unless an exception applies).',
+  };
+  const body = `
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Confirmamos el cierre de su solicitud para <strong>${escapeHtml(opts.propertyAddress)}</strong> conforme a su solicitud de retiro.`
+      : `This confirms receipt of your request to withdraw your application for <strong>${escapeHtml(opts.propertyAddress)}</strong>. Your file has been closed.`}</p>
+    <div class="callout"><p>${escapeHtml(summaryMap[stage] || summaryMap.paid_pre_review)}</p></div>
+    ${stage === 'paid_pre_review' ? renderCreditPolicyBox(opts.creditNotice, loc) : ''}
+    ${stage === 'holding_stage' ? renderHoldingRefundTable(loc) : ''}
+    ${opts.message ? `<div class="callout"><p>${escapeHtml(opts.message)}</p></div>` : ''}
+    <div class="cta-wrap"><a class="cta-btn" href="${POLICY_BASE_URL}/listings.html">${es ? 'Explorar Otras Propiedades' : 'Browse Available Homes'}</a></div>
+    ${renderClosing(loc)}`;
+  return {
+    subject: es
+      ? `Confirmacion de Retiro — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
+      : `Withdrawal Confirmed — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
+    html: renderShell({
+      title: es ? 'Retiro de Solicitud Confirmado' : 'Application Withdrawal Confirmed',
+      eyebrow: es ? 'Cierre de Expediente' : 'File Closed',
+      appId: opts.appId,
+      statusText: es ? 'Estado: Retirada / Cerrada' : 'Status: Withdrawn / Closed',
+      statusClass: 'st-slate',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+export function transactionCancellationHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  reason?: string;
+  refundAmount?: number | string;
+  refundWindow?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const body = `
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Lamentamos informarle que, debido a ${escapeHtml(opts.reason || 'circunstancias imprevistas con la disponibilidad de la propiedad')}, Choice Properties no puede continuar con su proceso para <strong>${escapeHtml(opts.propertyAddress)}</strong>.`
+      : `We regret to inform you that due to ${escapeHtml(opts.reason || 'unforeseen property availability circumstances')}, Choice Properties is unable to proceed with your transaction for <strong>${escapeHtml(opts.propertyAddress)}</strong>.`}</p>
+    <div class="callout green">
+      <h4>${es ? 'Garantia de Proteccion al Inquilino — Reembolso Total' : 'Tenant Protection Guarantee — Full Refund'}</h4>
+      <p>${es
+        ? `Dado que esta cancelacion no se debe a su accion, <strong>el 100% de los pagos aplicables</strong>${opts.refundAmount ? ` (<strong>${formatMoney(opts.refundAmount)}</strong>)` : ''} sera reembolsado${opts.refundWindow ? ` dentro de ${escapeHtml(opts.refundWindow)}` : ''}. Ademas, podemos darle prioridad para una propiedad comparable disponible.`
+        : `Because this cancellation is not due to your actions, <strong>100% of applicable payments received</strong>${opts.refundAmount ? ` (<strong>${formatMoney(opts.refundAmount)}</strong>)` : ''} will be refunded${opts.refundWindow ? ` within ${escapeHtml(opts.refundWindow)}` : ''}. We can also prioritize a rematch to a comparable available listing if desired.`}</p>
+    </div>
+    <div class="cta-wrap"><a class="cta-btn" href="${POLICY_BASE_URL}/listings.html">${es ? 'Ver Propiedades Comparables' : 'Explore Comparable Homes'}</a></div>
+    ${renderClosing(loc, es ? 'Gerencia de Operaciones' : 'Operations Management')}`;
+  return {
+    subject: es
+      ? `Aviso Importante: Cancelacion y Reembolso — ${shortProp(opts.propertyAddress)}`
+      : `Important Notice: Transaction Cancellation & Refund — ${shortProp(opts.propertyAddress)}`,
+    html: renderShell({
+      title: es ? 'Cancelacion de Transaccion y Reembolso' : 'Transaction Cancellation & Full Refund',
+      eyebrow: es ? 'Garantia de Proteccion al Inquilino' : 'Tenant Protection Guarantee',
+      appId: opts.appId,
+      statusText: es ? 'Estado: Cancelada — Reembolso Completo' : 'Status: Cancelled — Full Refund Initiated',
+      statusClass: 'st-red',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+export function duplicateApplicationHtml(opts: {
+  appId: string;
+  originalAppId: string;
+  firstName: string;
+  propertyAddress: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(getDirectTenantPortalUrl(opts.originalAppId));
+  const body = `
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Detectamos una solicitud duplicada para <strong>${escapeHtml(opts.propertyAddress)}</strong>. Para evitar cargos o tramites dobles, mantendremos activa su solicitud original (<strong>${escapeHtml(opts.originalAppId)}</strong>) y hemos cerrado el registro duplicado (<strong>${escapeHtml(opts.appId)}</strong>).`
+      : `We detected a duplicate submission for <strong>${escapeHtml(opts.propertyAddress)}</strong>. To prevent duplicate charges or processing, your earliest submission (<strong>${escapeHtml(opts.originalAppId)}</strong>) remains active and the duplicate entry (<strong>${escapeHtml(opts.appId)}</strong>) has been closed.`}</p>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir a Mi Solicitud Activa' : 'Open Active Application'}</a></div>
+    ${renderClosing(loc)}`;
+  return {
+    subject: es
+      ? `Solicitud Duplicada Consolidada — ${shortProp(opts.propertyAddress)} (Ref: ${opts.originalAppId})`
+      : `Duplicate Application Consolidated — ${shortProp(opts.propertyAddress)} (Ref: ${opts.originalAppId})`,
+    html: renderShell({
+      title: es ? 'Solicitud Duplicada Consolidada' : 'Duplicate Application Consolidated',
+      eyebrow: es ? 'Control de Expediente' : 'Application Intake',
+      appId: opts.originalAppId,
+      statusClass: 'st-slate',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+export function firstRentReminderHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  amount: number | string;
+  dueDate: string;
+  prorationNote?: string;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const body = `
+    <p class="greeting">${es ? `Hola ${escapeHtml(opts.firstName)},` : `Hello ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Le recordamos que su proximo pago de renta para <strong>${escapeHtml(opts.propertyAddress)}</strong> vence el <strong>${escapeHtml(opts.dueDate)}</strong>.`
+      : `This is a friendly reminder that your upcoming rent payment for <strong>${escapeHtml(opts.propertyAddress)}</strong> is due on <strong>${escapeHtml(opts.dueDate)}</strong>.`}</p>
+    <table class="info-table">
+      <tr><td>${es ? 'Monto programado' : 'Scheduled Amount'}</td><td><strong class="money-total">${formatMoney(opts.amount)}</strong></td></tr>
+      <tr><td>${es ? 'Fecha de vencimiento' : 'Due Date'}</td><td>${escapeHtml(opts.dueDate)}</td></tr>
+    </table>
+    ${opts.prorationNote ? `<div class="callout blue"><p>${escapeHtml(opts.prorationNote)}</p></div>` : ''}
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir al Portal del Residente' : 'Open Resident Portal'}</a></div>
+    ${renderClosing(loc, es ? 'Operaciones Financieras' : 'Financial Operations')}`;
+  return {
+    subject: es
+      ? `Recordatorio de Renta — Vence ${opts.dueDate} | ${shortProp(opts.propertyAddress)}`
+      : `Upcoming Rent Reminder — Due ${opts.dueDate} | ${shortProp(opts.propertyAddress)}`,
+    html: renderShell({
+      title: es ? 'Recordatorio de Renta' : 'Upcoming Rent Reminder',
+      eyebrow: es ? 'Facturacion de Arrendamiento' : 'Resident Billing',
+      appId: opts.appId,
+      statusClass: 'st-navy',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+export function conditionReportReminderHtml(opts: {
+  appId: string;
+  firstName: string;
+  propertyAddress: string;
+  dueDate: string;
+  portalUrl?: string;
+  locale?: string;
+}): TemplateOutput {
+  const loc = normalizeLocale(opts.locale);
+  const es = loc === 'es';
+  const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
+  const body = `
+    <p class="greeting">${es ? `Hola ${escapeHtml(opts.firstName)},` : `Hello ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es
+      ? `Recordatorio amigable: el plazo para enviar sus notas o fotos del <strong>Informe de Condicion de Mudanza</strong> para <strong>${escapeHtml(opts.propertyAddress)}</strong> finaliza el <strong>${escapeHtml(opts.dueDate)}</strong>.`
+      : `Friendly reminder: your window to submit notes or photos for your <strong>Move-In Condition Report</strong> at <strong>${escapeHtml(opts.propertyAddress)}</strong> closes on <strong>${escapeHtml(opts.dueDate)}</strong>.`}</p>
+    <div class="callout blue"><p>${es
+      ? 'Documentar cualquier detalle preexistente protege su deposito de seguridad al finalizar el contrato.'
+      : 'Documenting any pre-existing wear helps protect your security deposit record at move-out.'}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Enviar Notas de Condicion' : 'Submit Condition Notes'}</a></div>
+    ${renderClosing(loc, es ? 'Administracion de Propiedades' : 'Property Management')}`;
+  return {
+    subject: es
+      ? `Recordatorio: Informe de Condicion Vence ${opts.dueDate} — ${shortProp(opts.propertyAddress)}`
+      : `Reminder: Move-In Condition Notes Due ${opts.dueDate} — ${shortProp(opts.propertyAddress)}`,
+    html: renderShell({
+      title: es ? 'Recordatorio: Informe de Condicion' : 'Move-In Condition Report Reminder',
+      eyebrow: es ? 'Proteccion del Deposito' : 'Deposit Protection',
+      appId: opts.appId,
+      statusClass: 'st-blue',
+      body,
+      locale: loc,
+    }),
+  };
+}
+
+// ─── T-23 Compatibility: Lease Expiry Alert (Replaces leaseExpiryAlertHtml) ────
 
 export function leaseExpiryAlertHtml(
   firstName: string,
@@ -1603,62 +1894,84 @@ export function leaseExpiryAlertHtml(
   leaseEndDate: string,
   appId: string,
   tenantEmail: string,
-  tenantPhone?: string): string {
-  const adminUrl = getAdminUrl();
-  const safeFirstName = escapeHtml(firstName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeAppId = escapeHtml(appId);
-  const safeEmail = escapeHtml(tenantEmail);
-  const safePhone = escapeHtml(tenantPhone);
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Lease Unsigned — Admin Alert</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Lease Unsigned — 48h Alert', appId)}
-  <div class="status-line status-denied">&#x26A0; &nbsp; Tenant Has Not Signed — 48 Hours Elapsed</div>
-  <div class="email-body">
-    <p class="intro-text">The lease agreement for Application <strong>${safeAppId}</strong> has not been signed within 48 hours of delivery. Immediate follow-up is recommended to protect unit availability.</p>
-
-    <div class="callout red">
-      <h4>Applicant Contact Information</h4>
-      <p>
-        <strong>Name:</strong> ${safeFirstName}<br>
-        <strong>Email:</strong> ${safeEmail}<br>
-        ${safePhone ? `<strong>Phone:</strong> ${safePhone}<br>` : ''}
-        <strong>Property:</strong> ${safeProperty}<br>
-        <strong>Lease End Date:</strong> ${escapeHtml(formatDate(leaseEndDate))}
-      </p>
-    </div>
-
-    <div class="section">
-      <div class="section-label">Suggested Actions</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span>Contact the applicant by text${safePhone ? ` at <strong>${safePhone}</strong>` : ''} to confirm they received the lease and address any questions.</span></li>
-        <li><span class="step-num">2</span><span>If no response within 24 hours, evaluate whether the unit should be re-listed.</span></li>
-        <li><span class="step-num">3</span><span>If cancelling, update the application status in the admin panel and notify the applicant.</span></li>
-      </ul>
-    </div>
-
-    <div class="cta-wrap">
-      <a href="${escapeHtml(adminUrl)}" class="cta-btn">View in Admin Panel &#x2192;</a>
-    </div>
-
-    <div class="contact-row">This alert was generated automatically by the Choice Properties rental system. Application ID: <strong>${safeAppId}</strong></div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+  tenantPhone?: string,
+): string {
+  return missedDeadlineHtml({
+    appId,
+    firstName: 'Leasing Team',
+    propertyAddress,
+    deadlineLabel: `Unsigned Lease (${firstName})`,
+    deadlineDate: leaseEndDate,
+    message: `Applicant: ${firstName} (${tenantEmail}${tenantPhone ? ' | ' + tenantPhone : ''}). The lease signature deadline has expired—review whether to extend or release the reservation.`,
+    locale: 'en',
+  }).html;
 }
 
-// ─── Template 14: Admin Review Summary (Holding Fee Received) ─────────────────
+// ─── Restyled Existing Internal / Household / Landlord / Portal Helpers ───────
+
+export function coApplicantScreeningConsentHtml(
+  firstName: string,
+  appId: string,
+  consentLink: string,
+  opts?: { applicantType?: string; roleLabel?: string; submissionMethod?: string; primaryName?: string; propertyAddress?: string; locale?: 'en' | 'es'; },
+): string {
+  const loc = normalizeLocale(opts?.locale);
+  const es = loc === 'es';
+  const role = escapeHtml(opts?.roleLabel || (es ? 'Miembro del Hogar' : 'Household Member'));
+  const primary = escapeHtml(opts?.primaryName || (es ? 'el solicitante principal' : 'the primary applicant'));
+  const prop = escapeHtml(opts?.propertyAddress || (es ? 'la propiedad solicitada' : 'the selected property'));
+  const safeLink = escapeHtml(consentLink);
+  const isInvited = opts?.submissionMethod === 'invited';
+  const body = `
+    <p class="greeting">${es ? `Estimado/a ${escapeHtml(firstName || role)},` : `Dear ${escapeHtml(firstName || role)},`}</p>
+    <p class="intro-text">${es
+      ? `${primary} le ha agregado como <strong>${role}</strong> en una solicitud para <strong>${prop}</strong>. Complete este enlace privado seguro ${isInvited ? 'para ingresar sus datos, documentos y autorizacion de evaluacion' : 'para revisar y autorizar la evaluacion correspondiente'} — sin generar solicitudes duplicadas.`
+      : `${primary} has included you as a <strong>${role}</strong> on a rental application for <strong>${prop}</strong>. Please use your secure private link below ${isInvited ? 'to complete your details, documents, and screening authorization' : 'to review and authorize screening'}—without creating a duplicate application.`}</p>
+    <div class="cta-wrap"><a class="cta-btn" href="${safeLink}">${es ? 'Completar y Autorizar' : 'Complete &amp; Authorize'}</a><p class="cta-note">${safeLink}</p></div>
+    ${renderClosing(loc)}`;
+  return renderShell({
+    title: es ? 'Autorizacion de Evaluacion Requerida' : 'Household Member Authorization Required',
+    eyebrow: es ? 'Enlace Privado de Hogar' : 'Private Household Link',
+    appId,
+    statusClass: 'st-blue',
+    body,
+    locale: loc,
+  });
+}
+
+export function adminNotificationHtml(
+  firstName: string,
+  lastName: string,
+  email: string,
+  propertyAddress: string,
+  appId: string,
+  fields?: ApplicationFields,
+  enforcedFee?: number | null,
+): string {
+  const fee = enforcedFee !== undefined && enforcedFee !== null ? formatMoney(enforcedFee) : `$${safeFee(fields?.['Application Fee'])}`;
+  const body = `
+    <p class="intro-text">A new formal rental application has been submitted for <strong>${escapeHtml(propertyAddress)}</strong>.</p>
+    <table class="info-table">
+      <tr><td>Applicant</td><td><strong>${escapeHtml(firstName)} ${escapeHtml(lastName)}</strong></td></tr>
+      <tr><td>Email</td><td>${escapeHtml(email)}</td></tr>
+      <tr><td>Phone</td><td>${escapeHtml(fields?.['Phone'] || '—')}</td></tr>
+      <tr><td>Property</td><td>${escapeHtml(propertyAddress)}</td></tr>
+      <tr><td>Fee</td><td>${escapeHtml(fee)}</td></tr>
+      <tr><td>Preferred Payment</td><td>${escapeHtml(fields?.['Primary Payment Method'] || '—')}</td></tr>
+      <tr><td>Monthly Income</td><td>${escapeHtml(fields?.['Monthly Income'] || '—')}</td></tr>
+      <tr><td>Desired Move-In</td><td>${escapeHtml(fields?.['Requested Move-in Date'] || '—')}</td></tr>
+    </table>
+    <div class="cta-wrap"><a class="cta-btn" href="${POLICY_BASE_URL}/admin/applications.html">Open Applications Queue</a></div>`;
+  return renderShell({
+    title: 'New Rental Application Received',
+    eyebrow: 'Internal Operations Alert',
+    appId,
+    statusText: 'Action: Coordinate Fee & Begin 24–48 hr Review',
+    statusClass: 'st-navy',
+    body,
+    locale: 'en',
+  });
+}
 
 export function adminReviewSummaryHtml(
   firstName: string,
@@ -1668,973 +1981,208 @@ export function adminReviewSummaryHtml(
   propertyAddress: string,
   appId: string,
   feeReceived?: number | string,
-  appData?: Record<string, unknown>): string {
-  const adminUrl = getAdminUrl('/admin/leases.html');
-  const now = new Date().toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const safeFirstName = escapeHtml(firstName);
-  const safeLastName = escapeHtml(lastName);
-  const safeEmail = escapeHtml(email);
-  const safePhone = escapeHtml(phone);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeAppId = escapeHtml(appId);
-
-  const row = (label: string, value: unknown) => value
-    ? `<tr><td style="padding:8px 10px;font-size:13px;color:#555555;width:42%;border-bottom:1px solid #f0f0f0;">${escapeHtml(label)}</td><td style="padding:8px 10px;font-size:13px;color:#1a1a1a;font-weight:500;border-bottom:1px solid #f0f0f0;">${value}</td></tr>`
-    : '';
-
-  const section = (title: string) =>
-    `<tr><td colspan="2" style="padding:10px 10px 4px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#888888;background:#f8f8f8;">${title}</td></tr>`;
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Review Summary — ${safeAppId}</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Fee Confirmed — Action Required', appId)}
-  <div class="status-line status-approved">&#x2713; &nbsp; Fee Confirmed — Generate Lease Document</div>
-  <div class="email-body">
-    <p class="intro-text">The holding fee for Application <strong>${safeAppId}</strong> has been confirmed. Please log in to the admin panel and generate the lease document for this applicant.</p>
-
-    <div class="callout green">
-      <h4>&#x2713; Holding Fee Received — Lease Generation Required</h4>
-      <div class="financial-row"><span class="f-label">Applicant</span><span class="f-value">${safeFirstName} ${safeLastName}</span></div>
-      <div class="financial-row"><span class="f-label">Property</span><span class="f-value">${safeProperty}</span></div>
-      ${feeReceived != null ? `<div class="financial-row"><span class="f-label">Holding Fee Received</span><span class="f-value">${formatMoney(feeReceived)}</span></div>` : ''}
-      <div class="financial-row"><span class="f-label">Received At</span><span class="f-value">${escapeHtml(now)}</span></div>
-    </div>
-
-    ${appData ? `
-    <div class="section">
-      <div class="section-label">Applicant Summary</div>
-      <table style="width:100%;border-collapse:collapse;border:1px solid #e0e0e0;border-radius:4px;overflow:hidden;">
-        <tbody>
-          ${section('Contact')}
-          ${row('Full Name', `${safeFirstName} ${safeLastName}`)}
-          ${row('Email', safeEmail)}
-          ${row('Phone', safePhone)}
-          ${section('Property')}
-          ${row('Property Address', safeProperty)}
-          ${row('Monthly Rent', appData['monthly_rent'] ? formatMoney(String(appData['monthly_rent'])) : null)}
-          ${row('Requested Move-In', escapeHtml(appData['requested_move_in_date']))}
-          ${section('Employment &amp; Household')}
-          ${row('Employment Status', escapeHtml(appData['employment_status']))}
-          ${row('Employer', escapeHtml(appData['employer']))}
-          ${row('Primary Monthly Income', appData['monthly_income'] ? '$' + Number(String(appData['monthly_income']).replace(/[^0-9.]/g, '') || 0).toLocaleString() + '/mo' : null)}
-          ${row('Household Income (Occupants Only)', (appData['household_monthly_income'] || appData['combined_monthly_income']) ? '$' + Number(appData['household_monthly_income'] ?? appData['combined_monthly_income']).toLocaleString() + '/mo' : null)}
-          ${Number(appData['guarantor_monthly_income'] || 0) > 0 ? row('Guarantor Financial Support (Separate)', '$' + Number(appData['guarantor_monthly_income']).toLocaleString() + '/mo') : ''}
-          ${Number(appData['co_signer_monthly_income'] || 0) > 0 ? row('Co-Signer Financial Support (Separate)', '$' + Number(appData['co_signer_monthly_income']).toLocaleString() + '/mo') : ''}
-          ${Number(appData['total_financial_support'] || 0) > 0 ? row('Total Financial Support Available', '$' + Number(appData['total_financial_support']).toLocaleString() + '/mo') : ''}
-          ${Array.isArray(appData['_co_applicants']) && (appData['_co_applicants'] as Array<Record<string, unknown>>).length > 0
-            ? section(`Additional Household &amp; Financial Members (${(appData['_co_applicants'] as Array<Record<string, unknown>>).length})`) +
-              (appData['_co_applicants'] as Array<Record<string, unknown>>).map((ca, idx) =>
-                row(`Member #${idx + 2} (${String(ca.role || 'Co-Applicant')})`,
-                  `${escapeHtml(ca.first_name || '')} ${escapeHtml(ca.last_name || '')} (${escapeHtml(ca.email || '—')})${ca.monthly_income ? ' — $' + Number(String(ca.monthly_income).replace(/[^0-9.]/g, '') || 0).toLocaleString() + '/mo' : ''}`
-                )
-              ).join('')
-            : ''}
-        </tbody>
-      </table>
-    </div>
-    ` : `
-    <div class="section">
-      <div class="section-label">Applicant Details</div>
-      <table class="info-table">
-        <tr><td>Name</td><td>${safeFirstName} ${safeLastName}</td></tr>
-        <tr><td>Email</td><td>${safeEmail}</td></tr>
-        <tr><td>Phone</td><td>${safePhone || '—'}</td></tr>
-        <tr><td>Property</td><td>${safeProperty}</td></tr>
-        <tr><td>App ID</td><td><strong>${safeAppId}</strong></td></tr>
-      </table>
-    </div>
-    `}
-
-    <p style="color:#1a1a1a;font-size:14px;font-weight:600;margin:16px 0;">Recommended next action: Generate the lease document for this applicant in the Lease Pipeline.</p>
-
-    <div class="cta-wrap">
-      <a href="${escapeHtml(adminUrl)}" class="cta-btn">Go to Lease Pipeline &#x2192;</a>
-    </div>
-
-    <div class="contact-row">This summary was generated automatically when the holding fee was confirmed. Application ID: <strong>${safeAppId}</strong></div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+  appData?: Record<string, unknown>,
+): string {
+  const body = `
+    <p class="intro-text">Holding deposit payment has been verified for <strong>${escapeHtml(propertyAddress)}</strong>. Proceed with lease preparation.</p>
+    <table class="info-table">
+      <tr><td>Applicant</td><td><strong>${escapeHtml(firstName)} ${escapeHtml(lastName)}</strong></td></tr>
+      <tr><td>Contact</td><td>${escapeHtml(email)} ${phone ? `| ${escapeHtml(phone)}` : ''}</td></tr>
+      <tr><td>Holding Deposit</td><td><strong>${feeReceived ? formatMoney(feeReceived) : '—'}</strong></td></tr>
+      <tr><td>Target Start</td><td>${escapeHtml(appData?.['lease_start_date'] || appData?.['requested_move_in_date'] || '—')}</td></tr>
+      <tr><td>Monthly Rent</td><td>${appData?.['monthly_rent'] ? formatMoney(Number(appData['monthly_rent'])) : '—'}</td></tr>
+    </table>
+    <div class="cta-wrap"><a class="cta-btn" href="${POLICY_BASE_URL}/admin/applications.html">Prepare Lease Packet</a></div>`;
+  return renderShell({
+    title: 'Reservation Verified — Ready for Lease Prep',
+    eyebrow: 'Internal Operations Alert',
+    appId,
+    statusText: 'Unit Off-Market — Prepare Lease Within 1–2 Business Days',
+    statusClass: 'st-green',
+    body,
+    locale: 'en',
+  });
 }
 
-// ─── Phase 3 — Co-Applicant / Guarantor / Co-Signer Lease Invite ─────────────
-
-export function coApplicantInviteHtml(
-  coFirstName: string,
-  primaryName: string,
-  propertyAddress: string,
-  signingUrl: string,
-  appId: string,
-  signerRoleLabel = 'Co-Applicant'): string {
-  const safeRole = escapeHtml(signerRoleLabel || 'Co-Applicant');
-  const isGuarantor = /guarantor/i.test(signerRoleLabel);
-  const isCoSigner = /co-?signer/i.test(signerRoleLabel);
-  const roleSentence = isGuarantor
-    ? 'listed you as a non-occupying guarantor. The lease package cannot be finalized by management until you complete your signature.'
-    : isCoSigner
-      ? 'listed you as a co-signer. The lease package cannot be finalized by management until you complete your signature.'
-      : 'listed you as a co-applicant. By signing, you will be jointly and severally liable for all obligations under the lease alongside the primary applicant.';
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Your ${safeRole} Lease is Ready to Sign — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader(`Your ${safeRole} Signature is Requested`, appId)}
-  <div class="status-line status-lease">&#x270D; &nbsp; Action Required — ${safeRole} Signature Needed</div>
-  <div class="email-body">
+export function coApplicantInviteHtml(coFirstName: string, primaryName: string, propertyAddress: string, signingUrl: string, appId: string, signerRoleLabel = 'Co-Applicant'): string {
+  const body = `
     <p class="greeting">Dear ${escapeHtml(coFirstName)},</p>
-    <p class="intro-text"><strong>${escapeHtml(primaryName)}</strong> has signed the lease for <strong>${escapeHtml(propertyAddress)}</strong> as the primary applicant and ${roleSentence}</p>
-
-    <div class="callout amber">
-      <h4>&#x23F0; Please Sign Within 48 Hours</h4>
-      <p>To keep the application on schedule, please complete your signature within <strong>48 hours</strong>. If you require additional time or have questions, please contact our team.</p>
-    </div>
-
-    <div class="cta-wrap">
-      <a href="${escapeHtml(signingUrl)}" class="cta-btn">Review &amp; Sign as ${safeRole}</a>
-      <div class="cta-note">Or copy this link: ${escapeHtml(signingUrl)}</div>
-    </div>
-
-    <div class="section">
-      <div class="section-label">What to Expect</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Review the Full Lease</strong> — Including the signature already recorded by the primary applicant.</span></li>
-        <li><span class="step-num">2</span><span><strong>Confirm Your Identity</strong> — You will enter the email address you were contacted at on this message.</span></li>
-        <li><span class="step-num">3</span><span><strong>Sign Electronically</strong> — Type your full legal name. This is legally binding under the federal E-SIGN Act and applicable state law.</span></li>
-        <li><span class="step-num">4</span><span><strong>Management Countersignature</strong> — Once all required parties sign, management will countersign and send the executed copy.</span></li>
-      </ul>
-    </div>
-
-    <p style="color:#718096;font-size:13px;">This signing link is unique to you. Do not share it.</p>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">If you did not expect this email, or believe you were listed in error, please contact us immediately and do <strong>not</strong> sign.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+    <p class="intro-text">${escapeHtml(primaryName)} has signed the Lease Agreement for <strong>${escapeHtml(propertyAddress)}</strong>. Your signature as <strong>${escapeHtml(signerRoleLabel)}</strong> is now required to complete execution.</p>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(signingUrl)}">Review &amp; Sign Agreement</a><p class="cta-note">${escapeHtml(signingUrl)}</p></div>
+    ${renderClosing('en', 'Lease Coordination Desk')}`;
+  return renderShell({ title: `${signerRoleLabel} Signature Required`, eyebrow: 'Secure E-Signature Packet', appId, statusClass: 'st-blue', body });
 }
 
-// ─── Phase 3 — Co-Applicant / Guarantor / Co-Signer Signed Confirmation ───────
-
-export function coApplicantSignedHtml(
-  coFirstName: string,
-  propertyAddress: string,
-  appId: string,
-  signerRoleLabel = 'Co-Applicant'): string {
-  const safeRole = escapeHtml(signerRoleLabel || 'Co-Applicant');
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${safeRole} Signature Received — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Your Signature Has Been Recorded', appId)}
-  <div class="status-line status-paid">&#x2705; &nbsp; ${safeRole} Signature Received</div>
-  <div class="email-body">
+export function coApplicantSignedHtml(coFirstName: string, propertyAddress: string, appId: string, signerRoleLabel = 'Co-Applicant'): string {
+  const body = `
     <p class="greeting">Dear ${escapeHtml(coFirstName)},</p>
-    <p class="intro-text">Thank you. Your electronic signature on the lease package for <strong>${escapeHtml(propertyAddress)}</strong> has been successfully recorded as <strong>${safeRole}</strong>. The lease will advance to management for final countersignature once all required signatures are on file.</p>
-
-    <div class="callout green">
-      <h4>What Happens Next</h4>
-      <p style="margin-bottom:8px;">Management will countersign the lease, typically within 1-2 business days. Once countersigned, all parties will receive a copy of the fully executed lease.</p>
-      <p style="margin-bottom:0;">No further action is required from you at this time.</p>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+    <p class="intro-text">Thank you. Your signature as <strong>${escapeHtml(signerRoleLabel)}</strong> for <strong>${escapeHtml(propertyAddress)}</strong> has been recorded. You will receive the fully executed PDF once all required signatures—including Choice Properties' countersignature—are complete.</p>
+    ${renderClosing('en', 'Lease Coordination Desk')}`;
+  return renderShell({ title: 'Signature Recorded', eyebrow: 'Lease Signing Confirmation', appId, statusClass: 'st-green', body });
 }
 
-// ─── Phase 4 — Lease Amendment Request ──────────────────────────────────────
-
-export function amendmentRequestHtml(
-  firstName: string,
-  propertyAddress: string,
-  amendmentTitle: string,
-  signingUrl: string,
-  appId: string): string {
-  const safeFirstName = escapeHtml(firstName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeTitle = escapeHtml(amendmentTitle);
-  const safeUrl = escapeHtml(signingUrl);
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Lease Amendment Ready to Sign — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Lease Amendment Ready', appId)}
-  <div class="status-line status-lease">&#x1F4DD; &nbsp; Action Required — Amendment Signature Needed</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">Management has prepared an amendment to your existing lease for <strong>${safeProperty}</strong>. This is a separate document that will be added to your file once signed; it does not replace your original lease.</p>
-
-    <div class="callout" style="border-color:#1e40af;">
-      <h4>${safeTitle}</h4>
-      <p>Please review the full text of the amendment carefully before signing. If anything is unclear, contact our team before proceeding.</p>
-    </div>
-
-    <div class="cta-wrap">
-      <a href="${safeUrl}" class="cta-btn">Review &amp; Sign Amendment</a>
-      <div class="cta-note">Or copy this link: ${safeUrl}</div>
-    </div>
-
-    <div class="callout amber">
-      <h4>You Are Not Required to Sign</h4>
-      <p>If you do not agree with the proposed amendment, you may decline by simply not signing, or by replying to this email with your concerns. Your existing lease remains in effect either way.</p>
-    </div>
-
-    <p style="color:#718096;font-size:13px;">This signing link is unique to you. Do not share it.</p>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+export function amendmentRequestHtml(firstName: string, propertyAddress: string, amendmentTitle: string, signingUrl: string, appId: string): string {
+  const body = `
+    <p class="greeting">Dear ${escapeHtml(firstName)},</p>
+    <p class="intro-text">A lease amendment (<strong>${escapeHtml(amendmentTitle)}</strong>) for <strong>${escapeHtml(propertyAddress)}</strong> is ready for your review and signature.</p>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(signingUrl)}">Review &amp; Sign Amendment</a></div>
+    ${renderClosing('en', 'Lease Coordination Desk')}`;
+  return renderShell({ title: 'Lease Amendment Ready', eyebrow: 'Lease Modification', appId, statusClass: 'st-blue', body });
 }
 
-// ─── Phase 4 — Amendment Signed Confirmation ────────────────────────────────
-
-export function amendmentSignedHtml(
-  firstName: string,
-  propertyAddress: string,
-  amendmentTitle: string,
-  appId: string): string {
-  const safeFirstName = escapeHtml(firstName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeTitle = escapeHtml(amendmentTitle);
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Amendment Signed — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Amendment Signed', appId)}
-  <div class="status-line status-paid">&#x2705; &nbsp; Amendment Recorded — Added to Your Lease File</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">Your signature on the following amendment has been recorded and the document is now part of your lease file for <strong>${safeProperty}</strong>:</p>
-
-    <div class="callout green">
-      <h4>${safeTitle}</h4>
-      <p>A copy of the signed amendment is available in your tenant portal. Please retain this email for your records.</p>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+export function amendmentSignedHtml(firstName: string, propertyAddress: string, amendmentTitle: string, appId: string): string {
+  const body = `
+    <p class="greeting">Dear ${escapeHtml(firstName)},</p>
+    <p class="intro-text">The lease amendment <strong>${escapeHtml(amendmentTitle)}</strong> for <strong>${escapeHtml(propertyAddress)}</strong> has been signed and archived with your lease records.</p>
+    ${renderClosing('en', 'Lease Coordination Desk')}`;
+  return renderShell({ title: 'Amendment Signed & Recorded', eyebrow: 'Confirmation', appId, statusClass: 'st-green', body });
 }
 
-// ─── Phase 4 — Lease Renewal Nudge ──────────────────────────────────────────
-
-export function renewalNudgeHtml(
-  firstName: string,
-  propertyAddress: string,
-  leaseEndDate: string,
-  daysRemaining: number,
-  appId: string): string {
-  const safeFirstName = escapeHtml(firstName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const friendlyEnd = escapeHtml(formatDate(leaseEndDate));
-  const urgencyTone = daysRemaining <= 30 ? 'amber' : '';
-  const urgencyHeader = daysRemaining <= 30
-    ? `&#x23F0; Less Than ${daysRemaining} Days Remaining`
-    : `Lease Renewal Window Open`;
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Lease Renewal Coming Up — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Lease Renewal Coming Up', appId)}
-  <div class="status-line status-lease">&#x1F4C5; &nbsp; ${daysRemaining} Days Until Lease Ends</div>
-  <div class="email-body">
-    <p class="greeting">Dear ${safeFirstName},</p>
-    <p class="intro-text">A friendly reminder that your lease for <strong>${safeProperty}</strong> is scheduled to end on <strong>${friendlyEnd}</strong> &mdash; that is approximately <strong>${daysRemaining} days from today</strong>.</p>
-
-    <div class="callout ${urgencyTone}">
-      <h4>${urgencyHeader}</h4>
-      <p style="margin-bottom:8px;">Please let us know your plans so we can either prepare a renewal lease or coordinate move-out logistics with you.</p>
-      <p style="margin-bottom:0;">Reply to this email or check your Tenant Portal to begin the conversation.</p>
-    </div>
-
-    <div class="section">
-      <div class="section-label">Your Options</div>
-      <ul class="steps-list">
-        <li><span class="step-num">1</span><span><strong>Renew Your Lease</strong> &mdash; We will prepare an updated lease for your review and signature, typically reflecting current market rent for the property.</span></li>
-        <li><span class="step-num">2</span><span><strong>Move Out</strong> &mdash; Standard notice requirements apply per your current lease. We will coordinate the move-out inspection and security deposit return.</span></li>
-        <li><span class="step-num">3</span><span><strong>Month-to-Month</strong> &mdash; Where permitted by local law and the property owner, we may be able to convert your tenancy to month-to-month.</span></li>
-      </ul>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">If you have already been in touch with our team about your renewal, please disregard this automated reminder.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+export function renewalNudgeHtml(firstName: string, propertyAddress: string, leaseEndDate: string, daysRemaining: number, appId: string): string {
+  const portal = escapeHtml(getDirectTenantPortalUrl(appId));
+  const body = `
+    <p class="greeting">Hello ${escapeHtml(firstName)},</p>
+    <p class="intro-text">Your lease for <strong>${escapeHtml(propertyAddress)}</strong> is scheduled to end on <strong>${escapeHtml(leaseEndDate)}</strong> (${daysRemaining} days remaining). Please reach out or check your portal to discuss renewal options or provide required notice.</p>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">View Lease Options</a></div>
+    ${renderClosing('en', 'Resident Services')}`;
+  return renderShell({ title: 'Upcoming Lease Renewal Notice', eyebrow: 'Lease Lifecycle', appId, statusClass: 'st-blue', body });
 }
 
-// ─── Phase 11 — Rent Increase Notice (tenant-facing) ────────────────────────
-
-export function rentIncreaseNoticeHtml(
-  tenantName: string,
-  propertyAddress: string,
-  currentRent: number,
-  newRent: number,
-  effectiveDate: string,
-  noticeDaysRequired: number,
-  isLargeIncrease: boolean,
-  downloadUrl: string,
-  portalUrl: string,
-  appId: string): string {
-  const safeTenant = escapeHtml(tenantName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeDownload = escapeHtml(downloadUrl);
-  const safePortal = escapeHtml(portalUrl);
-  const fmt = (n: number) => '$' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const friendlyDate = escapeHtml(new Date(effectiveDate + 'T00:00:00Z').toLocaleDateString('en-US', {
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
-  }));
-  const pct = currentRent > 0 ? ((newRent - currentRent) / currentRent * 100) : 0;
-  const largeNotice = isLargeIncrease
-    ? `<div class="callout amber"><h4>Extended Notice Period Applied</h4><p style="margin:0">Because this increase exceeds your state's threshold, the extended ${noticeDaysRequired}-day notice period applies. The effective date above already accounts for this.</p></div>`
-    : '';
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Notice of Rent Adjustment - Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Notice of Rent Adjustment', appId)}
-  <div class="email-body">
-    <p class="greeting">Dear ${safeTenant},</p>
-    <p class="intro-text">This notice is being provided to inform you of an upcoming adjustment to the monthly rent for <strong>${safeProperty}</strong>. A formal written notice has been generated and is attached to this email as a PDF for your records.</p>
-
-    <div class="section">
-      <div class="section-label">Adjustment Summary</div>
-      <table class="info-table">
-        <tr><td>Current monthly rent</td><td><strong>${fmt(currentRent)}</strong></td></tr>
-        <tr><td>New monthly rent</td><td><strong>${fmt(newRent)}</strong></td></tr>
-        <tr><td>Change</td><td><strong>${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</strong></td></tr>
-        <tr><td>Effective date</td><td><strong>${friendlyDate}</strong></td></tr>
-        <tr><td>Notice period</td><td>${noticeDaysRequired} days</td></tr>
-      </table>
-    </div>
-
-    ${largeNotice}
-
-    <div class="cta-wrap">
-      <a href="${safeDownload}" class="cta-btn">Download formal notice (PDF)</a>
-      <div class="cta-note">The download link above is valid for 7 days.</div>
-    </div>
-
-    <div class="section">
-      <div class="section-label">Questions or Concerns</div>
-      <p>If you have questions about this adjustment, the underlying rent calculation, or your tenant rights under your state's rent-stabilization rules, please reply directly to this email or check your Tenant Portal: <a href="${safePortal}" style="color:#0f172a">${safePortal}</a>.</p>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">Thank you for your continued tenancy.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+export function rentIncreaseNoticeHtml(tenantName: string, propertyAddress: string, currentRent: number, newRent: number, effectiveDate: string, noticeDaysRequired: number, isLargeIncrease: boolean, downloadUrl: string, portalUrl: string, appId: string): string {
+  const body = `
+    <p class="greeting">Dear ${escapeHtml(tenantName)},</p>
+    <p class="intro-text">Please find your formal rent adjustment notice for <strong>${escapeHtml(propertyAddress)}</strong> (${noticeDaysRequired}-day notice${isLargeIncrease ? ' — statutory extended notice applied' : ''}).</p>
+    <table class="info-table">
+      <tr><td>Current Rent</td><td>${formatMoney(currentRent)}</td></tr>
+      <tr><td>New Rent</td><td><strong>${formatMoney(newRent)}</strong></td></tr>
+      <tr><td>Effective Date</td><td><strong>${escapeHtml(effectiveDate)}</strong></td></tr>
+    </table>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(downloadUrl || portalUrl)}">View Formal Notice</a></div>
+    ${renderClosing('en', 'Lease Coordination Desk')}`;
+  return renderShell({ title: 'Formal Rent Adjustment Notice', eyebrow: 'Lease Notice', appId, statusClass: 'st-amber', body });
 }
 
-// ─── Phase 11 — Termination Notice (tenant-facing) ──────────────────────────
+export function terminationNoticeHtml(tenantName: string, propertyAddress: string, noticeType: string, effectiveDate: string, noticeDaysRequired: number, noticeStatute: string | null, reasonText: string | null, downloadUrl: string, portalUrl: string, appId: string): string {
+  const body = `
+    <p class="greeting">Dear ${escapeHtml(tenantName)},</p>
+    <p class="intro-text">Please review the formal <strong>${escapeHtml(noticeType)}</strong> notice for <strong>${escapeHtml(propertyAddress)}</strong>.</p>
+    <table class="info-table">
+      <tr><td>Effective Date</td><td><strong>${escapeHtml(effectiveDate)}</strong></td></tr>
+      <tr><td>Notice Period</td><td>${noticeDaysRequired} days</td></tr>
+      ${noticeStatute ? `<tr><td>Reference</td><td>${escapeHtml(noticeStatute)}</td></tr>` : ''}
+      ${reasonText ? `<tr><td>Details</td><td>${escapeHtml(reasonText)}</td></tr>` : ''}
+    </table>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(downloadUrl || portalUrl)}">Download Notice PDF</a></div>
+    ${renderClosing('en', 'Lease Coordination Desk')}`;
+  return renderShell({ title: 'Formal Lease Notice', eyebrow: 'Official Notice', appId, statusClass: 'st-red', body });
+}
 
-export function terminationNoticeHtml(
-  tenantName: string,
-  propertyAddress: string,
-  noticeType: string,
-  effectiveDate: string,
-  noticeDaysRequired: number,
-  noticeStatute: string | null,
-  reasonText: string | null,
-  downloadUrl: string,
-  portalUrl: string,
-  appId: string): string {
-  const safeTenant = escapeHtml(tenantName);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeDownload = escapeHtml(downloadUrl);
-  const safePortal = escapeHtml(portalUrl);
-  const friendlyDate = escapeHtml(new Date(effectiveDate + 'T00:00:00Z').toLocaleDateString('en-US', {
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
-  }));
-  const typeLabels: Record<string, string> = {
-    mutual: 'Mutual Termination',
-    tenant_no_renewal: 'Tenant Non-Renewal',
-    landlord_no_renewal: 'Landlord Non-Renewal',
-    for_cause: 'For-Cause Termination',
+export function depositDisputeAdminHtml(tenantName: string, tenantEmail: string, propertyAddress: string, appId: string, accountingId: string, disputeText: string, isFirstDispute: boolean, stateCode: string | null, stateReturnDeadline: string | null): string {
+  const body = `
+    <p class="intro-text">${isFirstDispute ? 'A new' : 'An updated'} deposit accounting dispute was submitted for <strong>${escapeHtml(propertyAddress)}</strong>.</p>
+    <table class="info-table">
+      <tr><td>Tenant</td><td>${escapeHtml(tenantName)} (${escapeHtml(tenantEmail)})</td></tr>
+      <tr><td>Accounting ID</td><td style="font-family:monospace;">${escapeHtml(accountingId)}</td></tr>
+      <tr><td>State / Return Deadline</td><td>${escapeHtml(stateCode || '—')} / ${escapeHtml(stateReturnDeadline || '—')}</td></tr>
+      <tr><td>Statement</td><td>${escapeHtml(disputeText)}</td></tr>
+    </table>
+    <div class="cta-wrap"><a class="cta-btn" href="${POLICY_BASE_URL}/admin/deposit-accounting.html">Review Deposit Accounting</a></div>`;
+  return renderShell({ title: 'Deposit Accounting Dispute', eyebrow: 'Internal Alert', appId, statusClass: 'st-red', body });
+}
+
+export function landlordNewApplicationHtml(landlordName: string, applicantFirstName: string, applicantLastName: string, _applicantEmail: string, propertyAddress: string, appId: string, adminUrl: string): string {
+  const body = `
+    <p class="greeting">Hi ${escapeHtml(landlordName || 'there')},</p>
+    <p class="intro-text">A new rental application has been received for <strong>${escapeHtml(propertyAddress)}</strong>.</p>
+    <table class="info-table">
+      <tr><td>Applicant</td><td><strong>${escapeHtml(applicantFirstName)} ${escapeHtml(applicantLastName)}</strong></td></tr>
+      <tr><td>Property</td><td>${escapeHtml(propertyAddress)}</td></tr>
+      <tr><td>Reference</td><td style="font-family:monospace;">${escapeHtml(appId)}</td></tr>
+    </table>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(adminUrl)}">View in Portal</a></div>`;
+  return renderShell({ title: 'New Application Received', eyebrow: 'Landlord Notification', appId, statusClass: 'st-navy', body });
+}
+
+export function landlordAppStatusHtml(landlordName: string, applicantName: string, propertyAddress: string, status: 'approved' | 'denied' | 'waitlisted', appId: string, adminUrl: string): string {
+  const label = status === 'approved' ? 'Approved' : status === 'denied' ? 'Not Approved' : 'Waitlisted';
+  const cls = status === 'approved' ? 'st-green' : status === 'denied' ? 'st-red' : 'st-amber';
+  const body = `
+    <p class="greeting">Hi ${escapeHtml(landlordName || 'there')},</p>
+    <p class="intro-text">Application status for <strong>${escapeHtml(applicantName)}</strong> at <strong>${escapeHtml(propertyAddress)}</strong> has been updated to <strong>${label}</strong>.</p>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(adminUrl)}">Open Portal</a></div>`;
+  return renderShell({ title: `Application ${label}`, eyebrow: 'Landlord Notification', appId, statusClass: cls, body });
+}
+
+export function landlordTenantSignedHtml(landlordName: string, tenantName: string, propertyAddress: string, appId: string, adminUrl: string): string {
+  const body = `
+    <p class="greeting">Hi ${escapeHtml(landlordName || 'there')},</p>
+    <p class="intro-text"><strong>${escapeHtml(tenantName)}</strong> has signed the Lease Agreement for <strong>${escapeHtml(propertyAddress)}</strong>. Final countersignature is pending.</p>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(adminUrl)}">Review Lease</a></div>`;
+  return renderShell({ title: 'Tenant Signed Lease', eyebrow: 'Landlord Notification', appId, statusClass: 'st-blue', body });
+}
+
+export function landlordLeaseExecutedHtml(landlordName: string, tenantName: string, propertyAddress: string, leaseStart: string | undefined, appId: string, adminUrl: string): string {
+  const body = `
+    <p class="greeting">Hi ${escapeHtml(landlordName || 'there')},</p>
+    <p class="intro-text">The Lease Agreement for <strong>${escapeHtml(tenantName)}</strong> at <strong>${escapeHtml(propertyAddress)}</strong>${leaseStart ? ` (starting <strong>${escapeHtml(leaseStart)}</strong>)` : ''} is now <strong>fully executed</strong>.</p>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(adminUrl)}">View Executed Lease</a></div>`;
+  return renderShell({ title: 'Lease Fully Executed', eyebrow: 'Landlord Notification', appId, statusClass: 'st-green', body });
+}
+
+export function newMessageTenantHtml(opts: { appId: string; firstName: string; message: string; portalUrl: string; senderName?: string; language?: string; }): TemplateOutput {
+  const loc = normalizeLocale(opts.language);
+  const es = loc === 'es';
+  const body = `
+    <p class="greeting">${es ? `Hola ${escapeHtml(opts.firstName)},` : `Hello ${escapeHtml(opts.firstName)},`}</p>
+    <p class="intro-text">${es ? `Tiene un nuevo mensaje de <strong>${escapeHtml(opts.senderName || 'Choice Properties')}</strong>:` : `You have a new message from <strong>${escapeHtml(opts.senderName || 'Choice Properties')}</strong>:`}</p>
+    <div class="callout"><p>${escapeHtml(opts.message)}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(opts.portalUrl)}">${es ? 'Responder en Mi Portal' : 'Reply in Portal'}</a></div>`;
+  return {
+    subject: es ? `Nuevo Mensaje — Choice Properties (Ref: ${opts.appId})` : `New Message — Choice Properties (Ref: ${opts.appId})`,
+    html: renderShell({ title: es ? 'Nuevo Mensaje' : 'New Message Received', eyebrow: es ? 'Centro de Mensajes' : 'Message Center', appId: opts.appId, statusClass: 'st-blue', body, locale: loc }),
   };
-  const typeLabel = typeLabels[noticeType] || 'Lease Termination';
-  const reasonBlock = reasonText
-    ? `<div class="section"><div class="section-label">Stated Reason</div><p>${escapeHtml(reasonText)}</p></div>`
-    : '';
-  const statuteBlock = noticeStatute
-    ? `<p style="font-size:13px;color:#64748b;margin-top:12px">Statutory authority: ${escapeHtml(noticeStatute)}</p>`
-    : '';
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Notice of Lease Termination - Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader('Notice of Lease Termination', appId)}
-  <div class="email-body">
-    <p class="greeting">Dear ${safeTenant},</p>
-    <p class="intro-text">A formal notice of termination has been issued for your tenancy at <strong>${safeProperty}</strong>. The notice has been generated as a PDF and is available via the download link below; please retain a copy for your records.</p>
-
-    <div class="section">
-      <div class="section-label">Termination Summary</div>
-      <table class="info-table">
-        <tr><td>Notice type</td><td><strong>${typeLabel}</strong></td></tr>
-        <tr><td>Effective date</td><td><strong>${friendlyDate}</strong></td></tr>
-        <tr><td>Statutory notice period</td><td>${noticeDaysRequired} days</td></tr>
-      </table>
-      ${statuteBlock}
-    </div>
-
-    ${reasonBlock}
-
-    <div class="cta-wrap">
-      <a href="${safeDownload}" class="cta-btn">Download formal notice (PDF)</a>
-      <div class="cta-note">The download link above is valid for 7 days.</div>
-    </div>
-
-    <div class="section">
-      <div class="section-label">What Happens Next</div>
-      <p>Please review the attached PDF carefully. It contains the legal effective date, your obligations during the notice period, and information about move-out coordination, the move-out inspection, and the security-deposit return process.</p>
-      <p>You can revisit this notice at any time from your tenant portal: <a href="${safePortal}" style="color:#0f172a">${safePortal}</a>.</p>
-    </div>
-
-    ${CONTACT_ROW}
-
-    <div class="email-closing">
-      <p class="closing-text">If you have questions about the legal basis for this notice or your rights under your state's tenant-protection statute, please reply directly to this email or reach out through your Tenant Portal.</p>
-      <div class="sign-off">Choice Properties Leasing Team</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
 }
 
-// ─── Phase 09 — Deposit Dispute Filed (admin-facing) ────────────────────────
-
-export function depositDisputeAdminHtml(
-  tenantName: string,
-  tenantEmail: string,
-  propertyAddress: string,
-  appId: string,
-  accountingId: string,
-  disputeText: string,
-  isFirstDispute: boolean,
-  stateCode: string | null,
-  stateReturnDeadline: string | null): string {
-  const safeDispute = escapeHtml(disputeText).replace(/\n/g, '<br>');
-  const safeTenant = escapeHtml(tenantName);
-  const safeEmail = escapeHtml(tenantEmail);
-  const safeProperty = escapeHtml(propertyAddress);
-  const safeAppId = escapeHtml(appId);
-  const safeAccountingId = escapeHtml(accountingId);
-  const titleText = isFirstDispute ? 'New Deposit Dispute Filed' : 'Deposit Dispute Updated';
-  const deadlineRow = stateReturnDeadline
-    ? `<tr><td>State return deadline</td><td>${escapeHtml(stateReturnDeadline)}</td></tr>`
-    : '';
-  const stateRow = stateCode ? `<tr><td>State</td><td>${escapeHtml(stateCode)}</td></tr>` : '';
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${titleText} - Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader(titleText, appId)}
-  <div class="status-line" style="background:#fef2f2;color:#991b1b;border-color:#fecaca">Action Required - Tenant Has Disputed the Deposit Accounting</div>
-  <div class="email-body">
-    <p class="greeting">Team,</p>
-    <p class="intro-text">${isFirstDispute ? 'A tenant has filed' : 'A tenant has updated'} a formal dispute against the security-deposit accounting on file. The disputed text is included below verbatim and has been persisted to <code>lease_deposit_accountings.tenant_dispute_text</code>.</p>
-
-    <div class="section">
-      <div class="section-label">Dispute Details</div>
-      <table class="info-table">
-        <tr><td>Tenant</td><td><strong>${safeTenant}</strong></td></tr>
-        <tr><td>Tenant email</td><td>${safeEmail}</td></tr>
-        <tr><td>Property</td><td>${safeProperty}</td></tr>
-        <tr><td>Application ID</td><td><strong>${safeAppId}</strong></td></tr>
-        <tr><td>Accounting ID</td><td><code>${safeAccountingId}</code></td></tr>
-        ${stateRow}
-        ${deadlineRow}
-      </table>
-    </div>
-
-    <div class="section">
-      <div class="section-label">Tenant's Statement</div>
-      <div class="callout amber" style="white-space:pre-wrap">${safeDispute}</div>
-    </div>
-
-    <div class="callout">
-      <h4>Recommended Next Steps</h4>
-      <p style="margin-bottom:8px">1. Review the original itemized deductions in the admin dashboard.</p>
-      <p style="margin-bottom:8px">2. Respond to the tenant in writing within your state's statutory window${stateReturnDeadline ? ` (deadline on file: <strong>${escapeHtml(stateReturnDeadline)}</strong>)` : ''}.</p>
-      <p style="margin-bottom:0">3. If the dispute is resolved, document the outcome in the accounting record before issuing any partial refund.</p>
-    </div>
-
-    <div class="email-closing">
-      <div class="sign-off">Choice Properties System</div>
-      <div class="sign-company">Automated dispute notification</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
+export function newMessageLandlordHtml(opts: { landlordName: string; tenantName: string; tenantEmail?: string; message: string; propertyLabel: string; appId?: string; dashboardUrl: string; }): TemplateOutput {
+  const body = `
+    <p class="greeting">Hi ${escapeHtml(opts.landlordName || 'there')},</p>
+    <p class="intro-text">You received a new message from <strong>${escapeHtml(opts.tenantName)}</strong>${opts.tenantEmail ? ` (${escapeHtml(opts.tenantEmail)})` : ''} regarding <strong>${escapeHtml(opts.propertyLabel)}</strong>:</p>
+    <div class="callout"><p>${escapeHtml(opts.message)}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(opts.dashboardUrl)}">View in Landlord Portal</a></div>`;
+  return {
+    subject: `[Choice Properties] New Message from ${opts.tenantName || 'Tenant'} — ${opts.propertyLabel || 'your property'}`,
+    html: renderShell({ title: 'New Property Message', eyebrow: 'Landlord Notification', appId: opts.appId, statusClass: 'st-blue', body }),
+  };
 }
 
-// ─── Landlord notification templates ─────────────────────────────────────────
-// Compact, action-oriented emails sent directly to the property's landlord.
-
-function buildLandlordHeader(title: string, appId?: string): string {
-  return `
-  <div style="background:#fff;padding:24px 32px 16px;border-bottom:3px solid #1a5276">
-    <div style="font-size:18px;font-weight:700;color:#1a1a1a;margin-bottom:2px">Choice Properties</div>
-    <div style="font-size:11px;color:#888;margin-bottom:12px">Landlord Notification</div>
-    <div style="font-size:18px;font-weight:700;color:#1a1a1a;line-height:1.3">${escapeHtml(title)}</div>
-    ${appId ? `<div style="font-size:11px;color:#888;font-family:monospace;margin-top:4px">Ref: ${escapeHtml(appId)}</div>` : ''}
-  </div>`;
+export function inquiryReplyHtml(opts: { name: string; message: string; propertyLabel: string; language?: string; }): TemplateOutput {
+  const loc = normalizeLocale(opts.language);
+  const es = loc === 'es';
+  const body = `
+    <p class="greeting">${es ? `Hola ${escapeHtml(opts.name)},` : `Hello ${escapeHtml(opts.name)},`}</p>
+    <p class="intro-text">${es
+      ? `Hemos recibido su consulta respecto a <strong>${escapeHtml(opts.propertyLabel)}</strong>. Nuestro equipo respondera a la brevedad.`
+      : `Thank you for contacting Choice Properties regarding <strong>${escapeHtml(opts.propertyLabel)}</strong>. We have logged your inquiry and will follow up promptly.`}</p>
+    <div class="callout"><p>${escapeHtml(opts.message)}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${POLICY_BASE_URL}/listings.html">${es ? 'Ver Propiedades' : 'Browse Listings'}</a></div>
+    ${renderClosing(loc)}`;
+  return {
+    subject: es ? `Consulta Recibida — ${opts.propertyLabel} | Choice Properties` : `Inquiry Received — ${opts.propertyLabel} | Choice Properties`,
+    html: renderShell({ title: es ? 'Consulta Recibida' : 'Inquiry Received', eyebrow: es ? 'Confirmacion de Contacto' : 'Contact Confirmation', statusClass: 'st-navy', body, locale: loc }),
+  };
 }
 
-const LANDLORD_FOOTER = `
-  <div style="background:#f8f8f8;border-top:1px solid #e0e0e0;padding:16px 32px;text-align:center;font-size:12px;color:#888;line-height:1.7">
-    Choice Properties &middot; Landlord Notification<br>
-    This notification was sent because you are the registered landlord for this property.
-  </div>`;
-
-function landlordWrap(content: string): string {
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <style>
-    * { margin:0;padding:0;box-sizing:border-box; }
-    body { background:#f4f4f4;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a; }
-    .wrap { max-width:560px;margin:20px auto;background:#fff;border:1px solid #e0e0e0;border-radius:4px;overflow:hidden; }
-    .body { padding:28px 32px; }
-    .row { display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #f0f0f0;font-size:13px; }
-    .row:last-child { border-bottom:none; }
-    .lbl { color:#666;font-weight:600;width:40%;padding-right:8px; }
-    .val { color:#111;flex:1; }
-    .cta { display:inline-block;background:#1a5276;color:#fff !important;text-decoration:none;padding:12px 28px;border-radius:4px;font-size:13px;font-weight:700;margin-top:20px; }
-  </style>
-</head>
-<body>
-<div class="wrap">${content}${LANDLORD_FOOTER}</div>
-</body>
-</html>`;
-}
-
-export function landlordNewApplicationHtml(
-  landlordName: string,
-  applicantFirstName: string,
-  applicantLastName: string,
-  _applicantEmail: string,
-  propertyAddress: string,
-  appId: string,
-  adminUrl: string): string {
-  const greeting = landlordName ? `Hi ${escapeHtml(landlordName)},` : 'Hello,';
-  return landlordWrap(`
-  ${buildLandlordHeader('New Application Received', appId)}
-  <div class="body">
-    <p style="font-size:15px;font-weight:600;margin-bottom:16px">${greeting}</p>
-    <p style="font-size:13px;color:#444;line-height:1.7;margin-bottom:20px">
-      A new rental application has been submitted for your property. Our leasing team will review it and keep you informed of each step.
-    </p>
-    <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:4px;padding:16px;margin-bottom:20px">
-      <div class="row"><span class="lbl">Applicant</span><span class="val"><strong>${escapeHtml(applicantFirstName)} ${escapeHtml(applicantLastName)}</strong></span></div>
-      <div class="row"><span class="lbl">Property</span><span class="val">${escapeHtml(propertyAddress)}</span></div>
-      <div class="row"><span class="lbl">Reference</span><span class="val" style="font-family:monospace">${escapeHtml(appId)}</span></div>
-      <div class="row"><span class="lbl">Status</span><span class="val">Under review</span></div>
-    </div>
-    <a href="${escapeHtml(adminUrl)}" class="cta">View in Landlord Portal</a>
-    <p style="font-size:12px;color:#888;margin-top:16px;line-height:1.6">You will receive another notification once the application is approved or denied. Questions? Reply directly to this email or check your Landlord Portal.</p>
-  </div>`);
-}
-export function landlordAppStatusHtml(
-  landlordName: string,
-  applicantName: string,
-  propertyAddress: string,
-  status: 'approved' | 'denied' | 'waitlisted',
-  appId: string,
-  adminUrl: string): string {
-  const greeting = landlordName ? `Hi ${escapeHtml(landlordName)},` : 'Hello,';
-  const statusLabel = status === 'approved' ? '✅ Approved' : status === 'denied' ? 'Not Approved' : '⏳ Waitlisted';
-  const statusColor = status === 'approved' ? '#166534' : status === 'denied' ? '#991b1b' : '#b45309';
-  const detail = status === 'approved'
-    ? 'The application has been approved. A lease will be generated and sent to the tenant for signature shortly.'
-    : status === 'denied'
-    ? 'The application decision is Not Approved. We will notify the applicant by email.'
-    : 'The applicant has been placed on the waitlist pending a unit becoming available.';
-  return landlordWrap(`
-  ${buildLandlordHeader('Application Status Update', appId)}
-  <div class="body">
-    <p style="font-size:15px;font-weight:600;margin-bottom:16px">${greeting}</p>
-    <p style="font-size:13px;color:#444;line-height:1.7;margin-bottom:20px">${detail}</p>
-    <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:4px;padding:16px;margin-bottom:20px">
-      <div class="row"><span class="lbl">Applicant</span><span class="val"><strong>${escapeHtml(applicantName)}</strong></span></div>
-      <div class="row"><span class="lbl">Property</span><span class="val">${escapeHtml(propertyAddress)}</span></div>
-      <div class="row"><span class="lbl">Reference</span><span class="val" style="font-family:monospace">${escapeHtml(appId)}</span></div>
-      <div class="row"><span class="lbl">Decision</span><span class="val"><strong style="color:${statusColor}">${statusLabel}</strong></span></div>
-    </div>
-    <a href="${escapeHtml(adminUrl)}" class="cta">View in Landlord Portal</a>
-  </div>`);
-}
-
-export function landlordTenantSignedHtml(
-  landlordName: string,
-  tenantName: string,
-  propertyAddress: string,
-  appId: string,
-  adminUrl: string): string {
-  const greeting = landlordName ? `Hi ${escapeHtml(landlordName)},` : 'Hello,';
-  return landlordWrap(`
-  ${buildLandlordHeader('Tenant Has Signed Their Lease', appId)}
-  <div class="body">
-    <p style="font-size:15px;font-weight:600;margin-bottom:16px">${greeting}</p>
-    <p style="font-size:13px;color:#444;line-height:1.7;margin-bottom:20px">
-      Your tenant has signed their lease agreement. Our team will countersign shortly, after which the fully-executed lease will be sent to all parties.
-    </p>
-    <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:4px;padding:16px;margin-bottom:20px">
-      <div class="row"><span class="lbl">Tenant</span><span class="val"><strong>${escapeHtml(tenantName)}</strong></span></div>
-      <div class="row"><span class="lbl">Property</span><span class="val">${escapeHtml(propertyAddress)}</span></div>
-      <div class="row"><span class="lbl">Reference</span><span class="val" style="font-family:monospace">${escapeHtml(appId)}</span></div>
-      <div class="row"><span class="lbl">Status</span><span class="val"><strong style="color:#1e40af">Pending countersignature</strong></span></div>
-    </div>
-    <a href="${escapeHtml(adminUrl)}" class="cta">View in Landlord Portal</a>
-  </div>`);
-}
-
-export function landlordLeaseExecutedHtml(
-  landlordName: string,
-  tenantName: string,
-  propertyAddress: string,
-  leaseStart: string | undefined,
-  appId: string,
-  adminUrl: string): string {
-  const greeting = landlordName ? `Hi ${escapeHtml(landlordName)},` : 'Hello,';
-  const startRow = leaseStart
-    ? `<div class="row"><span class="lbl">Lease start</span><span class="val">${escapeHtml(formatDate(leaseStart))}</span></div>`
-    : '';
-  return landlordWrap(`
-  ${buildLandlordHeader('Lease Fully Executed', appId)}
-  <div class="body">
-    <p style="font-size:15px;font-weight:600;margin-bottom:16px">${greeting}</p>
-    <p style="font-size:13px;color:#444;line-height:1.7;margin-bottom:20px">
-      The lease for your property has been fully executed by all parties. A copy of the signed lease has been sent to the tenant. Your tenancy is now active.
-    </p>
-    <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:4px;padding:16px;margin-bottom:20px">
-      <div class="row"><span class="lbl">Tenant</span><span class="val"><strong>${escapeHtml(tenantName)}</strong></span></div>
-      <div class="row"><span class="lbl">Property</span><span class="val">${escapeHtml(propertyAddress)}</span></div>
-      <div class="row"><span class="lbl">Reference</span><span class="val" style="font-family:monospace">${escapeHtml(appId)}</span></div>
-      ${startRow}
-      <div class="row"><span class="lbl">Status</span><span class="val"><strong style="color:#166534">✅ Active lease</strong></span></div>
-    </div>
-    <a href="${escapeHtml(adminUrl)}" class="cta">View in Landlord Portal</a>
-  </div>`);
-}
-
-// ─── Messaging, Inquiry & Recovery Templates (Consolidated from GAS) ─────────
-
-export function newMessageTenantHtml(opts: {
-  appId: string;
-  firstName: string;
-  message: string;
-  portalUrl: string;
-  senderName?: string;
-  language?: string;
-}): { subject: string; html: string } {
-  const isEs = String(opts.language || '').toLowerCase().startsWith('es');
-  const safeAppId = escapeHtml(opts.appId);
-  const safeName = escapeHtml(opts.firstName || (isEs ? 'Solicitante' : 'Applicant'));
-  const safeSender = escapeHtml(opts.senderName || (isEs ? 'Equipo de Arrendamiento de Choice Properties' : 'Choice Properties Leasing Team'));
-  const safeMessage = escapeHtml(opts.message);
-  const safePortal = escapeHtml(opts.portalUrl);
-
-  const subject = isEs
-    ? `[Choice Properties] Nuevo Mensaje Sobre Su Solicitud — ${opts.appId}`
-    : `[Choice Properties] New Message Regarding Your Application — ${opts.appId}`;
-  const title = isEs ? 'Mensaje de Su Equipo de Arrendamiento' : 'Message from Your Leasing Team';
-  const greeting = isEs ? `Estimado/a ${safeName},` : `Dear ${safeName},`;
-  const intro = isEs
-    ? `Su equipo de arrendamiento le ha enviado un mensaje relacionado con su solicitud <strong>${safeAppId}</strong>.`
-    : `Your leasing team has sent you a message regarding your application <strong>${safeAppId}</strong>.`;
-  const msgLabel = isEs ? 'Mensaje' : 'Message';
-  const btnLabel = isEs ? 'Responder en Mi Panel' : 'Reply on My Dashboard';
-  const contactRow = isEs
-    ? `<div class="contact-row"><strong>¿Preguntas?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contáctenos en línea</a> &nbsp;&middot;&nbsp; <a href="${safePortal}" style="color:#1a5276;font-weight:600;text-decoration:underline;">Portal del Inquilino</a></div>`
-    : `<div class="contact-row"><strong>Questions?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contact Us Online</a> &nbsp;&middot;&nbsp; <a href="${safePortal}" style="color:#1a5276;font-weight:600;text-decoration:underline;">Tenant Portal</a></div>`;
-
-  const html = `<!DOCTYPE html>
-<html lang="${isEs ? 'es' : 'en'}">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${EMAIL_BASE_CSS}</style></head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader(title, opts.appId)}
-  <div class="email-body">
-    <p class="greeting">${greeting}</p>
-    <p class="intro-text">${intro}</p>
-    <div class="section">
-      <div class="section-label">${msgLabel}</div>
-      <div class="callout" style="font-size:15px;line-height:1.7;color:#1a1a1a;white-space:pre-line">${safeMessage}</div>
-    </div>
-    <div class="cta-wrap">
-      <a href="${safePortal}" class="cta-btn">${btnLabel}</a>
-    </div>
-    ${contactRow}
-    <div class="email-closing">
-      <div class="sign-off">${safeSender}</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
-
-  return { subject, html };
-}
-
-export function newMessageLandlordHtml(opts: {
-  landlordName: string;
-  tenantName: string;
-  tenantEmail?: string;
-  message: string;
-  propertyLabel: string;
-  appId?: string;
-  dashboardUrl: string;
-}): { subject: string; html: string } {
-  const safeLandlord = escapeHtml(opts.landlordName || 'there');
-  const safeTenant = escapeHtml(opts.tenantName || 'Tenant');
-  const safeProp = escapeHtml(opts.propertyLabel || 'your property');
-  const safeMsg = escapeHtml(opts.message);
-  const safeDash = escapeHtml(opts.dashboardUrl);
-  const subject = `[Choice Properties] New Message from ${opts.tenantName || 'Tenant'} — ${opts.propertyLabel || 'your property'}`;
-  const emailRow = opts.tenantEmail
-    ? `<div class="row"><span class="lbl">Email</span><span class="val"><a href="mailto:${escapeHtml(opts.tenantEmail)}" style="color:#1a5276">${escapeHtml(opts.tenantEmail)}</a></span></div>`
-    : '';
-
-  const html = landlordWrap(`
-  ${buildLandlordHeader('New Message from Tenant', opts.appId)}
-  <div class="body">
-    <p style="font-size:15px;font-weight:600;margin-bottom:16px">Hi ${safeLandlord},</p>
-    <p style="font-size:13px;color:#444;line-height:1.7;margin-bottom:16px">
-      You have received a new message regarding <strong>${safeProp}</strong>.
-    </p>
-    <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:4px;padding:14px 16px;margin-bottom:16px">
-      <div class="row"><span class="lbl">From</span><span class="val"><strong>${safeTenant}</strong></span></div>
-      ${emailRow}
-    </div>
-    <div style="border-left:3px solid #1a5276;padding:12px 16px;background:#f8fafc;margin-bottom:20px">
-      <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#666;margin-bottom:6px">Message</div>
-      <p style="font-size:14px;line-height:1.7;color:#1a1a1a;white-space:pre-line">${safeMsg}</p>
-    </div>
-    ${opts.appId ? `<a href="${safeDash}" class="cta">View in Landlord Portal</a>` : ''}
-  </div>`);
-
-  return { subject, html };
-}
-
-export function inquiryReplyHtml(opts: {
-  name: string;
-  message: string;
-  propertyLabel: string;
-  language?: string;
-}): { subject: string; html: string } {
-  const isEs = String(opts.language || '').toLowerCase().startsWith('es');
-  const safeName = escapeHtml(opts.name || (isEs ? 'Solicitante' : 'there'));
-  const safeProp = escapeHtml(opts.propertyLabel || (isEs ? 'su propiedad de interés' : 'your property of interest'));
-  const safeMsg = escapeHtml(opts.message);
-
-  const subject = isEs
-    ? `[Choice Properties] Recibimos Su Consulta — ${opts.propertyLabel || 'Propiedad'}`
-    : `[Choice Properties] We Received Your Inquiry — ${opts.propertyLabel || 'Property'}`;
-  const title = isEs ? 'Consulta Recibida' : 'Inquiry Received';
-  const greeting = isEs ? `Estimado/a ${safeName},` : `Dear ${safeName},`;
-  const intro = isEs
-    ? `Gracias por su consulta sobre <strong>${safeProp}</strong>. Hemos recibido su mensaje y un miembro de nuestro equipo de arrendamiento se comunicará con usted en breve para brindarle más información.`
-    : `Thank you for your inquiry regarding <strong>${safeProp}</strong>. We have received your message and a member of our leasing team will be in touch with you shortly with more details.`;
-  const detailsTitle = isEs ? 'Detalles de Su Consulta' : 'Your Inquiry Details';
-  const closing = isEs ? 'Esperamos con gusto hablar con usted.' : 'We look forward to speaking with you.';
-  const team = isEs ? 'Equipo de Arrendamiento de Choice Properties' : 'Choice Properties Leasing Team';
-  const contactRow = isEs
-    ? `<div class="contact-row"><strong>¿Preguntas?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contáctenos en línea</a> &nbsp;&middot;&nbsp; <a href="${POLICY_BASE_URL}/tenant/portal.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Portal del Inquilino</a></div>`
-    : `<div class="contact-row"><strong>Questions?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contact Us Online</a> &nbsp;&middot;&nbsp; <a href="${POLICY_BASE_URL}/tenant/portal.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Tenant Portal</a></div>`;
-
-  const html = `<!DOCTYPE html>
-<html lang="${isEs ? 'es' : 'en'}">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${EMAIL_BASE_CSS}</style></head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader(title)}
-  <div class="email-body">
-    <p class="greeting">${greeting}</p>
-    <p class="intro-text">${intro}</p>
-    <div class="callout">
-      <h4>${detailsTitle}</h4>
-      <p style="white-space:pre-line">${safeMsg}</p>
-    </div>
-    ${contactRow}
-    <div class="email-closing">
-      <p class="closing-text">${closing}</p>
-      <div class="sign-off">${team}</div>
-      <div class="sign-company">Choice Properties</div>
-    </div>
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
-
-  return { subject, html };
-}
-
-export function appIdRecoveryHtml(opts: {
-  appId: string;
-  portalUrl: string;
-  language?: string;
-}): { subject: string; html: string } {
-  const isEs = String(opts.language || '').toLowerCase().startsWith('es');
-  const safeAppId = escapeHtml(opts.appId);
-  const safePortal = escapeHtml(opts.portalUrl);
-
-  const subject = isEs
-    ? `[Choice Properties] Su ID de Solicitud — ${opts.appId}`
-    : `[Choice Properties] Your Application ID — ${opts.appId}`;
-  const title = isEs ? 'Recuperación de ID de Solicitud' : 'Application ID Recovery';
-  const greeting = isEs ? 'Hola,' : 'Hello,';
-  const intro = isEs
-    ? 'Usted solicitó su ID de Solicitud. Aquí está:'
-    : 'You requested your Application ID. Here it is:';
-  const btn = isEs ? 'Rastrear Mi Solicitud' : 'Track My Application';
-  const ignore = isEs
-    ? 'Si no realizó esta solicitud, puede ignorar este correo con seguridad.'
-    : 'If you did not request this, you can safely ignore this email.';
-  const contactRow = isEs
-    ? `<div class="contact-row"><strong>¿Preguntas?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contáctenos en línea</a> &nbsp;&middot;&nbsp; <a href="${POLICY_BASE_URL}/tenant/portal.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Portal del Inquilino</a></div>`
-    : `<div class="contact-row"><strong>Questions?</strong> &nbsp; <a href="${POLICY_BASE_URL}/chat.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Contact Us Online</a> &nbsp;&middot;&nbsp; <a href="${POLICY_BASE_URL}/tenant/portal.html" style="color:#1a5276;font-weight:600;text-decoration:underline;">Tenant Portal</a></div>`;
-
-  const html = `<!DOCTYPE html>
-<html lang="${isEs ? 'es' : 'en'}">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${EMAIL_BASE_CSS}</style></head>
-<body>
-<div class="email-wrapper">
-  ${buildEmailHeader(title, opts.appId)}
-  <div class="email-body">
-    <p class="greeting">${greeting}</p>
-    <p class="intro-text">${intro}</p>
-    <div class="callout amber" style="text-align:center">
-      <h4 style="font-size:1.35rem;letter-spacing:0.1em;font-family:monospace;margin:0">${safeAppId}</h4>
-    </div>
-    <div class="cta-wrap">
-      <a href="${safePortal}" class="cta-btn">${btn}</a>
-      <div class="cta-note">${safePortal}</div>
-    </div>
-    <p style="font-size:12px;color:#666666;margin-top:16px">${ignore}</p>
-    ${contactRow}
-  </div>
-  ${EMAIL_FOOTER}
-</div>
-</body>
-</html>`;
-
-  return { subject, html };
+export function appIdRecoveryHtml(opts: { appId: string; portalUrl: string; language?: string; }): TemplateOutput {
+  const loc = normalizeLocale(opts.language);
+  const es = loc === 'es';
+  const body = `
+    <p class="intro-text">${es
+      ? 'Aqui tiene su numero de referencia de solicitud para acceder a su portal seguro:'
+      : 'Here is your requested Choice Properties Application ID to access your secure portal:'}</p>
+    <div class="callout green"><h4 style="font-family:monospace;font-size:18px;text-align:center;">${escapeHtml(opts.appId)}</h4></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(opts.portalUrl)}">${es ? 'Abrir Mi Portal' : 'Open My Portal'}</a></div>`;
+  return {
+    subject: es ? `Su ID de Solicitud — ${opts.appId} | Choice Properties` : `Your Application ID — ${opts.appId} | Choice Properties`,
+    html: renderShell({ title: es ? 'Recuperacion de ID de Solicitud' : 'Application ID Recovery', eyebrow: es ? 'Acceso al Portal' : 'Portal Access', appId: opts.appId, statusClass: 'st-navy', body, locale: loc }),
+  };
 }

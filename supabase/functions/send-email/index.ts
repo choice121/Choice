@@ -3,20 +3,39 @@ import { handleCors, jsonOk, jsonErr } from '../_shared/cors.ts';
 import { sendEmail } from '../_shared/send-email.ts';
 import {
   statusUpdateHtml,
+  applicationIncompleteHtml,
+  processingUpdateHtml,
+  conditionalApprovalHtml,
   moveinEmailHtml,
   holdingFeeRequestHtml,
+  holdingPaymentReminderHtml,
   holdingFeeReceivedHtml,
+  propertyReservedHtml,
+  leasePreparationHtml,
+  moveInStatementHtml,
   paymentConfirmedHtml,
   moveInPrepHtml,
   leaseSigningReminderHtml,
   leaseExpiryAlertHtml,
+  handoverConfirmationHtml,
+  welcomeHomeHtml,
+  postMoveInFollowUpHtml,
+  missedDeadlineHtml,
+  clientWithdrawalHtml,
+  transactionCancellationHtml,
+  duplicateApplicationHtml,
+  firstRentReminderHtml,
+  conditionReportReminderHtml,
   adminReviewSummaryHtml,
   landlordAppStatusHtml,
   formatDate,
+  normalizeLocale,
+  type CraDisclosure,
+  type CreditNoticeInfo,
 } from '../_shared/email.ts';
 import { getAdminEmails, getAdminUrl, getDirectTenantPortalUrl, getSiteUrl } from '../_shared/config.ts';
 import { generateMagicLoginUrl } from '../_shared/magic-login.ts';
-import { sendLandlordEmail, getLandlordForProperty } from '../_shared/landlord-notify.ts';
+import { getLandlordForProperty } from '../_shared/landlord-notify.ts';
 import { issuePaymentReceipt, mintReceiptAccessToken } from '../_shared/payment-receipts.ts';
 import { buildSmsDispatchEmail, type SmsDispatchStage } from '../_shared/sms-dispatch.ts';
 
@@ -52,9 +71,6 @@ async function logEmail(
       recipient,
       status,
       provider,
-      // Surface the underlying GAS / network error to the admin email-logs UI
-      // so secret-mismatch / quota / rate-limit failures are visible without
-      // having to scrape Edge Function logs. (E-2, 2026-04-28.)
       error_msg: errorMsg,
     });
   } catch (_) {}
@@ -65,10 +81,106 @@ async function logAdminAction(appId: string, action: string, actor: string) {
     await supabase.from('admin_actions').insert({
       action,
       target_type: 'application',
-      target_id:   appId,
-      metadata:    { app_id: appId, actor },
+      target_id: appId,
+      metadata: { app_id: appId, actor },
     });
   } catch (_) {}
+}
+
+async function safeUpdateApp(appId: string, update: Record<string, unknown>) {
+  const { error } = await supabase.from('applications').update(update).eq('app_id', appId);
+  if (error && (error.code === 'PGRST204' || error.code === '42703' || /column/i.test(error.message || ''))) {
+    const core: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    for (const k of ['status', 'payment_status', 'payment_confirmed_at', 'holding_fee_requested', 'holding_fee_requested_at', 'holding_fee_amount', 'holding_fee_due_date', 'holding_fee_paid', 'holding_fee_paid_at', 'holding_fee_credit_amount', 'holding_fee_payment_method', 'holding_fee_transaction_ref', 'move_in_status', 'additional_info_note', 'payment_method_confirmed', 'payment_transaction_ref', 'payment_amount_collected']) {
+      if (k in update) core[k] = update[k];
+    }
+    await supabase.from('applications').update(core).eq('app_id', appId);
+  }
+}
+
+function computeGrossAndBalance(app: Record<string, unknown>) {
+  const num = (v: unknown): number => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const firstCharge = num(app.prorated_first_month) || num(app.first_month_rent) || num(app.monthly_rent);
+  const securityDeposit = num(app.security_deposit);
+  const petDeposit = num(app.pet_deposit);
+  const otherCharges = num(app.last_month_rent) + num(app.admin_fee) + num(app.key_deposit) + num(app.parking_fee) + num(app.cleaning_fee);
+  const itemizedGross = firstCharge + securityDeposit + petDeposit + otherCharges;
+  const gross = itemizedGross > 0 ? itemizedGross : num(app.move_in_costs);
+  const holdingCredit = num(app.holding_fee_credit_amount) || (app.holding_fee_paid ? num(app.holding_fee_amount) : 0);
+  const net = gross > 0 ? Math.max(0, Math.round((gross - holdingCredit) * 100) / 100) : 0;
+  return { firstCharge, securityDeposit, petDeposit, otherCharges, gross, holdingCredit, net };
+}
+
+// Automatically issue up to 2 application credits (30-day expiry, max 2 active per email)
+// on paid denials or paid pre-review withdrawals per Application Credit Policy v2.0.
+async function issueApplicationCreditsIfEligible(
+  app: Record<string, unknown>,
+  reason: 'denial' | 'pre_review_withdrawal',
+): Promise<CreditNoticeInfo | undefined> {
+  const email = String(app.email || '').trim().toLowerCase();
+  const appId = String(app.app_id || '').trim();
+  const isPaid = String(app.payment_status || '').toLowerCase() === 'paid' || Boolean(app.payment_confirmed_at);
+  if (!email || !appId || !isPaid) return undefined;
+
+  try {
+    // Idempotency: check if credits were already issued for this exact application
+    const { data: existingForApp } = await supabase
+      .from('application_credits')
+      .select('id, remaining_credits, expires_at')
+      .eq('original_app_id', appId)
+      .maybeSingle();
+
+    if (existingForApp) {
+      return {
+        issued: false,
+        count: Number(existingForApp.remaining_credits || 2),
+        expiresAt: existingForApp.expires_at,
+        reason,
+      };
+    }
+
+    // Enforce global cap: maximum 2 active credits per email address
+    const nowIso = new Date().toISOString();
+    const { data: activeRows } = await supabase
+      .from('application_credits')
+      .select('remaining_credits')
+      .ilike('email', email)
+      .eq('status', 'active')
+      .gt('expires_at', nowIso);
+
+    const activeTotal = (activeRows || []).reduce((sum, r) => sum + Number(r.remaining_credits || 0), 0);
+    if (activeTotal >= 2) {
+      return { issued: false, count: 0, activeBalance: activeTotal, reason: 'already_capped' };
+    }
+
+    const toIssue = Math.max(0, Math.min(2, 2 - activeTotal));
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { error } = await supabase.from('application_credits').insert({
+      email,
+      original_app_id: appId,
+      original_application_id: app.id || null,
+      total_credits: toIssue,
+      remaining_credits: toIssue,
+      issued_at: nowIso,
+      expires_at: expiresAt,
+      status: 'active',
+      used_app_ids: [],
+      notes: reason === 'denial'
+        ? 'Auto-issued per Application Credit Policy (paid application Not Approved).'
+        : 'Auto-issued per Application Credit Policy (paid withdrawal before active review).',
+    });
+    if (error) {
+      console.error('application_credits insert error:', error.message);
+      return undefined;
+    }
+    return { issued: true, count: toIssue, activeBalance: activeTotal + toIssue, expiresAt, reason };
+  } catch (e) {
+    console.error('issueApplicationCreditsIfEligible failed:', (e as Error)?.message);
+    return undefined;
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -82,12 +194,25 @@ Deno.serve(async (req: Request) => {
     app_id: string;
     type: string;
     message?: string;
+    locale?: string;
     fee_amount?: number;
     due_date?: string;
+    hold_days?: number;
     payment_method?: string;
     transaction_ref?: string;
     amount_collected?: number;
     access_code?: string;
+    missing_items?: string[];
+    condition_text?: string;
+    deadline_label?: string;
+    withdrawal_stage?: 'unpaid' | 'paid_pre_review' | 'paid_in_review' | 'holding_stage';
+    refund_amount?: number;
+    refund_window?: string;
+    keys_issued?: string;
+    emergency_phone?: string;
+    original_app_id?: string;
+    proration_note?: string;
+    cra?: CraDisclosure;
   };
   try { body = await req.json(); } catch { return jsonErr(400, 'Invalid JSON body'); }
 
@@ -106,167 +231,173 @@ Deno.serve(async (req: Request) => {
     .order('applicant_index', { ascending: true });
   const appWithApplicants = { ...app, _co_applicants: coApplicantRows || [] };
 
-  const name  = app.first_name || 'Applicant';
-  const prop  = app.property_address || 'your property';
+  const name = app.first_name || 'Applicant';
+  const fullName = `${app.first_name || ''} ${app.last_name || ''}`.trim() || name;
+  const prop = app.property_address || 'your property';
+  const propShort = prop.split(',')[0].trim();
   const actor = auth.userEmail || 'admin';
-  const now   = new Date().toISOString();
+  const now = new Date().toISOString();
+  const locale = normalizeLocale(body.locale || app.negotiation_language || app.preferred_language);
+  const es = locale === 'es';
+  const stateCode = app.lease_state_code || app.state || '';
 
-  // One-click sign-in: every applicant-facing notification email's CTA drops
-  // the recipient straight into /tenant/portal.html via /auth/callback.html.
-  // Falls back automatically to the legacy login page if Supabase
-  // auth.admin.generateLink ever fails so emails are never broken.
   const portalLink = app.email
     ? await generateMagicLoginUrl(supabase, app.email, { appId: app_id })
     : getDirectTenantPortalUrl(app_id);
-  // State code for e-sign legal text
-  const stateCode = app.lease_state_code || app.state || '';
 
-  let subject        = '';
-  let html           = '';
-  let sendToAdmin    = false;
+  let subject = '';
+  let html = '';
+  let sendToAdmin = false;
   let smsDispatchStage: SmsDispatchStage | null = null;
   let smsReceiptNumber: string | undefined;
   let smsReceiptUrl: string | undefined;
-
-  // Phase 4A — internal admin review summary (for holding_fee_received)
-  let sendAdminReview      = false;
-  let adminReviewSubject   = '';
-  let adminReviewHtml      = '';
-
-  // ── Build subject + html per type ──────────────────────────────────────────
+  let sendAdminReview = false;
+  let adminReviewSubject = '';
+  let adminReviewHtml = '';
+  let creditNotice: CreditNoticeInfo | undefined;
 
   if (type === 'approved') {
-    const fullName = `${app.first_name || ''} ${app.last_name || ''}`.trim();
-    subject = 'Your Application Has Been Approved — Choice Properties';
-    html    = statusUpdateHtml(
-      app_id,
-      name,
-      'approved',
-      message,
-      portalLink,
-      prop,
-      app.property_name || undefined,
-      stateCode,
-      fullName,
-    );
-
+    subject = es
+      ? `Solicitud Aprobada — ${propShort} | Choice Properties (Ref: ${app_id})`
+      : `Application Approved — ${propShort} | Choice Properties (Ref: ${app_id})`;
+    html = statusUpdateHtml(app_id, name, 'approved', message, portalLink, prop, app.property_name || undefined, stateCode, fullName, {
+      locale,
+      rent: app.monthly_rent,
+      deposit: app.security_deposit,
+      startDate: app.lease_start_date || app.requested_move_in_date,
+      term: app.desired_lease_term,
+    });
+  } else if (type === 'conditional_approval') {
+    const condText = body.condition_text || message || (es ? 'Por favor revise su portal para confirmar la condicion indicada.' : 'Please review your portal to confirm the required condition.');
+    const out = conditionalApprovalHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      conditionText: condText,
+      dueDate: body.due_date,
+      rent: app.monthly_rent,
+      deposit: app.security_deposit,
+      startDate: app.lease_start_date || app.requested_move_in_date,
+      term: app.desired_lease_term,
+      cra: body.cra,
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+    await safeUpdateApp(app_id, { status: 'conditionally_approved', conditional_approval_note: condText, updated_at: now });
   } else if (type === 'denied') {
-    subject = 'An Update Regarding Your Rental Application — Choice Properties';
-    html    = statusUpdateHtml(
-      app_id,
-      name,
-      'denied',
+    creditNotice = await issueApplicationCreditsIfEligible(app as Record<string, unknown>, 'denial');
+    subject = es
+      ? `Decision de Solicitud — ${propShort} | Choice Properties (Ref: ${app_id})`
+      : `Application Decision — ${propShort} | Choice Properties (Ref: ${app_id})`;
+    html = statusUpdateHtml(app_id, name, 'denied', message, portalLink, prop, app.property_name || undefined, stateCode, fullName, {
+      locale,
+      cra: body.cra,
+      creditNotice,
+    });
+  } else if (type === 'application_incomplete') {
+    const out = applicationIncompleteHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      missingItems: body.missing_items,
       message,
-      portalLink,
-      prop,
-      app.property_name || undefined,
-      stateCode,
-    );
-
+      dueDate: body.due_date,
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+  } else if (type === 'processing_update') {
+    const out = processingUpdateHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      expectedBy: body.due_date,
+      message,
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
   } else if (type === 'under_review') {
-    subject = `Your Application Is Under Review — ${prop.split(',')[0]} | Choice Properties (Ref: ${app_id})`;
-    html    = statusUpdateHtml(
-      app_id,
-      name,
-      'under_review',
-      message,
-      portalLink,
-      prop,
-      app.property_name || undefined,
-      stateCode,
-    );
-
+    subject = es
+      ? `Su Solicitud Esta en Revision (24–48 hrs) — ${propShort} (Ref: ${app_id})`
+      : `Your Application Is Under Review (24–48 hrs) — ${propShort} (Ref: ${app_id})`;
+    html = statusUpdateHtml(app_id, name, 'under_review', message, portalLink, prop, app.property_name || undefined, stateCode, fullName, { locale });
   } else if (type === 'additional_info_required') {
-    subject = `Action Requested: Additional Information Needed — ${prop.split(',')[0]} (Ref: ${app_id})`;
+    subject = es
+      ? `Informacion Adicional Solicitada — ${propShort} (Ref: ${app_id})`
+      : `Action Requested: Additional Information Needed — ${propShort} (Ref: ${app_id})`;
     if (message) {
-      await supabase.from('applications').update({
-        additional_info_note: message,
-        updated_at: now,
-      }).eq('app_id', app_id);
+      await safeUpdateApp(app_id, { additional_info_note: message, updated_at: now });
     }
-    html    = statusUpdateHtml(
-      app_id,
-      name,
-      'additional_info_required',
-      message || app.additional_info_note || undefined,
-      portalLink,
-      prop,
-      app.property_name || undefined,
-      stateCode,
-    );
-
+    html = statusUpdateHtml(app_id, name, 'additional_info_required', message || app.additional_info_note || undefined, portalLink, prop, app.property_name || undefined, stateCode, fullName, { locale });
   } else if (type === 'waitlisted') {
-    subject = `Application Update — Waitlisted for ${prop.split(',')[0]} | Choice Properties (Ref: ${app_id})`;
-    html    = statusUpdateHtml(
-      app_id,
-      name,
-      'waitlisted',
-      message,
-      portalLink,
-      prop,
-      app.property_name || undefined,
-      stateCode,
-    );
-
-  } else if (type === 'movein_confirmed') {
-    const moveDate = app.move_in_date_actual ? formatDate(app.move_in_date_actual) : undefined;
-    subject = `\u{2713} Move-In Confirmed — ${prop.split(',')[0]} | Choice Properties (Ref: ${app_id})`;
-    html    = moveinEmailHtml(name, prop, moveDate, message, app_id);
-
-    // FIX: persist move_in_status = 'confirmed' to DB
-    await supabase.from('applications').update({
-      move_in_status: 'confirmed',
-      updated_at:     now,
-    }).eq('app_id', app_id);
-
+    subject = es
+      ? `Actualizacion: Lista de Espera — ${propShort} (Ref: ${app_id})`
+      : `Application Update — Waitlisted for ${propShort} (Ref: ${app_id})`;
+    html = statusUpdateHtml(app_id, name, 'waitlisted', message, portalLink, prop, app.property_name || undefined, stateCode, fullName, { locale });
   } else if (type === 'holding_fee_request') {
-    subject = `Action Required — Reserve Your Unit | ${prop.split(',')[0]} (Ref: ${app_id})`;
-
+    const holdDays = body.hold_days || app.holding_period_days || undefined;
+    subject = es
+      ? `Instrucciones para Deposito de Reserva — ${propShort} (Ref: ${app_id})`
+      : `Holding Deposit & Reservation Instructions — ${propShort} (Ref: ${app_id})`;
     html = holdingFeeRequestHtml(
       name,
       prop,
       body.fee_amount ?? app.holding_fee_amount,
-      body.due_date   ?? app.holding_fee_due_date,
+      body.due_date ?? app.holding_fee_due_date,
       message,
       app_id,
+      undefined,
+      { locale, holdDays },
     );
-
     const update: Record<string, unknown> = {
-      holding_fee_requested:    true,
+      holding_fee_requested: true,
       holding_fee_requested_at: now,
-      updated_at:               now,
+      updated_at: now,
     };
-    if (body.fee_amount != null) update.holding_fee_amount   = body.fee_amount;
-    if (body.due_date)           update.holding_fee_due_date = body.due_date;
-    await supabase.from('applications').update(update).eq('app_id', app_id);
-
+    if (body.fee_amount != null) update.holding_fee_amount = body.fee_amount;
+    if (body.due_date) update.holding_fee_due_date = body.due_date;
+    if (holdDays) update.holding_period_days = holdDays;
+    await safeUpdateApp(app_id, update);
+  } else if (type === 'holding_payment_reminder') {
+    const out = holdingPaymentReminderHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      feeAmount: body.fee_amount ?? app.holding_fee_amount,
+      dueDate: body.due_date ?? app.holding_fee_due_date,
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
   } else if (type === 'holding_fee_received') {
-    subject = `\u{2713} Reservation Payment Confirmed — ${prop.split(',')[0]} | Choice Properties (Ref: ${app_id})`;
+    subject = es
+      ? `Deposito de Reserva Confirmado — ${propShort} | Choice Properties (Ref: ${app_id})`
+      : `Holding Deposit Confirmed — ${propShort} | Choice Properties (Ref: ${app_id})`;
     const paidAmount = Number(body.fee_amount ?? app.holding_fee_amount ?? 0);
     if (!Number.isFinite(paidAmount) || paidAmount <= 0) {
-      return jsonErr(400, 'Reservation amount must be greater than zero before confirming payment.');
+      return jsonErr(400, 'Holding deposit amount must be greater than zero before confirming payment.');
     }
     const creditAmount = Number(app.holding_fee_credit_amount ?? paidAmount) || paidAmount;
-    const numVal = (v: unknown): number => {
-      const n = Number(v);
-      return Number.isFinite(n) && n > 0 ? n : 0;
-    };
-    const firstCharge = numVal(app.prorated_first_month) || numVal(app.first_month_rent) || numVal(app.monthly_rent);
-    const itemizedGross = firstCharge + numVal(app.last_month_rent) + numVal(app.security_deposit) + numVal(app.pet_deposit) + numVal(app.admin_fee) + numVal(app.key_deposit) + numVal(app.parking_fee) + numVal(app.cleaning_fee);
-    const grossMoveIn = itemizedGross > 0 ? itemizedGross : numVal(app.move_in_costs);
-    const remainingBalance = grossMoveIn > 0 ? Math.max(0, Math.round((grossMoveIn - creditAmount) * 100) / 100) : undefined;
+    const fin = computeGrossAndBalance({ ...app, holding_fee_paid: true, holding_fee_amount: paidAmount, holding_fee_credit_amount: creditAmount });
+    const remainingBalance = fin.gross > 0 ? fin.net : undefined;
 
     const holdingUpdate: Record<string, unknown> = {
-      holding_fee_paid:          true,
-      holding_fee_paid_at:       app.holding_fee_paid_at || now,
-      holding_fee_amount:        paidAmount,
+      holding_fee_paid: true,
+      holding_fee_paid_at: app.holding_fee_paid_at || now,
+      holding_fee_amount: paidAmount,
       holding_fee_credit_amount: creditAmount,
-      updated_at:                now,
+      reserved_at: app.reserved_at || now,
+      updated_at: now,
     };
     if (body.payment_method) holdingUpdate.holding_fee_payment_method = body.payment_method;
     if (body.transaction_ref) holdingUpdate.holding_fee_transaction_ref = body.transaction_ref;
-    const { error: holdingUpdateError } = await supabase.from('applications').update(holdingUpdate).eq('app_id', app_id);
-    if (holdingUpdateError) return jsonErr(500, `Could not record holding payment: ${holdingUpdateError.message}`);
+    await safeUpdateApp(app_id, holdingUpdate);
     Object.assign(app, holdingUpdate);
 
     let holdingReceipt;
@@ -290,144 +421,269 @@ Deno.serve(async (req: Request) => {
       app_id,
       holdingReceiptUrl,
       holdingReceipt.receipt_number,
+      locale,
     );
-
-    // Phase 4A — admin review summary
-    sendAdminReview    = true;
-    adminReviewSubject = `Reservation Payment Verified — Generate Lease for ${name} ${app.last_name || ''}`.trim();
-    adminReviewHtml    = adminReviewSummaryHtml(
-      app.first_name || '', app.last_name || '', app.email || '',
-      app.phone || '', prop, app_id,
-      paidAmount,
-      appWithApplicants,
-    );
-
+    sendAdminReview = true;
+    adminReviewSubject = `Reservation Verified — Prepare Lease for ${fullName} (Ref: ${app_id})`;
+    adminReviewHtml = adminReviewSummaryHtml(app.first_name || '', app.last_name || '', app.email || '', app.phone || '', prop, app_id, paidAmount, appWithApplicants);
+  } else if (type === 'property_reserved') {
+    const out = propertyReservedHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      holdingAmount: body.fee_amount ?? app.holding_fee_amount,
+      holdDays: body.hold_days || app.holding_period_days || undefined,
+      holdUntil: body.due_date,
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+    await safeUpdateApp(app_id, { reserved_at: app.reserved_at || now, updated_at: now });
+  } else if (type === 'lease_preparation') {
+    const out = leasePreparationHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      lesseeNames: fullName,
+      startDate: app.lease_start_date || app.requested_move_in_date,
+      term: app.desired_lease_term,
+      expectedBy: body.due_date,
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+  } else if (type === 'move_in_statement') {
+    const fin = computeGrossAndBalance(app as Record<string, unknown>);
+    const out = moveInStatementHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      startDate: app.lease_start_date || app.requested_move_in_date,
+      dueDate: body.due_date,
+      securityDeposit: fin.securityDeposit,
+      firstMonthRent: fin.firstCharge,
+      petDeposit: fin.petDeposit,
+      otherCharges: fin.otherCharges,
+      grossTotal: fin.gross,
+      holdingCredit: fin.holdingCredit,
+      netBalance: body.amount_collected != null ? Number(body.amount_collected) : fin.net,
+      message,
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
   } else if (type === 'payment_confirmed') {
-    subject = `\u{2705} Payment Confirmed — ${prop.split(',')[0]} | Choice Properties (Ref: ${app_id})`;
-    // FIX: also update payment_status to 'paid' in DB
+    subject = es
+      ? `Pago Confirmado — ${propShort} | Choice Properties (Ref: ${app_id})`
+      : `Payment Confirmed — ${propShort} | Choice Properties (Ref: ${app_id})`;
     const update: Record<string, unknown> = {
-      payment_confirmed_at:        app.payment_confirmed_at || now,
-      payment_status:              'paid',
-      application_payment_state:   'Payment Successful',
+      payment_confirmed_at: app.payment_confirmed_at || now,
+      payment_status: 'paid',
+      application_payment_state: 'Payment Successful',
       payment_assistance_required: false,
-      payment_failure_code:        null,
-      payment_failure_reason:      null,
-      updated_at:                  now,
+      payment_failure_code: null,
+      payment_failure_reason: null,
+      updated_at: now,
     };
-    if (body.payment_method   != null) update.payment_method_confirmed  = body.payment_method;
-    if (body.transaction_ref  != null) update.payment_transaction_ref   = body.transaction_ref;
-    if (body.amount_collected != null) update.payment_amount_collected  = body.amount_collected;
-    let { error: paymentUpdateError } = await supabase.from('applications').update(update).eq('app_id', app_id);
-    if (paymentUpdateError && (paymentUpdateError.code === 'PGRST204' || paymentUpdateError.code === '42703' || /column/i.test(paymentUpdateError.message || ''))) {
-      const legacyUpdate: Record<string, unknown> = {
-        payment_confirmed_at: app.payment_confirmed_at || now,
-        payment_status:       'paid',
-        updated_at:           now,
-      };
-      if (body.payment_method   != null) legacyUpdate.payment_method_confirmed = body.payment_method;
-      if (body.transaction_ref  != null) legacyUpdate.payment_transaction_ref  = body.transaction_ref;
-      if (body.amount_collected != null) legacyUpdate.payment_amount_collected = body.amount_collected;
-      const retry = await supabase.from('applications').update(legacyUpdate).eq('app_id', app_id);
-      paymentUpdateError = retry.error;
-    }
-    if (paymentUpdateError) return jsonErr(500, `Could not record payment: ${paymentUpdateError.message}`);
+    if (body.payment_method != null) update.payment_method_confirmed = body.payment_method;
+    if (body.transaction_ref != null) update.payment_transaction_ref = body.transaction_ref;
+    if (body.amount_collected != null) update.payment_amount_collected = body.amount_collected;
+    await safeUpdateApp(app_id, update);
     Object.assign(app, update);
 
-    let paymentReceipt;
+    let receiptNumber: string | undefined;
+    let receiptUrl: string | undefined;
     try {
-      paymentReceipt = await issuePaymentReceipt(supabase, app as Record<string, unknown>, 'application_fee', auth.userId || '');
-    } catch (error) {
-      return jsonErr(500, `Payment recorded, but receipt generation failed: ${(error as Error).message}`);
-    }
-    const paymentRt = await mintReceiptAccessToken(app_id, null);
-    const paymentReceiptUrl = `${getSiteUrl()}/receipt.html?receipt_id=${encodeURIComponent(paymentReceipt.id)}${paymentRt ? `#rt=${encodeURIComponent(paymentRt)}` : ''}`;
+      const receipt = await issuePaymentReceipt(supabase, app as Record<string, unknown>, 'application_fee', auth.userId || '');
+      const rt = await mintReceiptAccessToken(app_id, null);
+      receiptNumber = receipt.receipt_number;
+      receiptUrl = `${getSiteUrl()}/receipt.html?receipt_id=${encodeURIComponent(receipt.id)}${rt ? `#rt=${encodeURIComponent(rt)}` : ''}`;
+    } catch (_) {}
     smsDispatchStage = 'fee';
-    smsReceiptNumber = paymentReceipt.receipt_number;
-    smsReceiptUrl = paymentReceiptUrl;
-    const pendingConsentCount = (coApplicantRows || []).filter((r: { screening_consent?: boolean }) => r.screening_consent !== true).length;
-    const feeBreakdown = Array.isArray(app.fee_breakdown) ? app.fee_breakdown : undefined;
+    smsReceiptNumber = receiptNumber;
+    smsReceiptUrl = receiptUrl;
+
     html = paymentConfirmedHtml(
       name,
       prop,
-      body.amount_collected ?? app.payment_amount_collected,
-      body.payment_method   ?? app.payment_method_confirmed,
-      body.transaction_ref  ?? app.payment_transaction_ref,
+      body.amount_collected ?? app.payment_amount_collected ?? app.application_fee,
+      body.payment_method ?? app.payment_method_confirmed ?? app.primary_payment_method,
+      body.transaction_ref ?? app.payment_transaction_ref,
       message,
-      app.phone || undefined,
+      app.phone,
       app_id,
-      app.property_name || undefined,
+      app.property_name,
       {
-        receiptNumber: paymentReceipt.receipt_number,
-        receiptUrl: paymentReceiptUrl,
-        feeBreakdown,
-        pendingConsentCount,
-        hasAdditionalMembers: Boolean(app.has_co_applicant) || (coApplicantRows || []).length > 0,
+        receiptNumber,
+        receiptUrl,
+        feeBreakdown: Array.isArray(app.fee_breakdown) ? app.fee_breakdown : undefined,
+        pendingConsentCount: (coApplicantRows || []).filter((r: Record<string, unknown>) => !r.screening_consent).length,
+        hasAdditionalMembers: (coApplicantRows || []).length > 0,
+        locale,
       },
     );
-
   } else if (type === 'move_in_prep') {
-    subject = `Your Move-In Guide — ${prop.split(',')[0]} | Choice Properties (Ref: ${app_id})`;
-    const creditNum = app.holding_fee_paid === true
-      ? Math.max(0, Number(app.holding_fee_credit_amount ?? app.holding_fee_amount ?? 0) || 0)
-      : 0;
-    const grossMoveIn = Number(app.move_in_costs) || ((Number(app.monthly_rent) || 0) + (Number(app.security_deposit) || 0));
-    const netRemaining = grossMoveIn > 0 && creditNum > 0 ? Math.max(0, Math.round((grossMoveIn - creditNum) * 100) / 100) : undefined;
-    const leaseData = (app.monthly_rent || app.security_deposit || app.move_in_costs || app.lease_start_date) ? {
-      rent:              app.monthly_rent     || undefined,
-      deposit:           app.security_deposit || undefined,
-      moveInCost:        app.move_in_costs    || (grossMoveIn > 0 ? grossMoveIn : undefined),
-      reservationCredit: creditNum > 0 ? creditNum : undefined,
-      remainingBalance:  netRemaining,
-      startDate:         app.lease_start_date || undefined,
-    } : undefined;
-    html = moveInPrepHtml(name, prop, message, app_id, leaseData);
-
-  } else if (type === 'lease_signing_reminder') {
-    subject = `Reminder — Lease Pending Signature | ${prop.split(',')[0]} (Ref: ${app_id})`;
-    // FIX: build direct signing URL from stored token
-    const signingUrl = app.tenant_sign_token
-      ? `${getSiteUrl()}/lease-sign.html?token=${app.tenant_sign_token}`
-      : undefined;
-    html = leaseSigningReminderHtml(name, prop, portalLink, message, app_id, signingUrl);
-
-  } else if (type === 'lease_expiry_alert') {
-    // FIX: use lease_sent_date (unsigned lease alert), with fallbacks
-    const leaseEnd = app.lease_sent_date || app.lease_end_date || app.move_out_date;
-    if (!leaseEnd) return jsonErr(400, 'No lease date on this application');
-    subject     = `Unsigned Lease Alert — ${prop}`;
-    // FIX: pass tenant phone so admin can text directly
-    html        = leaseExpiryAlertHtml(name, prop, leaseEnd, app_id, app.email || '', app.phone || undefined);
-    sendToAdmin = true;
-
-  } else if (type === 'key_handover') {
-    const dispatch = buildSmsDispatchEmail('handover', {
-      app: app as Record<string, unknown>,
-      siteUrl: getSiteUrl(),
-      accessCode: body.access_code,
+    const fin = computeGrossAndBalance(app as Record<string, unknown>);
+    subject = es
+      ? `Guia de Preparacion de Mudanza — ${propShort} (Ref: ${app_id})`
+      : `Move-In Preparation Guide — ${propShort} (Ref: ${app_id})`;
+    html = moveInPrepHtml(name, prop, message, app_id, {
+      rent: app.monthly_rent,
+      deposit: app.security_deposit,
+      moveInCost: fin.gross || undefined,
+      reservationCredit: fin.holdingCredit,
+      remainingBalance: fin.net,
+      startDate: app.lease_start_date ? formatDate(app.lease_start_date, locale) : undefined,
+      locale,
     });
-    subject = dispatch.subject;
-    html = dispatch.html;
+  } else if (type === 'movein_confirmed') {
+    const moveDate = app.move_in_date_actual ? formatDate(app.move_in_date_actual, locale) : undefined;
+    subject = es
+      ? `Fecha de Mudanza Confirmada — ${propShort} (Ref: ${app_id})`
+      : `Move-In Date Confirmed — ${propShort} (Ref: ${app_id})`;
+    html = moveinEmailHtml(name, prop, moveDate, message, app_id, locale);
+    await safeUpdateApp(app_id, { move_in_status: 'confirmed', updated_at: now });
+  } else if (type === 'key_handover') {
+    const out = handoverConfirmationHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      possessionDate: app.move_in_date_actual ? formatDate(app.move_in_date_actual, locale) : formatDate(now, locale),
+      keysIssued: body.keys_issued || message,
+      conditionDueDate: body.due_date || new Date(Date.now() + 7 * 86400000).toISOString(),
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+    await safeUpdateApp(app_id, { move_in_status: 'completed', updated_at: now });
+  } else if (type === 'welcome_home') {
+    const out = welcomeHomeHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      portalUrl: portalLink,
+      emergencyPhone: body.emergency_phone,
+      message,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+    await safeUpdateApp(app_id, { welcome_sent_at: now, updated_at: now });
+  } else if (type === 'post_move_in_followup') {
+    const out = postMoveInFollowUpHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      conditionDueDate: body.due_date,
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+    await safeUpdateApp(app_id, { post_move_in_followup_sent_at: now, updated_at: now });
+  } else if (type === 'condition_report_reminder') {
+    const out = conditionReportReminderHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      dueDate: body.due_date ? formatDate(body.due_date, locale) : (es ? 'en 2 dias' : 'in 2 days'),
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+    await safeUpdateApp(app_id, { condition_reminder_sent_at: now, updated_at: now });
+  } else if (type === 'first_rent_reminder') {
+    const out = firstRentReminderHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      amount: body.fee_amount ?? app.monthly_rent ?? 0,
+      dueDate: body.due_date ? formatDate(body.due_date, locale) : (es ? 'el 1ro del proximo mes' : 'the 1st of next month'),
+      prorationNote: body.proration_note || message,
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+    await safeUpdateApp(app_id, { first_rent_reminder_sent_at: now, updated_at: now });
+  } else if (type === 'lease_signing_reminder') {
+    subject = es
+      ? `Recordatorio: Firma de Contrato Pendiente — ${propShort} (Ref: ${app_id})`
+      : `Reminder: Lease Signature Pending — ${propShort} (Ref: ${app_id})`;
+    const signingUrl = app.tenant_sign_token
+      ? `${getSiteUrl()}/lease-sign.html?token=${encodeURIComponent(app.tenant_sign_token)}`
+      : undefined;
+    html = leaseSigningReminderHtml(name, prop, portalLink, message, app_id, signingUrl, locale);
+  } else if (type === 'missed_deadline') {
+    const out = missedDeadlineHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      deadlineLabel: body.deadline_label,
+      deadlineDate: body.due_date ? formatDate(body.due_date, locale) : undefined,
+      message,
+      portalUrl: portalLink,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+  } else if (type === 'client_withdrawal') {
+    const stage = body.withdrawal_stage || (app.holding_fee_paid ? 'holding_stage' : (app.payment_status === 'paid' ? 'paid_pre_review' : 'unpaid'));
+    if (stage === 'paid_pre_review') {
+      creditNotice = await issueApplicationCreditsIfEligible(app as Record<string, unknown>, 'pre_review_withdrawal');
+    }
+    const out = clientWithdrawalHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      stage,
+      creditNotice,
+      message,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+    await safeUpdateApp(app_id, { status: 'withdrawn', withdrawal_stage: stage, updated_at: now });
+  } else if (type === 'transaction_cancellation') {
+    const out = transactionCancellationHtml({
+      appId: app_id,
+      firstName: name,
+      propertyAddress: prop,
+      reason: message,
+      refundAmount: body.refund_amount,
+      refundWindow: body.refund_window,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+    await safeUpdateApp(app_id, { status: 'archived', updated_at: now });
+  } else if (type === 'duplicate_application') {
+    const out = duplicateApplicationHtml({
+      appId: app_id,
+      originalAppId: body.original_app_id || app_id,
+      firstName: name,
+      propertyAddress: prop,
+      locale,
+    });
+    subject = out.subject;
+    html = out.html;
+    await safeUpdateApp(app_id, { status: 'archived', updated_at: now });
+  } else if (type === 'lease_expiry_alert') {
+    subject = `Unsigned Lease Deadline Expired — ${fullName} (Ref: ${app_id})`;
+    html = leaseExpiryAlertHtml(fullName, prop, app.lease_expiry_date ? formatDate(app.lease_expiry_date) : 'Passed', app_id, app.email || '', app.phone || undefined);
     sendToAdmin = true;
-
   } else if (type === 'admin_review_summary') {
-    subject = `Application Review Summary — ${name} ${app.last_name || ''} (Ref: ${app_id})`.trim();
-    html    = adminReviewSummaryHtml(
-      app.first_name || '',
-      app.last_name || '',
-      app.email || '',
-      app.phone || '',
-      prop,
-      app_id,
-      app.holding_fee_amount ?? body.fee_amount,
-      appWithApplicants,
-    );
+    subject = `Reservation Review Summary — ${fullName} (Ref: ${app_id})`;
+    html = adminReviewSummaryHtml(app.first_name || '', app.last_name || '', app.email || '', app.phone || '', prop, app_id, app.holding_fee_amount ?? body.fee_amount, appWithApplicants);
     sendToAdmin = true;
-
   } else {
-    return jsonErr(400, `Unsupported email type: "${type}". Supported: approved, denied, waitlisted, under_review, additional_info_required, movein_confirmed, holding_fee_request, holding_fee_received, payment_confirmed, move_in_prep, lease_signing_reminder, lease_expiry_alert, key_handover, admin_review_summary`);
+    return jsonErr(400, `Unsupported email type: "${type}"`);
   }
-
-  // ── Send ───────────────────────────────────────────────────────────────────
 
   try {
     const failures: string[] = [];
@@ -443,7 +699,6 @@ Deno.serve(async (req: Request) => {
       if (!result.ok) failures.push(`${app.email}: ${result.error || 'send failed'}`);
     }
 
-    // Phase 4A — send admin review summary alongside holding_fee_received
     if (sendAdminReview) {
       for (const adminEmail of ADMIN_EMAILS) {
         const result = await sendEmail({ to: adminEmail, subject: adminReviewSubject, html: adminReviewHtml });
@@ -466,16 +721,12 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    if (failures.length) {
-      return jsonErr(502, `Email send failed: ${failures.join('; ')}`);
-    }
+    if (failures.length) return jsonErr(502, `Email send failed: ${failures.join('; ')}`);
 
     await logAdminAction(app_id, `send_email_${type}`, actor);
 
-    // Landlord notification for key lifecycle events
     if (type === 'approved' || type === 'denied' || type === 'waitlisted') {
       try {
-        const applicantName = `${app.first_name || ''} ${app.last_name || ''}`.trim();
         const landlordInfo = await getLandlordForProperty(supabase, app.property_id);
         if (landlordInfo?.email) {
           const lStatus = type as 'approved' | 'denied' | 'waitlisted';
@@ -483,36 +734,21 @@ Deno.serve(async (req: Request) => {
           await sendEmail({
             to: landlordInfo.email,
             subject: `Application ${statusSubjectLabel} — ${app.property_address || app_id}`,
-            html: landlordAppStatusHtml(landlordInfo.contact_name || '', applicantName, app.property_address || '', lStatus, app_id, getAdminUrl('/admin/applications.html')),
-          });
-        }
-      } catch (_) {}
-    }
-    if (type === 'movein_confirmed') {
-      try {
-        const landlordInfo = await getLandlordForProperty(supabase, app.property_id);
-        if (landlordInfo?.email) {
-          const moveDate = app.move_in_date_actual ? new Date(app.move_in_date_actual).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) : 'To be confirmed';
-          await sendEmail({
-            to: landlordInfo.email,
-            subject: `Move-In Confirmed — ${app.property_address || app_id}`,
-            html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#111">
-<h2 style="color:#1a5276">Move-In Date Confirmed</h2>
-<p>Hi ${landlordInfo.contact_name || 'there'},</p>
-<p>Move-in for <strong>${app.first_name || ''} ${app.last_name || ''}</strong> at <strong>${app.property_address || ''}</strong> has been confirmed for <strong>${moveDate}</strong>.</p>
-<p>Reference: <code>${app_id}</code></p>
-<p style="font-size:12px;color:#888">Choice Properties &middot; <a href="${getSiteUrl()}/chat.html" style="color:#1a5276">Contact Leasing Desk</a></p>
-</div>`,
+            html: landlordAppStatusHtml(landlordInfo.contact_name || '', fullName, app.property_address || '', lStatus, app_id, getAdminUrl('/admin/applications.html')),
           });
         }
       } catch (_) {}
     }
 
-    const recipient = sendToAdmin ? ADMIN_EMAILS.join(', ') : app.email;
-    return jsonOk({ success: true, to: recipient, type });
-
+    return jsonOk({
+      success: true,
+      to: sendToAdmin ? ADMIN_EMAILS.join(', ') : app.email,
+      type,
+      locale,
+      credits: creditNotice || null,
+    });
   } catch (e) {
-    await logEmail(app_id, app.id, type, sendToAdmin ? 'admin' : app.email, 'failed');
+    await logEmail(app_id, app.id, type, sendToAdmin ? 'admin' : app.email, 'failed', 'none', (e as Error).message);
     return jsonErr(500, 'Email send failed: ' + (e as Error).message);
   }
 });

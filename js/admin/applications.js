@@ -40,8 +40,8 @@
   }
 
   function statusBadge(s){
-    const m={pending:'b-pending',under_review:'b-under_review',additional_info_required:'b-additional_info_required',approved:'b-approved',denied:'b-denied',waitlisted:'b-waitlisted',withdrawn:'b-withdrawn',archived:'b-archived'};
-    const l={pending:'Pending',under_review:'Under Review',additional_info_required:'Additional Info Required',approved:'Approved',denied:'Not Approved',waitlisted:'Waitlisted',withdrawn:'Withdrawn',archived:'Archived'};
+    const m={pending:'b-pending',under_review:'b-under_review',additional_info_required:'b-additional_info_required',conditionally_approved:'b-waitlisted',approved:'b-approved',denied:'b-denied',waitlisted:'b-waitlisted',withdrawn:'b-withdrawn',archived:'b-archived'};
+    const l={pending:'Pending',under_review:'Under Review',additional_info_required:'Additional Info Required',conditionally_approved:'Conditionally Approved',approved:'Approved',denied:'Not Approved',waitlisted:'Waitlisted',withdrawn:'Withdrawn',archived:'Archived'};
     return `<span class="badge ${m[s]||'b-pending'}">${S.esc(l[s]||s||'—')}</span>`;
   }
   function formatManualMethod(method, other){
@@ -180,7 +180,7 @@
 
         ${!isArchived ? `<button class="btn-act" data-action="mark-contacted" ${ds} title="Record outreach timestamp"><svg class="i i-sm"><use href="#i-check"/></svg> ${app.last_contacted_at ? 'Contacted' : 'Mark contacted'}</button>` : ''}
         ${!isArchived ? `<button class="btn-act btn-email" data-action="review-summary" ${ds} title="Email full applicant summary for underwriting"><svg class="i i-sm"><use href="#i-mail"/></svg> Review summary</button>` : ''}
-        <button class="btn-act btn-email" data-action="resend" ${ds} title="Resend any notification email"><svg class="i i-sm"><use href="#i-mail"/></svg> Resend</button>
+        <button class="btn-act btn-email" data-action="resend" ${ds} title="Resend any notification email"><svg class="i i-sm"><use href="#i-mail"/></svg> Send Email</button>
         ${!isArchived ? `<button class="btn-act" data-action="sms-dispatch" data-sms-app-id="${S.esc(app.app_id||app.id)}" data-sms-first-name="${S.esc(app.first_name||name.split(' ')[0])}" data-sms-address="${S.esc(app.property_address||prop)}" data-sms-phone="${S.esc(app.phone||'')}" data-sms-email="${S.esc(app.email||'')}" data-sms-method="${S.esc(app.primary_payment_method||'preferred method')}" data-sms-fee="${S.esc(String(appFeeNum))}" data-sms-sign-token="${S.esc(app.tenant_sign_token||'')}" data-sms-holding-paid="${hfPaid ? '1' : '0'}" data-sms-res-amount="${S.esc(String(app.holding_fee_amount||''))}" title="Prepare a stage-specific tenant text"><i class="fas fa-comment-sms" aria-hidden="true"></i> Quick SMS</button>` : ''}
         <button class="btn-act"           data-action="toggle" ${ds}>Details</button>
       </div>
@@ -1651,11 +1651,11 @@
     await loadApps();
   }
 
-  async function autoSendEmail(appId, type, message){
+  async function autoSendEmail(appId, type, message, extra){
     try {
       const session = await CP.Auth.getSession();
       const token = session?.access_token || CONFIG.SUPABASE_ANON_KEY;
-      const body = { app_id: appId, type };
+      const body = Object.assign({ app_id: appId, type }, extra || {});
       if(message) body.message = message;
       const res = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/send-email', {
         method:'POST',
@@ -1664,7 +1664,8 @@
       });
       const json = await res.json().catch(() => ({}));
       if(!res.ok || json.success === false) S.toast('Status saved, email failed: ' + (json.error||res.statusText), 'warn');
-      else S.toast('Email sent to applicant.');
+      else if(json.credits && json.credits.issued) S.toast('Email sent · ' + json.credits.count + ' application credit(s) auto-issued (30-day expiry).');
+      else S.toast('Email sent (' + (json.locale || 'en').toUpperCase() + ').');
     } catch(e){ S.toast('Email error: ' + e.message, 'warn'); }
   }
 
@@ -2125,40 +2126,60 @@
     applyReservationStateToCard(dbId, res.data, tplKey);
   }
 
-  // ───── Resend notification ─────
+  // ───── Lifecycle Email Hub (v3.0 — EN + ES, 28-Template Library) ─────
   const RESEND_TYPE_DESC = {
-    under_review: 'Notifies the applicant their application is actively Under Review with our underwriting team.',
-    additional_info_required: 'Requests additional documents or verification details from the applicant and links them directly to their portal.',
-    approved: 'Sends the Choice Properties Application Approved email with property details and portal link.',
-    denied: 'Sends the Not Approved decision update email with a courteous note and reapplication credit details.',
-    waitlisted: 'Notifies the applicant they are on the active waitlist and will be contacted if a unit becomes available.',
-    payment_confirmed: 'Confirms receipt of the application fee and lets the applicant know their file is now in active review (24–48h target).',
-    holding_fee_request: 'Asks the selected applicant to complete the holding fee within the documented reservation window.',
-    holding_fee_received: 'Confirms verified reservation payment received — the property is placed on hold while the lease is finalized.',
-    lease_ready: 'Notifies the applicant their lease is ready and provides a link to e-sign.',
-    lease_signing_reminder: 'Friendly 48-hour reminder that the lease is awaiting their signature.',
-    lease_fully_executed: 'Congratulatory email confirming both parties have signed — lease is fully executed.',
-    movein_confirmed: 'Sends the official move-in date, key pickup details, and what to expect on move-in day.',
-    move_in_prep: 'Detailed move-in preparation guide: utilities, mail forwarding, what to bring, etc.',
-    lease_expiry_alert: 'Internal admin alert (sent to admin inbox) — lease has been unsigned for 48+ hours.',
-    admin_review_summary: 'Internal admin summary email with full applicant profile for lease generation.'
+    application_incomplete: { label: 'T-02 · Application Incomplete', desc: 'Requests missing items before 24–48 hr review begins.' },
+    under_review: { label: 'T-03/04 · Under Review (24–48h)', desc: 'Confirms active verification and underwriting review (24–48 hrs).' },
+    additional_info_required: { label: 'T-03 · Additional Info Required', desc: 'Requests clarification or verification docs during active review.' },
+    processing_update: { label: 'T-04 · Processing Status Update', desc: 'Calm progress update confirming review remains underway.' },
+    approved: { label: 'T-05 · Application Approved', desc: 'Sends final approval BEFORE requesting holding deposit.' },
+    conditional_approval: { label: 'T-06 · Conditional Approval', desc: 'Offers conditional approval stating the specific requirement.' },
+    denied: { label: 'T-07 · Not Approved (+ 2 Credits)', desc: 'Decision notice + auto-issues 2 application credits on paid files.' },
+    waitlisted: { label: 'Waitlisted (Priority Alternate)', desc: 'Holds applicant as qualified alternate with no deposit required.' },
+    payment_confirmed: { label: 'T-17 · App Fee Payment Confirmed', desc: 'Official numbered receipt + activates 24–48 hr review.' },
+    holding_fee_request: { label: 'T-08 · Holding Deposit Instructions', desc: 'Custom amount, 24–48 hr window, 7–14 day hold & tiered refund table.' },
+    holding_payment_reminder: { label: 'T-09 · Holding Deposit Reminder', desc: 'Reminder before reservation deadline closes.' },
+    holding_fee_received: { label: 'T-10 · Holding Deposit Receipt', desc: 'Verifies holding deposit & sends official numbered receipt.' },
+    property_reserved: { label: 'T-11 · Property Officially Reserved', desc: 'Confirms unit is off-market with exclusive hold window.' },
+    lease_preparation: { label: 'T-12 · Lease Preparation Notice', desc: 'Confirms legal names, dates & terms before lease packet sends.' },
+    lease_signing_reminder: { label: 'T-14 · Lease Signature Reminder', desc: 'Friendly reminder that lease e-signature is pending.' },
+    move_in_statement: { label: 'T-16 · Move-In Statement', desc: 'Itemized total minus verified holding credit = net balance due.' },
+    move_in_prep: { label: 'T-18 · Move-In Prep Guide', desc: 'Utilities, renters insurance, logistics & balance checklist.' },
+    movein_confirmed: { label: 'T-19 · Move-In Date Confirmed', desc: 'Confirms scheduled handover date, ID check & instructions.' },
+    key_handover: { label: 'T-20 · Property Handover Confirmed', desc: 'Logs possession transfer, keys & 7-day condition report window.' },
+    welcome_home: { label: 'T-21 · Welcome to Your New Home', desc: 'Resident quick-start guide (portal, maintenance, essentials).' },
+    post_move_in_followup: { label: 'T-22 · 48-Hour Move-In Check-In', desc: 'Proactive 48-hour check-in + condition report reminder.' },
+    condition_report_reminder: { label: 'T-28 · Condition Report Reminder', desc: 'Day-5/6 reminder before 7-day inspection window closes.' },
+    first_rent_reminder: { label: 'T-27 · First Recurring Rent Reminder', desc: 'Month-2 reminder highlighting any prorated balance.' },
+    missed_deadline: { label: 'T-23 · Missed Deadline Notice', desc: 'Formal notice when an action window has passed.' },
+    client_withdrawal: { label: 'T-24 · Client Withdrawal Confirmation', desc: 'Closes file; auto-issues 2 credits on paid pre-review withdrawal.' },
+    transaction_cancellation: { label: 'T-25 · Transaction Cancelled (Refund)', desc: 'Full refund + Tenant Protection Guarantee rematch notice.' },
+    duplicate_application: { label: 'T-26 · Duplicate App Consolidated', desc: 'Archives duplicate submission and points to earliest App ID.' },
+    lease_expiry_alert: { label: 'Admin · Lease Expiry Alert', desc: 'Internal alert when unsigned lease deadline expires.' },
+    admin_review_summary: { label: 'Admin · Reservation Summary', desc: 'Internal summary email for lease preparation.' }
   };
-
   async function openResendSheet(appId, currentStatus, name){
-    const defaultType = ({ approved:'approved', denied:'denied', waitlisted:'waitlisted' })[currentStatus] || 'approved';
-    const options = Object.keys(RESEND_TYPE_DESC).map(k => ({ value:k, label:k.replace(/_/g,' ') }));
+    const defaultType = ({ approved:'approved', conditionally_approved:'conditional_approval', denied:'denied', waitlisted:'waitlisted', under_review:'under_review' })[currentStatus] || 'approved';
+    const options = Object.keys(RESEND_TYPE_DESC).map(k => ({ value:k, label: RESEND_TYPE_DESC[k].label }));
     const data = await S.formSheet({
-      title: 'Resend notification · ' + name,
+      title: 'Send Lifecycle Email · ' + name,
       submit: 'Send email',
       fields: [
-        { name:'type', label:'Email type', type:'select', value:defaultType, options },
-        { name:'message', label:'Optional custom message', type:'textarea', rows:3, help:'If the template supports it, this message will be inserted.' }
+        { name:'type', label:'Email template (EN + ES)', type:'select', value:defaultType, options },
+        { name:'locale', label:'Language', type:'select', value:'', options:[{ value:'', label:'Auto (Applicant preference)' }, { value:'en', label:'English' }, { value:'es', label:'Spanish (Espanol)' }] },
+        { name:'hold_days', label:'Hold window days (optional, 7–14 for Holding Deposit)', type:'number', value:'' },
+        { name:'withdrawal_stage', label:'Withdrawal stage (only for T-24)', type:'select', value:'paid_pre_review', options:[{ value:'unpaid', label:'Before payment ($0)' }, { value:'paid_pre_review', label:'Paid, before review (auto 2 credits)' }, { value:'paid_in_review', label:'Paid, during/after review' }, { value:'holding_stage', label:'Holding deposit stage' }] },
+        { name:'message', label:'Optional custom note / condition / reason', type:'textarea', rows:3, help:'Included cleanly in templates supporting custom notes, conditions, or reasons.' }
       ]
     });
     if(!data) return;
-    await autoSendEmail(appId, data.type, data.message || undefined);
+    const extra = {};
+    if(data.locale) extra.locale = data.locale;
+    if(data.hold_days) extra.hold_days = Number(data.hold_days);
+    if(data.type === 'client_withdrawal') extra.withdrawal_stage = data.withdrawal_stage;
+    if(data.type === 'conditional_approval' && data.message) extra.condition_text = data.message;
+    await autoSendEmail(appId, data.type, data.message || undefined, extra);
   }
-
   function openSmsDispatch(details){
     document.getElementById('sms-dispatch-dialog')?.remove();
     const appId = details.appId || '';
