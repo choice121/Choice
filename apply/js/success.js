@@ -27,6 +27,7 @@
       creditPolicy: 'Credit Policy',
       holdPolicy: 'Holding Deposit Policy',
       privacyPolicy: 'Privacy Policy',
+      inboxTipHtml: 'Can\'t find our confirmation email? Check your Spam or Junk folder, mark it <strong>Not spam</strong>, and reply once so approval and lease updates go straight to your inbox.',
       browseListings: 'Browse Listings',
       viewListing: 'View Listing',
       backToListing: 'Back to Listing',
@@ -64,6 +65,7 @@
       creditPolicy: 'Política de Crédito',
       holdPolicy: 'Política de Depósito de Reserva',
       privacyPolicy: 'Política de Privacidad',
+      inboxTipHtml: '¿No ve nuestro correo de confirmación? Revise su carpeta de Spam o Correo no deseado, márquelo como <strong>No es spam</strong> y responda una vez para que las actualizaciones lleguen directo a su bandeja principal.',
       browseListings: 'Ver Propiedades',
       viewListing: 'Ver Anuncio',
       backToListing: 'Volver al Anuncio',
@@ -204,6 +206,8 @@
     setText('successCreditPolicyLink', t.creditPolicy);
     setText('successHoldPolicyLink', t.holdPolicy);
     setText('successPrivacyPolicyLink', t.privacyPolicy);
+    var inboxTipEl = document.getElementById('inboxTipText');
+    if (inboxTipEl && t.inboxTipHtml) inboxTipEl.innerHTML = t.inboxTipHtml;
 
     var brandLink = document.getElementById('brandLink');
     if (brandLink && ctx.isPrivatePlacement) {

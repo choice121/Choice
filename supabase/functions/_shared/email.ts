@@ -247,14 +247,12 @@ function renderFooter(locale: EmailLocale): string {
       ${es ? 'Operaciones de Arrendamiento y Servicios al Residente &middot; Notificación Transaccional Segura' : 'Leasing Operations &amp; Resident Services &middot; Secure Transactional Notification'}
     </div>
     <div class="policy-links">
-      <a href="${POLICY_BASE_URL}/rental-application-policy.html">${es ? 'Política de Solicitud' : 'Application Policy'}</a> &middot;
-      <a href="${POLICY_BASE_URL}/application-credit-policy.html">${es ? 'Política de Créditos' : 'Credit Policy'}</a> &middot;
-      <a href="${POLICY_BASE_URL}/holding-deposit-policy.html">${es ? 'Depósito de Reserva' : 'Holding Deposit Policy'}</a>
+      <a href="${POLICY_BASE_URL}/policies.html">${es ? 'Políticas y Términos de Solicitud' : 'Application &amp; Leasing Policies'}</a>
     </div>
     <div class="footer-details" style="margin-top:8px;font-size:10px;color:#8899aa;">
       ${es
-        ? 'Usted recibe este correo transaccional respecto a su solicitud o contrato de arrendamiento. Este no es un mensaje promocional.'
-        : 'You are receiving this transactional notice regarding your rental application, reservation, or lease. This is not a marketing message.'}
+        ? 'Este mensaje corresponde a su solicitud o contrato en curso. Si tiene preguntas, responda directamente a este correo.'
+        : 'Sent regarding your active application, reservation, or lease. Have a question? Simply reply to this email.'}
     </div>
   </div>`;
 }
@@ -316,8 +314,8 @@ function renderClosing(locale: EmailLocale, team?: string): string {
   <div class="contact-row">
     <strong>${es ? '¿Necesita asistencia?' : 'Questions or need assistance?'}</strong>&nbsp;
     ${es
-      ? 'Responda directamente a este correo o consulte su Portal del Solicitante en cualquier momento.'
-      : 'Reply directly to this email or review your live status anytime in your Applicant Portal.'}
+      ? 'Responda directamente a este correo o consulte su Portal del Residente en cualquier momento.'
+      : 'Reply directly to this email or review your live status anytime in your Resident Portal.'}
   </div>
   <div class="email-closing">
     <p class="sign-off">${escapeHtml(team || (es ? 'Equipo de Arrendamiento y Verificación' : 'Leasing Operations & Verification Desk'))}</p>
@@ -481,13 +479,15 @@ export function applicationConfirmationHtml(
 
     <div class="callout">
       <p>${es
-        ? '<strong>Aviso importante:</strong> La recepcion de esta solicitud confirma que su expediente está registrado. <strong>No garantiza la aprobación ni retira la propiedad del mercado.</strong> La propiedad permanece disponible hasta que se confirme un depósito de reserva. La tarifa no es reembolsable una vez procesada, salvo mediante nuestra Política de Créditos de Solicitud (2 créditos en caso de no aprobación o retiro previo al inicio de la revisión).'
-        : '<strong>Important Notice:</strong> Receipt of this application logs your file—it does <strong>not guarantee approval or reserve the property</strong>. The listing remains open until a holding deposit is confirmed. Once processed, the application fee is non-refundable except as protected under our Application Credit Policy (2 credits upon denial or pre-review withdrawal).'}</p>
+        ? '<strong>Aviso importante:</strong> La recepción de esta solicitud confirma que su expediente está registrado. <strong>No garantiza la aprobación ni retira la propiedad del mercado.</strong> La propiedad permanece disponible hasta que se confirme un depósito de reserva. Una vez procesada la tarifa, aplican los términos de nuestra Política de Créditos de Solicitud (2 créditos en caso de no aprobación o retiro previo al inicio de la revisión).'
+        : '<strong>Important Notice:</strong> Receipt of this application logs your file—it does <strong>not guarantee approval or reserve the property</strong>. The listing remains open until a holding deposit is confirmed. Once processed, your fee is covered under our Application Credit Policy (2 reusable credits if not approved or withdrawn before review begins).'}</p>
+      <p style="margin-top:8px;">${es
+        ? '<strong>Confirmación rápida:</strong> Si desea confirmar que recibió este mensaje o indicarnos su mejor horario de contacto, responda brevemente a este correo con "Recibido" para que futuras actualizaciones lleguen directo a su bandeja principal.'
+        : '<strong>Quick confirmation:</strong> Simply reply "Received" (or share your best time to reach you) so our future approval and lease updates go straight to your primary inbox.'}</p>
     </div>
 
     <div class="cta-wrap">
       <a class="cta-btn" href="${portal}">${es ? 'Seguir Estado de Mi Solicitud' : 'Track My Application'}</a>
-      <p class="cta-note">${portal}</p>
     </div>
     ${renderClosing(loc)}`;
 
@@ -544,7 +544,6 @@ export function applicationIncompleteHtml(opts: {
       : 'The property remains open while your file is incomplete. For your security, please upload all documents directly through your secure portal rather than sending sensitive files by regular email.'}</p>
     <div class="cta-wrap">
       <a class="cta-btn" href="${portal}">${es ? 'Completar Mi Solicitud' : 'Complete My Application'}</a>
-      <p class="cta-note">${portal}</p>
     </div>
     ${renderClosing(loc)}`;
 
@@ -607,7 +606,7 @@ export function statusUpdateHtml(
           : 'Our Verification &amp; Underwriting Desk is completing identity verification, income validation, rental history review, and applicable screening checks. No action is needed from you right now.'}</p>
       </div>
       ${safeReason ? `<div class="callout"><p>${safeReason}</p></div>` : ''}
-      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado en Vivo' : 'View Live Status'}</a><p class="cta-note">${portal}</p></div>
+      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado en Vivo' : 'View Live Status'}</a></div>
       ${renderClosing(loc)}`;
     return renderShell({
       title: es ? 'Su Solicitud Esta en Revisión' : 'Your Application Is Under Review',
@@ -634,7 +633,7 @@ export function statusUpdateHtml(
       <p class="intro-text" style="font-size:13px;">${es
         ? 'No se ha tomado una decisión final todavia. Responder con prontitud nos permite mantener su plazo de revisión de 24 a 48 horas.'
         : 'No final decision has been made yet. Prompt submission keeps your 24 to 48 hour review timeline on track.'}</p>
-      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Subir Documentación Segura' : 'Upload Requested Items'}</a><p class="cta-note">${portal}</p></div>
+      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Subir Documentación Segura' : 'Upload Requested Items'}</a></div>
       ${renderClosing(loc)}`;
     return renderShell({
       title: es ? 'Información Adicional Solicitada' : 'Additional Information Requested',
@@ -660,7 +659,7 @@ export function statusUpdateHtml(
           ? 'No se requiere ningun depósito de reserva mientras se encuentra en lista de espera. Si la propiedad vuelve a estar disponible, nos comunicaremos con usted de inmediato.'
           : 'No holding deposit is required while you are waitlisted. If the property becomes available, our leasing team will contact you promptly with next steps.'}</p>
       </div>
-      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado de Solicitud' : 'View Application Status'}</a><p class="cta-note">${portal}</p></div>
+      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado de Solicitud' : 'View Application Status'}</a></div>
       ${renderClosing(loc)}`;
     return renderShell({
       title: es ? 'Actualización: Lista de Espera' : 'Application Update — Waitlisted',
@@ -697,7 +696,7 @@ export function statusUpdateHtml(
           ? 'La aprobación confirma que su solicitud califica, pero <strong>aún no retira la propiedad del mercado ni constituye un contrato de arrendamiento</strong>. En breve recibirá instrucciones por separado para su <strong>depósito de reserva</strong> (100% acreditado a sus costos de mudanza al firmar el contrato, con ventana de reserva exclusiva de 7 a 14 días).'
           : 'Approval confirms your eligibility—it does <strong>not yet remove the property from active availability or create an executed lease</strong>. You will receive separate written instructions regarding your <strong>holding deposit</strong> (credited 100% toward your move-in costs upon lease execution, providing an exclusive 7 to 14 day hold window).'}</p>
       </div>
-      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir a Mi Portal' : 'Open Applicant Portal'}</a><p class="cta-note">${portal}</p></div>
+      <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir a Mi Portal' : 'Open Applicant Portal'}</a></div>
       ${renderClosing(loc)}`;
     return renderShell({
       title: es ? 'Solicitud Aprobada' : 'Application Approved',
@@ -989,7 +988,7 @@ export function holdingFeeRequestHtml(
         : '<strong>Important:</strong> A holding deposit reserves the property exclusively for lease preparation and does <strong>not</strong> constitute a lease or right of occupancy. It is credited in full (typically to your security deposit) upon lease execution—never an extra charge.'}</p>
     </div>
 
-    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Detalles en Mi Portal' : 'Review Reservation Details'}</a><p class="cta-note">${portal}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Detalles en Mi Portal' : 'Review Reservation Details'}</a></div>
     ${renderClosing(loc)}`;
 
   return renderShell({
@@ -1247,7 +1246,6 @@ export function signingEmailHtml(
     </div>
     <div class="cta-wrap">
       <a class="cta-btn" href="${safeUrl}">${es ? 'Revisar y Firmar Contrato' : 'Review &amp; Sign Lease'}</a>
-      <p class="cta-note">${safeUrl}</p>
     </div>
     <p style="font-size:11px;color:#708294;line-height:1.5;margin-top:12px;">${es ? 'Firma electrónica respaldada conforme a' : 'Electronic signature governed by'} ${escapeHtml(esignLaw)}.</p>
     ${renderClosing(loc, es ? 'Coordinación de Contratos' : 'Lease Coordination Desk')}`;
@@ -1287,7 +1285,7 @@ export function leaseSigningReminderHtml(
     <p class="intro-text" style="font-size:13px;">${es
       ? 'Completar su firma a tiempo mantiene activa su reserva y evita retrasos en su fecha de entrega. Si necesita aclaracion sobre alguna clausula, responda antes de firmar.'
       : 'Signing promptly keeps your reservation active and keeps your move-in schedule on track. Please reach out before signing if any section requires clarification.'}</p>
-    <div class="cta-wrap"><a class="cta-btn" href="${target}">${es ? 'Completar Firma' : 'Complete Lease Signature'}</a><p class="cta-note">${target}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${target}">${es ? 'Completar Firma' : 'Complete Lease Signature'}</a></div>
     ${renderClosing(loc, es ? 'Coordinación de Contratos' : 'Lease Coordination Desk')}`;
   return renderShell({
     title: es ? 'Recordatorio: Firma de Contrato Pendiente' : 'Reminder: Lease Signature Pending',
@@ -1370,7 +1368,7 @@ export function leaseFullyExecutedHtml(
         ? '<strong>Siguiente paso antes de la entrega de llaves:</strong> La ejecución del contrato establece su arrendamiento; las llaves y el acceso se entregan una vez confirmado el saldo de mudanza y los requisitos previos (servicios y seguro, si aplica). Su copia PDF ejecutada esta disponible en su portal.'
         : '<strong>Next Step Before Keys:</strong> Lease execution establishes your contract; keys and entry access are released after remaining move-in funds are confirmed and pre-move-in steps (utilities and insurance, if required) are complete. Your executed PDF copy is ready in your portal.'}</p>
     </div>
-    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Descargar Contrato Ejecutado' : 'View Executed Lease PDF'}</a><p class="cta-note">${portal}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Descargar Contrato Ejecutado' : 'View Executed Lease PDF'}</a></div>
     ${renderClosing(loc, es ? 'Coordinación de Contratos' : 'Lease Coordination Desk')}`;
   return renderShell({
     title: es ? 'Contrato Totalmente Ejecutado' : 'Lease Fully Executed',
@@ -1672,7 +1670,7 @@ export function missedDeadlineHtml(opts: {
       : `Our deadline to complete <strong>${escapeHtml(action)}</strong> for <strong>${escapeHtml(opts.propertyAddress)}</strong>${opts.deadlineDate ? ` (${escapeHtml(opts.deadlineDate)})` : ''} has passed.`}</p>
     <div class="callout amber"><p>${escapeHtml(opts.message || (es
       ? 'La propiedad podrá ser liberada a otros solicitantes aprobados. Si ya completo este paso o necesita asistencia inmediata, responda a este correo hoy mismo.'
-      : 'The property may now be released to other approved applicants. If you have already completed this step or need urgent assistance, please reply today.'))}</p></div>
+      : 'The property may now be released to other approved applicants. If you have already completed this step or need quick assistance, please reply today.'))}</p></div>
     <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ver Estado Actual' : 'Check Current Status'}</a></div>
     ${renderClosing(loc)}`;
   return {
@@ -1930,7 +1928,7 @@ export function coApplicantScreeningConsentHtml(
     <p class="intro-text">${es
       ? `${primary} le ha agregado como <strong>${role}</strong> en una solicitud para <strong>${prop}</strong>. Complete este enlace privado seguro ${isInvited ? 'para ingresar sus datos, documentos y autorizacion de evaluación' : 'para revisar y autorizar la evaluación correspondiente'} — sin generar solicitudes duplicadas.`
       : `${primary} has included you as a <strong>${role}</strong> on a rental application for <strong>${prop}</strong>. Please use your secure private link below ${isInvited ? 'to complete your details, documents, and screening authorization' : 'to review and authorize screening'}—without creating a duplicate application.`}</p>
-    <div class="cta-wrap"><a class="cta-btn" href="${safeLink}">${es ? 'Completar y Autorizar' : 'Complete &amp; Authorize'}</a><p class="cta-note">${safeLink}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${safeLink}">${es ? 'Completar y Autorizar' : 'Complete &amp; Authorize'}</a></div>
     ${renderClosing(loc)}`;
   return renderShell({
     title: es ? 'Autorizacion de Evaluación Requerida' : 'Household Member Authorization Required',
@@ -2015,7 +2013,7 @@ export function coApplicantInviteHtml(coFirstName: string, primaryName: string, 
     <p class="intro-text">${es
       ? `${escapeHtml(primaryName)} ha firmado el Contrato de Arrendamiento para <strong>${escapeHtml(propertyAddress)}</strong>. Ahora se requiere su firma como <strong>${escapeHtml(signerRoleLabel)}</strong> para completar la ejecución.`
       : `${escapeHtml(primaryName)} has signed the Lease Agreement for <strong>${escapeHtml(propertyAddress)}</strong>. Your signature as <strong>${escapeHtml(signerRoleLabel)}</strong> is now required to complete execution.`}</p>
-    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(signingUrl)}">${es ? 'Revisar y Firmar Contrato' : 'Review &amp; Sign Agreement'}</a><p class="cta-note">${escapeHtml(signingUrl)}</p></div>
+    <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(signingUrl)}">${es ? 'Revisar y Firmar Contrato' : 'Review &amp; Sign Agreement'}</a></div>
     ${renderClosing(loc, es ? 'Coordinación de Contratos' : 'Lease Coordination Desk')}`;
   return renderShell({
     title: es ? `Firma Requerida (${signerRoleLabel})` : `${signerRoleLabel} Signature Required`,

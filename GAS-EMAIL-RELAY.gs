@@ -13,7 +13,7 @@
 //   4. Copy Web App URL -> Supabase Secret GAS_EMAIL_URL
 // ============================================================
 
-var RELAY_VERSION = '2026.12.10-send-only';
+var RELAY_VERSION = '2026.12.21-deliverability';
 
 function getConfig() {
   var props = PropertiesService.getScriptProperties();
@@ -151,10 +151,17 @@ function htmlToPlainText(html) {
   text = text.replace(/<\/div>/gi, '\n');
   text = text.replace(/<\/h[1-6]>/gi, '\n\n');
   text = text.replace(/<\/li>/gi, '\n');
+  var seenUrls = {};
   text = text.replace(/<a\s+(?:[^>]*?\s+)?href=["']([^"']*)["'][^>]*>(.*?)<\/a>/gi, function(_m, url, label) {
     var cleanLabel = label.replace(/<[^>]+>/g, '').trim();
-    if (!cleanLabel || cleanLabel === url) return url;
-    return cleanLabel + ' (' + url + ')';
+    if (!cleanLabel || cleanLabel === url) {
+      if (seenUrls[url]) return '';
+      seenUrls[url] = true;
+      return url;
+    }
+    if (seenUrls[url]) return cleanLabel;
+    seenUrls[url] = true;
+    return cleanLabel + ': ' + url;
   });
   text = text.replace(/<style[\s\S]*?<\/style>/gi, '');
   text = text.replace(/<script[\s\S]*?<\/script>/gi, '');
@@ -182,7 +189,7 @@ function sendEmailMessage(to, cc, subject, htmlBody, cfg) {
   } catch (e) {}
 
   var opts = {
-    name: (cfg.companyName || 'Choice Properties') + ' Leasing',
+    name: cfg.companyName || 'Choice Properties',
     htmlBody: htmlBody
   };
 
