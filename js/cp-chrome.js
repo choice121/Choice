@@ -83,6 +83,7 @@
         ]},
         { sect: 'Applications',   items: [
           { href: 'applications.html',    icon: 'i-apps',     label: 'Applications' },
+          { href: 'funnel.html',          icon: 'i-filter',   label: 'Application Funnel' },
           { href: 'tours.html',           icon: 'i-clock',    label: 'Tours' },
           { href: 'leases.html',          icon: 'i-leases',   label: 'Leases' },
           { href: 'move-ins.html',        icon: 'i-door',     label: 'Move-ins' }
@@ -116,6 +117,7 @@
         { href: '/listings.html',    icon: 'i-property', label: 'Properties' }
       ],
       more: [
+        { href: 'funnel.html',            icon: 'i-filter',  label: 'Application Funnel' },
         { href: 'tours.html',             icon: 'i-clock',   label: 'Tours' },
         { href: 'inquiry-assistant.html', icon: 'i-spark',   label: 'Inquiry Assistant' },
         { href: 'move-ins.html',          icon: 'i-door',    label: 'Move-ins' },

@@ -123,5 +123,8 @@ verify_jwt = false
 [functions.tour-respond]
 verify_jwt = false
 
+[functions.track-application-event]
+verify_jwt = false
+
 [functions.verify-batch-publication]
 verify_jwt = false

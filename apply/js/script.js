@@ -1513,6 +1513,14 @@ class RentalApplication {
             errorMsg.textContent = message;
             errorMsg.style.display = 'block';
         }
+        if (window.CPTracker && field) {
+            const fname = field.getAttribute('name') || field.id || 'unknown_field';
+            window.CPTracker.track('validation_failed', {
+                step: this.getCurrentSection(),
+                field: fname,
+                reason: message || 'Validation failed',
+            });
+        }
     }
 
     clearError(field) {
@@ -1538,6 +1546,10 @@ class RentalApplication {
         this.hideSection(currentSection);
         this._slideDir = 'forward';
         const next = currentSection + 1;
+        if (window.CPTracker) {
+            window.CPTracker.setStepCompleted(currentSection);
+            window.CPTracker.setStep(next, false);
+        }
         this.showSection(next);
         this.updateProgressBar();
         if (next === 4) {
@@ -1556,6 +1568,7 @@ class RentalApplication {
         if (currentSection > 1) {
             this.hideSection(currentSection);
             this._slideDir = 'back';
+            if (window.CPTracker) window.CPTracker.setStep(currentSection - 1, true);
             this.showSection(currentSection - 1);
             this.updateProgressBar();
         }
@@ -1587,6 +1600,7 @@ class RentalApplication {
     }
 
     _openClearSheet() {
+        if (window.CPTracker) window.CPTracker.track('start_over_opened', { step: this.getCurrentSection() });
         document.getElementById('clearFormOverlay').classList.add('open');
         document.getElementById('clearFormSheet').classList.add('open');
     }
@@ -1597,6 +1611,7 @@ class RentalApplication {
     }
 
     _clearForm() {
+        if (window.CPTracker) window.CPTracker.resetSession();
         try { localStorage.removeItem(this.config.LOCAL_STORAGE_KEY); } catch(e) {}
         location.reload();
     }
@@ -2634,6 +2649,7 @@ class RentalApplication {
         const failedNames = [];
         for (const f of files) {
             try {
+                if (window.CPTracker) window.CPTracker.track('doc_upload_started', { step: 6, field: f._docType || 'document_upload' });
                 const reqRes = await fetch(endpoint, {
                     method: 'POST',
                     headers: {
@@ -2653,6 +2669,7 @@ class RentalApplication {
                 const reqJson = await reqRes.json().catch(() => null);
                 if (!reqRes.ok || !reqJson || !reqJson.signed_url || !reqJson.document_id) {
                     failedNames.push(f.name);
+                    if (window.CPTracker) window.CPTracker.track('doc_upload_failed', { step: 6, field: f._docType || 'document_upload', reason: 'Signed URL request failed' });
                     continue;
                 }
                 const putRes = await fetch(reqJson.signed_url, {
@@ -2662,6 +2679,7 @@ class RentalApplication {
                 });
                 if (!putRes.ok) {
                     failedNames.push(f.name);
+                    if (window.CPTracker) window.CPTracker.track('doc_upload_failed', { step: 6, field: f._docType || 'document_upload', reason: 'Storage PUT HTTP ' + putRes.status });
                     continue;
                 }
                 await fetch(endpoint, {
@@ -2678,8 +2696,10 @@ class RentalApplication {
                     }),
                 }).catch(() => {});
                 uploadedCount++;
+                if (window.CPTracker) window.CPTracker.track('doc_upload_succeeded', { step: 6, field: f._docType || 'document_upload' });
             } catch (_) {
                 failedNames.push(f.name);
+                if (window.CPTracker) window.CPTracker.track('doc_upload_failed', { step: 6, field: f._docType || 'document_upload', reason: 'Network error' });
             }
         }
         return { total: files.length, uploadedCount, failedNames };
@@ -3023,6 +3043,7 @@ class RentalApplication {
                 const input = document.getElementById('resumeEmailInput');
                 if (input && prefill && !input.value) input.value = prefill;
                 document.getElementById('saveResumeModal').classList.add('open');
+                if (window.CPTracker) window.CPTracker.track('save_modal_opened', { step: this.getCurrentSection() });
                 const successEl = document.getElementById('saveResumeSuccess');
                 if (successEl) successEl.classList.remove('show');
                 if (input) input.focus();
@@ -3085,12 +3106,24 @@ class RentalApplication {
                               send_email: true,
                               data: rawData,
                               property_fingerprint: propertyFingerprint,
+                              session_id: window.CPTracker ? window.CPTracker.getSessionId() : null,
+                              current_step: this.getCurrentSection(),
+                              furthest_step: this.getCurrentSection(),
                           }),
                       });
-                      if (res.ok) emailSent = true;
+                      if (res.ok) {
+                          emailSent = true;
+                          if (window.CPTracker) {
+                              window.CPTracker.setCounts({ draft_token: token });
+                              window.CPTracker.track('draft_saved', { step: this.getCurrentSection(), immediate: true });
+                          }
+                      } else if (window.CPTracker) {
+                          window.CPTracker.track('draft_save_failed', { step: this.getCurrentSection(), reason: 'HTTP ' + res.status });
+                      }
                   }
               } catch (err) {
                   console.warn('[CP App] save-draft request failed (non-fatal):', err);
+                  if (window.CPTracker) window.CPTracker.track('draft_save_failed', { step: this.getCurrentSection(), reason: 'Network error' });
               }
 
               if (sendBtn) { sendBtn.disabled = false; this._setIconText(sendBtn, 'fas fa-paper-plane', 'Send Link'); }
@@ -3192,6 +3225,10 @@ class RentalApplication {
                     if (json.found && json.data && typeof json.data === 'object') {
                         serverData = json.data;
                         tokenStatus = 'ok';
+                        if (window.CPTracker) {
+                            window.CPTracker.setCounts({ draft_token: token });
+                            window.CPTracker.track('draft_resumed', { step: this.getCurrentSection(), immediate: true });
+                        }
 
                         // Show expiry warning if fewer than 24 hours remain.
                         const msRemaining = typeof json.ms_remaining === 'number' ? json.ms_remaining : null;
@@ -4570,6 +4607,14 @@ class RentalApplication {
 
             // M4: Attach CSRF token to submission
             formData.append('_cp_csrf', this._csrfToken || sessionStorage.getItem('_cp_csrf') || '');
+            if (window.CPTracker) {
+                formData.set('tracking_session_id', window.CPTracker.getSessionId());
+                window.CPTracker.setCounts({
+                    co_applicant_count: Array.isArray(this.state.coApplicants) ? this.state.coApplicants.length : 0,
+                    has_documents_count: Array.isArray(this._uploadedFiles) ? this._uploadedFiles.length : 0,
+                });
+                window.CPTracker.track('submit_attempted', { step: 6, immediate: true });
+            }
 
             let response;
             const _fetchController = new AbortController();
@@ -4619,6 +4664,7 @@ class RentalApplication {
                 }
                 this.updateSubmissionProgress(4, t.complete);
                 await this.delay(400);
+                if (window.CPTracker) window.CPTracker.markSubmitted(result.appId);
                 this.handleSubmissionSuccess(result.appId, result.portal_login_url, {
                     primaryApplicantId: result.primary_applicant_id || null,
                     portalUploadToken: result.portal_upload_token || null,
@@ -4651,6 +4697,15 @@ class RentalApplication {
             this.setState({ isSubmitting: false });
 
             const isTransient = this.isTransientError(error);
+            if (window.CPTracker) {
+                window.CPTracker.track('submit_failed', {
+                    step: 6,
+                    field: 'submit',
+                    reason: (error && error.message) ? error.message : 'Submission failed',
+                    meta: { transient: Boolean(isTransient) },
+                    immediate: true,
+                });
+            }
             this.showSubmissionError(error, isTransient);
 
             // After the FIRST network/transient error, check in the background
@@ -4957,6 +5012,11 @@ class RentalApplication {
                 this._updateTotalFeeDisplay();
                 this._updateOccupantsCountSync();
                 this.saveProgress();
+                if (window.CPTracker) {
+                    const cnt = document.querySelectorAll('.co-applicant-card').length;
+                    window.CPTracker.setCounts({ co_applicant_count: cnt });
+                    window.CPTracker.track('co_applicant_added', { step: this.getCurrentSection(), meta: { total: cnt } });
+                }
             });
         }
     }
@@ -6722,6 +6782,20 @@ document.addEventListener('DOMContentLoaded', () => {
     window.app = new RentalApplication();
     const s1 = document.getElementById('section1');
     if (s1) s1.classList.add('active');
+    if (window.CPTracker) {
+        const pc = window.app.state && window.app.state.propertyContext;
+        if (pc) {
+            window.CPTracker.setPropertyContext({
+                id: pc.id || null,
+                address: pc.address || pc.title || null,
+                city: pc.city || null,
+                state: pc.state || null,
+                is_private_placement: Boolean(pc.isPrivatePlacement),
+            });
+        }
+        window.CPTracker.setLocale((window.app.state && window.app.state.language) || 'en');
+        window.CPTracker.track('form_loaded', { step: 1, immediate: true });
+    }
 
     // ── Dev / utility button listeners (replaces inline onclick — CSP safe) ──
     const startOverBtn   = document.getElementById('startOverBtn');

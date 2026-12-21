@@ -100,25 +100,47 @@ Deno.serve(async (req: Request) => {
     const sendResumeEmail = body.send_email === true;
     const progressData = stripSensitiveDraftData(body.data);
     const propertyFingerprint = String(body.property_fingerprint || '').trim();
+    const rawSessionId = String(body.session_id || '').trim();
+    const sessionId = /^[A-Za-z0-9_-]{12,128}$/.test(rawSessionId) ? rawSessionId : null;
+    const currentStep = Number.isFinite(Number(body.current_step)) ? Math.max(0, Math.min(7, Math.round(Number(body.current_step)))) : null;
+    const furthestStep = Number.isFinite(Number(body.furthest_step)) ? Math.max(0, Math.min(7, Math.round(Number(body.furthest_step)))) : null;
 
     if (!TOKEN_RE.test(token)) return jsonErr(400, 'Invalid token');
     if (!email || !email.includes('@') || email.length > 254) return jsonErr(400, 'Valid email is required');
 
     const resumeUrl = `${getSiteUrl()}/apply/?resume=${encodeURIComponent(token)}`;
 
+    const draftRow: Record<string, unknown> = {
+      token,
+      email,
+      data: progressData ?? {},
+      property_fingerprint: propertyFingerprint || null,
+      updated_at: new Date().toISOString(),
+    };
+    if (sessionId) draftRow.session_id = sessionId;
+    if (currentStep !== null) draftRow.current_step = currentStep;
+    if (furthestStep !== null) draftRow.furthest_step = furthestStep;
+
     const { error: upsertErr } = await supabase
       .from('draft_applications')
-      .upsert({
-        token,
-        email,
-        data: progressData ?? {},
-        property_fingerprint: propertyFingerprint || null,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'token' });
+      .upsert(draftRow, { onConflict: 'token' });
 
     if (upsertErr) {
       console.error('Draft save error:', JSON.stringify(upsertErr));
       return jsonErr(500, 'Failed to save draft');
+    }
+
+    if (sessionId) {
+      try {
+        await supabase
+          .from('application_sessions')
+          .update({
+            draft_token: token,
+            applicant_email: email,
+            last_seen_at: new Date().toISOString(),
+          })
+          .eq('session_id', sessionId);
+      } catch (_) {}
     }
 
     if (sendResumeEmail) {

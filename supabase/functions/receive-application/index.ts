@@ -1432,6 +1432,41 @@ Deno.serve(async (req: Request) => {
 
   await Promise.all(emailJobs);
 
+  // Server-authoritative conversion linkage for real-time funnel tracking
+  const trackingSessionId = fv(fields['tracking_session_id'] || fields['_tracking_session_id']);
+  if (/^[A-Za-z0-9_-]{12,128}$/.test(trackingSessionId)) {
+    try {
+      const nowConv = new Date().toISOString();
+      await supabase
+        .from('application_sessions')
+        .update({
+          status: 'submitted',
+          current_step: 7,
+          furthest_step: 7,
+          percent_complete: 100,
+          converted_app_id: appId,
+          submitted_at: nowConv,
+          applicant_name: `${firstName} ${lastName}`.trim().slice(0, 120) || null,
+          applicant_email: email,
+          last_event_type: 'submitted',
+          last_event_at: nowConv,
+          last_seen_at: nowConv,
+        })
+        .eq('session_id', trackingSessionId);
+      await supabase.from('application_events').insert({
+        session_id: trackingSessionId,
+        event_type: 'submitted',
+        step_number: 7,
+        reason: 'server_confirmed',
+        meta: { app_id: appId, enforced_fee: enforcedFee, co_applicants: coApplicants.length },
+      });
+      await supabase
+        .from('draft_applications')
+        .update({ converted_app_id: appId })
+        .eq('session_id', trackingSessionId);
+    } catch (_) {}
+  }
+
   const portalUploadToken = await createPortalUploadToken(appId, email);
 
   return jsonOk({

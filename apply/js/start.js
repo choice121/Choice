@@ -24,7 +24,7 @@
       feesTitle: 'Fee & Household Rules',
       prepTitle: 'What Helpful Details to Have Ready',
       privacyHeading: 'How Your Information Is Protected',
-      privacyBody: 'All data is transmitted over HTTPS. We collect only the last 4 digits of your Social Security Number (never full 9-digit SSNs) or an accepted alternative government ID, and uploaded documents are stored in private access-controlled buckets (never cached as unencrypted browser drafts). Read our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> and <a href="/rental-application-policy.html" target="_blank" rel="noopener">Rental Application Policy</a>.',
+      privacyBody: 'All data is transmitted over HTTPS. We collect only the last 4 digits of your Social Security Number (never full 9-digit SSNs) or an accepted alternative government ID, and uploaded documents are stored in private access-controlled buckets (never cached as unencrypted browser drafts). We also record step-by-step progress metrics to improve the form (never SSNs, IDs, or uploaded files). Read our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> and <a href="/rental-application-policy.html" target="_blank" rel="noopener">Rental Application Policy</a>.',
       continueBtnLabel: 'I Understand — Continue to Application',
       ctaNote: 'Average completion time: 15–20 minutes · Drafts auto-save in your browser',
       feeItem1: '<strong>$50.00 Per Adult:</strong> $50 application fee per adult applicant, co-applicant, guarantor, or co-signer.',
@@ -62,7 +62,7 @@
       feesTitle: 'Reglas de Tarifas y Hogar',
       prepTitle: 'Detalles Útiles para Tener a Mano',
       privacyHeading: 'Cómo Protegemos Su Información',
-      privacyBody: 'Todos los datos se transmiten por HTTPS. Solo solicitamos los últimos 4 dígitos de su Número de Seguro Social (nunca el SSN completo de 9 dígitos) o una identificación oficial alternativa, y sus documentos se guardan en carpetas privadas con control de acceso (nunca como archivos sin cifrar en borradores locales). Consulte nuestra <a href="/privacy.html" target="_blank" rel="noopener">Política de Privacidad</a> y nuestra <a href="/rental-application-policy.html" target="_blank" rel="noopener">Política de Solicitud de Alquiler</a>.',
+      privacyBody: 'Todos los datos se transmiten por HTTPS. Solo solicitamos los últimos 4 dígitos de su Número de Seguro Social (nunca el SSN completo de 9 dígitos) o una identificación oficial alternativa, y sus documentos se guardan en carpetas privadas con control de acceso (nunca como archivos sin cifrar en borradores locales). También registramos métricas de progreso paso a paso para mejorar el formulario (nunca SSN, identificaciones ni archivos). Consulte nuestra <a href="/privacy.html" target="_blank" rel="noopener">Política de Privacidad</a> y nuestra <a href="/rental-application-policy.html" target="_blank" rel="noopener">Política de Solicitud de Alquiler</a>.',
       continueBtnLabel: 'Entendido — Continuar a la Solicitud',
       ctaNote: 'Tiempo promedio: 15–20 minutos · El borrador se guarda automáticamente',
       feeItem1: '<strong>$50.00 Por Adulto:</strong> Tarifa de solicitud de $50 por cada solicitante adulto, co-solicitante, garante o co-firmante.',
@@ -280,12 +280,32 @@
     var currentLang = initialLang;
     applyLanguage(currentLang, ctx);
 
+    if (window.CPTracker) {
+      window.CPTracker.setPropertyContext({
+        id: ctx.id || null,
+        address: ctx.title || null,
+        is_private_placement: Boolean(ctx.isPrivatePlacement),
+      });
+      window.CPTracker.setLocale(currentLang);
+      window.CPTracker.track('guide_viewed', { step: 0, meta: { has_property: Boolean(ctx.id) } });
+    }
+
+    var continueBtnTrack = document.getElementById('continueApplyBtn');
+    if (continueBtnTrack) {
+      continueBtnTrack.addEventListener('click', function () {
+        if (window.CPTracker) {
+          window.CPTracker.track('guide_cta_clicked', { step: 0, immediate: true, beacon: true });
+        }
+      });
+    }
+
     var langBtn = document.getElementById('startLangToggle');
     if (langBtn) {
       langBtn.addEventListener('click', function () {
         currentLang = currentLang === 'en' ? 'es' : 'en';
         applyLanguage(currentLang, ctx);
         renderMetaChips(currentLang);
+        if (window.CPTracker) window.CPTracker.setLocale(currentLang);
       });
     }
   });
