@@ -18,6 +18,8 @@
       if(mi !== 'scheduled') actions.push('<button class="btn btn-ghost btn-sm" data-action="set-mi" data-id="'+S.esc(app.id)+'" data-set="scheduled">Mark scheduled</button>');
       if(mi !== 'pending')   actions.push('<button class="btn btn-ghost btn-sm" data-action="set-mi" data-id="'+S.esc(app.id)+'" data-set="pending">Reset</button>');
       actions.push('<button class="btn btn-ghost btn-sm" data-action="send-prep" data-app-id="'+S.esc(app.app_id||app.id)+'">Send prep guide</button>');
+      actions.push('<button class="btn btn-ghost btn-sm" data-action="issue-mi-doc" data-doc-kind="move_in_statement" data-app-id="'+S.esc(app.app_id||app.id)+'" data-name="'+S.esc(name.trim())+'">Move-In Statement PDF</button>');
+      actions.push('<button class="btn btn-ghost btn-sm" data-action="issue-mi-doc" data-doc-kind="welcome_packet" data-app-id="'+S.esc(app.app_id||app.id)+'" data-name="'+S.esc(name.trim())+'">Welcome Packet PDF</button>');
       actions.push('<button class="btn btn-ghost btn-sm" data-action="edit-mi" data-id="'+S.esc(app.id)+'" data-date="'+S.esc(app.move_in_date_actual||'')+'" data-notes="'+S.esc(app.move_in_notes||'')+'">Date / notes</button>');
       if(mi === 'confirmed') actions.push('<button class="btn btn-primary btn-sm" data-action="handover-sms" data-app-id="'+S.esc(app.app_id||app.id)+'" data-name="'+S.esc(name.trim())+'">Stage 7 SMS</button>');
       return ''
@@ -118,6 +120,46 @@
         if(!ok) return;
         try { await sendEmail(appId, 'move_in_prep'); AdminShell.toast('Prep guide sent','success'); }
         catch(e){ AdminShell.toast('Failed: '+e.message,'error'); }
+      });
+
+      AdminShell.on('issue-mi-doc', async (target) => {
+        const appId = target.getAttribute('data-app-id');
+        const docKind = target.getAttribute('data-doc-kind');
+        const name = target.getAttribute('data-name') || 'resident';
+        const label = docKind === 'welcome_packet' ? 'Welcome Packet' : 'Move-In Settlement Statement';
+        const form = await AdminShell.formSheet({
+          title: 'Issue ' + label + ' · ' + name,
+          submit: 'Generate PDF',
+          fields: [
+            { name:'locale', label:'Document Language', type:'select', value:'en', options:[
+              { value:'en', label:'English (EN)' },
+              { value:'es', label:'Spanish / Español (ES)' },
+            ]},
+            { name:'notes', label:'Coordinator Notes (optional)', type:'textarea', rows:3, placeholder:'Key pickup, utility switchover, or ledger notes…' },
+            { name:'send_email', type:'checkbox', label:'Delivery', checkLabel:'Email PDF download link to resident immediately', value:true },
+          ]
+        });
+        if(!form) return;
+        AdminShell.toast('Generating ' + label + '…');
+        const res = await AdminShell.callFn('/generate-document', {
+          action: 'issue',
+          app_id: appId,
+          doc_kind: docKind,
+          locale: form.locale || 'en',
+          notes: (form.notes || '').trim() || undefined,
+          send_email: !!form.send_email,
+        });
+        if(!res?.ok){ AdminShell.toast('Error: ' + (res?.json?.error || 'Could not generate document'), 'error'); return; }
+        AdminShell.toast((res.json?.document?.doc_number || label) + ' issued' + (res.json?.email_sent ? ' & emailed!' : '!'), 'success');
+        if(res.json?.signed_url){
+          const a = document.createElement('a');
+          a.href = res.json.signed_url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
       });
 
       AdminShell.on('handover-sms', async (target) => {

@@ -43,11 +43,31 @@
       year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
     });
   }
+  const VALID_RECEIPT_TYPES = new Set([
+    'application_fee',
+    'holding_deposit',
+    'move_in_balance',
+    'security_deposit',
+    'monthly_rent',
+    'late_fee',
+    'pet_fee',
+    'refund',
+  ]);
+  const RECEIPT_SERIAL_CODE = {
+    application_fee: 'APP',
+    holding_deposit: 'HOLD',
+    move_in_balance: 'MOV',
+    security_deposit: 'SEC',
+    monthly_rent: 'RNT',
+    late_fee: 'LATE',
+    pet_fee: 'PET',
+    refund: 'REF',
+  };
   function formatDisplayReceiptNumber(raw, receiptType, refAppId) {
     const m = String(refAppId || '').match(/(\d{4})\d{4}-([A-Z0-9]{4,})/i);
     const year = m ? m[1] : String(new Date().getUTCFullYear());
     const code = m ? m[2].slice(0, 6).toUpperCase() : String(raw || '').replace(/[^A-Z0-9]/gi, '').slice(-6).toUpperCase();
-    const kind = receiptType === 'holding_deposit' ? 'HOLD' : 'APP';
+    const kind = RECEIPT_SERIAL_CODE[receiptType] || 'APP';
     const tsMatch = String(raw || '').match(/(\d{4})$/);
     const check = tsMatch ? tsMatch[1] : '';
     return `REC-${year}-${kind}-${code}${check ? '-' + check : ''}`;
@@ -122,8 +142,9 @@
     langEnBtn.classList.toggle('active', !es);
     langEsBtn.classList.toggle('active', es);
 
-    const receiptType = storedReceipt?.receipt_type || type;
+    const receiptType = storedReceipt?.receipt_type || type || 'application_fee';
     const isHolding = receiptType === 'holding_deposit';
+    const isRefund = receiptType === 'refund';
     const paid = storedReceipt
       ? ['issued', 'active'].includes(storedReceipt.status)
       : (isHolding ? app.holding_fee_paid === true : (memberOverride ? memberOverride.payment_status === 'paid' : app.payment_status === 'paid'));
@@ -142,7 +163,7 @@
     }
 
     const appRef = String(app.app_id || appId);
-    const serialType = isHolding ? 'HOLD' : 'APP';
+    const serialType = RECEIPT_SERIAL_CODE[receiptType] || 'APP';
     const paidAt = storedReceipt?.paid_at || (isHolding
       ? (app.holding_fee_paid_at || app.payment_confirmed_at || app.payment_date)
       : (memberOverride?.payment_confirmed_at || app.payment_confirmed_at || app.payment_date));
@@ -170,19 +191,35 @@
     copyBtn.textContent = es ? 'Copiar # Recibo' : 'Copy Receipt #';
     printPageBtn.textContent = es ? 'Imprimir' : 'Print';
 
-    const kindTitle = isHolding
-      ? (es ? 'Depósito de Reserva de Propiedad' : 'Property Reservation Holding Deposit')
-      : (es ? 'Tarifa de Evaluación de Solicitud' : 'Residential Application Screening Fee');
-    const kindSub = isHolding
-      ? (es ? '100% acreditado hacia costos de mudanza al ejecutar contrato.' : '100% credited toward move-in costs upon lease execution.')
-      : (es ? 'Activa revisión formal de verificación (24–48 horas).' : 'Activates formal verification & underwriting review (24–48 hrs).');
+    const TITLE_MAP = {
+      application_fee:  { en: 'Residential Application Screening Fee', es: 'Tarifa de Evaluación de Solicitud' },
+      holding_deposit:  { en: 'Property Reservation Holding Deposit', es: 'Depósito de Reserva de Propiedad' },
+      move_in_balance:  { en: 'Move-In Settlement Payment', es: 'Pago de Liquidación de Mudanza' },
+      security_deposit: { en: 'Refundable Security Deposit Receipt', es: 'Recibo de Depósito de Garantía Reembolsable' },
+      monthly_rent:     { en: 'Monthly Residential Rent Receipt', es: 'Recibo Oficial de Renta Mensual' },
+      late_fee:         { en: 'Late Payment Fee Receipt', es: 'Recibo de Cargo por Pago Tardío' },
+      pet_fee:          { en: 'Pet Fee / Deposit Receipt', es: 'Recibo de Tarifa / Depósito de Mascota' },
+      refund:           { en: 'Official Refund Issued Receipt', es: 'Recibo Oficial de Reembolso Emitido' },
+    };
+    const SUB_MAP = {
+      application_fee:  { en: 'Activates formal verification & underwriting review (24–48 hrs).', es: 'Activa revisión formal de verificación (24–48 horas).' },
+      holding_deposit:  { en: '100% credited toward move-in costs upon lease execution; 100% refundable prior to lease signing.', es: '100% acreditado hacia costos de mudanza al ejecutar contrato; 100% reembolsable antes de firmar.' },
+      move_in_balance:  { en: 'Applied directly toward itemized lease move-in charges.', es: 'Aplicado directamente a los cargos de mudanza del contrato.' },
+      security_deposit: { en: 'Held per statutory lease terms and itemized at move-out.', es: 'Resguardado conforme a la ley estatal y liquidado al finalizar el contrato.' },
+      monthly_rent:     { en: 'Recorded as satisfied rental installment on resident ledger.', es: 'Registrado como pago de renta mensual completado.' },
+      late_fee:         { en: 'Recorded late charge assessment on resident account.', es: 'Cargo por mora registrado en la cuenta del residente.' },
+      pet_fee:          { en: 'Recorded pet charge / deposit on lease ledger.', es: 'Cargo o depósito de mascota registrado en el contrato.' },
+      refund:           { en: '100% refund confirmed and logged by Choice Properties.', es: 'Reembolso confirmado y registrado por Choice Properties.' },
+    };
+    const kindTitle = (TITLE_MAP[receiptType]?.[es ? 'es' : 'en']) || TITLE_MAP.application_fee[es ? 'es' : 'en'];
+    const kindSub = (SUB_MAP[receiptType]?.[es ? 'es' : 'en']) || SUB_MAP.application_fee[es ? 'es' : 'en'];
 
     const rawBreakdown = Array.isArray(storedReceipt?.fee_breakdown) && storedReceipt.fee_breakdown.length
       ? storedReceipt.fee_breakdown
       : (Array.isArray(app.fee_breakdown) ? app.fee_breakdown : []);
-    const creditApplied = !isHolding && Boolean(app.credit_applied_id);
+    const creditApplied = receiptType === 'application_fee' && Boolean(app.credit_applied_id);
 
-    const ledgerRows = (!isHolding && rawBreakdown.length)
+    const ledgerRows = (receiptType === 'application_fee' && rawBreakdown.length)
       ? rawBreakdown.map(row => {
           const lbl = row.name || row.label || row.role_label || (es ? 'Evaluación de Solicitante' : 'Applicant Screening');
           const role = row.role_label || row.roleLabel || '';
@@ -193,7 +230,7 @@
           </tr>`;
         }).join('')
       : `<tr>
-          <td><strong>${esc(isHolding ? (es ? 'Depósito de Reserva Exclusiva' : 'Exclusive Holding Deposit') : kindTitle)}</strong><div style="color:#5e7184;font-size:12px;margin-top:2px">${esc(address)}</div></td>
+          <td><strong>${esc(kindTitle)}</strong><div style="color:#5e7184;font-size:12px;margin-top:2px">${esc(address)}${storedReceipt?.notes ? ' · ' + esc(storedReceipt.notes) : ''}</div></td>
           <td class="amt">${esc(money(amountNumber))}</td>
         </tr>`;
 
@@ -204,7 +241,6 @@
         </tr>`
       : '';
 
-    // Context box tailored to receipt type
     let contextHtml = '';
     if (isHolding) {
       const gross = Number(app.move_in_costs || 0) || (Number(app.monthly_rent || 0) + Number(app.security_deposit || 0));
@@ -222,10 +258,10 @@
         ${mathGrid}
         <ul class="context-list">
           <li>${es ? `<strong>Período de reserva exclusiva:</strong> ${holdDays} días (política publicada de 7 a 14 días).` : `<strong>Exclusive hold window:</strong> ${holdDays} days (per published 7–14 day policy).`}</li>
-          <li>${es ? '<strong>Política escalonada de reembolso:</strong> &le;24h reembolso total &middot; 24–48h revisión parcial &middot; &gt;48h generalmente no reembolsable (sujeto a excepciones y Garantía de Protección al Inquilino).' : '<strong>Tiered refund policy:</strong> &le;24h full refund &middot; 24–48h partial review &middot; &gt;48h generally non-refundable (exceptions &amp; Tenant Protection Guarantee apply).'}</li>
+          <li>${es ? '<strong>Garantía de reembolso:</strong> 100% reembolsable por cualquier motivo &mdash; incluso si decide no continuar &mdash; en cualquier momento antes de firmar el contrato.' : '<strong>Pre-lease refund guarantee:</strong> 100% fully refundable for any reason &mdash; including deciding not to proceed &mdash; anytime prior to lease signing.'}</li>
         </ul>
       </section>`;
-    } else {
+    } else if (receiptType === 'application_fee') {
       contextHtml = `<section class="context-box">
         <div class="context-title">${es ? 'Próximos Pasos y Política de Solicitud' : 'What Happens Next &amp; Application Policy'}</div>
         <ul class="context-list">
@@ -233,12 +269,28 @@
           <li>${es ? '<strong>Política de créditos:</strong> Las tarifas no son reembolsables una vez iniciada la revisión; las solicitudes pagadas no aprobadas califican para <strong>2 créditos reutilizables</strong> (vigencia 30 días).' : '<strong>Credit protection:</strong> Application fees are non-refundable once review begins; paid applications not approved qualify for <strong>2 reusable application credits</strong> (30-day expiry).'}</li>
         </ul>
       </section>`;
+    } else if (isRefund) {
+      contextHtml = `<section class="context-box">
+        <div class="context-title">${es ? 'Confirmación de Reembolso' : 'Refund Disbursement Record'}</div>
+        <ul class="context-list">
+          <li>${es ? 'Este comprobante confirma que el reembolso indicado fue autorizado y registrado por Choice Properties.' : 'This official receipt confirms the refund amount above has been issued and recorded on your account ledger.'}</li>
+          ${storedReceipt?.notes ? `<li><strong>${es ? 'Detalle:' : 'Details:'}</strong> ${esc(storedReceipt.notes)}</li>` : ''}
+        </ul>
+      </section>`;
+    } else {
+      contextHtml = `<section class="context-box">
+        <div class="context-title">${es ? 'Registro de Cuenta y Verificación' : 'Account Ledger &amp; Record Summary'}</div>
+        <ul class="context-list">
+          <li>${es ? 'Este pago ha sido verificado e ingresado en el libro contable oficial de arrendamiento de Choice Properties.' : 'This payment has been verified and posted to your official Choice Properties lease ledger.'}</li>
+          ${storedReceipt?.notes ? `<li><strong>${es ? 'Notas:' : 'Ledger Notes:'}</strong> ${esc(storedReceipt.notes)}</li>` : ''}
+        </ul>
+      </section>`;
     }
 
     const shaDisplay = storedReceipt?.sha256 ? String(storedReceipt.sha256).slice(0, 24).toUpperCase() + '…' : '';
 
     paper.innerHTML = `
-      <div class="watermark" aria-hidden="true"><span>${es ? 'PAGADO · OFICIAL' : 'PAID · OFFICIAL RECORD'}</span></div>
+      <div class="watermark" aria-hidden="true"><span>${es ? (isRefund ? 'REEMBOLSADO · OFICIAL' : 'PAGADO · OFICIAL') : (isRefund ? 'REFUNDED · OFFICIAL RECORD' : 'PAID · OFFICIAL RECORD')}</span></div>
       <div class="receipt-content">
         <header class="masthead">
           <div class="brand-block">
@@ -261,14 +313,14 @@
 
         <div class="sheet-body">
           <div class="confirm-bar" role="list" aria-label="Payment confirmation progress">
-            <div class="confirm-step" role="listitem">&#10003; ${es ? '1. Pago Iniciado' : '1. Payment Initiated'}</div>
+            <div class="confirm-step" role="listitem">&#10003; ${es ? (isRefund ? '1. Reembolso Autorizado' : '1. Pago Iniciado') : (isRefund ? '1. Refund Authorized' : '1. Payment Initiated')}</div>
             <div class="confirm-step" role="listitem">&#10003; ${es ? '2. Verificado y Registrado' : '2. Verified &amp; Recorded'}</div>
             <div class="confirm-step" role="listitem">&#10003; ${es ? '3. Recibo Oficial Emitido' : '3. Official Receipt Issued'}</div>
           </div>
 
           <section class="amount-hero">
             <div>
-              <div class="amount-label">${es ? 'Monto Recibido' : 'Amount Received'}</div>
+              <div class="amount-label">${es ? (isRefund ? 'Monto Reembolsado' : 'Monto Recibido') : (isRefund ? 'Amount Refunded' : 'Amount Received')}</div>
               <div class="amount-value">${esc(money(amountNumber))}<span class="amount-currency">USD</span></div>
             </div>
             <div class="hero-meta">
@@ -323,9 +375,9 @@
             <div class="verify-text">
               <div class="verify-title">${es ? 'Autenticidad y Verificación del Registro' : 'Ledger Authenticity &amp; Verification'}</div>
               <div>${es
-                ? 'Este recibo oficial confirma que el pago indicado fue registrado en el libro de solicitudes de Choice Properties. Conserve esta copia para sus registros.'
-                : 'This official receipt confirms the payment recorded above on the Choice Properties application ledger. Retain this copy for your records.'}</div>
-              <div class="verify-hash">LEDGER ID: ${esc(rawSerial)}${shaDisplay ? ` · SHA-256: ${esc(shaDisplay)}` : ''}</div>
+                ? 'Este recibo oficial confirma que la transacción indicada fue registrada en el libro de Choice Properties. Conserve esta copia para sus registros.'
+                : 'This official receipt confirms the transaction recorded above on the Choice Properties ledger. Retain this copy for your records.'}</div>
+              <div class="verify-hash">LEDGER ID: ${esc(rawSerial)}${shaDisplay ? ` · SHA-256: ${esc(shaDisplay)}` : ''}${storedReceipt?.qr_verify_token ? ` · <a href="/verify-lease.html?t=${encodeURIComponent(storedReceipt.qr_verify_token)}" target="_blank" rel="noopener noreferrer" style="color:#0d6e4e;font-weight:700">${es ? 'Verificar Sello Criptográfico ↗' : 'Verify Authentic Seal ↗'}</a>` : ''}</div>
             </div>
             <svg class="receipt-seal" viewBox="0 0 120 120" role="img" aria-label="Choice Properties official verified seal">
               <circle cx="60" cy="60" r="56" fill="#ffffff" stroke="#0f2b46" stroke-width="2.2"/>
@@ -383,7 +435,7 @@
   langEsBtn.addEventListener('click', () => { _locale = 'es'; if (_ctx) renderReceipt(_ctx.app, _ctx.storedReceipt, _ctx.downloadUrl, _ctx.memberOverride); });
 
   async function load() {
-    if (!receiptId && (!appId || !['application_fee', 'holding_deposit'].includes(type))) {
+    if (!receiptId && (!appId || !VALID_RECEIPT_TYPES.has(type))) {
       showError('This receipt link is incomplete or invalid.');
       return;
     }

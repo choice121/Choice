@@ -77,7 +77,7 @@ async function bootstrap(){
   const typeParam = (params.get('type') || '').toLowerCase();
 
   let q = sb.from('lease_inspections')
-    .select('id, app_id, inspection_type, rooms, notes, photos_count, completed_at, completed_by_role, tenant_sig_image, tenant_signed_at, landlord_sig_image, landlord_signed_at, created_at, updated_at')
+    .select('id, app_id, inspection_type, rooms, notes, photos_count, completed_at, completed_by_role, tenant_sig_image, tenant_signed_at, landlord_sig_image, landlord_signed_at, pdf_storage_path, qr_verify_token, created_at, updated_at')
     .limit(1);
   if (idParam) q = q.eq('id', idParam);
   else if (appParam && typeParam) q = q.eq('app_id', appParam).eq('inspection_type', typeParam);
@@ -133,7 +133,24 @@ function renderHeader(){
   if (i.landlord_signed_at) pills.push(`<span class="pill pill-ok">You signed ${esc(fmtDate(i.landlord_signed_at))}</span>`);
   else                       pills.push(`<span class="pill pill-warn">Your signature pending</span>`);
   if (i.photos_count != null) pills.push(`<span class="pill pill-muted">${i.photos_count} photo${i.photos_count===1?'':'s'} on file</span>`);
+  if (i.pdf_storage_path) pills.push(`<button type="button" class="pill pill-info" id="hdr-dl-pdf" style="cursor:pointer">Download Inspection PDF ↗</button>`);
+  if (i.qr_verify_token) pills.push(`<a class="pill pill-ok" style="text-decoration:none" href="/verify-lease.html?t=${encodeURIComponent(i.qr_verify_token)}" target="_blank" rel="noopener noreferrer">Verify Cryptographic Seal</a>`);
   $('#status-pills').innerHTML = pills.join('');
+  const dlBtn = $('#hdr-dl-pdf');
+  if (dlBtn && i.pdf_storage_path) {
+    dlBtn.addEventListener('click', async () => {
+      const { data } = await getSB().storage.from('lease-pdfs').createSignedUrl(i.pdf_storage_path, 300);
+      if (data?.signedUrl) {
+        const a = document.createElement('a');
+        a.href = data.signedUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    });
+  }
 }
 
 function renderTenantSig(){
@@ -578,7 +595,9 @@ async function submit(){
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json.error || !json.success) throw new Error(json.error || `Server returned ${res.status}`);
     $('#submit-ok').style.display = '';
-    $('#submit-ok').innerHTML = `Inspection counter-signed and saved. A new signed PDF version has been added to the lease record.`;
+    const dlLink = json.signed_url ? ` <a href="${esc(json.signed_url)}" target="_blank" rel="noopener noreferrer" style="font-weight:700;color:#065f46;text-decoration:underline;margin-left:8px">Download Signed PDF ↗</a>` : '';
+    const verLink = json.qr_verify_token ? ` <a href="/verify-lease.html?t=${encodeURIComponent(json.qr_verify_token)}" target="_blank" rel="noopener noreferrer" style="font-weight:700;color:#065f46;text-decoration:underline;margin-left:8px">Verify Seal</a>` : '';
+    $('#submit-ok').innerHTML = `Inspection counter-signed and saved. A new signed PDF version has been added to the lease record.${dlLink}${verLink}`;
     $('#btn-sign').textContent = 'Saved ✓';
     $('#btn-sign').disabled = true;
     state.submitting = false;

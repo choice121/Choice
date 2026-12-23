@@ -30,6 +30,12 @@ verify_jwt = false
 [functions.generate-client-message]
 verify_jwt = false
 
+[functions.generate-deposit-letter]
+verify_jwt = false
+
+[functions.generate-document]
+verify_jwt = false
+
 [functions.generate-lease]
 verify_jwt = true
 
@@ -87,6 +93,9 @@ verify_jwt = false
 [functions.receive-pipeline-import]
 verify_jwt = false
 
+[functions.record-inspection]
+verify_jwt = false
+
 [functions.request-upload-url]
 verify_jwt = false
 
@@ -127,4 +136,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.verify-batch-publication]
+verify_jwt = false
+
+[functions.verify-lease]
 verify_jwt = false

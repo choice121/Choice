@@ -7,5 +7,6 @@
   "security_deposit_rule": "Equal to 1x monthly rent in DB; never quote in initial descriptions",
   "pet_policy": "Pet friendly (dogs and cats welcome)",
   "viewing_policy": "Application reviewed prior to private tour scheduling",
-  "holding_policy": "Applicable holding fees credit toward first month rent upon approved application"
+  "holding_policy": "100% credited toward move-in costs upon lease execution and 100% refundable for any reason (including deciding not to proceed) anytime prior to lease signing",
+  "application_flow_policy": "One unified application process for all properties from start to finish; never disclose internal placement status to applicants or the public"
 }

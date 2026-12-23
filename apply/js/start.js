@@ -31,7 +31,7 @@
       feeItem2: '<strong>Flexible Household Entry:</strong> Enter household members\' details yourself or send them a private self-completion invitation link (never creates a duplicate application).',
       feeItem3: '<strong>Flexible Payment Options:</strong> Choose your preferred payment method(s) in Step 5 from Cash App, Venmo, PayPal, Apple Pay, Chime, or Debit / Credit Card, with optional backup choices.',
       feeItem4: '<strong>30-Day Credit Protection:</strong> If an application is not approved after payment (or withdrawn before review begins), you receive <strong>2 reusable application credits</strong> valid for 30 days (max 2 active) toward another Choice Properties home (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Credit Policy</a>).',
-      feeItem5: '<strong>After Approval (Holding Deposit):</strong> Reserve an approved home for 7–14 days with an optional holding deposit — 100% credited toward your move-in total with tiered refund terms (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Holding Deposit Policy</a>).',
+      feeItem5: '<strong>After Approval (Holding Deposit):</strong> Reserve an approved home for 7–14 days with an optional holding deposit — 100% credited toward your move-in total and 100% refundable anytime before lease signing (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Holding Deposit Policy</a>).',
       prepItem1: '<strong>Identity Verification:</strong> Last 4 digits of SSN, or Alternative Government ID / ITIN / Passport option.',
       prepItem2: '<strong>24 Months of Residency:</strong> Current address and landlord contact (plus prior address if less than 24 months at your current home).',
       prepItem3: '<strong>Income &amp; Contacts:</strong> Employer address, start date, supervisor contact, gross monthly income, two references, and an emergency contact.',
@@ -69,7 +69,7 @@
       feeItem2: '<strong>Registro Flexible del Hogar:</strong> Ingrese usted mismo los datos de los miembros del hogar o envíeles un enlace privado para que los completen por separado (sin duplicar la solicitud).',
       feeItem3: '<strong>Opciones de Pago Flexibles:</strong> Elija sus métodos de pago preferidos en el Paso 5 entre Cash App, Venmo, PayPal, Apple Pay, Chime o Tarjeta de Débito / Crédito, con opciones de respaldo.',
       feeItem4: '<strong>Protección de Crédito por 30 Días:</strong> Si la solicitud no es aprobada tras el pago (o se retira antes de iniciar la revisión), recibe <strong>2 créditos reutilizables de solicitud</strong> vigentes durante 30 días (máx. 2 activos) para otra vivienda de Choice Properties (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Política de Crédito</a>).',
-      feeItem5: '<strong>Después de la Aprobación (Depósito de Reserva):</strong> Reserve una vivienda aprobada durante 7 a 14 días con un depósito opcional — 100% acreditado al total de mudanza con términos de reembolso escalonados (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Política de Depósito de Reserva</a>).',
+      feeItem5: '<strong>Después de la Aprobación (Depósito de Reserva):</strong> Reserve una vivienda aprobada durante 7 a 14 días con un depósito opcional — 100% acreditado al total de mudanza y 100% reembolsable en cualquier momento antes de firmar el contrato (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Política de Depósito de Reserva</a>).',
       prepItem1: '<strong>Verificación de Identidad:</strong> Últimos 4 dígitos del SSN, o identificación oficial alternativa / ITIN / Pasaporte.',
       prepItem2: '<strong>24 Meses de Residencia:</strong> Dirección actual y contacto del arrendador (además de dirección anterior si lleva menos de 24 meses en su vivienda actual).',
       prepItem3: '<strong>Ingresos y Contactos:</strong> Dirección del empleador, fecha de inicio, contacto del supervisor, ingreso bruto mensual, dos referencias y un contacto de emergencia.',
@@ -102,28 +102,12 @@
       || params.get('share')
       || (stored && stored.share_token)
       || '';
-    var explicitPublic = params.get('pp') !== '1'
-      && !rawShareToken
-      && Boolean(stored && stored.id === id && stored.status && stored.status !== 'private_placement');
-    if (explicitPublic) {
-      try {
-        sessionStorage.removeItem('cp_is_private_placement');
-        sessionStorage.removeItem('cp_active_share_token');
-      } catch (_) {}
-    }
     var shareToken = (rawShareToken
-      || (!explicitPublic ? (function () { try { return sessionStorage.getItem('cp_active_share_token') || ''; } catch (_) { return ''; } })() : '')
+      || (function () { try { return sessionStorage.getItem('cp_active_share_token') || ''; } catch (_) { return ''; } })()
     ).trim();
-    var isPrivatePlacement = params.get('pp') === '1'
-      || Boolean(shareToken)
-      || Boolean(stored && stored.status === 'private_placement')
-      || (!explicitPublic && (function () { try { return sessionStorage.getItem('cp_is_private_placement') === '1'; } catch (_) { return false; } })());
 
     if (shareToken) {
       try { sessionStorage.setItem('cp_active_share_token', shareToken); } catch (_) {}
-    }
-    if (isPrivatePlacement) {
-      try { sessionStorage.setItem('cp_is_private_placement', '1'); } catch (_) {}
     }
 
     if (!source && id) {
@@ -142,8 +126,7 @@
       beds: beds,
       baths: baths,
       source: source,
-      shareToken: shareToken,
-      isPrivatePlacement: isPrivatePlacement
+      shareToken: shareToken
     };
   }
 
@@ -201,21 +184,13 @@
     if (!ctx.title) setText('propTitle', s.fallbackPropTitle);
     var backLabel = document.getElementById('backToListingLabel');
     if (backLabel) {
-      backLabel.textContent = ctx.source ? s.backToProperty : (ctx.isPrivatePlacement ? '' : s.browseListings);
-    }
-    var backLinkTop = document.getElementById('backToListingLink');
-    if (backLinkTop && ctx.isPrivatePlacement && !ctx.source) {
-      backLinkTop.style.display = 'none';
+      backLabel.textContent = ctx.source ? s.backToProperty : s.browseListings;
     }
     var secondaryBtn = document.getElementById('secondaryBrowseBtn');
     if (secondaryBtn) {
-      if (ctx.isPrivatePlacement && !ctx.source) {
-        secondaryBtn.style.display = 'none';
-      } else {
-        secondaryBtn.style.display = '';
-        secondaryBtn.textContent = ctx.source ? s.backToProperty : s.browseListings;
-        secondaryBtn.href = ctx.source || '/listings.html';
-      }
+      secondaryBtn.style.display = '';
+      secondaryBtn.textContent = ctx.source ? s.backToProperty : s.browseListings;
+      secondaryBtn.href = ctx.source || '/listings.html';
     }
     var continueBtn = document.getElementById('continueApplyBtn');
     if (continueBtn) {
@@ -261,15 +236,6 @@
     var backLink = document.getElementById('backToListingLink');
     if (backLink && ctx.source) {
       backLink.href = ctx.source;
-    } else if (backLink && ctx.isPrivatePlacement) {
-      backLink.style.display = 'none';
-    }
-    if (ctx.isPrivatePlacement) {
-      var brand = document.querySelector('.brand-link');
-      if (brand) {
-        brand.removeAttribute('href');
-        brand.style.cursor = 'default';
-      }
     }
 
     var noPropAlert = document.getElementById('noPropAlert');
@@ -284,7 +250,6 @@
       window.CPTracker.setPropertyContext({
         id: ctx.id || null,
         address: ctx.title || null,
-        is_private_placement: Boolean(ctx.isPrivatePlacement),
       });
       window.CPTracker.setLocale(currentLang);
       window.CPTracker.track('guide_viewed', { step: 0, meta: { has_property: Boolean(ctx.id) } });

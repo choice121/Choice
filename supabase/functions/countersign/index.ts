@@ -19,6 +19,7 @@ import { resolveLeaseTemplate, finalizeAndStorePdf } from '../_shared/lease-rend
 import { fetchAttachedAddenda } from '../_shared/lease-addenda.ts';
 import { mirrorAppToLease } from '../_shared/lease-mirror.ts';
 import { sendLandlordEmail } from '../_shared/landlord-notify.ts';
+import { buildDocNumber, registerIssuedDocument } from '../_shared/doc-kit.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -197,7 +198,33 @@ Deno.serve(async (req: Request) => {
           signers,
         },
       });
-      if (!fin.ok) console.error('PDF finalize failed:', fin.error);
+      if (!fin.ok) {
+        console.error('PDF finalize failed:', fin.error);
+      } else if (fin.storage_path && fin.sha256) {
+        const execLoc = String(app.negotiation_language || app.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
+        await registerIssuedDocument(supabase, {
+          appId: app_id,
+          applicationId: app.id || null,
+          leaseId: mirroredLeaseId || app.current_lease_id || null,
+          docKind: 'executed_lease',
+          docNumber: buildDocNumber('LEASE', app_id),
+          title: execLoc === 'es' ? 'Contrato de Arrendamiento Ejecutado' : 'Fully Executed Residential Lease Agreement',
+          locale: execLoc,
+          storagePath: fin.storage_path,
+          sha256: fin.sha256,
+          sizeBytes: 0,
+          qrVerifyToken: fin.qr_verify_token || null,
+          summary: {
+            version_number: fin.version_number || null,
+            property_address: app.property_address || null,
+            countersigned_by: signer_name,
+            countersigned_at: now,
+          },
+          issuedAt: now,
+          issuedBy: auth.userEmail || signer_name,
+          supersedePriorSameKind: true,
+        });
+      }
     }
   } catch (e) { console.error('PDF re-gen failed (non-fatal):', (e as Error).message); }
 

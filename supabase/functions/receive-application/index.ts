@@ -588,36 +588,6 @@ Deno.serve(async (req: Request) => {
     return jsonErr(422, 'This property is currently reserved and new applications are paused.');
   }
 
-  if (prop.status === 'private_placement') {
-    const shareToken = fv(fields['_share_token']);
-    if (shareToken) {
-      if (!SHARE_TOKEN_RE.test(shareToken)) {
-        return jsonErr(403, 'This private listing requires its valid client share link.');
-      }
-      const tokenHash = await sha256Hex(shareToken);
-      const { data: share, error: shareError } = await supabase
-        .from('property_shares')
-        .select('id')
-        .eq('token_hash', tokenHash)
-        .is('revoked_at', null)
-        .gt('expires_at', new Date().toISOString())
-        .maybeSingle();
-
-      if (shareError) return jsonErr(500, 'Could not validate the private listing link. Please retry.');
-      if (!share) return jsonErr(403, 'This private listing link is invalid or expired.');
-
-      const { data: membership, error: membershipError } = await supabase
-        .from('property_share_properties')
-        .select('property_id')
-        .eq('share_id', share.id)
-        .eq('property_id', submittedPropertyId)
-        .maybeSingle();
-
-      if (membershipError) return jsonErr(500, 'Could not validate the private listing link. Please retry.');
-      if (!membership) return jsonErr(403, 'This private listing is not part of your client share.');
-    }
-  }
-
   const locale: 'en' | 'es' = fv(fields['Preferred Language']).toLowerCase().startsWith('es') ? 'es' : 'en';
   const perAdultFee     = typeof prop.application_fee === 'number' && prop.application_fee > 0 ? prop.application_fee : 50;
   const enforcedRent    = typeof prop.monthly_rent === 'number' ? prop.monthly_rent : null;

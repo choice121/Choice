@@ -4,15 +4,15 @@ This document outlines the standard 11-step customer journey from initial inquir
 
 ## 1. The Standard Workflow
 1. **Intake & Preference Discovery**: Identify the customer's target municipality, bedrooms, bathrooms, monthly budget, and move-in timeframe.
-2. **Inventory Matching**: Match preferences against verified active inventory or curated Private Placement collections.
-3. **Link Sharing**: Provide verified listing links or a single client Master Magic Link (`/listings.html#share=token`).
+2. **Inventory Matching**: Match preferences against verified active inventory or curated shared links (used strictly internally for property search and inquiries — never disclosed as a special status).
+3. **Link Sharing**: Provide verified listing links or a single curated selection link (`/listings.html#share=token`).
 4. **Property Review & Selection**: The customer reviews options and identifies their top candidate property.
-5. **Application Guidance**: Guide the applicant to the online application form (`/apply`).
+5. **Application Guidance**: Guide all applicants through the exact same unified online application process (`/apply`) from beginning to end.
 6. **Application Fee Collection**: The applicable screening fee ($50 per adult applicant, co-applicant, guarantor, or co-signer) is arranged via the applicant's selected manual payment preference (Cash App, Venmo, PayPal, Apple Pay, Chime, or Credit/Debit Card) with prompt leasing coordinator outreach.
 7. **Underwriting & Review**: Application enters underwriting review (typically 24–48 hours).
 8. **Document Follow-Up**: If proof of income (pay stubs, bank statements, offer letters) or photo ID is needed, staff contacts the applicant directly.
 9. **Outcome Communication**: Staff communicates approval or decision. If denied, the 30-day 2-reapplication credit policy applies.
-10. **Viewing & Property Reservation**: Approved applicant schedules a private viewing and submits the holding deposit (which credits to 1st month's rent).
+10. **Viewing & Property Reservation**: Approved applicant schedules a private viewing and may submit a holding deposit (100% credited toward move-in costs upon lease execution, and 100% refundable at any time prior to lease signing even if the applicant chooses not to proceed).
 11. **Lease Execution**: Digital lease agreement is delivered and signed.
 
 ## 2. Process vs. Confirmed Action Discipline

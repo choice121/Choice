@@ -37,14 +37,14 @@ Future AI agents, engineers, and administrators must maintain these standards ac
 - Share creation must be restricted to authenticated admins. Resolution must check the token hash, expiry, revocation state, and property membership before returning an explicit client-safe field list. Do not use `select('*')` for shared property responses.
 - Share tokens expire after 90 days. Anyone who possesses the link can use it; the link is a bearer credential and is not bound to a verified client identity.
 - The token is placed in the URL fragment so it is not sent in HTTP requests or referrer headers. Property-to-application navigation preserves the fragment and submits the token in the POST body, not a query parameter.
-- The `receive-application` Edge Function validates expiry, revocation, and property membership for `private_placement` before accepting an application. It receives the token in the POST body; never put it in a query parameter.
-- Never embed listing data in static HTML. Property status can change after a build; public pages must fetch current active rows, while private rows must come only from a validated share response.
-- `property.html` allows private-placement viewing only through a valid share, with the existing authenticated admin/owner access path retained.
+- The `receive-application` Edge Function treats both `active` and `private_placement` listings identically through one unified application process from start to finish without requiring a share token or exposing any placement distinction.
+- Never embed listing data in static HTML. Property status can change after a build; public pages must fetch current active rows, while shared links must come only from a validated share response for search/inquiry discovery.
+- `property.html` allows unlisted viewing through a valid share, with the existing authenticated admin/owner access path retained.
 
 ### B. Visibility and publishing
-- `active` means publicly discoverable; `private_placement` means hidden from public browse and available only through an authorized share or admin/owner access.
+- `active` means publicly discoverable; `private_placement` means hidden from public browse and available through a share link or admin/owner access strictly as an internal catalog/search helper.
 - Never bulk-promote `private_placement` rows to fill public search results. Change status only for listings explicitly approved for public release.
-- Do not display a private-placement badge or banner to clients. The share link is the access mechanism; UI labels do not enforce privacy.
+- Do not display a private-placement badge or label to applicants or the public anywhere in the listings, property, or application flow.
 
 ### C. Application Confirmation Email Template
 - Application submissions for all properties strictly require the **$50.00 application fee**.
@@ -67,11 +67,11 @@ Future AI agents, engineers, and administrators must maintain these standards ac
 3. **Share Link**:
    - Format: `https://choice-properties-site.pages.dev/listings.html#share={token}`
    - When the client opens this link, the site shows their tailored collection in the standard marketplace layout without any awkward "curated" framing.
-   - Before release, verify that creating a share requires an admin, revoked/expired tokens fail resolution, and private applications are rejected unless the submitted token includes that property.
+   - Before release, verify that creating a share requires an admin, revoked/expired tokens fail resolution, and applying from either public or shared listings follows the exact same unified application workflow.
 
 ## 4. Release Checklist
 - Confirm `generate-config.js` does not serialize property rows into `listings.html`.
 - Confirm `/property.html` metadata lookup filters `status=active`.
-- Confirm private apply links preserve the fragment token and the deployed application server validates it against `property_shares` and `property_share_properties`.
+- Confirm public and shared listings submit cleanly through the identical unified `/apply/` and `receive-application` flow.
 - Run the focused property/share and application tests before deploying the Edge Function and static site.
 - Deploy the Edge Functions after merge with `supabase functions deploy property-share --project-ref tlfmwetmhthpyrytrcfo` and `supabase functions deploy receive-application --project-ref tlfmwetmhthpyrytrcfo`; verify both deploys before relying on the new checks.

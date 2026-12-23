@@ -318,29 +318,25 @@ function renderHoldingRefundTable(locale: EmailLocale): string {
   <table class="data-table">
     <thead>
       <tr>
-        <th>${es ? 'Momento de solicitud escrita' : 'Timing of Written Request'}</th>
-        <th>${es ? 'Elegibilidad de reembolso estandar' : 'Standard Refund Eligibility'}</th>
+        <th>${es ? 'Etapa de la solicitud' : 'Transaction Stage'}</th>
+        <th>${es ? 'Elegibilidad de reembolso' : 'Refund & Credit Terms'}</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td><strong>${es ? 'Dentro de 24 horas del pago' : 'Within 24 hours of payment'}</strong></td>
-        <td>${es ? 'Reembolso completo por cualquier motivo — sin explicacion requerida.' : 'Full refund available for any reason — no explanation required.'}</td>
+        <td><strong>${es ? 'Antes de firmar el contrato de arrendamiento' : 'Prior to Lease Signing / Execution'}</strong></td>
+        <td>${es ? '<strong>100% Reembolso Completo</strong> por cualquier motivo — incluso si decide no continuar con la propiedad o retira su solicitud, sin penalizaciones.' : '<strong>100% Full Refund</strong> for any reason — including if you decide not to proceed or withdraw your application, with no penalty.'}</td>
       </tr>
       <tr>
-        <td><strong>${es ? 'De 24 a 48 horas después del pago' : '24 to 48 hours after payment'}</strong></td>
-        <td>${es ? 'Reembolso parcial disponible — revisado caso por caso.' : 'Partial refund may be available — reviewed case by case.'}</td>
-      </tr>
-      <tr>
-        <td><strong>${es ? 'Después de 48 horas o tras firmar el contrato' : 'After 48 hours, or after lease execution'}</strong></td>
-        <td>${es ? 'Aplican términos de protección al inquilino (ver excepciones abajo).' : 'Subject to Tenant Protection refund exceptions noted below.'}</td>
+        <td><strong>${es ? 'Después de firmar el contrato por todas las partes' : 'Upon Full Lease Execution'}</strong></td>
+        <td>${es ? '<strong>100% Acreditado a Mudanza</strong> — se aplica íntegramente a sus costos de mudanza y se rige por el Contrato de Arrendamiento ejecutado.' : '<strong>100% Credited to Move-In Costs</strong> — applied directly to your move-in balance and governed by the executed Lease Agreement.'}</td>
       </tr>
     </tbody>
   </table>
   <p style="font-size:12px;color:#526579;margin-top:8px;line-height:1.55;">
     ${es
-      ? 'Excepciones: diferencia material con el anuncio, retiro del propietario, error de plataforma o circunstancias documentadas fuera de su control pueden calificar para reembolso independientemente del plazo. Una vez firmado el contrato por todas las partes, el depósito se rige por los términos del contrato.'
-      : 'Exceptions: material listing misrepresentation, landlord withdrawal, platform-side error, or documented circumstances beyond your control may qualify for a refund regardless of timing. Once the lease is fully executed by all parties, the deposit is governed by the executed Lease Agreement.'}
+      ? 'Notifíquenos por escrito en cualquier momento antes de firmar su contrato si decide no continuar y procesaremos el reembolso del 100% de su depósito de reserva con su comprobante oficial.'
+      : 'Notify Choice Properties in writing at any time before signing your lease if you decide not to proceed, and we will issue a prompt 100% refund along with an official refund receipt.'}
   </p>`;
 }
 
@@ -1056,8 +1052,8 @@ export function holdingFeeReceivedHtml(
     <div class="callout blue">
       <h4>${es ? 'Recordatorio de Protección y Plazo' : 'Protection &amp; Timeline Summary'}</h4>
       <p>${es
-        ? 'Su solicitud de reembolso completo es válida por escrito dentro de las <strong>24 horas posteriores al pago</strong> por cualquier motivo. Por favor espere la confirmación de <strong>Contrato Totalmente Ejecutado</strong> antes de cancelar su vivienda actual o contratar mudanza.'
-        : 'Under our Holding Deposit Policy, a written request submitted within <strong>24 hours of payment</strong> qualifies for a full refund for any reason. Please wait until you receive confirmation of a <strong>Fully Executed Lease</strong> before giving notice at your current home or scheduling movers.'}</p>
+        ? 'Su depósito de reserva es <strong>100% reembolsable en cualquier momento antes de firmar el contrato</strong>, incluso si decide no continuar con la propiedad. Por favor espere la confirmación de <strong>Contrato Totalmente Ejecutado</strong> antes de cancelar su vivienda actual o contratar mudanza.'
+        : 'Under our Holding Deposit Policy, your holding deposit is <strong>100% fully refundable at any time prior to lease signing</strong>, even if you decide not to proceed. Please wait until you receive confirmation of a <strong>Fully Executed Lease</strong> before giving notice at your current home or scheduling movers.'}</p>
     </div>
     <div class="cta-wrap">
       ${receiptUrl
@@ -1678,12 +1674,12 @@ export function clientWithdrawalHtml(opts: {
     unpaid: 'Su solicitud fue cancelada sin cargo alguno. Sus créditos existentes no se ven afectados.',
     paid_pre_review: 'Como su retiro ocurrio antes del inicio de la revisión activa, aunque la tarifa de solicitud no es reembolsable, se han aplicado automáticamente sus 2 créditos de solicitud conforme a nuestra Política de Créditos.',
     paid_in_review: 'Debido a que la revisión activa ya habia iniciado, la tarifa de solicitud no es reembolsable y no se emiten créditos de solicitud de manera automatica. Si existen circunstancias excepcionales, contacte a nuestro equipo.',
-    holding_stage: 'El retiro en etapa de reserva se rige por la Política de Depósito de Reserva (reembolso completo dentro de 24 horas del pago; parcial entre 24–48 horas; sujeto a revisión después de 48 horas).',
+    holding_stage: 'El retiro antes de firmar el contrato califica para un reembolso del 100% de su depósito de reserva conforme a nuestra Política de Depósito de Reserva.',
   } : {
     unpaid: 'Your application has been cancelled at no charge. Any existing application credits remain unaffected.',
     paid_pre_review: 'Because you withdrew after payment but before active screening began, your fee converts automatically into 2 reusable application credits under our Application Credit Policy.',
     paid_in_review: 'Because active screening review had already started, credits are not automatically issued for this withdrawal. Please reply if you have extenuating circumstances.',
-    holding_stage: 'Withdrawal during the reservation stage is governed by our Holding Deposit Policy (full refund within 24 hours of payment; partial refund review between 24–48 hours; exception review after 48 hours).',
+    holding_stage: 'Because you withdrew prior to signing the lease, any holding deposit paid is 100% fully refundable under our Holding Deposit Policy.',
   };
   const body = `
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>

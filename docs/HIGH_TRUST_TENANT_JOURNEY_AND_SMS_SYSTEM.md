@@ -74,7 +74,7 @@ Per `AGENTS.md` and Choice Properties core policies, any engineer or AI working 
 │ STAGE 5: APPROVAL & HOLDING ESCROW AGREEMENT (SMS STAGE 3 & 4)                         │
 │ • Application approved by underwriting                                                 │
 │ • Holding Agreement generated (#CP-AGR-HOLD-XXXX) reserving unit 7-14 days             │
-│ • 100% of holding fee credited to move-in security deposit                             │
+│ • 100% of holding fee credited to move-in; 100% refundable prior to lease execution    │
 │ • Stage 3 SMS sent to Admin -> Tenant reviews agreement & remits escrow                │
 │ • Admin verifies holding fee -> Stamped Escrow Receipt PDF issued (#CP-REC-HOLD-XXXX)  │
 │ • Stage 4 SMS sent to Admin -> Property locked & off the market                        │

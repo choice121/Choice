@@ -503,8 +503,8 @@
     const amtText = amtNum != null ? fmtMoney(amtNum) : '[Reservation Amount — Confirm Terms First]';
     const dueText = res?.payment_due_at ? new Date(res.payment_due_at).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' }) : '[Payment Deadline — Confirm Terms First]';
     const instructionsText = (res?.payment_instructions || '').trim() || 'Coordinate direct payment routing with your Choice Properties leasing coordinator.';
-    const refundText = (res?.refund_policy || '').trim() || '100% credited toward move-in upon lease execution; handled per Choice Properties reservation terms.';
-    const cancelText = (res?.cancellation_terms || '').trim() || 'Written notice required prior to lease execution per reservation terms.';
+    const refundText = (res?.refund_policy || '').trim() || '100% credited toward move-in upon lease execution; 100% fully refundable anytime prior to lease signing.';
+    const cancelText = (res?.cancellation_terms || '').trim() || '100% refundable if you choose not to proceed before lease execution; notify Choice Properties in writing.';
     const expText = (res?.expiration_policy || '').trim() || `Holding window (${res?.holding_period_hours || 48}h) begins once payment is verified.`;
 
     const isVerified = Boolean(
@@ -687,11 +687,11 @@
             </div>
             <div class="res-field">
               <label for="res-refund-pol-${S.esc(dbId)}">Documented Refund Policy</label>
-              <textarea id="res-refund-pol-${S.esc(dbId)}" placeholder="e.g. 100% credited to move-in; refunded in full if property is unavailable.">${S.esc(res?.refund_policy || '')}</textarea>
+              <textarea id="res-refund-pol-${S.esc(dbId)}" placeholder="e.g. 100% credited to move-in; 100% refundable anytime prior to lease signing.">${S.esc(res?.refund_policy || '')}</textarea>
             </div>
             <div class="res-field">
               <label for="res-cancel-pol-${S.esc(dbId)}">Documented Cancellation Terms</label>
-              <textarea id="res-cancel-pol-${S.esc(dbId)}" placeholder="e.g. Written cancellation required before lease execution.">${S.esc(res?.cancellation_terms || '')}</textarea>
+              <textarea id="res-cancel-pol-${S.esc(dbId)}" placeholder="e.g. 100% refundable upon written cancellation prior to lease execution.">${S.esc(res?.cancellation_terms || '')}</textarea>
             </div>
             <div class="res-field res-field-full">
               <label for="res-exp-pol-${S.esc(dbId)}">Documented Expiration Policy</label>
@@ -850,11 +850,11 @@
             <div class="res-field">
               <label for="res-refund-status-${S.esc(dbId)}">Refund Status</label>
               <select id="res-refund-status-${S.esc(dbId)}">
-                <option value="none">None (Unpaid / N/A)</option>
+                <option value="refunded" selected>Refunded (100% Pre-Lease Refund)</option>
                 <option value="pending">Pending Refund</option>
-                <option value="refunded">Refunded</option>
-                <option value="forfeited">Forfeited per Terms</option>
+                <option value="none">None (Unpaid / N/A)</option>
                 <option value="credited">Credited</option>
+                <option value="forfeited">Forfeited (Post-Lease Execution Breach Only)</option>
               </select>
             </div>
           </div>
@@ -1064,7 +1064,83 @@
       </div>`;
   }
 
-  function renderDetail(app, applicants, docs, credits, storageFiles, resState, tourData){
+  const RECEIPT_KIND_LABELS = {
+    application_fee: 'Application Fee',
+    holding_deposit: 'Holding Deposit',
+    move_in_balance: 'Move-In Balance',
+    security_deposit: 'Security Deposit',
+    monthly_rent: 'Monthly Rent',
+    late_fee: 'Late Fee',
+    pet_fee: 'Pet Fee',
+    refund: 'Refund Issued',
+  };
+
+  function renderReceiptsListHtml(app, receipts){
+    const list = Array.isArray(receipts) ? receipts : [];
+    if(!list.length) return '<div class="text-xs muted" style="margin-top:8px">No official payment or refund receipts recorded on the ledger yet.</div>';
+    return `<div style="display:flex;flex-direction:column;gap:6px;margin-top:10px">
+      ${list.map(r => {
+        const typeLbl = RECEIPT_KIND_LABELS[r.receipt_type] || r.receipt_type || 'Receipt';
+        const rUrl = '/receipt.html?receipt_id=' + encodeURIComponent(r.id);
+        const vUrl = r.qr_verify_token ? '/verify-lease.html?t=' + encodeURIComponent(r.qr_verify_token) : '';
+        return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:.8rem;flex-wrap:wrap">
+          <div>
+            <strong>${S.esc(r.receipt_number || 'Receipt')}</strong>
+            <span class="badge" style="margin-left:6px">${S.esc(typeLbl)}</span>
+            <strong style="margin-left:6px">${fmtMoney(r.amount)}</strong>
+            <div class="text-xs muted">${S.esc(r.payment_method || 'Recorded')} · ${fmtDate(r.paid_at || r.issued_at)}${r.transaction_ref ? ' · Ref ' + S.esc(r.transaction_ref) : ''}${r.notes ? ' · ' + S.esc(r.notes) : ''}</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            ${vUrl ? `<a class="btn-act" style="text-decoration:none" href="${S.esc(vUrl)}" target="_blank" rel="noopener noreferrer">Verify Seal</a>` : ''}
+            <a class="btn-act" style="text-decoration:none" href="${S.esc(rUrl)}" target="_blank" rel="noopener noreferrer">Open Receipt ↗</a>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
+
+  function renderIssuedDocsHtml(app, issuedDocs){
+    const list = Array.isArray(issuedDocs) ? issuedDocs : [];
+    const appId = app.app_id || app.id;
+    const dbId = app.id;
+    const name = ((app.first_name||'') + ' ' + (app.last_name||'')).trim() || 'Applicant';
+    const quickButtons = [
+      ['holding_agreement', 'Holding Agreement'],
+      ['approval_letter', 'Approval Letter'],
+      ['conditional_approval', 'Conditional Approval'],
+      ['move_in_statement', 'Move-In Statement'],
+      ['welcome_packet', 'Welcome Packet'],
+      ['adverse_action_notice', 'Adverse Action (FCRA)'],
+      ['application_credit_cert', 'Credit Certificate'],
+      ['formal_notice', 'Notice (Renewal / Late / Cure / Entry)'],
+    ].map(([kind, label]) =>
+      `<button type="button" class="btn-act" data-action="issue-doc" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}" data-doc-kind="${S.esc(kind)}" data-name="${S.esc(name)}">+ ${S.esc(label)}</button>`
+    ).join('');
+
+    const rowsHtml = list.length
+      ? list.map(d => {
+          const vUrl = d.qr_verify_token ? '/verify-lease.html?t=' + encodeURIComponent(d.qr_verify_token) : '';
+          return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:.8rem;flex-wrap:wrap">
+            <div>
+              <strong>${S.esc(d.title || d.doc_kind)}</strong>
+              ${d.locale ? `<span class="badge" style="margin-left:6px">${S.esc(String(d.locale).toUpperCase())}</span>` : ''}
+              <div class="text-xs muted" style="font-family:monospace">${S.esc(d.doc_number || '')} · ${fmtDate(d.issued_at || d.created_at)}</div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center">
+              ${vUrl ? `<a class="btn-act" style="text-decoration:none" href="${S.esc(vUrl)}" target="_blank" rel="noopener noreferrer">Verify Seal</a>` : ''}
+              <button type="button" class="btn-act" data-action="dl-issued-doc" data-doc-id="${S.esc(d.id)}">Download PDF</button>
+            </div>
+          </div>`;
+        }).join('')
+      : '<div class="text-xs muted">No official PDFs issued to this file yet. Use the buttons above to generate &amp; email any document.</div>';
+
+    return `
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${quickButtons}</div>
+      <div style="display:flex;flex-direction:column;gap:6px">${rowsHtml}</div>
+    `;
+  }
+
+  function renderDetail(app, applicants, docs, credits, storageFiles, resState, tourData, issuedDocs, receipts){
     const rules = getRules();
     const isPaid = app.payment_status === 'paid';
     const hfPaid = !!app.holding_fee_paid;
@@ -1261,7 +1337,10 @@
       ${creditsHtml}
 
       <div class="detail-section">
-        <div class="detail-section-title">Application Fee &amp; Payment Preferences</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+          <div class="detail-section-title" style="margin-bottom:0">Application Fee, Payments &amp; Official Receipts</div>
+          <button type="button" class="btn-act btn-approve" data-action="issue-manual-receipt" data-id="${S.esc(app.id)}" data-app-id="${S.esc(app.app_id||app.id)}" data-name="${S.esc(((app.first_name||'')+' '+(app.last_name||'')).trim()||'Applicant')}">+ Record Payment / Issue Receipt</button>
+        </div>
         ${(app.status === 'additional_info_required' || app.additional_info_note) ? `
         <div class="pay-detail-alert pay-detail-alert--warn">
           <strong>Additional Information Required:</strong> ${S.esc(app.additional_info_note || 'Pending additional verification from applicant.')}
@@ -1277,14 +1356,25 @@
           ${row('Transaction Ref', app.payment_transaction_ref || '—')}
           ${row('Paid Date', fmtDate(app.payment_confirmed_at || app.payment_date))}
           ${row('Notes', app.payment_notes)}
-          ${isPaid ? `<div class="detail-row"><span class="detail-key">Receipt</span><span class="detail-val"><button class="btn-act" data-action="receipt" data-app-id="${S.esc(app.app_id||app.id)}" data-receipt-type="application_fee">Generate / View</button></span></div>` : ''}
-          ${hfPaid ? `<div class="detail-row"><span class="detail-key">Receipt</span><span class="detail-val"><button class="btn-act" data-action="receipt" data-app-id="${S.esc(app.app_id||app.id)}" data-receipt-type="holding_deposit">Generate / View</button></span></div>` : ''}
+          ${isPaid ? `<div class="detail-row"><span class="detail-key">App Fee Receipt</span><span class="detail-val"><button class="btn-act" data-action="receipt" data-app-id="${S.esc(app.app_id||app.id)}" data-receipt-type="application_fee">Generate / View</button></span></div>` : ''}
+          ${hfPaid ? `<div class="detail-row"><span class="detail-key">Holding Receipt</span><span class="detail-val"><button class="btn-act" data-action="receipt" data-app-id="${S.esc(app.app_id||app.id)}" data-receipt-type="holding_deposit">Generate / View</button></span></div>` : ''}
         </div>
+        ${renderReceiptsListHtml(app, receipts)}
       </div>
 
       ${renderUniversalTourPanelHtml(app, resState, tourData)}
       ${renderReservationWorkflowHtml(app, resState)}
       ${renderAdminSmsPanelHtml(app, resState)}
+
+      <div class="detail-section">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+          <div class="detail-section-title" style="margin-bottom:0">Official Document Center (PDFs &amp; Seal Registry)</div>
+          <span class="text-xs muted">${Array.isArray(issuedDocs) ? issuedDocs.length : 0} issued</span>
+        </div>
+        <div id="issued-docs-${S.esc(app.id)}">
+          ${renderIssuedDocsHtml(app, issuedDocs)}
+        </div>
+      </div>
 
       <div class="detail-section">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
@@ -1322,7 +1412,7 @@
     const app = _allData.find(a => String(a.id) === String(id));
     if(!app) return;
     const appId = app.app_id || app.id;
-    const [applicantsRes, docsRes, creditsRes, storageFiles, resStateRes, tourDataRes] = await Promise.all([
+    const [applicantsRes, docsRes, creditsRes, storageFiles, resStateRes, tourDataRes, issuedDocsRes, receiptsRes] = await Promise.all([
       CP.Applications.getApplicants(appId),
       CP.Applications.getDocuments(appId),
       CP.Applications.getCreditsForEmail(app.email),
@@ -1333,6 +1423,8 @@
       (window.CP && window.CP.Tours && window.CP.Tours.getForApp)
         ? window.CP.Tours.getForApp(appId).catch(() => ({ ok: false, data: null }))
         : Promise.resolve({ ok: false, data: null }),
+      CP.sb().from('issued_documents').select('id,doc_kind,doc_number,title,locale,status,issued_at,created_at,qr_verify_token').eq('app_id', appId).order('issued_at', { ascending: false }),
+      CP.sb().from('payment_receipts').select('id,receipt_type,receipt_number,amount,payment_method,transaction_ref,paid_at,issued_at,status,notes,qr_verify_token').eq('app_id', appId).in('status', ['issued', 'active']).order('issued_at', { ascending: false }),
     ]);
     let applicants = applicantsRes.ok ? applicantsRes.data : [];
     if(!applicants.length && app.has_co_applicant){
@@ -1368,12 +1460,14 @@
     const credits = creditsRes.ok ? creditsRes.data : [];
     const resState = resStateRes && resStateRes.ok ? resStateRes.data : null;
     const tourData = tourDataRes && tourDataRes.ok ? tourDataRes.data : null;
+    const issuedDocs = issuedDocsRes && !issuedDocsRes.error && Array.isArray(issuedDocsRes.data) ? issuedDocsRes.data : [];
+    const receipts = receiptsRes && !receiptsRes.error && Array.isArray(receiptsRes.data) ? receiptsRes.data : [];
     if(resState?.app){
       Object.assign(app, resState.app);
     }
-    _detailState.set(String(id), { app, applicants, docs, credits, storageFiles: storageFiles || [], resState, tourData, activeSmsKey: 'approval_instructions' });
+    _detailState.set(String(id), { app, applicants, docs, credits, storageFiles: storageFiles || [], resState, tourData, issuedDocs, receipts, activeSmsKey: 'approval_instructions' });
     const inner = document.getElementById('detail-inner-' + id);
-    if(inner) inner.innerHTML = renderDetail(app, applicants, docs, credits, storageFiles || [], resState, tourData);
+    if(inner) inner.innerHTML = renderDetail(app, applicants, docs, credits, storageFiles || [], resState, tourData, issuedDocs, receipts);
   }
 
   // ───── Load + stats ─────
@@ -1815,7 +1909,7 @@
         { name:'due_date',   label:'Payment deadline (24–48 hr window)', type:'date', value: dueStr, help:'Property remains OPEN to other applicants until reservation payment is verified.' },
         { name:'hold_days',  label:'Exclusive hold window (days, 7–14)', type:'number', value:'7', help:'Published Holding Deposit Policy window: 7 to 14 days once paid.' },
         { name:'payment_instructions', label:'Payment instructions', type:'textarea', rows:2, placeholder:'Coordinate payment privately via the applicant preferred method.' },
-        { name:'refund_policy', label:'Documented refund policy', type:'textarea', rows:2, placeholder:'100% credited to move-in upon lease execution.' },
+        { name:'refund_policy', label:'Documented refund policy', type:'textarea', rows:2, placeholder:'100% credited to move-in; 100% refundable anytime prior to lease signing.' },
         { name:'send_email', label:'Send Holding Deposit Instructions email (T-08) now', type:'checkbox', value:true }
       ]
     });
@@ -1903,12 +1997,12 @@
       danger: true,
       fields: [
         { name:'reason', label:'Cancellation / release reason', required:true, placeholder:'e.g. Applicant requested release or refund issued' },
-        { name:'refund_status', label:'Refund status', type:'select', value:'pending', options:[
+        { name:'refund_status', label:'Refund status', type:'select', value:'refunded', options:[
+          { value:'refunded', label:'Refunded (100% Pre-Lease Refund)' },
           { value:'pending', label:'Pending Refund' },
-          { value:'refunded', label:'Refunded' },
-          { value:'forfeited', label:'Forfeited per Terms' },
           { value:'credited', label:'Credited' },
-          { value:'none', label:'None' },
+          { value:'none', label:'None (Unpaid / N/A)' },
+          { value:'forfeited', label:'Forfeited (Post-Lease Execution Breach Only)' },
         ]}
       ]
     });
@@ -1937,7 +2031,7 @@
     _detailState.set(String(dbId), state);
     const inner = document.getElementById('detail-inner-' + dbId);
     if(inner){
-      inner.innerHTML = renderDetail(app, state.applicants || [], state.docs || [], state.credits || [], state.storageFiles || [], resState);
+      inner.innerHTML = renderDetail(app, state.applicants || [], state.docs || [], state.credits || [], state.storageFiles || [], resState, state.tourData || null, state.issuedDocs || [], state.receipts || []);
       if(state.activeSmsKey && state.activeSmsKey !== 'approval_instructions'){
         selectInlineSmsTemplate(dbId, state.activeSmsKey);
       }
@@ -2156,7 +2250,7 @@
     denied: { label: 'T-07 · Not Approved (+ 2 Credits)', desc: 'Decision notice + auto-issues 2 application credits on paid files.' },
     waitlisted: { label: 'Waitlisted (Priority Alternate)', desc: 'Holds applicant as qualified alternate with no deposit required.' },
     payment_confirmed: { label: 'T-17 · App Fee Payment Confirmed', desc: 'Official numbered receipt + activates 24–48 hr review.' },
-    holding_fee_request: { label: 'T-08 · Holding Deposit Instructions', desc: 'Custom amount, 24–48 hr window, 7–14 day hold & tiered refund table.' },
+    holding_fee_request: { label: 'T-08 · Holding Deposit Instructions', desc: 'Custom amount, 24–48 hr window, 7–14 day hold & 100% pre-lease refund terms.' },
     holding_payment_reminder: { label: 'T-09 · Holding Deposit Reminder', desc: 'Reminder before reservation deadline closes.' },
     holding_fee_received: { label: 'T-10 · Holding Deposit Receipt', desc: 'Verifies holding deposit & sends official numbered receipt.' },
     property_reserved: { label: 'T-11 · Property Officially Reserved', desc: 'Confirms unit is off-market with exclusive hold window.' },
@@ -2506,6 +2600,137 @@
     }
   }
 
+  async function openManualReceiptSheet(dbId, appId, name){
+    const form = await S.formSheet({
+      title: 'Record Payment / Issue Official Receipt · ' + (name || appId),
+      submit: 'Issue Numbered Receipt',
+      fields: [
+        { name:'receipt_type', label:'Payment / Ledger Category', type:'select', value:'move_in_balance', options:[
+          { value:'move_in_balance',  label:'Move-In Balance Payment' },
+          { value:'security_deposit', label:'Security Deposit' },
+          { value:'monthly_rent',     label:'Monthly Rent' },
+          { value:'holding_deposit',  label:'Holding Deposit' },
+          { value:'application_fee',  label:'Application Screening Fee' },
+          { value:'late_fee',         label:'Late Payment Fee' },
+          { value:'pet_fee',          label:'Pet Fee / Deposit' },
+          { value:'refund',           label:'Official Refund Issued (100% Credit/Return)' },
+        ]},
+        { name:'amount', label:'Amount ($)', type:'number', required:true, placeholder:'e.g. 1500.00' },
+        { name:'payment_method', label:'Payment Method', type:'select', value:'Zelle', options:[
+          { value:'Zelle', label:'Zelle' },
+          { value:'Cash App', label:'Cash App' },
+          { value:'Venmo', label:'Venmo' },
+          { value:'Apple Pay', label:'Apple Pay' },
+          { value:'PayPal', label:'PayPal' },
+          { value:'Chime', label:'Chime' },
+          { value:'ACH Transfer', label:'ACH / Bank Transfer' },
+          { value:'Card', label:'Debit / Credit Card' },
+          { value:'Money Order / Cashier Check', label:'Money Order / Cashier\'s Check' },
+        ]},
+        { name:'transaction_ref', label:'Transaction / Confirmation Reference', placeholder:'External transaction ID or check #' },
+        { name:'paid_at', label:'Payment Date (YYYY-MM-DD)', value:new Date().toISOString().slice(0,10) },
+        { name:'notes', label:'Ledger Notes (optional)', type:'textarea', rows:2, placeholder:'e.g. Credited toward move-in settlement balance' },
+        { name:'send_email', type:'checkbox', label:'Delivery', checkLabel:'Email receipt PDF to resident immediately', value:true },
+      ]
+    });
+    if(!form) return;
+    const amt = Number(form.amount);
+    if(!Number.isFinite(amt) || amt <= 0){ S.toast('Enter a valid amount greater than zero.', 'error'); return; }
+    S.toast('Issuing official receipt PDF…');
+    const res = await S.callFn('/issue-payment-receipt', {
+      app_id: appId,
+      receipt_type: form.receipt_type,
+      amount: amt,
+      payment_method: form.payment_method,
+      transaction_ref: (form.transaction_ref || '').trim() || undefined,
+      paid_at: form.paid_at ? new Date(form.paid_at + 'T12:00:00Z').toISOString() : undefined,
+      notes: (form.notes || '').trim() || undefined,
+      send_email: !!form.send_email,
+      manual_entry: true,
+    });
+    if(!res?.ok){ S.toast('Receipt failed: ' + (res?.json?.error || 'Server error'), 'error'); return; }
+    S.toast('Issued ' + (res.json?.receipt?.receipt_number || 'receipt') + (res.json?.email_sent ? ' & emailed!' : '!'), 'success');
+    await toggleDetail(dbId, true);
+    if(res.json?.receipt?.id){
+      triggerExternalDownload('/receipt.html?receipt_id=' + encodeURIComponent(res.json.receipt.id));
+    }
+  }
+
+  async function openIssueDocSheet(dbId, appId, docKindRaw, name){
+    const isFormalNotice = docKindRaw === 'formal_notice';
+    const DOC_LABELS = {
+      holding_agreement: 'Holding Deposit Agreement',
+      approval_letter: 'Official Approval Letter',
+      conditional_approval: 'Conditional Approval Letter',
+      move_in_statement: 'Move-In Settlement Statement',
+      welcome_packet: 'Resident Welcome Packet',
+      adverse_action_notice: 'Official Adverse Action Notice (FCRA)',
+      application_credit_cert: 'Application Credit Certificate (2 Credits)',
+      formal_notice: 'Formal Lease / Resident Notice',
+    };
+    const fields = [];
+    if(isFormalNotice){
+      fields.push({ name:'doc_kind', label:'Notice Type', type:'select', value:'renewal_offer', options:[
+        { value:'renewal_offer', label:'Lease Renewal Offer' },
+        { value:'late_rent_notice', label:'Late Rent Notice' },
+        { value:'pay_or_quit', label:'Statutory Notice to Pay or Vacate' },
+        { value:'notice_of_entry', label:'Official Notice of Property Entry' },
+        { value:'lease_amendment_summary', label:'Executed Lease Amendment Summary' },
+      ]});
+    }
+    fields.push({ name:'locale', label:'Document Language', type:'select', value:'en', options:[
+      { value:'en', label:'English (EN)' },
+      { value:'es', label:'Spanish / Español (ES)' },
+    ]});
+    if(docKindRaw === 'conditional_approval'){
+      fields.push({ name:'conditions', label:'Approval Condition(s)', type:'textarea', rows:3, required:true, placeholder:'e.g. Provide co-signer or updated 2-month paystubs' });
+    }
+    if(docKindRaw === 'adverse_action_notice'){
+      fields.push({ name:'reasons', label:'Principal FCRA Reason(s)', type:'textarea', rows:3, required:true, placeholder:'e.g. Income-to-rent ratio below 3x threshold; credit verification factor' });
+    }
+    if(isFormalNotice){
+      fields.push({ name:'effective_date', label:'Effective / Action Date (YYYY-MM-DD)', value:new Date(Date.now() + 3*86400000).toISOString().slice(0,10) });
+      fields.push({ name:'amount', label:'Notice Amount ($, if applicable)', type:'number', placeholder:'e.g. past-due rent or proposed renewal rent' });
+    }
+    fields.push({ name:'notes', label:'Additional Notes / Details (optional)', type:'textarea', rows:3, placeholder:'Coordinator instructions or official summary details…' });
+    fields.push({ name:'send_email', type:'checkbox', label:'Delivery', checkLabel:'Email PDF download link to applicant immediately', value:true });
+
+    const form = await S.formSheet({
+      title: 'Issue ' + (DOC_LABELS[docKindRaw] || docKindRaw) + ' · ' + (name || appId),
+      submit: 'Generate & Stamp PDF',
+      fields,
+    });
+    if(!form) return;
+    const targetKind = isFormalNotice ? (form.doc_kind || 'renewal_offer') : docKindRaw;
+    S.toast('Generating official PDF…');
+    const res = await S.callFn('/generate-document', {
+      action: 'issue',
+      app_id: appId,
+      doc_kind: targetKind,
+      locale: form.locale || 'en',
+      send_email: !!form.send_email,
+      notes: (form.notes || '').trim() || undefined,
+      conditions: (form.conditions || '').trim() || undefined,
+      reasons: (form.reasons || '').trim() || undefined,
+      effective_date: form.effective_date || undefined,
+      amount: form.amount ? Number(form.amount) : undefined,
+    });
+    if(!res?.ok){ S.toast('Could not issue document: ' + (res?.json?.error || 'Server error'), 'error'); return; }
+    S.toast((res.json?.document?.doc_number || 'Official Document') + ' stamped' + (res.json?.email_sent ? ' & emailed!' : '!'), 'success');
+    await toggleDetail(dbId, true);
+    if(res.json?.signed_url) triggerExternalDownload(res.json.signed_url);
+  }
+
+  async function downloadIssuedDoc(docId){
+    if(!docId) return;
+    const res = await S.callFn('/generate-document', { action:'download', document_id: docId });
+    if(!res?.ok || !res.json?.signed_url){
+      S.toast('Could not download document PDF: ' + (res?.json?.error || 'Error'), 'error');
+      return;
+    }
+    triggerExternalDownload(res.json.signed_url);
+  }
+
   // ───── Init ─────
   document.addEventListener('DOMContentLoaded', async () => {
     try { await waitReady(8000); }
@@ -2576,6 +2801,9 @@
     S.on('save-notes',   (t) => saveNotes(t.dataset.id));
     S.on('download-doc', (t) => downloadDoc(t.dataset.path, t.dataset.bucket));
     S.on('receipt',      (t) => issueReceipt(t.dataset.appId, t.dataset.receiptType));
+    S.on('issue-manual-receipt', (t) => openManualReceiptSheet(t.dataset.id, t.dataset.appId, t.dataset.name));
+    S.on('issue-doc',    (t) => openIssueDocSheet(t.dataset.id, t.dataset.appId, t.dataset.docKind, t.dataset.name));
+    S.on('dl-issued-doc',(t) => downloadIssuedDoc(t.dataset.docId));
     S.on('sms-dispatch', (t) => openSmsDispatch({
       appId:t.dataset.smsAppId,
       firstName:t.dataset.smsFirstName,

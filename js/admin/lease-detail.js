@@ -207,13 +207,17 @@
 
   function pdfEventLabel(e) {
     return ({
-      pre_sign:      'PDF generated and sent for signing',
-      tenant_signed: 'Re-rendered with tenant signature',
-      co_signed:     'Re-rendered with co-applicant signature',
-      countersigned: 'Re-rendered with management signature',
-      amended:       'Lease amendment PDF',
-      renewed:       'Renewal PDF',
-      manual:        'Manual upload',
+      pre_sign:           'PDF generated and sent for signing',
+      tenant_signed:      'Re-rendered with tenant signature',
+      co_signed:          'Re-rendered with co-applicant signature',
+      countersigned:      'Re-rendered with management signature',
+      amended:            'Lease amendment PDF',
+      renewed:            'Renewal PDF',
+      inspection_movein:  'Move-in condition inspection PDF',
+      inspection_midterm: 'Mid-term condition inspection PDF',
+      inspection_moveout: 'Move-out condition inspection PDF',
+      deposit_accounting: 'Security deposit accounting letter',
+      manual:             'Manual upload',
     })[e] || e;
   }
 
@@ -265,10 +269,12 @@
       sb.from('leases').select('id, lease_status, lease_start_date, lease_end_date, monthly_rent, created_at').eq('app_id', _appId).order('created_at', { ascending: false }),
       // Multi-applicant normalized signers list (safe fields only)
       sb.from('application_applicants').select('id, applicant_index, applicant_type, is_primary, role, first_name, last_name, email, lease_signature, lease_signed_at').eq('app_id', _appId).order('applicant_index', { ascending: true }),
+      // Unified Official Documents Vault
+      sb.from('issued_documents').select('id, doc_kind, doc_number, title, locale, status, storage_path, issued_at, qr_verify_token').eq('app_id', _appId).order('issued_at', { ascending: false }),
     ]);
 
     const unwrap = (r) => r.status === 'fulfilled' ? r.value : { data: null, error: r.reason };
-    const [appRes, eventsRes, pdfsRes, amendmentsRes, ver, tokensRes, leasesRes, applicantsRes] = results.map(unwrap);
+    const [appRes, eventsRes, pdfsRes, amendmentsRes, ver, tokensRes, leasesRes, applicantsRes, issuedDocsRes] = results.map(unwrap);
 
     if (appRes.error || !appRes.data) {
       document.getElementById('lease-detail-root').innerHTML =
@@ -289,6 +295,7 @@
       tokens:  tokensRes.data || [],
       leases:  leasesRes.data || [],
       applicants: applicantsRes.data || [],
+      issuedDocs: issuedDocsRes.data || [],
     });
   }
 
@@ -313,7 +320,7 @@
     })[role] || role;
   }
 
-  function render({ app, events, pdfs, amends, actions, tokens, leases, applicants }) {
+  function render({ app, events, pdfs, amends, actions, tokens, leases, applicants, issuedDocs }) {
     const name = `${app.first_name||''} ${app.last_name||''}`.trim() || '(no name)';
     const root = document.getElementById('lease-detail-root');
     const people = Array.isArray(applicants) ? applicants : [];
@@ -390,6 +397,29 @@
           </div>`;
         }).join('')
       : '<div class="text-sm muted" style="padding:14px;text-align:center">No PDF versions yet.</div>';
+
+    const issuedDocsList = Array.isArray(issuedDocs) ? issuedDocs : [];
+    const issuedDocsHtml = issuedDocsList.length
+      ? issuedDocsList.map(d => {
+          const verifyBtn = d.qr_verify_token
+            ? `<a class="btn btn-ghost btn-sm" href="/verify-lease.html?t=${encodeURIComponent(d.qr_verify_token)}" target="_blank" rel="noopener noreferrer">Verify Seal</a>` : '';
+          return `<div class="pdf-row" style="flex-wrap:wrap;gap:8px">
+            <div style="flex:1;min-width:220px">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span class="badge">${S.esc((d.doc_kind || 'doc').replace(/_/g, ' '))}</span>
+                <span class="text-strong" style="font-size:.85rem">${S.esc(d.title || 'Official Document')}</span>
+                ${d.locale ? `<span class="badge">${S.esc(String(d.locale).toUpperCase())}</span>` : ''}
+              </div>
+              <div class="text-xs muted" style="margin-top:3px;font-family:ui-monospace,monospace">${S.esc(d.doc_number || '—')} &middot; ${S.esc(fmt(d.issued_at))}</div>
+            </div>
+            <div class="row-flex gap-2">
+              ${verifyBtn}
+              ${d.storage_path ? `<button class="btn btn-ghost btn-sm" data-action="preview-pdf" data-path="${S.esc(d.storage_path)}" data-label="${S.esc(d.doc_number || d.title || 'Document')}">Preview</button>` : ''}
+              ${d.storage_path ? `<button class="btn btn-ghost btn-sm" data-action="dl-pdf" data-path="${S.esc(d.storage_path)}">Download</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')
+      : '<div class="text-sm muted" style="padding:14px;text-align:center">No official documents issued on the vault yet.</div>';
 
     // Phase 05 -- signing-token registry rows
     const tokensHtml = (tokens && tokens.length)
@@ -551,6 +581,17 @@
           <h3 style="font-size:.92rem;font-weight:700;margin-bottom:10px">PDF version history</h3>
           <p class="text-xs muted" style="margin-bottom:10px">Every signature event creates a new PDF. Older versions are preserved for audit and never overwritten.</p>
           <div style="border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden">${pdfsHtml}</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-body">
+          <div class="row-flex between" style="margin-bottom:10px">
+            <h3 style="font-size:.92rem;font-weight:700">Official Documents Vault</h3>
+            <span class="text-xs muted">${issuedDocsList.length} document${issuedDocsList.length === 1 ? '' : 's'}</span>
+          </div>
+          <p class="text-xs muted" style="margin-bottom:10px">Holding agreements, approval letters, receipts, move-in statements, inspections, deposit letters, and statutory notices.</p>
+          <div style="border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden">${issuedDocsHtml}</div>
         </div>
       </div>
 

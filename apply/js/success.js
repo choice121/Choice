@@ -128,14 +128,6 @@
       ''
     ).trim();
 
-    var isPrivatePlacement = (
-      params.get('pp') === '1' ||
-      Boolean(shareToken) ||
-      Boolean(summary && summary.isPrivatePlacement) ||
-      Boolean(storedPropCtx && storedPropCtx.status === 'private_placement') ||
-      (function () { try { return sessionStorage.getItem('cp_is_private_placement') === '1'; } catch (_) { return false; } })()
-    );
-
     var sourceUrl = (summary && summary.sourceUrl) || '';
     if (!sourceUrl && propertyId) {
       sourceUrl = '/property.html?id=' + encodeURIComponent(propertyId);
@@ -153,7 +145,6 @@
       propertyAddress: (summary && summary.propertyAddress) || '',
       sourceUrl: sourceUrl,
       shareToken: shareToken,
-      isPrivatePlacement: isPrivatePlacement,
       totalFeeDue: (function () {
         if (params.has('fee') && Number.isFinite(Number(params.get('fee')))) return Number(params.get('fee'));
         if (summary && typeof summary.totalFeeDue === 'number') return summary.totalFeeDue;
@@ -200,7 +191,7 @@
     setText('prefsCaption', t.preferred);
     setText('portalCtaText', t.portalCta);
     setText('browseListingsText', t.browseListings);
-    setText('backToListingText', ctx.isPrivatePlacement ? t.backToListing : t.viewListing);
+    setText('backToListingText', t.viewListing);
     setText('textUsText', t.textUs);
     setText('contactUsText', t.contactUs);
     setText('successCreditPolicyLink', t.creditPolicy);
@@ -209,25 +200,17 @@
     var inboxTipEl = document.getElementById('inboxTipText');
     if (inboxTipEl && t.inboxTipHtml) inboxTipEl.innerHTML = t.inboxTipHtml;
 
-    var brandLink = document.getElementById('brandLink');
-    if (brandLink && ctx.isPrivatePlacement) {
-      brandLink.removeAttribute('href');
-      brandLink.setAttribute('aria-label', 'Choice Properties');
-      brandLink.style.cursor = 'default';
-    }
-
     var browseLink = document.getElementById('browseListingsLink');
     var browseSep = document.getElementById('browseListingsSep');
     if (browseLink && browseSep) {
-      var hideBrowse = Boolean(ctx.isPrivatePlacement);
-      browseLink.hidden = hideBrowse;
-      browseSep.hidden = hideBrowse;
+      browseLink.hidden = false;
+      browseSep.hidden = false;
     }
     var contactLink = document.getElementById('contactUsLink');
     var contactSep = document.getElementById('contactUsSep');
     if (contactLink && contactSep) {
-      contactLink.hidden = Boolean(ctx.isPrivatePlacement);
-      contactSep.hidden = Boolean(ctx.isPrivatePlacement);
+      contactLink.hidden = false;
+      contactSep.hidden = false;
     }
 
     var propPill = document.getElementById('propertyPill');

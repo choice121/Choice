@@ -12,8 +12,10 @@ This document serves as the single source of truth for business policies used by
   - **Zero Mentions Policy**: Deposit amounts, terms, and quotes must NEVER be volunteered or quoted in initial customer inquiry messages or listing descriptions.
   - If a customer explicitly asks about the security deposit amount, state: *"The standard security deposit is equal to one month's rent upon approved application."*
 - **Holding / Reservation Fees**:
-  - When approved applicants request to hold or reserve a property, any applicable holding fee is credited toward the first month's rent rather than charged as an additional cost.
+  - When approved applicants request to hold or reserve a property, any applicable holding fee is 100% credited toward move-in costs upon lease execution rather than charged as an additional cost.
+  - **100% Refundable Prior to Lease Signing**: Holding deposits are 100% fully refundable for any reason — including if an applicant decides not to proceed or withdraws — at any time prior to lease signing/execution.
   - Never invent arbitrary holding fee amounts or reservation periods unless confirmed in the property file.
+  - Public and curated properties follow the exact same application process from beginning to end; never mention "private placement" to applicants or the public.
 
 ## 2. Application Timeline & Review Window
 - **Review Window**: Standard application review takes **24–48 hours**.

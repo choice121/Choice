@@ -5,6 +5,7 @@ import {
   calculateHouseholdFinancials,
 } from '../_shared/application-rules.ts';
 import { createPortalUploadToken } from '../_shared/upload-token.ts';
+import { mintReceiptAccessToken } from '../_shared/payment-receipts.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -176,10 +177,23 @@ Deno.serve(async (req: Request) => {
   // Pull payment receipts issued for this application
   const { data: receipts } = await supabase
     .from('payment_receipts')
-    .select('id,applicant_id,receipt_type,receipt_number,amount,currency,payment_method,transaction_ref,paid_at,issued_at,status,fee_breakdown')
+    .select('id,applicant_id,receipt_type,receipt_number,amount,currency,payment_method,transaction_ref,paid_at,issued_at,status,fee_breakdown,notes,qr_verify_token,metadata')
     .eq('app_id', appId)
-    .eq('status', 'issued')
+    .in('status', ['issued', 'active'])
     .order('issued_at', { ascending: false });
+
+  // Pull official issued documents for this application (never landlord-only docs)
+  let issuedDocuments: Array<Record<string, unknown>> = [];
+  try {
+    const { data: issuedRows } = await supabase
+      .from('issued_documents')
+      .select('id,app_id,lease_id,doc_kind,notice_subtype,doc_number,title,locale,storage_bucket,storage_path,sha256,size_bytes,qr_verify_token,status,summary,issued_at')
+      .eq('app_id', appId)
+      .eq('status', 'issued')
+      .not('doc_kind', 'in', '("landlord_authorization","landlord_statement")')
+      .order('issued_at', { ascending: false });
+    issuedDocuments = (issuedRows || []) as Array<Record<string, unknown>>;
+  } catch (_) {}
 
   // Pull masked payment attempt history (never stores raw card PAN/CVV)
   const { data: transactions } = await supabase
@@ -238,17 +252,42 @@ Deno.serve(async (req: Request) => {
     tours = (tourRows || []) as Array<Record<string, unknown>>;
   } catch (_) {}
 
+  const portalDocToken = await mintReceiptAccessToken(appId);
+
+  // Compute running move-in financial ledger summary
+  const receiptRows = (receipts || []) as Array<Record<string, unknown>>;
+  const grossMoveIn = Number(app.move_in_costs || 0) || (Number(app.monthly_rent || 0) + Number(app.security_deposit || 0));
+  const holdingCredit = app.holding_fee_paid === true
+    ? Math.max(0, Number(app.holding_fee_credit_amount ?? app.holding_fee_amount ?? 0))
+    : 0;
+  const moveInLedgerPayments = receiptRows
+    .filter((r) => ['move_in_balance', 'security_deposit'].includes(String(r.receipt_type || '')))
+    .reduce((sum, r) => sum + Math.max(0, Number(r.amount || 0)), 0);
+  const totalRefunded = receiptRows
+    .filter((r) => String(r.receipt_type || '') === 'refund')
+    .reduce((sum, r) => sum + Math.max(0, Number(r.amount || 0)), 0);
+  const remainingBalance = Math.max(0, Math.round((grossMoveIn - holdingCredit - moveInLedgerPayments) * 100) / 100);
+
   return jsonOk({
     success: true,
     app: enrichedApp,
     property,
     applicants: applicantsRaw || [],
     docs,
+    issued_documents: issuedDocuments,
     receipts: receipts || [],
     transactions: transactions || [],
     credits,
     reservation,
     tours,
+    ledger_summary: {
+      gross_move_in: grossMoveIn,
+      holding_credit: holdingCredit,
+      move_in_payments: moveInLedgerPayments,
+      total_refunded: totalRefunded,
+      remaining_balance: remainingBalance,
+    },
     portal_upload_token: portalUploadToken,
+    portal_doc_token: portalDocToken,
   });
 });

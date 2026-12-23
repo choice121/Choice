@@ -430,13 +430,12 @@ function renderUnavailable(status, cityFromProp = null) {
   searchUrl = `/listings.html?q=${encodeURIComponent(citySuggestion)}`;
   let searchLabel = `View similar rentals in ${citySuggestion}`;
   const _uShare = shareToken || window.__CP_ACTIVE_SHARE_TOKEN__ || '';
-  const _fromPriv = params.get('from_status') === 'private_placement';
   if (_uShare) {
     searchUrl = `/listings.html#share=${encodeURIComponent(_uShare)}`;
     searchLabel = 'Back to Curated Selection';
-  } else if (_fromPriv) {
-    searchUrl = '/listings.html?status=private_placement';
-    searchLabel = 'Back to Private Placement';
+  } else if (params.get('from_status') === 'private_placement') {
+    searchUrl = '/listings.html';
+    searchLabel = 'Browse Available Listings';
   }
 
   const detailEl = document.querySelector('.property-detail') || document.querySelector('.prop-split-content');

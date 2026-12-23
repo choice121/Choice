@@ -80,6 +80,8 @@
       +   '</div>'
       +   '<div class="row-flex between" style="align-items:center;gap:8px;flex-wrap:wrap">'
       +     '<a class="btn btn-primary btn-sm" href="' + reviewLink + '">Open review →</a>'
+      +     (row.pdf_storage_path ? '<button type="button" class="btn btn-ghost btn-sm" data-action="dl-insp-pdf" data-path="' + esc(row.pdf_storage_path) + '">Download PDF</button>' : '')
+      +     (row.qr_verify_token ? '<a class="btn btn-ghost btn-sm" href="/verify-lease.html?t=' + encodeURIComponent(row.qr_verify_token) + '" target="_blank" rel="noopener noreferrer">Verify Seal</a>' : '')
       +     '<a class="btn btn-ghost btn-sm" href="/admin/applications.html?id=' + encodeURIComponent(row.app_id) + '">View application</a>'
       +   '</div>'
       + '</div>';
@@ -200,7 +202,7 @@
         sb.from('lease_inspections')
           .select(`
             id, app_id, inspection_type, photos_count, completed_at,
-            tenant_signed_at, landlord_signed_at,
+            tenant_signed_at, landlord_signed_at, pdf_storage_path, qr_verify_token,
             created_at, updated_at,
             applications:app_id ( app_id, first_name, last_name, email, property_address )
           `)
@@ -232,6 +234,25 @@
     document.getElementById('q').addEventListener('input', e => {
       clearTimeout(t);
       t = setTimeout(() => { _search = (e.target.value || '').trim(); render(); }, 150);
+    });
+    document.getElementById('list').addEventListener('click', async e => {
+      const btn = e.target.closest('[data-action="dl-insp-pdf"]');
+      if (!btn || !btn.dataset.path) return;
+      try {
+        const sb = (window.CP && CP.sb) ? CP.sb() : null;
+        if (!sb) return;
+        const { data, error } = await sb.storage.from('lease-pdfs').createSignedUrl(btn.dataset.path, 300);
+        if (error || !data?.signedUrl) { AdminShell.toast('Could not open PDF link', 'error'); return; }
+        const a = document.createElement('a');
+        a.href = data.signedUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } catch (err) {
+        AdminShell.toast('Download error: ' + (err?.message || 'failed'), 'error');
+      }
     });
   }
 

@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { handleCors, jsonOk, jsonErr } from '../_shared/cors.ts';
+import { ALL_RECEIPT_TYPES } from '../_shared/payment-receipts.ts';
 
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const supabase = createClient(
@@ -74,7 +75,8 @@ Deno.serve(async (req: Request) => {
   let body: { receipt_id?: string; app_id?: string; receipt_type?: string; applicant_id?: string; receipt_token?: string };
   try { body = await req.json(); } catch { return jsonErr(400, 'Invalid JSON body', req); }
 
-  if (!body.receipt_id && !(body.app_id && ['application_fee', 'holding_deposit'].includes(body.receipt_type || ''))) {
+  const validTypes = ALL_RECEIPT_TYPES as string[];
+  if (!body.receipt_id && !(body.app_id && validTypes.includes(body.receipt_type || ''))) {
     return jsonErr(400, 'Provide a receipt_id or a valid app_id and receipt_type', req);
   }
 
@@ -101,7 +103,6 @@ Deno.serve(async (req: Request) => {
   }
   if (appError || !app) return jsonErr(404, 'Receipt application not found', req);
 
-  // Enforce strict authorization via either an authenticated household/admin JWT OR a valid scoped receipt_token.
   let authorizedByJwt = false;
   let scopedTokenPayload: ReceiptAccessPayload | null = null;
 
@@ -145,7 +146,7 @@ Deno.serve(async (req: Request) => {
   }
 
   let receiptQuery = supabase.from('payment_receipts')
-    .select('id,app_id,applicant_id,receipt_type,receipt_number,amount,currency,payment_method,transaction_ref,paid_at,storage_path,status,issued_at,fee_breakdown,sha256')
+    .select('id,app_id,applicant_id,receipt_type,receipt_number,amount,currency,payment_method,transaction_ref,paid_at,storage_path,status,issued_at,fee_breakdown,sha256,notes,qr_verify_token,metadata')
     .eq('app_id', app.app_id)
     .eq('status', 'issued');
   if (body.receipt_id) {

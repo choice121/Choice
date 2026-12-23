@@ -407,18 +407,12 @@ class RentalApplication {
         if (savedAppId) {
             let savedSummary = null;
             try { savedSummary = JSON.parse(sessionStorage.getItem('lastSuccessSummary') || 'null'); } catch (_) {}
-            const isPrivate = Boolean(
-                (savedSummary && (savedSummary.isPrivatePlacement || savedSummary.shareToken)) ||
-                (this.state.propertyContext && (this.state.propertyContext.isPrivatePlacement || this.state.propertyContext.shareToken)) ||
-                (function () { try { return sessionStorage.getItem('cp_is_private_placement') === '1'; } catch (_) { return false; } })()
-            );
             const shareTok = (savedSummary && savedSummary.shareToken)
                 || (this.state.propertyContext && this.state.propertyContext.shareToken)
                 || (function () { try { return sessionStorage.getItem('cp_active_share_token') || ''; } catch (_) { return ''; } })();
             const langParam = this.state.language === 'es' ? '&lang=es' : '';
-            const ppParam = isPrivate ? '&pp=1' : '';
             const shareHash = shareTok ? '#share=' + encodeURIComponent(shareTok) : '';
-            window.location.replace('/apply/success.html?app_id=' + encodeURIComponent(savedAppId) + langParam + ppParam + shareHash);
+            window.location.replace('/apply/success.html?app_id=' + encodeURIComponent(savedAppId) + langParam + shareHash);
             return;
         }
         
@@ -539,37 +533,20 @@ class RentalApplication {
             const rawShareToken = new URLSearchParams(window.location.hash.slice(1)).get('share') || p.get('share') || '';
             let storedPropCtx = null;
             try { storedPropCtx = JSON.parse(sessionStorage.getItem('cp_property_context') || 'null'); } catch (_) {}
-            const explicitPublic = p.get('pp') !== '1'
-                && !rawShareToken
-                && !(storedPropCtx && storedPropCtx.share_token)
-                && Boolean(storedPropCtx && storedPropCtx.id === id && storedPropCtx.status && storedPropCtx.status !== 'private_placement');
-            if (explicitPublic) {
-              try {
-                sessionStorage.removeItem('cp_is_private_placement');
-                sessionStorage.removeItem('cp_active_share_token');
-              } catch (_) {}
-            }
             const shareToken = rawShareToken
                 || (storedPropCtx && storedPropCtx.share_token)
-                || (!explicitPublic ? (function(){ try { return sessionStorage.getItem('cp_active_share_token') || ''; } catch(_){ return ''; } })() : '')
+                || (function(){ try { return sessionStorage.getItem('cp_active_share_token') || ''; } catch(_){ return ''; } })()
                 || '';
-            const isPrivatePlacement = p.get('pp') === '1'
-                || Boolean(shareToken)
-                || Boolean(storedPropCtx && storedPropCtx.status === 'private_placement')
-                || (!explicitPublic && (function(){ try { return sessionStorage.getItem('cp_is_private_placement') === '1'; } catch(_){ return false; } })());
 
             if (shareToken) {
               try { sessionStorage.setItem('cp_active_share_token', shareToken); } catch (_) {}
-            }
-            if (isPrivatePlacement) {
-              try { sessionStorage.setItem('cp_is_private_placement', '1'); } catch (_) {}
             }
 
             // Nothing useful in the URL — show manual-entry prompt and return
             if (!id && !name && !addr && !city) { this._showNoContextPrompt(); return; }
 
             // Store context on instance for later use (success page, etc.)
-            this.state.propertyContext = { id, name, addr, city, state, rent, shareToken, isPrivatePlacement };
+            this.state.propertyContext = { id, name, addr, city, state, rent, shareToken };
 
             // Populate hidden inputs so FormData serialises them automatically
             const setHidden = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
@@ -4922,11 +4899,6 @@ class RentalApplication {
 
         const shareToken = (ctx && ctx.shareToken)
             || (function(){ try { return sessionStorage.getItem('cp_active_share_token') || ''; } catch(_){ return ''; } })();
-        const isPrivatePlacement = Boolean(
-            (ctx && (ctx.isPrivatePlacement || ctx.shareToken)) ||
-            shareToken ||
-            (function(){ try { return sessionStorage.getItem('cp_is_private_placement') === '1'; } catch(_){ return false; } })()
-        );
         const fallbackSourceUrl = (ctx && ctx.id)
             ? ('/property.html?id=' + encodeURIComponent(ctx.id) + (shareToken ? '#share=' + encodeURIComponent(shareToken) : ''))
             : '';
@@ -4945,7 +4917,6 @@ class RentalApplication {
             propertyAddress: resolvedPropertyAddress,
             sourceUrl: resolvedSourceUrl,
             shareToken,
-            isPrivatePlacement,
             totalFeeDue: Number(feeSummary.totalFee) || 0,
             creditApplied,
             remainingCreditsAfter,
@@ -4961,7 +4932,6 @@ class RentalApplication {
             sessionStorage.setItem('lastSuccessAppId', appId);
             sessionStorage.setItem('pendingPortalAppId', appId);
             sessionStorage.setItem('lastSuccessSummary', JSON.stringify(summary));
-            if (isPrivatePlacement) sessionStorage.setItem('cp_is_private_placement', '1');
             localStorage.removeItem('cpLastSubmittedApplication');
         } catch (_) {}
 
@@ -4982,7 +4952,6 @@ class RentalApplication {
             if (remainingCreditsAfter !== null) qs.set('rem', String(remainingCreditsAfter));
         }
         if (lang === 'es') qs.set('lang', 'es');
-        if (isPrivatePlacement) qs.set('pp', '1');
         const hashPart = shareToken ? '#share=' + encodeURIComponent(shareToken) : '';
         window.location.replace('/apply/success.html?' + qs.toString() + hashPart);
     }
@@ -6790,7 +6759,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 address: pc.address || pc.title || null,
                 city: pc.city || null,
                 state: pc.state || null,
-                is_private_placement: Boolean(pc.isPrivatePlacement),
             });
         }
         window.CPTracker.setLocale((window.app.state && window.app.state.language) || 'en');

@@ -38,6 +38,9 @@ let _portalApplicants = [];
 let _portalCredits = [];
 let _portalDocs = [];
 let _portalReceipts = [];
+let _portalIssuedDocs = [];
+let _portalLedgerSummary = null;
+let _portalDocToken = '';
 let _portalReservation = null;
 let _portalTours = [];
 let _portalUserEmail = '';
@@ -706,20 +709,35 @@ function renderPaymentStatus(app){
       </div>`
     : '';
 
+  const RECEIPT_KIND_LABELS = {
+    application_fee: 'Application Fee',
+    holding_deposit: 'Holding Deposit',
+    move_in_balance: 'Move-In Payment',
+    security_deposit: 'Security Deposit',
+    monthly_rent: 'Monthly Rent',
+    late_fee: 'Late Fee',
+    pet_fee: 'Pet Fee',
+    refund: 'Refund Issued',
+  };
   const receiptsListHtml = (_portalReceipts && _portalReceipts.length)
     ? `<div style="margin-top:14px">
-        <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:6px">Payment Receipts</div>
+        <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:6px">Payment &amp; Refund Receipts</div>
         <div class="receipt-list">
           ${_portalReceipts.map(r=>{
             const rUrl = r.id
               ? buildReceiptUrl(app, { receipt_id: r.id })
               : buildReceiptUrl(app, { type: r.receipt_type || 'application_fee', applicant_id: r.applicant_id || '' });
+            const typeBadge = RECEIPT_KIND_LABELS[r.receipt_type] || 'Official Receipt';
+            const verifyUrl = r.qr_verify_token ? `/verify-lease.html?t=${encodeURIComponent(r.qr_verify_token)}` : '';
             return `<div class="receipt-row">
               <div>
-                <div style="font-weight:600;color:var(--text)">${esc(r.receipt_number || 'Official Receipt')} · ${fmtMoney(r.amount)}</div>
-                <div class="tx-meta">${esc(r.payment_method || 'Recorded payment')} · ${fmtDateShort(r.paid_at || r.issued_at)}${r.transaction_ref?' · Ref '+esc(r.transaction_ref):''}</div>
+                <div style="font-weight:600;color:var(--text)">${esc(r.receipt_number || 'Official Receipt')} · ${esc(typeBadge)} · ${fmtMoney(r.amount)}</div>
+                <div class="tx-meta">${esc(r.payment_method || 'Recorded payment')} · ${fmtDateShort(r.paid_at || r.issued_at)}${r.transaction_ref?' · Ref '+esc(r.transaction_ref):''}${r.notes?' · '+esc(r.notes):''}</div>
               </div>
-              <a class="member-pay-btn" href="${rUrl}" target="_blank" rel="noopener">View Receipt</a>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                ${verifyUrl ? `<a class="member-pay-btn" style="background:var(--surface);color:var(--text);border:1px solid var(--border)" href="${verifyUrl}" target="_blank" rel="noopener noreferrer">Verify Seal</a>` : ''}
+                <a class="member-pay-btn" href="${rUrl}" target="_blank" rel="noopener">View Receipt</a>
+              </div>
             </div>`;
           }).join('')}
         </div>
@@ -805,6 +823,20 @@ function renderPaymentStatus(app){
       <p style="color:#15803d;font-size:.78rem;margin-bottom:10px;font-weight:600">&#10003; Once verified, 100% of this deposit is credited toward your move-in balance.</p>
       ${res?.payment_instructions ? `<p style="color:var(--text);font-size:.79rem;line-height:1.55;margin-bottom:8px"><strong>Payment Instructions:</strong> ${esc(res.payment_instructions)}</p>` : ''}
       <p style="color:var(--muted);font-size:.76rem">Coordinate directly with Choice Properties: <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:600">Text Us Now</a></p></div></div>`);
+  }
+
+  if(_portalLedgerSummary && (Number(_portalLedgerSummary.gross_move_in) > 0 || Number(_portalLedgerSummary.holding_credit) > 0 || Number(_portalLedgerSummary.move_in_payments) > 0 || Number(_portalLedgerSummary.total_refunded) > 0)){
+    const ls = _portalLedgerSummary;
+    blocks.push(`<div class="section"><div class="section-label">Financial Ledger Summary</div>
+      <div class="card">
+        <div class="meta-grid">
+          ${Number(ls.gross_move_in) > 0 ? `<div class="meta-item"><span class="meta-label">Gross Move-In Charges</span><span class="meta-val">${fmtMoney(ls.gross_move_in)}</span></div>` : ''}
+          ${Number(ls.holding_credit) > 0 ? `<div class="meta-item"><span class="meta-label">Verified Holding Credit (100%)</span><span class="meta-val" style="color:#15803d">&minus;${fmtMoney(ls.holding_credit)}</span></div>` : ''}
+          ${Number(ls.move_in_payments) > 0 ? `<div class="meta-item"><span class="meta-label">Move-In &amp; Deposit Payments</span><span class="meta-val" style="color:#15803d">&minus;${fmtMoney(ls.move_in_payments)}</span></div>` : ''}
+          ${Number(ls.total_refunded) > 0 ? `<div class="meta-item"><span class="meta-label">Total Refunds Issued</span><span class="meta-val">${fmtMoney(ls.total_refunded)}</span></div>` : ''}
+          ${ls.remaining_balance != null ? `<div class="meta-item"><span class="meta-label">Remaining Balance Due</span><span class="meta-val" style="font-weight:800">${fmtMoney(ls.remaining_balance)}</span></div>` : ''}
+        </div>
+      </div></div>`);
   }
 
   return blocks.join('');
@@ -930,6 +962,53 @@ function renderCreditsSection(credits){
       <div style="font-size:.92rem;font-weight:700;color:#065f46;margin-bottom:4px">&#10003; ${totalRemaining} Reusable Application Credit${totalRemaining === 1 ? '' : 's'} Available</div>
       <p style="font-size:.79rem;color:#047857;margin-bottom:10px;line-height:1.5">Under our Application Credit Policy, you can apply to other eligible Choice Properties without paying another primary screening fee ($50 credit value per reuse).</p>
       ${itemsHtml}
+    </div>
+  </div>`;
+}
+
+// ── Official Documents Vault (PDFs, notices, agreements, statements) ─────────
+function renderOfficialDocumentsVault(app){
+  const list = Array.isArray(_portalIssuedDocs) ? _portalIssuedDocs : [];
+  if(!list.length) return '';
+  const DOC_KIND_TAG = {
+    holding_agreement: 'Holding Agreement',
+    approval_letter: 'Approval Letter',
+    conditional_approval: 'Conditional Approval',
+    move_in_statement: 'Move-In Statement',
+    welcome_packet: 'Welcome Packet',
+    adverse_action_notice: 'Adverse Action Notice',
+    application_credit_cert: 'Credit Certificate',
+    renewal_offer: 'Renewal Offer',
+    late_rent_notice: 'Late Rent Notice',
+    pay_or_quit: 'Statutory Notice',
+    notice_of_entry: 'Notice of Entry',
+    lease_amendment_summary: 'Amendment Summary',
+    inspection_move_in: 'Move-In Inspection',
+    inspection_mid_term: 'Mid-Term Inspection',
+    inspection_move_out: 'Move-Out Inspection',
+    deposit_accounting: 'Deposit Settlement',
+    receipt: 'Official Receipt',
+  };
+  const rows = list.map(d => {
+    const tag = DOC_KIND_TAG[d.doc_kind] || String(d.doc_kind || 'Document').replace(/_/g, ' ');
+    const verifyHref = d.qr_verify_token ? `/verify-lease.html?t=${encodeURIComponent(d.qr_verify_token)}` : '';
+    return `<div class="receipt-row">
+      <div>
+        <div style="font-weight:600;color:var(--text)">${esc(d.title || tag)}</div>
+        <div class="tx-meta">${esc(tag)}${d.doc_number ? ' · ' + esc(d.doc_number) : ''} · ${fmtDateShort(d.issued_at)}</div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        ${verifyHref ? `<a class="member-pay-btn" style="background:var(--surface);color:var(--text);border:1px solid var(--border)" href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Seal</a>` : ''}
+        <button type="button" class="member-pay-btn" data-action="dl-issued-doc" data-doc-id="${esc(d.id)}">Download PDF</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  return `<div class="section" id="official-docs-vault">
+    <div class="section-label">Official Documents Vault</div>
+    <div class="card">
+      <p style="font-size:.8rem;color:var(--muted);margin:0 0 10px">Signed agreements, official letters, move-in settlement statements, inspection reports, and cryptographic receipts for your file.</p>
+      <div class="receipt-list">${rows}</div>
     </div>
   </div>`;
 }
@@ -1974,6 +2053,7 @@ function renderPortal(app){
     </div>
     ${moveInHtml}
     ${renderPaymentStatus(app)}
+    ${renderOfficialDocumentsVault(app)}
     ${renderHouseholdSection(app, _portalApplicants)}
     ${renderCreditsSection(_portalCredits)}
     ${renderSubmittedDocs(app)}
@@ -2004,6 +2084,29 @@ async function downloadLease(){
     if(signedUrl) openExternalUrl(signedUrl);
     else showToast(d.error||'Could not get download link.','danger');
   }catch(e){showToast(e.message||'Download failed.','danger');}
+}
+
+async function downloadIssuedDocument(documentId){
+  if(!documentId) return;
+  try{
+    const sb = getSB();
+    const { data: sd } = await sb.auth.getSession();
+    const token = sd?.session?.access_token || '';
+    const headers = { 'Content-Type':'application/json', 'apikey':CONFIG.SUPABASE_ANON_KEY };
+    if(token) headers['Authorization'] = 'Bearer ' + token;
+    const res = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/generate-document', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        action: 'download',
+        document_id: documentId,
+        ...(_portalDocToken ? { portal_doc_token: _portalDocToken } : {}),
+      }),
+    });
+    const d = await res.json().catch(()=>({}));
+    if(res.ok && d.signed_url) openExternalUrl(d.signed_url);
+    else showToast(d.error || 'Could not open official document PDF.', 'danger');
+  }catch(e){ showToast(e.message || 'Download failed.', 'danger'); }
 }
 
 function askWithdrawConfirmation(){
@@ -2156,6 +2259,9 @@ async function loadGuestApplication(appId){
     _portalCredits=Array.isArray(d.credits)?d.credits:[];
     _portalDocs=Array.isArray(d.docs)?d.docs:[];
     _portalReceipts=Array.isArray(d.receipts)?d.receipts:[];
+    _portalIssuedDocs=Array.isArray(d.issued_documents)?d.issued_documents:[];
+    _portalLedgerSummary=d.ledger_summary||null;
+    _portalDocToken=d.portal_doc_token||'';
     _portalReservation=d.reservation||null;
     _portalTours=Array.isArray(d.tours)?d.tours:[];
 
@@ -2377,6 +2483,7 @@ document.addEventListener('click', function(e){
     case 'instant-portal-lookup': return instantPortalLookup();
     case 'withdraw':            return withdrawApplication();
     case 'download-lease':      return downloadLease();
+    case 'dl-issued-doc':       return downloadIssuedDocument(btn.dataset.docId);
     case 'download-tour-ics':   return downloadTourIcs(btn.dataset.tourIdx);
     case 'dl-submitted-doc':    return downloadSubmittedDoc(btn.dataset.path, btn.dataset.bucket);
     case 'lookup-app-id':       return lookupByAppId();
@@ -2595,6 +2702,8 @@ document.addEventListener('DOMContentLoaded',async()=>{
     let prefetchedCoverPhoto = null;
     let prefetchedDocs = null;
     let prefetchedReceipts = [];
+    let prefetchedIssuedDocs = [];
+    let prefetchedLedgerSummary = null;
     let prefetchedReservation = null;
     try {
       const { data:rpc, error:rpcErr } = await sb.rpc('tenant_portal_state', { p_app_id: appId });
@@ -2605,8 +2714,10 @@ document.addEventListener('DOMContentLoaded',async()=>{
           prefetchedCoverPhoto = rpc.cover_photo;
           prefetchedDocs = rpc.documents;
           prefetchedReservation = rpc.reservation || null;
+          prefetchedLedgerSummary = rpc.ledger_summary || null;
         }
         if(Array.isArray(rpc.receipts)) prefetchedReceipts = rpc.receipts;
+        if(Array.isArray(rpc.issued_documents)) prefetchedIssuedDocs = rpc.issued_documents;
       } else if(rpc && rpc.success === false){
         // Server returned a structured error: not authenticated / not found / access denied.
         errorEl.style.display = 'block';
@@ -2666,7 +2777,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
       return res;
     };
 
-    const [applicantsRes, creditsRes, docsRes, receiptsRes] = await Promise.allSettled([
+    const [applicantsRes, creditsRes, docsRes, receiptsRes, issuedDocsRes] = await Promise.allSettled([
       fetchApplicants(),
       sb.from('application_credits')
         .select('id,original_app_id,total_credits,remaining_credits,issued_at,expires_at,status')
@@ -2677,9 +2788,13 @@ document.addEventListener('DOMContentLoaded',async()=>{
         .eq('app_id', appId)
         .order('created_at', { ascending: false }),
       sb.from('payment_receipts')
-        .select('id,app_id,applicant_id,receipt_type,receipt_number,amount,currency,payment_method,transaction_ref,paid_at,issued_at,status,fee_breakdown')
+        .select('id,app_id,applicant_id,receipt_type,receipt_number,amount,currency,payment_method,transaction_ref,paid_at,issued_at,status,fee_breakdown,notes,qr_verify_token')
         .eq('app_id', appId)
         .in('status', ['issued', 'active'])
+        .order('issued_at', { ascending: false }),
+      sb.from('issued_documents')
+        .select('id,app_id,doc_kind,doc_number,title,locale,status,issued_at,qr_verify_token')
+        .eq('app_id', appId)
         .order('issued_at', { ascending: false }),
     ]);
 
@@ -2693,6 +2808,10 @@ document.addEventListener('DOMContentLoaded',async()=>{
     if(!prefetchedDocs && _portalDocs.length) prefetchedDocs = _portalDocs;
     _portalReceipts = (receiptsRes.status === 'fulfilled' && Array.isArray(receiptsRes.value?.data) && receiptsRes.value.data.length)
       ? receiptsRes.value.data : prefetchedReceipts;
+    _portalIssuedDocs = (issuedDocsRes.status === 'fulfilled' && Array.isArray(issuedDocsRes.value?.data) && issuedDocsRes.value.data.length)
+      ? issuedDocsRes.value.data : prefetchedIssuedDocs;
+    _portalLedgerSummary = prefetchedLedgerSummary;
+    _portalDocToken = '';
     _portalReservation = prefetchedReservation;
     if(!_portalReservation && fullApp?.status === 'approved'){
       try{

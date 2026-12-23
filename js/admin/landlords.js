@@ -149,7 +149,14 @@
               <a class="btn btn-ghost btn-sm" href="/listings.html?landlord=${esc(l.id)}">
                 <i class="fas fa-building"></i> View properties
               </a>
+              <button class="btn btn-ghost btn-sm" id="lord-det-issue-auth">Issue Authorization</button>
+              <button class="btn btn-ghost btn-sm" id="lord-det-issue-stmt">Issue Monthly Statement</button>
             </div>
+          </div>
+
+          <div class="pd-edit-group">
+            <div class="pd-edit-group-title">Issued Documents Vault <span id="lord-det-doc-count" class="text-xs muted"></span></div>
+            <div id="lord-det-docs"><div class="pd-empty-row">Loading…</div></div>
           </div>
 
           <div class="pd-edit-group">
@@ -190,6 +197,116 @@
       close();
       await load();
     });
+
+    // Issue Landlord Authorization or Monthly Financial Statement
+    async function issueLandlordDoc(docKind){
+      const isStmt = docKind === 'landlord_statement';
+      const nowMonth = new Date().toLocaleString('en-US', { month:'long', year:'numeric' });
+      const fields = isStmt
+        ? [
+            { name:'statement_period', label:'Statement Period', required:true, value:nowMonth },
+            { name:'gross_rent_collected', label:'Gross Rent Collected ($)', type:'number', value:'0' },
+            { name:'management_fee', label:'Management / Leasing Fee ($)', type:'number', value:'0' },
+            { name:'maintenance_deductions', label:'Maintenance & Repairs ($)', type:'number', value:'0' },
+            { name:'notes', label:'Statement Notes (optional)', type:'textarea', rows:3, placeholder:'Distribution reference or itemized notes…' },
+            { name:'send_email', type:'checkbox', label:'Email', checkLabel:'Email PDF statement to landlord', value:true },
+          ]
+        : [
+            { name:'commission_rate', label:'Leasing / Management Fee Terms', value:'Standard Choice Properties Placement & Leasing Terms' },
+            { name:'effective_date', label:'Effective Date (YYYY-MM-DD)', value:new Date().toISOString().slice(0,10) },
+            { name:'notes', label:'Authorization Scope / Property Notes', type:'textarea', rows:3, placeholder:'Authorized marketing, screening, and lease execution scope…' },
+            { name:'send_email', type:'checkbox', label:'Email', checkLabel:'Email PDF authorization agreement to landlord', value:true },
+          ];
+      const form = await S().formSheet({
+        title: (isStmt ? 'Issue Monthly Statement · ' : 'Issue Leasing Authorization · ') + (l.contact_name || l.business_name || 'Landlord'),
+        submit: 'Generate Official PDF',
+        fields,
+      });
+      if(!form) return;
+      S().toast('Generating official PDF…');
+      const res = await S().callFn('/generate-document', {
+        action: 'issue',
+        doc_kind: docKind,
+        landlord_id: l.id,
+        locale: 'en',
+        send_email: !!form.send_email,
+        notes: (form.notes || '').trim() || undefined,
+        ...(isStmt ? {
+          statement_period: form.statement_period,
+          gross_rent_collected: Number(form.gross_rent_collected || 0),
+          management_fee: Number(form.management_fee || 0),
+          maintenance_deductions: Number(form.maintenance_deductions || 0),
+        } : {
+          commission_rate: form.commission_rate,
+          effective_date: form.effective_date,
+        }),
+      });
+      if(!res?.ok){ S().toast('Error: ' + (res?.json?.error || 'Could not issue document'), 'error'); return; }
+      S().toast((res.json?.document?.doc_number || 'Document') + ' issued!', 'success');
+      if(res.json?.signed_url){
+        const a = document.createElement('a');
+        a.href = res.json.signed_url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      loadLandlordDocs();
+    }
+
+    document.getElementById('lord-det-issue-auth')?.addEventListener('click', () => issueLandlordDoc('landlord_authorization'));
+    document.getElementById('lord-det-issue-stmt')?.addEventListener('click', () => issueLandlordDoc('landlord_statement'));
+
+    async function loadLandlordDocs(){
+      const el = document.getElementById('lord-det-docs');
+      const countEl = document.getElementById('lord-det-doc-count');
+      if(!el) return;
+      try {
+        const { data: docs, error: dErr } = await CP.sb()
+          .from('issued_documents')
+          .select('id,doc_kind,doc_number,title,issued_at,qr_verify_token')
+          .eq('landlord_id', landlordId)
+          .order('issued_at', { ascending: false })
+          .limit(20);
+        if(dErr){ el.innerHTML = '<div class="pd-empty-row">Could not load issued documents.</div>'; return; }
+        const rows = docs || [];
+        if(countEl) countEl.textContent = '(' + rows.length + ')';
+        if(!rows.length){ el.innerHTML = '<div class="pd-empty-row">No landlord authorizations or statements issued yet.</div>'; return; }
+        el.innerHTML = '<div class="list" style="margin:0">'
+          + rows.map(d => ''
+            + '<div class="list-row" style="padding:10px 0">'
+            +   '<div class="list-row-inner">'
+            +     '<div class="row-body">'
+            +       '<div class="row-title" style="font-size:.86rem">'+esc(d.title||d.doc_kind)+'</div>'
+            +       '<div class="row-sub" style="font-family:monospace">'+esc(d.doc_number||'')+' · '+fmt(d.issued_at)+'</div>'
+            +     '</div>'
+            +     '<div class="row-meta" style="display:flex;gap:6px;align-items:center">'
+            +       '<button type="button" class="btn btn-ghost btn-sm" data-lord-dl="'+esc(d.id)+'">PDF</button>'
+            +       (d.qr_verify_token ? '<a class="btn btn-ghost btn-sm" href="/verify-lease.html?t='+encodeURIComponent(d.qr_verify_token)+'" target="_blank" rel="noopener noreferrer">Verify</a>' : '')
+            +     '</div>'
+            +   '</div>'
+            + '</div>'
+          ).join('')
+          + '</div>';
+        el.querySelectorAll('[data-lord-dl]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const res = await S().callFn('/generate-document', { action:'download', document_id: btn.dataset.lordDl });
+            if(!res?.ok || !res.json?.signed_url){ S().toast('Could not download PDF', 'error'); return; }
+            const a = document.createElement('a');
+            a.href = res.json.signed_url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          });
+        });
+      } catch {
+        el.innerHTML = '<div class="pd-empty-row">Could not load issued documents.</div>';
+      }
+    }
+    loadLandlordDocs();
 
     // Load properties for this landlord
     CP.sb()
