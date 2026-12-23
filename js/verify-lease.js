@@ -82,10 +82,23 @@
     const r       = state.result || {};
     const cat     = r.doc_category || 'lease';
     const summary = r.summary || {};
-    const ok      = r.hash_match === true;
+    const docStatus = String(summary.status || 'issued').toLowerCase();
+    const isVoid  = docStatus === 'void';
+    const isSup   = docStatus === 'superseded';
+    const hashOk  = r.hash_match === true;
+    const ok      = hashOk && !isVoid;
     const reason  = r.reason || (ok ? 'PDF matches recorded SHA-256 digest' : 'PDF bytes differ from the recorded hash');
 
-    const auditNote = !ok
+    const auditNote = isVoid
+      ? `<div class="audit-note">
+           <strong>Document Voided.</strong> This official record was formally voided${summary.voided_at ? ' on ' + esc(fmtDate(summary.voided_at)) : ''} and is no longer active.
+           ${summary.void_reason ? '<br>Reason: ' + esc(summary.void_reason) : ''}
+         </div>`
+      : isSup
+      ? `<div class="audit-note">
+           <strong>Superseded Edition.</strong> While the file integrity matches SHA-256, a newer official edition has superseded this version.
+         </div>`
+      : !hashOk
       ? `<div class="audit-note">
            <strong>Integrity warning.</strong> The bytes of the PDF on file do not match the SHA-256 recorded
            when this document was finalized. This event has been logged for review.
@@ -193,17 +206,30 @@
       `;
     }
 
+    const statusHeadline = isVoid
+      ? 'Document VOIDED / Revoked'
+      : isSup
+      ? 'Document Verified (Superseded Edition)'
+      : ok
+      ? 'Document Verified Authentic'
+      : 'Document NOT Verified';
+    const sealBadge = isVoid
+      ? 'VOIDED'
+      : ok
+      ? 'SHA-256 SEAL VALID'
+      : 'HASH MISMATCH';
+
     body.innerHTML = '';
     body.appendChild(el(`
       <div class="verify-status ${ok ? 'ok' : 'fail'}">
         <div class="verify-status-main">
           <div class="vs-icon" aria-hidden="true">${ok ? '✓' : '✗'}</div>
           <div>
-            <div class="vs-title">${ok ? 'Document Verified Authentic' : 'Document NOT Verified'}</div>
+            <div class="vs-title">${statusHeadline}</div>
             <div class="vs-sub">${esc(reason)}</div>
           </div>
         </div>
-        <span class="seal-badge ${ok ? 'ok' : 'fail'}">${ok ? 'SHA-256 SEAL VALID' : 'HASH MISMATCH'}</span>
+        <span class="seal-badge ${ok ? 'ok' : 'fail'}">${sealBadge}</span>
       </div>
 
       ${detailsHtml}
@@ -213,7 +239,7 @@
         ${esc(r.stored_sha256 || '—')}
         <br><br>
         <span class="h-label">Re-computed SHA-256</span>
-        <span class="${ok ? '' : 'h-mismatch'}">${esc(r.recomputed_sha256 || '—')}</span>
+        <span class="${hashOk ? '' : 'h-mismatch'}">${esc(r.recomputed_sha256 || '—')}</span>
         <br><br>
         <span class="h-label">Verified at</span>
         ${esc(fmtDate(r.verified_at))}

@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="/js/cp-error-reporter.js?v=1798004827095"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0a0f1e">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Documents Center · Choice Properties Admin</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/css/cp-design.css?v=1798004827095">
+  <script defer src="/config.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js" integrity="sha384-YieCqqg9gQufX7+5HcFvCEg/n3KUEdl8/Jb+A6J0npf1mB740VayvwKjTrtCeUoy" crossorigin="anonymous"></script>
+  <script defer src="/js/cp-api.js?v=1798004827095" type="module"></script>
+  <script defer src="/js/cp-chrome.js?v=1798004827095"></script>
+  <script defer src="/js/cp-shell.js?v=1798004827095"></script>
+  <style>
+    .summary-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:16px}
+    .summary-tile{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:14px}
+    .summary-tile .num{font-size:1.5rem;font-weight:800;color:var(--text);line-height:1.1}
+    .summary-tile .lbl{font-size:.68rem;color:var(--muted-2);text-transform:uppercase;letter-spacing:.06em;margin-top:4px;font-weight:700}
+
+    .studio-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);margin-bottom:16px;overflow:hidden}
+    .studio-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);background:var(--surface-2);flex-wrap:wrap}
+    .studio-head h2{font-size:.96rem;font-weight:800;margin:0;color:var(--text)}
+    .studio-body{padding:16px}
+
+    .tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:16px}
+    .tpl-card{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r-sm);padding:12px;display:flex;flex-direction:column;gap:6px;cursor:pointer;transition:border-color .15s,background .15s;text-align:left;color:var(--text);font:inherit}
+    .tpl-card:hover{border-color:#b8924a;background:rgba(184,146,74,.08)}
+    .tpl-cat{font-size:.64rem;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:#e2c07a}
+    .tpl-title{font-size:.84rem;font-weight:700;line-height:1.3}
+    .tpl-desc{font-size:.74rem;color:var(--muted-2);line-height:1.4}
+
+    .builder-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    @media(max-width:740px){.builder-grid{grid-template-columns:1fr}}
+    .field-grp{display:flex;flex-direction:column;gap:5px}
+    .field-grp.full{grid-column:1/-1}
+    .field-grp label{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-2)}
+    .field-inp{width:100%;background:var(--surface-2);border:1px solid var(--border);color:var(--text);padding:8px 10px;border-radius:7px;font:inherit;font-size:.84rem}
+    .field-inp:focus{outline:none;border-color:#b8924a}
+
+    .kv-list{display:flex;flex-direction:column;gap:6px}
+    .kv-row{display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:center}
+
+    .filter-bar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
+    .search-inp{flex:1;min-width:210px;background:var(--surface);border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:8px;font:inherit;font-size:.85rem}
+    .select-inp{background:var(--surface);border:1px solid var(--border);color:var(--text);padding:8px 10px;border-radius:8px;font:inherit;font-size:.82rem}
+
+    .doc-row{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:13px 15px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+    .doc-row-main{flex:1;min-width:230px}
+    .doc-title-line{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+    .doc-title{font-size:.9rem;font-weight:700;color:var(--text)}
+    .doc-meta{font-size:.75rem;color:var(--muted-2);margin-top:4px;line-height:1.5}
+    .doc-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+
+    .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.66rem;font-weight:700;border:1px solid}
+    .pill-ok{background:rgba(34,197,94,.12);color:#86efac;border-color:rgba(34,197,94,.38)}
+    .pill-gold{background:rgba(184,146,74,.14);color:#e2c07a;border-color:rgba(184,146,74,.4)}
+    .pill-warn{background:rgba(245,158,11,.12);color:#fcd34d;border-color:rgba(245,158,11,.38)}
+    .pill-danger{background:rgba(239,68,68,.12);color:#fca5a5;border-color:rgba(239,68,68,.38)}
+    .pill-muted{background:rgba(148,163,184,.14);color:#cbd5e1;border-color:rgba(148,163,184,.3)}
+
+    .empty-state{text-align:center;padding:48px 20px;color:var(--muted-2);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md)}
+  </style>
+</head>
+<body data-portal="admin" data-page-title="Documents Center" data-page-sub="Official PDF Vault &amp; Situational Letter Studio">
+<div class="app">
+  <main class="app-content">
+
+    <div class="summary-bar" id="doc-kpis">
+      <div class="summary-tile"><div class="num" id="kpi-total">—</div><div class="lbl">Total Issued</div></div>
+      <div class="summary-tile"><div class="num" id="kpi-active">—</div><div class="lbl">Active Sealed</div></div>
+      <div class="summary-tile"><div class="num" id="kpi-proofs">—</div><div class="lbl">Proofs &amp; VOR</div></div>
+      <div class="summary-tile"><div class="num" id="kpi-situational">—</div><div class="lbl">Situational / Notices</div></div>
+      <div class="summary-tile"><div class="num" id="kpi-trust">—</div><div class="lbl">Trust &amp; Landlord</div></div>
+      <div class="summary-tile"><div class="num" id="kpi-voided">—</div><div class="lbl">Voided</div></div>
+    </div>
+
+    <!-- Mode Switcher & Studio -->
+    <div class="studio-panel">
+      <div class="studio-head">
+        <div>
+          <h2>Official Document &amp; Situational Letter Studio</h2>
+          <div class="text-xs muted">Every generated PDF carries Navy/Gold institutional branding, cryptographic SHA-256 hash, and live QR verification seal.</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn btn-primary btn-sm" id="tab-custom-btn">+ Custom Executive Letter</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="tab-templates-btn">Situational &amp; Proof Templates (14)</button>
+        </div>
+      </div>
+
+      <!-- View A: Templates Picker -->
+      <div class="studio-body" id="view-templates" style="display:none">
+        <div class="text-xs muted" style="margin-bottom:10px">Click any institutional template to enter recipient/application details and generate a stamped, verifiable PDF:</div>
+        <div class="tpl-grid" id="tpl-grid"></div>
+      </div>
+
+      <!-- View B: Custom Official Letter / Situational Memo Builder -->
+      <div class="studio-body" id="view-custom">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+          <span class="text-xs muted" style="font-weight:700;text-transform:uppercase;letter-spacing:.05em">Quick Presets:</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-preset="bank_residency">Bank / Visa Residency Letter</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-preset="employer_attest">Employer Tenancy Attestation</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-preset="payment_accom">Payment Accommodation Memo</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-preset="mutual_release">Mutual Release &amp; Refund Memo</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-preset="anti_scam">Anti-Scam Payment Protocol</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-preset="blank">Clear / Blank</button>
+        </div>
+
+        <form id="custom-letter-form">
+          <div class="builder-grid">
+            <div class="field-grp">
+              <label for="cl-link-mode">Link To Record</label>
+              <select class="field-inp" id="cl-link-mode">
+                <option value="standalone">Standalone / External Recipient (No File Link Required)</option>
+                <option value="app">Application / Tenant File (Optional Lookup)</option>
+                <option value="landlord">Landlord Account</option>
+                <option value="property">Property Listing</option>
+              </select>
+            </div>
+
+            <div class="field-grp" id="cl-target-app-wrap" style="display:none">
+              <label for="cl-app-id">Select Application</label>
+              <select class="field-inp" id="cl-app-id"><option value="">Loading applications…</option></select>
+            </div>
+            <div class="field-grp" id="cl-target-ll-wrap" style="display:none">
+              <label for="cl-landlord-id">Select Landlord</label>
+              <select class="field-inp" id="cl-landlord-id"><option value="">Loading landlords…</option></select>
+            </div>
+            <div class="field-grp" id="cl-target-prop-wrap" style="display:none">
+              <label for="cl-property-id">Select Property</label>
+              <select class="field-inp" id="cl-property-id"><option value="">Loading properties…</option></select>
+            </div>
+            <div class="field-grp" id="cl-category-wrap">
+              <label for="cl-category">Department Division</label>
+              <select class="field-inp" id="cl-category">
+                <option value="executive">Executive Administration</option>
+                <option value="verification">Official Verification Office</option>
+                <option value="financial">Financial &amp; Ledger Operations</option>
+                <option value="compliance">Lease Compliance &amp; Notices</option>
+                <option value="settlement">Settlement &amp; Release Office</option>
+              </select>
+            </div>
+
+            <div class="field-grp">
+              <label for="cl-title">Document Title (Header) *</label>
+              <input class="field-inp" id="cl-title" required placeholder="e.g. Official Residency &amp; Standing Confirmation">
+            </div>
+            <div class="field-grp">
+              <label for="cl-subject">Subtitle / Subject Line</label>
+              <input class="field-inp" id="cl-subject" placeholder="e.g. Verification for Banking &amp; Identification Purposes">
+            </div>
+
+            <div class="field-grp">
+              <label for="cl-recipient-name">Recipient Full Name *</label>
+              <input class="field-inp" id="cl-recipient-name" required placeholder="e.g. Jordan Mercer">
+            </div>
+            <div class="field-grp">
+              <label for="cl-recipient-email">Recipient Email (optional, for instant PDF link)</label>
+              <input class="field-inp" id="cl-recipient-email" type="email" placeholder="recipient@example.com">
+            </div>
+
+            <div class="field-grp">
+              <label for="cl-addressed-to">Addressed To (Recipient Organization / Institution)</label>
+              <input class="field-inp" id="cl-addressed-to" placeholder="e.g. To Whom It May Concern / Chase Bank Verification Dept.">
+            </div>
+            <div class="field-grp">
+              <label for="cl-property-address">Property Address (optional)</label>
+              <input class="field-inp" id="cl-property-address" placeholder="e.g. 608 Maple Ave, Yukon, OK 73099">
+            </div>
+
+            <div class="field-grp">
+              <label for="cl-effective-date">Effective Date (optional)</label>
+              <input class="field-inp" id="cl-effective-date" type="date">
+            </div>
+            <div class="field-grp">
+              <label for="cl-amount">Referenced Amount $ (optional)</label>
+              <input class="field-inp" id="cl-amount" type="number" step="0.01" placeholder="0.00">
+            </div>
+
+            <div class="field-grp">
+              <label for="cl-locale">Language</label>
+              <select class="field-inp" id="cl-locale">
+                <option value="en">English (EN)</option>
+                <option value="es">Spanish / Español (ES)</option>
+              </select>
+            </div>
+            <div class="field-grp">
+              <label for="cl-signatory">Authorized Signatory Name &amp; Title</label>
+              <input class="field-inp" id="cl-signatory" value="Choice Properties Administration">
+            </div>
+
+            <div class="field-grp full">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <label>Structured Summary Facts (Optional Key-Value Grid)</label>
+                <button type="button" class="btn btn-ghost btn-sm" id="cl-add-kv">+ Add Row</button>
+              </div>
+              <div class="kv-list" id="cl-kv-list"></div>
+            </div>
+
+            <div class="field-grp full">
+              <label for="cl-body">Official Letter Body (Separate paragraphs with a blank line) *</label>
+              <textarea class="field-inp" id="cl-body" rows="6" required placeholder="Write the full formal statement to be stamped onto Choice Properties institutional letterhead…"></textarea>
+            </div>
+
+            <div class="field-grp">
+              <label for="cl-callout-title">Highlight Callout Title (optional)</label>
+              <input class="field-inp" id="cl-callout-title" placeholder="e.g. Official Verification Notice">
+            </div>
+            <div class="field-grp">
+              <label for="cl-callout-tone">Callout Tone</label>
+              <select class="field-inp" id="cl-callout-tone">
+                <option value="gold">Gold (Executive)</option>
+                <option value="emerald">Emerald (Verified / Cleared)</option>
+                <option value="amber">Amber (Attention / Notice)</option>
+                <option value="navy">Navy (Standard)</option>
+              </select>
+            </div>
+            <div class="field-grp full">
+              <label for="cl-callout-text">Highlight Callout Body (optional)</label>
+              <textarea class="field-inp" id="cl-callout-text" rows="2" placeholder="Optional highlighted compliance, refund policy, or verification note…"></textarea>
+            </div>
+
+            <div class="field-grp full" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding-top:6px;border-top:1px solid var(--border)">
+              <label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:.82rem;cursor:pointer;color:var(--text)">
+                <input type="checkbox" id="cl-send-email" checked> Email verifiable PDF link immediately (when recipient email is provided)
+              </label>
+              <button type="submit" class="btn btn-primary" id="cl-submit-btn">Generate Stamped Official PDF</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Issued Vault Registry -->
+    <div class="filter-bar">
+      <input class="search-inp" type="search" id="vault-search" placeholder="Search by doc number, title, recipient, app ID, or property address…">
+      <select class="select-inp" id="vault-kind">
+        <option value="">All Document Types</option>
+        <optgroup label="Third-Party Tenant Proofs">
+          <option value="residency_verification">Proof of Residency</option>
+          <option value="rental_verification_vor">Verification of Rent (VOR)</option>
+          <option value="zero_balance_clearance">Zero-Balance Clearance ($0.00)</option>
+        </optgroup>
+        <optgroup label="Situational Agreements &amp; Notices">
+          <option value="payment_arrangement">Payment Plan Agreement</option>
+          <option value="holding_refund_release">Holding 100% Refund Release</option>
+          <option value="key_surrender_receipt">Key Surrender Receipt</option>
+          <option value="early_termination_release">Early Termination &amp; Release</option>
+          <option value="lease_violation_notice">Lease Violation Notice</option>
+          <option value="violation_cleared_memo">Violation Resolved Memo</option>
+          <option value="vacate_acknowledgment">Vacate Acknowledgment</option>
+        </optgroup>
+        <optgroup label="Anti-Scam, Trust &amp; Landlord">
+          <option value="property_representation">Property Representation Cert</option>
+          <option value="payment_authorization_memo">Anti-Scam Payment Protocol</option>
+          <option value="landlord_annual_summary">Annual Owner 1099 Summary</option>
+          <option value="maintenance_work_order">Maintenance Work Order</option>
+          <option value="landlord_authorization">Landlord Authorization</option>
+          <option value="landlord_statement">Landlord Monthly Statement</option>
+        </optgroup>
+        <optgroup label="Executive Custom Letters">
+          <option value="custom_official_letter">Custom Official Letter</option>
+        </optgroup>
+        <optgroup label="Core Leasing &amp; Screening">
+          <option value="holding_agreement">Holding Deposit Agreement</option>
+          <option value="approval_letter">Approval Letter</option>
+          <option value="conditional_approval">Conditional Approval</option>
+          <option value="move_in_statement">Move-In Statement</option>
+          <option value="welcome_packet">Welcome Packet</option>
+          <option value="adverse_action_notice">Adverse Action (FCRA)</option>
+          <option value="application_credit_cert">Application Credit Cert</option>
+          <option value="renewal_offer">Renewal Offer</option>
+          <option value="late_rent_notice">Late Rent Notice</option>
+          <option value="pay_or_quit">Pay or Vacate</option>
+          <option value="notice_of_entry">Notice of Entry</option>
+          <option value="lease_amendment_summary">Amendment Summary</option>
+        </optgroup>
+      </select>
+      <select class="select-inp" id="vault-status">
+        <option value="">All Statuses</option>
+        <option value="issued">Issued (Active)</option>
+        <option value="superseded">Superseded</option>
+        <option value="void">Voided</option>
+      </select>
+      <button type="button" class="btn btn-ghost btn-sm" id="vault-refresh-btn">Refresh</button>
+    </div>
+
+    <div id="vault-list"><div class="empty-state">Loading Official Document Vault…</div></div>
+
+  </main>
+</div>
+<script defer src="/js/admin/documents.js?v=1798004827095"></script>
+</body>
+</html>

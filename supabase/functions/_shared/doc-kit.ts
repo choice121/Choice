@@ -803,6 +803,10 @@ export async function registerIssuedDocument(
     applicationId?: string | null;
     leaseId?: string | null;
     landlordId?: string | null;
+    propertyId?: string | null;
+    recipientName?: string | null;
+    recipientEmail?: string | null;
+    propertyAddress?: string | null;
     docKind: string;
     noticeSubtype?: string | null;
     docNumber: string;
@@ -838,6 +842,10 @@ export async function registerIssuedDocument(
         application_id: params.applicationId || null,
         lease_id: params.leaseId || null,
         landlord_id: params.landlordId || null,
+        property_id: params.propertyId || null,
+        recipient_name: params.recipientName || null,
+        recipient_email: params.recipientEmail || null,
+        property_address: params.propertyAddress || null,
         doc_kind: params.docKind,
         notice_subtype: params.noticeSubtype || null,
         doc_number: params.docNumber,

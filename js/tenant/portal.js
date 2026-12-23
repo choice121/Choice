@@ -839,6 +839,20 @@ function renderPaymentStatus(app){
       </div></div>`);
   }
 
+  if(_portalLedgerSummary && (Number(_portalLedgerSummary.gross_move_in) > 0 || Number(_portalLedgerSummary.holding_credit) > 0 || Number(_portalLedgerSummary.move_in_payments) > 0 || Number(_portalLedgerSummary.total_refunded) > 0)){
+    const ls = _portalLedgerSummary;
+    blocks.push(`<div class="section"><div class="section-label">Financial Ledger Summary</div>
+      <div class="card">
+        <div class="meta-grid">
+          ${Number(ls.gross_move_in) > 0 ? `<div class="meta-item"><span class="meta-label">Gross Move-In Charges</span><span class="meta-val">${fmtMoney(ls.gross_move_in)}</span></div>` : ''}
+          ${Number(ls.holding_credit) > 0 ? `<div class="meta-item"><span class="meta-label">Verified Holding Credit (100%)</span><span class="meta-val" style="color:#15803d">&minus;${fmtMoney(ls.holding_credit)}</span></div>` : ''}
+          ${Number(ls.move_in_payments) > 0 ? `<div class="meta-item"><span class="meta-label">Move-In &amp; Deposit Payments</span><span class="meta-val" style="color:#15803d">&minus;${fmtMoney(ls.move_in_payments)}</span></div>` : ''}
+          ${Number(ls.total_refunded) > 0 ? `<div class="meta-item"><span class="meta-label">Total Refunds Issued</span><span class="meta-val">${fmtMoney(ls.total_refunded)}</span></div>` : ''}
+          ${ls.remaining_balance != null ? `<div class="meta-item"><span class="meta-label">Remaining Balance Due</span><span class="meta-val" style="font-weight:800">${fmtMoney(ls.remaining_balance)}</span></div>` : ''}
+        </div>
+      </div></div>`);
+  }
+
   return blocks.join('');
 }
 
@@ -968,7 +982,7 @@ function renderCreditsSection(credits){
 
 // ── Official Documents Vault (PDFs, notices, agreements, statements) ─────────
 function renderOfficialDocumentsVault(app){
-  const list = Array.isArray(_portalIssuedDocs) ? _portalIssuedDocs : [];
+  const list = Array.isArray(_portalIssuedDocs) ? _portalIssuedDocs.filter(d => !d.status || d.status === 'issued') : [];
   if(!list.length) return '';
   const DOC_KIND_TAG = {
     holding_agreement: 'Holding Agreement',
@@ -976,6 +990,20 @@ function renderOfficialDocumentsVault(app){
     conditional_approval: 'Conditional Approval',
     move_in_statement: 'Move-In Statement',
     welcome_packet: 'Welcome Packet',
+    residency_verification: 'Proof of Residency',
+    rental_verification_vor: 'Verification of Rent (VOR)',
+    zero_balance_clearance: 'Zero-Balance Clearance',
+    payment_arrangement: 'Payment Plan Agreement',
+    holding_refund_release: '100% Holding Refund Release',
+    key_surrender_receipt: 'Key Surrender Receipt',
+    early_termination_release: 'Mutual Termination Release',
+    lease_violation_notice: 'Lease Violation Notice',
+    violation_cleared_memo: 'Violation Resolved Memo',
+    vacate_acknowledgment: 'Vacate Acknowledgment',
+    property_representation: 'Representation Certificate',
+    payment_authorization_memo: 'Anti-Scam Payment Protocol',
+    maintenance_work_order: 'Work Order Proof',
+    custom_official_letter: 'Official Letter',
     adverse_action_notice: 'Adverse Action Notice',
     application_credit_cert: 'Credit Certificate',
     renewal_offer: 'Renewal Offer',
@@ -992,12 +1020,14 @@ function renderOfficialDocumentsVault(app){
   const rows = list.map(d => {
     const tag = DOC_KIND_TAG[d.doc_kind] || String(d.doc_kind || 'Document').replace(/_/g, ' ');
     const verifyHref = d.qr_verify_token ? `/verify-lease.html?t=${encodeURIComponent(d.qr_verify_token)}` : '';
+    const verifyAbs = verifyHref ? `${window.location.origin}${verifyHref}` : '';
     return `<div class="receipt-row">
       <div>
         <div style="font-weight:600;color:var(--text)">${esc(d.title || tag)}</div>
         <div class="tx-meta">${esc(tag)}${d.doc_number ? ' · ' + esc(d.doc_number) : ''} · ${fmtDateShort(d.issued_at)}</div>
       </div>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        ${verifyAbs ? `<button type="button" class="member-pay-btn" style="background:var(--surface);color:var(--text);border:1px solid var(--border)" data-action="copy-verify-url" data-url="${esc(verifyAbs)}">Copy Verify Link</button>` : ''}
         ${verifyHref ? `<a class="member-pay-btn" style="background:var(--surface);color:var(--text);border:1px solid var(--border)" href="${verifyHref}" target="_blank" rel="noopener noreferrer">Verify Seal</a>` : ''}
         <button type="button" class="member-pay-btn" data-action="dl-issued-doc" data-doc-id="${esc(d.id)}">Download PDF</button>
       </div>
@@ -1007,7 +1037,7 @@ function renderOfficialDocumentsVault(app){
   return `<div class="section" id="official-docs-vault">
     <div class="section-label">Official Documents Vault</div>
     <div class="card">
-      <p style="font-size:.8rem;color:var(--muted);margin:0 0 10px">Signed agreements, official letters, move-in settlement statements, inspection reports, and cryptographic receipts for your file.</p>
+      <p style="font-size:.8rem;color:var(--muted);margin:0 0 10px">Signed agreements, proof of residency &amp; rent verification letters, payment plans, move-in statements, inspection reports, and cryptographic receipts for your file.</p>
       <div class="receipt-list">${rows}</div>
     </div>
   </div>`;
@@ -2484,6 +2514,11 @@ document.addEventListener('click', function(e){
     case 'withdraw':            return withdrawApplication();
     case 'download-lease':      return downloadLease();
     case 'dl-issued-doc':       return downloadIssuedDocument(btn.dataset.docId);
+    case 'copy-verify-url': {
+      const u = btn.dataset.url;
+      if(u && navigator.clipboard){ navigator.clipboard.writeText(u).then(()=>showToast('Verification link copied!','success')).catch(()=>showToast('Could not copy automatically.','warn')); }
+      return;
+    }
     case 'download-tour-ics':   return downloadTourIcs(btn.dataset.tourIdx);
     case 'dl-submitted-doc':    return downloadSubmittedDoc(btn.dataset.path, btn.dataset.bucket);
     case 'lookup-app-id':       return lookupByAppId();
@@ -2795,6 +2830,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
       sb.from('issued_documents')
         .select('id,app_id,doc_kind,doc_number,title,locale,status,issued_at,qr_verify_token')
         .eq('app_id', appId)
+        .eq('status', 'issued')
         .order('issued_at', { ascending: false }),
     ]);
 

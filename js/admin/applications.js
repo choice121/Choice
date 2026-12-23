@@ -1110,20 +1110,31 @@
       ['conditional_approval', 'Conditional Approval'],
       ['move_in_statement', 'Move-In Statement'],
       ['welcome_packet', 'Welcome Packet'],
+      ['residency_verification', 'Proof of Residency'],
+      ['rental_verification_vor', 'Rent Ledger (VOR)'],
+      ['zero_balance_clearance', 'Zero-Balance ($0.00)'],
+      ['payment_arrangement', 'Payment Plan'],
+      ['holding_refund_release', 'Refund Release (100%)'],
+      ['key_surrender_receipt', 'Key Surrender'],
       ['adverse_action_notice', 'Adverse Action (FCRA)'],
       ['application_credit_cert', 'Credit Certificate'],
-      ['formal_notice', 'Notice (Renewal / Late / Cure / Entry)'],
+      ['formal_notice', 'Lease Notices (Renewal/Late/Cure/Entry)'],
+      ['situational_picker', 'Compliance / Trust Memo'],
+      ['custom_official_letter', 'Custom Official Letter'],
     ].map(([kind, label]) =>
       `<button type="button" class="btn-act" data-action="issue-doc" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}" data-doc-kind="${S.esc(kind)}" data-name="${S.esc(name)}">+ ${S.esc(label)}</button>`
-    ).join('');
+    ).join('') + `<a class="btn-act" style="text-decoration:none" href="/admin/documents.html?app_id=${encodeURIComponent(appId)}">Open Documents Studio ↗</a>`;
 
     const rowsHtml = list.length
       ? list.map(d => {
           const vUrl = d.qr_verify_token ? '/verify-lease.html?t=' + encodeURIComponent(d.qr_verify_token) : '';
+          const stBadge = d.status === 'void'
+            ? '<span class="badge b-denied" style="margin-left:6px">VOID</span>'
+            : (d.status === 'superseded' ? '<span class="badge b-archived" style="margin-left:6px">SUPERSEDED</span>' : '');
           return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;font-size:.8rem;flex-wrap:wrap">
             <div>
               <strong>${S.esc(d.title || d.doc_kind)}</strong>
-              ${d.locale ? `<span class="badge" style="margin-left:6px">${S.esc(String(d.locale).toUpperCase())}</span>` : ''}
+              ${d.locale ? `<span class="badge" style="margin-left:6px">${S.esc(String(d.locale).toUpperCase())}</span>` : ''}${stBadge}
               <div class="text-xs muted" style="font-family:monospace">${S.esc(d.doc_number || '')} · ${fmtDate(d.issued_at || d.created_at)}</div>
             </div>
             <div style="display:flex;gap:6px;align-items:center">
@@ -2658,15 +2669,25 @@
 
   async function openIssueDocSheet(dbId, appId, docKindRaw, name){
     const isFormalNotice = docKindRaw === 'formal_notice';
+    const isSituationalPicker = docKindRaw === 'situational_picker';
+    const isCustomLetter = docKindRaw === 'custom_official_letter';
     const DOC_LABELS = {
       holding_agreement: 'Holding Deposit Agreement',
       approval_letter: 'Official Approval Letter',
       conditional_approval: 'Conditional Approval Letter',
       move_in_statement: 'Move-In Settlement Statement',
       welcome_packet: 'Resident Welcome Packet',
+      residency_verification: 'Official Proof of Residency Letter',
+      rental_verification_vor: 'Certified Verification of Rent (VOR)',
+      zero_balance_clearance: 'Zero-Balance ($0.00) Clearance Certificate',
+      payment_arrangement: 'Payment Plan & Promise-to-Pay Agreement',
+      holding_refund_release: 'Holding Deposit 100% Refund & Release Notice',
+      key_surrender_receipt: 'Key Surrender & Possession Return Receipt',
       adverse_action_notice: 'Official Adverse Action Notice (FCRA)',
       application_credit_cert: 'Application Credit Certificate (2 Credits)',
       formal_notice: 'Formal Lease / Resident Notice',
+      situational_picker: 'Compliance, Release or Trust Memo',
+      custom_official_letter: 'Custom Official Executive Letter',
     };
     const fields = [];
     if(isFormalNotice){
@@ -2678,21 +2699,65 @@
         { value:'lease_amendment_summary', label:'Executed Lease Amendment Summary' },
       ]});
     }
+    if(isSituationalPicker){
+      fields.push({ name:'doc_kind', label:'Situational / Compliance / Trust Template', type:'select', value:'early_termination_release', options:[
+        { value:'early_termination_release', label:'Mutual Lease Termination & Early Release' },
+        { value:'lease_violation_notice', label:'Official Notice of Lease Violation (Cure Notice)' },
+        { value:'violation_cleared_memo', label:'Lease Violation Resolved & Good Standing Memo' },
+        { value:'vacate_acknowledgment', label:'Intent to Vacate & Closeout Acknowledgment' },
+        { value:'payment_authorization_memo', label:'Anti-Scam & Verified Payment Protocol Memo' },
+        { value:'property_representation', label:'Property Representation Certificate' },
+        { value:'maintenance_work_order', label:'Maintenance Work Order Authorization Proof' },
+      ]});
+    }
     fields.push({ name:'locale', label:'Document Language', type:'select', value:'en', options:[
       { value:'en', label:'English (EN)' },
       { value:'es', label:'Spanish / Español (ES)' },
     ]});
+    if(isCustomLetter){
+      fields.push({ name:'category', label:'Division', type:'select', value:'executive', options:[
+        { value:'executive', label:'Executive Administration' },
+        { value:'verification', label:'Official Verification Office' },
+        { value:'financial', label:'Financial & Ledger Operations' },
+        { value:'compliance', label:'Lease Compliance & Notices' },
+        { value:'settlement', label:'Settlement & Release Office' },
+      ]});
+      fields.push({ name:'title', label:'Letter Title *', required:true, placeholder:'e.g. Official Account Accommodation Letter' });
+      fields.push({ name:'subject', label:'Subject / Subtitle', placeholder:'e.g. Verified Account Notice' });
+      fields.push({ name:'addressed_to', label:'Addressed To', placeholder:'e.g. To Whom It May Concern / Resident' });
+      fields.push({ name:'body_text', label:'Official Statement Body *', type:'textarea', rows:5, required:true, placeholder:'Enter the official letter paragraphs…' });
+    }
+    if(docKindRaw === 'residency_verification'){
+      fields.push({ name:'addressed_to', label:'Addressed To (Bank / DMV / Employer / School)', placeholder:'e.g. Chase Bank / DMV Verification Office' });
+      fields.push({ name:'purpose', label:'Verification Purpose', placeholder:'e.g. Address & Tenancy Verification' });
+    }
     if(docKindRaw === 'conditional_approval'){
       fields.push({ name:'conditions', label:'Approval Condition(s)', type:'textarea', rows:3, required:true, placeholder:'e.g. Provide co-signer or updated 2-month paystubs' });
     }
     if(docKindRaw === 'adverse_action_notice'){
       fields.push({ name:'reasons', label:'Principal FCRA Reason(s)', type:'textarea', rows:3, required:true, placeholder:'e.g. Income-to-rent ratio below 3x threshold; credit verification factor' });
     }
+    if(['payment_arrangement', 'holding_refund_release', 'key_surrender_receipt', 'situational_picker'].includes(docKindRaw)){
+      fields.push({ name:'effective_date', label:'Effective / Action Date (YYYY-MM-DD)', value:new Date().toISOString().slice(0,10) });
+      fields.push({ name:'amount', label:'Amount ($, if applicable)', type:'number', placeholder:'0.00' });
+    }
+    if(docKindRaw === 'holding_refund_release'){
+      fields.push({ name:'payment_method', label:'Refund Method', placeholder:'e.g. Zelle / ACH / Original Method' });
+      fields.push({ name:'transaction_ref', label:'Refund Reference #', placeholder:'Optional confirmation reference' });
+    }
+    if(docKindRaw === 'key_surrender_receipt'){
+      fields.push({ name:'forwarding_address', label:'Tenant Forwarding Address', placeholder:'Street, City, State ZIP' });
+    }
+    if(['payment_arrangement', 'holding_refund_release', 'situational_picker'].includes(docKindRaw)){
+      fields.push({ name:'reason', label:'Terms / Reason Summary', type:'textarea', rows:2, placeholder:'Schedule details, cure reason, or release terms…' });
+    }
     if(isFormalNotice){
       fields.push({ name:'effective_date', label:'Effective / Action Date (YYYY-MM-DD)', value:new Date(Date.now() + 3*86400000).toISOString().slice(0,10) });
       fields.push({ name:'amount', label:'Notice Amount ($, if applicable)', type:'number', placeholder:'e.g. past-due rent or proposed renewal rent' });
     }
-    fields.push({ name:'notes', label:'Additional Notes / Details (optional)', type:'textarea', rows:3, placeholder:'Coordinator instructions or official summary details…' });
+    if(!isCustomLetter){
+      fields.push({ name:'notes', label:'Additional Notes / Details (optional)', type:'textarea', rows:3, placeholder:'Coordinator instructions or official summary details…' });
+    }
     fields.push({ name:'send_email', type:'checkbox', label:'Delivery', checkLabel:'Email PDF download link to applicant immediately', value:true });
 
     const form = await S.formSheet({
@@ -2701,7 +2766,7 @@
       fields,
     });
     if(!form) return;
-    const targetKind = isFormalNotice ? (form.doc_kind || 'renewal_offer') : docKindRaw;
+    const targetKind = (isFormalNotice || isSituationalPicker) ? (form.doc_kind || 'renewal_offer') : docKindRaw;
     S.toast('Generating official PDF…');
     const res = await S.callFn('/generate-document', {
       action: 'issue',
@@ -2712,8 +2777,19 @@
       notes: (form.notes || '').trim() || undefined,
       conditions: (form.conditions || '').trim() || undefined,
       reasons: (form.reasons || '').trim() || undefined,
+      addressed_to: (form.addressed_to || '').trim() || undefined,
+      purpose: (form.purpose || '').trim() || undefined,
       effective_date: form.effective_date || undefined,
       amount: form.amount ? Number(form.amount) : undefined,
+      work_order_amount: targetKind === 'maintenance_work_order' && form.amount ? Number(form.amount) : undefined,
+      payment_method: (form.payment_method || '').trim() || undefined,
+      transaction_ref: (form.transaction_ref || '').trim() || undefined,
+      forwarding_address: (form.forwarding_address || '').trim() || undefined,
+      reason: (form.reason || '').trim() || undefined,
+      category: form.category || undefined,
+      title: (form.title || '').trim() || undefined,
+      subject: (form.subject || '').trim() || undefined,
+      body_text: (form.body_text || '').trim() || undefined,
     });
     if(!res?.ok){ S.toast('Could not issue document: ' + (res?.json?.error || 'Server error'), 'error'); return; }
     S.toast((res.json?.document?.doc_number || 'Official Document') + ' stamped' + (res.json?.email_sent ? ' & emailed!' : '!'), 'success');

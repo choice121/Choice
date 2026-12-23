@@ -20,6 +20,8 @@
       actions.push('<button class="btn btn-ghost btn-sm" data-action="send-prep" data-app-id="'+S.esc(app.app_id||app.id)+'">Send prep guide</button>');
       actions.push('<button class="btn btn-ghost btn-sm" data-action="issue-mi-doc" data-doc-kind="move_in_statement" data-app-id="'+S.esc(app.app_id||app.id)+'" data-name="'+S.esc(name.trim())+'">Move-In Statement PDF</button>');
       actions.push('<button class="btn btn-ghost btn-sm" data-action="issue-mi-doc" data-doc-kind="welcome_packet" data-app-id="'+S.esc(app.app_id||app.id)+'" data-name="'+S.esc(name.trim())+'">Welcome Packet PDF</button>');
+      actions.push('<button class="btn btn-ghost btn-sm" data-action="issue-mi-doc" data-doc-kind="payment_authorization_memo" data-app-id="'+S.esc(app.app_id||app.id)+'" data-name="'+S.esc(name.trim())+'">Anti-Scam Payment Memo</button>');
+      actions.push('<button class="btn btn-ghost btn-sm" data-action="issue-mi-doc" data-doc-kind="key_surrender_receipt" data-app-id="'+S.esc(app.app_id||app.id)+'" data-name="'+S.esc(name.trim())+'">Key Surrender Receipt</button>');
       actions.push('<button class="btn btn-ghost btn-sm" data-action="edit-mi" data-id="'+S.esc(app.id)+'" data-date="'+S.esc(app.move_in_date_actual||'')+'" data-notes="'+S.esc(app.move_in_notes||'')+'">Date / notes</button>');
       if(mi === 'confirmed') actions.push('<button class="btn btn-primary btn-sm" data-action="handover-sms" data-app-id="'+S.esc(app.app_id||app.id)+'" data-name="'+S.esc(name.trim())+'">Stage 7 SMS</button>');
       return ''
@@ -126,18 +128,30 @@
         const appId = target.getAttribute('data-app-id');
         const docKind = target.getAttribute('data-doc-kind');
         const name = target.getAttribute('data-name') || 'resident';
-        const label = docKind === 'welcome_packet' ? 'Welcome Packet' : 'Move-In Settlement Statement';
+        const LABEL_MAP = {
+          welcome_packet: 'Welcome Packet',
+          move_in_statement: 'Move-In Settlement Statement',
+          payment_authorization_memo: 'Anti-Scam Payment Protocol Memo',
+          key_surrender_receipt: 'Key Surrender Receipt',
+        };
+        const label = LABEL_MAP[docKind] || docKind;
+        const fields = [
+          { name:'locale', label:'Document Language', type:'select', value:'en', options:[
+            { value:'en', label:'English (EN)' },
+            { value:'es', label:'Spanish / Español (ES)' },
+          ]},
+        ];
+        if(docKind === 'key_surrender_receipt'){
+          fields.push({ name:'effective_date', label:'Surrender Date (YYYY-MM-DD)', value:new Date().toISOString().slice(0,10) });
+          fields.push({ name:'forwarding_address', label:'Tenant Forwarding Address', placeholder:'Street, City, State ZIP' });
+        }
+        fields.push({ name:'notes', label:'Coordinator Notes (optional)', type:'textarea', rows:3, placeholder:'Key pickup, utility switchover, or ledger notes…' });
+        fields.push({ name:'send_email', type:'checkbox', label:'Delivery', checkLabel:'Email PDF download link to resident immediately', value:true });
+
         const form = await AdminShell.formSheet({
           title: 'Issue ' + label + ' · ' + name,
           submit: 'Generate PDF',
-          fields: [
-            { name:'locale', label:'Document Language', type:'select', value:'en', options:[
-              { value:'en', label:'English (EN)' },
-              { value:'es', label:'Spanish / Español (ES)' },
-            ]},
-            { name:'notes', label:'Coordinator Notes (optional)', type:'textarea', rows:3, placeholder:'Key pickup, utility switchover, or ledger notes…' },
-            { name:'send_email', type:'checkbox', label:'Delivery', checkLabel:'Email PDF download link to resident immediately', value:true },
-          ]
+          fields,
         });
         if(!form) return;
         AdminShell.toast('Generating ' + label + '…');
@@ -146,6 +160,8 @@
           app_id: appId,
           doc_kind: docKind,
           locale: form.locale || 'en',
+          effective_date: form.effective_date || undefined,
+          forwarding_address: (form.forwarding_address || '').trim() || undefined,
           notes: (form.notes || '').trim() || undefined,
           send_email: !!form.send_email,
         });

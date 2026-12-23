@@ -190,7 +190,7 @@ Deno.serve(async (req: Request) => {
       .select('id,app_id,lease_id,doc_kind,notice_subtype,doc_number,title,locale,storage_bucket,storage_path,sha256,size_bytes,qr_verify_token,status,summary,issued_at')
       .eq('app_id', appId)
       .eq('status', 'issued')
-      .not('doc_kind', 'in', '("landlord_authorization","landlord_statement")')
+      .not('doc_kind', 'in', '("landlord_authorization","landlord_statement","landlord_annual_summary")')
       .order('issued_at', { ascending: false });
     issuedDocuments = (issuedRows || []) as Array<Record<string, unknown>>;
   } catch (_) {}

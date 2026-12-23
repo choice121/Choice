@@ -151,6 +151,8 @@
               </a>
               <button class="btn btn-ghost btn-sm" id="lord-det-issue-auth">Issue Authorization</button>
               <button class="btn btn-ghost btn-sm" id="lord-det-issue-stmt">Issue Monthly Statement</button>
+              <button class="btn btn-ghost btn-sm" id="lord-det-issue-annual">Annual 1099 Tax Summary</button>
+              <button class="btn btn-ghost btn-sm" id="lord-det-issue-rep">Property Representation Cert</button>
             </div>
           </div>
 
@@ -198,10 +200,13 @@
       await load();
     });
 
-    // Issue Landlord Authorization or Monthly Financial Statement
+    // Issue Landlord Authorization, Monthly Statement, Annual 1099 Summary, or Property Representation Cert
     async function issueLandlordDoc(docKind){
       const isStmt = docKind === 'landlord_statement';
+      const isAnnual = docKind === 'landlord_annual_summary';
+      const isRep = docKind === 'property_representation';
       const nowMonth = new Date().toLocaleString('en-US', { month:'long', year:'numeric' });
+      const nowYear = String(new Date().getUTCFullYear());
       const fields = isStmt
         ? [
             { name:'statement_period', label:'Statement Period', required:true, value:nowMonth },
@@ -211,14 +216,34 @@
             { name:'notes', label:'Statement Notes (optional)', type:'textarea', rows:3, placeholder:'Distribution reference or itemized notes…' },
             { name:'send_email', type:'checkbox', label:'Email', checkLabel:'Email PDF statement to landlord', value:true },
           ]
+        : isAnnual
+        ? [
+            { name:'tax_year', label:'Tax Year', type:'number', required:true, value:nowYear },
+            { name:'management_fee_pct', label:'Management Fee (%)', type:'number', value:'8' },
+            { name:'notes', label:'1099 / Year-End Notes (optional)', type:'textarea', rows:3, placeholder:'Owner disbursement reference or CPA notes…' },
+            { name:'send_email', type:'checkbox', label:'Email', checkLabel:'Email Annual Owner Summary PDF to landlord', value:true },
+          ]
+        : isRep
+        ? [
+            { name:'property_address', label:'Property Address (leave blank to cover portfolio)', placeholder:'e.g. 608 Maple Ave, Yukon, OK 73099' },
+            { name:'effective_date', label:'Authorization Effective Date (YYYY-MM-DD)', value:new Date().toISOString().slice(0,10) },
+            { name:'notes', label:'Representation Scope Notes (optional)', type:'textarea', rows:3, placeholder:'Authorized showing, screening, and lease signing scope…' },
+            { name:'send_email', type:'checkbox', label:'Email', checkLabel:'Email Representation Certificate PDF to landlord', value:true },
+          ]
         : [
             { name:'commission_rate', label:'Leasing / Management Fee Terms', value:'Standard Choice Properties Placement & Leasing Terms' },
             { name:'effective_date', label:'Effective Date (YYYY-MM-DD)', value:new Date().toISOString().slice(0,10) },
             { name:'notes', label:'Authorization Scope / Property Notes', type:'textarea', rows:3, placeholder:'Authorized marketing, screening, and lease execution scope…' },
             { name:'send_email', type:'checkbox', label:'Email', checkLabel:'Email PDF authorization agreement to landlord', value:true },
           ];
+      const titleMap = {
+        landlord_statement: 'Issue Monthly Statement · ',
+        landlord_annual_summary: 'Issue Annual 1099 Summary · ',
+        property_representation: 'Issue Representation Certificate · ',
+        landlord_authorization: 'Issue Leasing Authorization · ',
+      };
       const form = await S().formSheet({
-        title: (isStmt ? 'Issue Monthly Statement · ' : 'Issue Leasing Authorization · ') + (l.contact_name || l.business_name || 'Landlord'),
+        title: (titleMap[docKind] || 'Issue Document · ') + (l.contact_name || l.business_name || 'Landlord'),
         submit: 'Generate Official PDF',
         fields,
       });
@@ -232,10 +257,17 @@
         send_email: !!form.send_email,
         notes: (form.notes || '').trim() || undefined,
         ...(isStmt ? {
+          period_label: form.statement_period,
           statement_period: form.statement_period,
           gross_rent_collected: Number(form.gross_rent_collected || 0),
           management_fee: Number(form.management_fee || 0),
           maintenance_deductions: Number(form.maintenance_deductions || 0),
+        } : isAnnual ? {
+          tax_year: form.tax_year,
+          management_fee_pct: Number(form.management_fee_pct || 0),
+        } : isRep ? {
+          property_address: (form.property_address || '').trim() || undefined,
+          effective_date: form.effective_date || undefined,
         } : {
           commission_rate: form.commission_rate,
           effective_date: form.effective_date,
@@ -257,6 +289,8 @@
 
     document.getElementById('lord-det-issue-auth')?.addEventListener('click', () => issueLandlordDoc('landlord_authorization'));
     document.getElementById('lord-det-issue-stmt')?.addEventListener('click', () => issueLandlordDoc('landlord_statement'));
+    document.getElementById('lord-det-issue-annual')?.addEventListener('click', () => issueLandlordDoc('landlord_annual_summary'));
+    document.getElementById('lord-det-issue-rep')?.addEventListener('click', () => issueLandlordDoc('property_representation'));
 
     async function loadLandlordDocs(){
       const el = document.getElementById('lord-det-docs');
@@ -265,7 +299,7 @@
       try {
         const { data: docs, error: dErr } = await CP.sb()
           .from('issued_documents')
-          .select('id,doc_kind,doc_number,title,issued_at,qr_verify_token')
+          .select('id,doc_kind,doc_number,title,status,issued_at,qr_verify_token')
           .eq('landlord_id', landlordId)
           .order('issued_at', { ascending: false })
           .limit(20);
@@ -278,7 +312,7 @@
             + '<div class="list-row" style="padding:10px 0">'
             +   '<div class="list-row-inner">'
             +     '<div class="row-body">'
-            +       '<div class="row-title" style="font-size:.86rem">'+esc(d.title||d.doc_kind)+'</div>'
+            +       '<div class="row-title" style="font-size:.86rem">'+esc(d.title||d.doc_kind)+(d.status==='void'?' <span class="pill pill-danger">VOID</span>':'')+'</div>'
             +       '<div class="row-sub" style="font-family:monospace">'+esc(d.doc_number||'')+' · '+fmt(d.issued_at)+'</div>'
             +     '</div>'
             +     '<div class="row-meta" style="display:flex;gap:6px;align-items:center">'

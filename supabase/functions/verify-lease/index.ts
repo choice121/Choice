@@ -170,8 +170,8 @@ Deno.serve(async (req: Request) => {
 
   if (doc) {
     let stateCode: string | null = null;
-    let recipientMasked = 'Verified Party';
-    let propertyMasked = 'Property on file';
+    let recipientMasked = doc.recipient_name ? maskDisplayName(String(doc.recipient_name)) : 'Verified Party';
+    let propertyMasked = doc.property_address ? maskAddress(String(doc.property_address)) : 'Property on file';
 
     if (doc.app_id) {
       const { data: app } = await supabase
@@ -195,18 +195,37 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    if (doc.property_id && propertyMasked === 'Property on file') {
+      const { data: prop } = await supabase
+        .from('properties')
+        .select('address, city, state, zip')
+        .eq('id', doc.property_id)
+        .maybeSingle();
+      if (prop) {
+        stateCode = stateCode || (prop.state ? String(prop.state) : null);
+        propertyMasked = maskAddress(`${prop.address || ''}, ${prop.city || ''}, ${prop.state || ''} ${prop.zip || ''}`);
+      }
+    }
+
     const hashed = await downloadAndHash(String(doc.storage_bucket || 'lease-pdfs'), String(doc.storage_path || ''));
     const storedSha = doc.sha256 ? String(doc.sha256).toLowerCase() : null;
     const recomputedSha = hashed.sha256 ? hashed.sha256.toLowerCase() : null;
     const hashMatch = Boolean(storedSha && recomputedSha && storedSha === recomputedSha);
+    const docStatus = String(doc.status || 'issued').toLowerCase();
+
+    const reason = docStatus === 'void'
+      ? `VOIDED DOCUMENT: ${doc.void_reason || 'This document was officially voided by Choice Properties.'}`
+      : docStatus === 'superseded'
+      ? 'SUPERSEDED: A newer edition of this document has been issued.'
+      : hashMatch
+      ? 'Official document PDF matches the recorded SHA-256 cryptographic digest'
+      : (hashed.error || 'Document bytes differ from the recorded SHA-256 digest');
 
     return jsonOk({
       ok: true,
       doc_category: 'document',
       hash_match: hashMatch,
-      reason: hashMatch
-        ? 'Official document PDF matches the recorded SHA-256 cryptographic digest'
-        : (hashed.error || 'Document bytes differ from the recorded SHA-256 digest'),
+      reason,
       stored_sha256: storedSha,
       recomputed_sha256: recomputedSha,
       size_bytes: hashed.sizeBytes ?? doc.size_bytes ?? null,
@@ -217,6 +236,8 @@ Deno.serve(async (req: Request) => {
         title: doc.title,
         locale: doc.locale || 'en',
         status: doc.status || 'issued',
+        voided_at: doc.voided_at || null,
+        void_reason: doc.void_reason || null,
         issued_at: doc.issued_at || doc.created_at,
         created_at: doc.created_at,
         state_code: stateCode,

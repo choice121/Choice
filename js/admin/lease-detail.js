@@ -403,12 +403,15 @@
       ? issuedDocsList.map(d => {
           const verifyBtn = d.qr_verify_token
             ? `<a class="btn btn-ghost btn-sm" href="/verify-lease.html?t=${encodeURIComponent(d.qr_verify_token)}" target="_blank" rel="noopener noreferrer">Verify Seal</a>` : '';
+          const statusTag = d.status === 'void'
+            ? '<span class="badge error">VOID</span>'
+            : (d.status === 'superseded' ? '<span class="badge">Superseded</span>' : '');
           return `<div class="pdf-row" style="flex-wrap:wrap;gap:8px">
             <div style="flex:1;min-width:220px">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <span class="badge">${S.esc((d.doc_kind || 'doc').replace(/_/g, ' '))}</span>
                 <span class="text-strong" style="font-size:.85rem">${S.esc(d.title || 'Official Document')}</span>
-                ${d.locale ? `<span class="badge">${S.esc(String(d.locale).toUpperCase())}</span>` : ''}
+                ${d.locale ? `<span class="badge">${S.esc(String(d.locale).toUpperCase())}</span>` : ''}${statusTag}
               </div>
               <div class="text-xs muted" style="margin-top:3px;font-family:ui-monospace,monospace">${S.esc(d.doc_number || '—')} &middot; ${S.esc(fmt(d.issued_at))}</div>
             </div>
@@ -586,11 +589,17 @@
 
       <div class="card" style="margin-bottom:14px">
         <div class="card-body">
-          <div class="row-flex between" style="margin-bottom:10px">
-            <h3 style="font-size:.92rem;font-weight:700">Official Documents Vault</h3>
-            <span class="text-xs muted">${issuedDocsList.length} document${issuedDocsList.length === 1 ? '' : 's'}</span>
+          <div class="row-flex between" style="margin-bottom:8px;flex-wrap:wrap;gap:8px">
+            <h3 style="font-size:.92rem;font-weight:700">Official Documents Vault (${issuedDocsList.length})</h3>
+            <div class="row-flex gap-2" style="flex-wrap:wrap">
+              <button class="btn btn-ghost btn-sm" data-action="issue-vault-doc" data-doc-kind="rental_verification_vor">+ Rent Ledger (VOR)</button>
+              <button class="btn btn-ghost btn-sm" data-action="issue-vault-doc" data-doc-kind="payment_arrangement">+ Payment Plan</button>
+              <button class="btn btn-ghost btn-sm" data-action="issue-vault-doc" data-doc-kind="key_surrender_receipt">+ Key Surrender</button>
+              <button class="btn btn-ghost btn-sm" data-action="issue-vault-doc" data-doc-kind="zero_balance_clearance">+ Zero-Balance ($0.00)</button>
+              <a class="btn btn-ghost btn-sm" href="/admin/documents.html?app_id=${encodeURIComponent(app.app_id)}">+ Custom Letter ↗</a>
+            </div>
           </div>
-          <p class="text-xs muted" style="margin-bottom:10px">Holding agreements, approval letters, receipts, move-in statements, inspections, deposit letters, and statutory notices.</p>
+          <p class="text-xs muted" style="margin-bottom:10px">Holding agreements, approval letters, VOR rent ledgers, payment plans, key surrender receipts, clearance certificates, and statutory notices.</p>
           <div style="border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden">${issuedDocsHtml}</div>
         </div>
       </div>
@@ -912,7 +921,54 @@
       if (genT) return generateTerminationNotice(genT.dataset.leaseId);
       const genRi = e.target.closest('[data-action="gen-rent-increase"]');
       if (genRi) return generateRentIncreaseLetter(genRi.dataset.leaseId);
+      const issVault = e.target.closest('[data-action="issue-vault-doc"]');
+      if (issVault) return issueVaultDocFromLease(issVault.dataset.docKind);
     });
+
+    async function issueVaultDocFromLease(docKind) {
+      if (!_app) return;
+      const labels = {
+        rental_verification_vor: 'Certified Verification of Rent (VOR)',
+        payment_arrangement: 'Payment Plan & Promise-to-Pay Agreement',
+        key_surrender_receipt: 'Key Surrender & Possession Return Receipt',
+        zero_balance_clearance: 'Zero-Balance ($0.00) Clearance Certificate',
+      };
+      const fields = [
+        { name: 'locale', label: 'Language', type: 'select', value: 'en', options: [{ value: 'en', label: 'English (EN)' }, { value: 'es', label: 'Spanish (ES)' }] },
+      ];
+      if (docKind === 'payment_arrangement') {
+        fields.push({ name: 'amount', label: 'Arrangement Total ($)', type: 'number', value: String(_app.monthly_rent || 0) });
+        fields.push({ name: 'effective_date', label: 'Next / First Due Date (YYYY-MM-DD)', value: new Date().toISOString().slice(0, 10) });
+      }
+      if (docKind === 'key_surrender_receipt') {
+        fields.push({ name: 'effective_date', label: 'Surrender Date (YYYY-MM-DD)', value: new Date().toISOString().slice(0, 10) });
+        fields.push({ name: 'forwarding_address', label: 'Forwarding Address', placeholder: 'Street, City, State ZIP' });
+      }
+      fields.push({ name: 'notes', label: 'Notes (optional)', type: 'textarea', rows: 2 });
+      fields.push({ name: 'send_email', type: 'checkbox', label: 'Email', checkLabel: 'Email verifiable PDF to tenant', value: true });
+
+      const form = await S.formSheet({ title: 'Issue ' + (labels[docKind] || docKind), submit: 'Generate PDF', fields });
+      if (!form) return;
+      S.toast('Generating PDF…');
+      const res = await S.callFn('/generate-document', {
+        action: 'issue',
+        app_id: _appId,
+        doc_kind: docKind,
+        locale: form.locale || 'en',
+        amount: form.amount ? Number(form.amount) : undefined,
+        effective_date: form.effective_date || undefined,
+        forwarding_address: (form.forwarding_address || '').trim() || undefined,
+        notes: (form.notes || '').trim() || undefined,
+        send_email: !!form.send_email,
+      });
+      if (!res?.ok) { S.toast('Error: ' + (res?.json?.error || 'Could not generate document'), 'error'); return; }
+      S.toast((res.json?.document?.doc_number || 'Document') + ' issued!', 'success');
+      if (res.json?.signed_url) {
+        const a = document.createElement('a'); a.href = res.json.signed_url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        document.body.appendChild(a); a.click(); a.remove();
+      }
+      await loadAll();
+    }
 
     document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closePdfPreview(); });
     const okAuth = await S.requireAdmin();
