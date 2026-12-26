@@ -372,9 +372,12 @@ export function sanitizeMaintenanceFactsRawForClient(raw: unknown): Array<Record
     if (!text || EXTERNAL_PORTAL_RE.test(text) || PRIVATE_LABEL_RE.test(text) || MAINTENANCE_FACT_FILTER_RE.test(text)) {
       continue;
     }
+    const originRaw = typeof rec.origin === 'string'
+      ? rec.origin.trim()
+      : (typeof rec.source === 'string' ? rec.source.trim() : 'listing');
     out.push({
       tag: typeof rec.tag === 'string' ? rec.tag.trim() : 'fact',
-      source: typeof rec.source === 'string' ? rec.source.trim() : 'listing',
+      origin: originRaw || 'listing',
       text,
     });
   }

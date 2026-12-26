@@ -7,7 +7,8 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildCorsHeaders, corsResponse } from '../_shared/cors.ts';
-import { mintShareToken } from '../_shared/batch-publishing.ts';
+import { mintShareToken, sanitizeMaintenanceFactsRawForClient } from '../_shared/batch-publishing.ts';
+import { sanitizeMaintenanceProfileForClient } from '../_shared/maintenance-profile.ts';
 import { runBatchVerification } from '../_shared/batch-verifier.ts';
 import {
   detectLateInstruction,
@@ -607,6 +608,37 @@ Deno.serve(async (req) => {
       } catch {
         // Non-fatal audit update
       }
+    }
+  }
+
+  // 2c. Scrub any internal maintenance provenance/source keys on newly published public.properties
+  // rows so direct anon REST queries (active public pages) match client-safe projection parity.
+  if (publishedPropertyIds.length > 0) {
+    try {
+      const { data: pubMaintRows } = await adminClient
+        .from('properties')
+        .select('id, maintenance_profile, maintenance_facts_raw')
+        .in('id', publishedPropertyIds);
+
+      for (const row of (pubMaintRows || []) as Array<Record<string, unknown>>) {
+        const cleanProf = row.maintenance_profile != null
+          ? sanitizeMaintenanceProfileForClient(row.maintenance_profile)
+          : null;
+        const cleanFacts = row.maintenance_facts_raw != null
+          ? sanitizeMaintenanceFactsRawForClient(row.maintenance_facts_raw)
+          : null;
+        if (cleanProf !== null || cleanFacts !== null) {
+          await adminClient
+            .from('properties')
+            .update({
+              ...(cleanProf !== null ? { maintenance_profile: cleanProf } : {}),
+              ...(cleanFacts !== null ? { maintenance_facts_raw: cleanFacts } : {}),
+            })
+            .eq('id', String(row.id));
+        }
+      }
+    } catch {
+      // Non-fatal: property-share projection also enforces client-safe sanitization
     }
   }
 

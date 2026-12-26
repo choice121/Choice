@@ -82,11 +82,15 @@ await test('extractMaintenanceProfile extracts HVAC, water heater, lawn, RBP, an
   assert.ok(facts_raw.length >= 4);
 });
 
-await test('sanitizeMaintenanceProfileForClient strips internal verification_summary & third-party PM quotes', () => {
+await test('sanitizeMaintenanceProfileForClient strips internal verification_summary, source keys & third-party PM quotes', () => {
   const sanitized = sanitizeMaintenanceProfileForClient({
     version: 'v1',
     systems: {
-      hvac_heating: { value: 'Central', status: 'extracted', quote: 'Contact Invitation Homes for repair' },
+      hvac_heating: { value: 'Central', source: 'structured', status: 'extracted', quote: 'Contact Invitation Homes for repair' },
+      hvac_cooling: { value: 'Central AC', source: 'description', status: 'extracted' },
+    },
+    exterior_envelope: {
+      sprinklers_irrigation: { value: 'Inground', source: 'resoFacts', status: 'extracted' },
     },
     recurring_programs: {
       notes: ['Apply on Zillow today', 'Quarterly filter delivery included'],
@@ -95,10 +99,13 @@ await test('sanitizeMaintenanceProfileForClient strips internal verification_sum
   });
   assert.equal(sanitized.verification_summary, undefined);
   assert.equal(sanitized.systems.hvac_heating.quote, undefined);
+  assert.equal(sanitized.systems.hvac_heating.source, undefined);
+  assert.equal(sanitized.systems.hvac_cooling.source, undefined);
+  assert.equal(sanitized.exterior_envelope.sprinklers_irrigation.source, undefined);
   assert.deepEqual(sanitized.recurring_programs.notes, ['Quarterly filter delivery included']);
 });
 
-await test('Public/Private projection parity & zero internal string leaks', () => {
+await test('Public/Private projection parity & zero internal string/source leaks', () => {
   assert.ok(CLIENT_SAFE_PROPERTY_SELECT.includes('maintenance_profile'));
   assert.ok(CLIENT_SAFE_PROPERTY_SELECT.includes('maintenance_facts_raw'));
   assert.ok(CLIENT_SAFE_PROPERTY_SELECT.includes('public_context'));
@@ -118,6 +125,13 @@ await test('Public/Private projection parity & zero internal string leaks', () =
   assert.ok(taintedAudit.leaks.includes('private_placement_label_exposed'));
   assert.ok(taintedAudit.leaks.includes('external_portal_url_in_description'));
 
+  const extracted = extractMaintenanceProfile({
+    heating_type: 'Forced air gas',
+    cooling_type: 'Central AC',
+    original_description: 'Tankless water heater and tenant handles lawn care. Application Fee: $50.',
+    structural_details: { lot_features: ['Automatic Sprinkler'] },
+  });
+
   const projected = projectClientSafeProperty(
     {
       id: 'prop-123',
@@ -128,11 +142,8 @@ await test('Public/Private projection parity & zero internal string leaks', () =
       agent_name: 'Secret Broker',
       original_monthly_rent: 1750,
       source_url: 'https://www.zillow.com/homedetails/123',
-      maintenance_profile: {
-        version: 'v1',
-        systems: { hvac_heating: { value: 'Gas furnace', status: 'operator_verified' } },
-        verification_summary: { verified_fields: 1 },
-      },
+      maintenance_profile: extracted.profile,
+      maintenance_facts_raw: extracted.facts_raw,
       structural_details: { roof: 'Shingle', tax_value: 220000 },
     },
     null,
@@ -143,6 +154,10 @@ await test('Public/Private projection parity & zero internal string leaks', () =
   assert.equal(projected.original_monthly_rent, undefined);
   assert.equal(projected.source_url, undefined);
   assert.equal(projected.maintenance_profile.verification_summary, undefined);
+  assert.equal(projected.maintenance_profile.systems.hvac_heating.source, undefined);
+  assert.ok(Array.isArray(projected.maintenance_facts_raw) && projected.maintenance_facts_raw.length > 0);
+  assert.equal(projected.maintenance_facts_raw[0].source, undefined);
+  assert.ok(projected.maintenance_facts_raw[0].origin);
   assert.equal(projected.structural_details.tax_value, undefined);
   assert.equal(projected.structural_details.roof, 'Shingle');
 

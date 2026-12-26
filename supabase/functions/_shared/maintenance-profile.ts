@@ -632,30 +632,72 @@ export function extractMaintenanceProfile(record: Record<string, unknown>): {
 
 const THIRD_PARTY_PM_RE = /\b(?:s\s*&\s*s\s+property|invitation\s+homes|american\s+homes\s+4\s+rent|progress\s+residential|tricon|firstkey|main\s+street\s+renewal|zillow|apartments\.com|turbotenant|realtor\.com|trulia|redfin)\b/i;
 
+const PRIVATE_LABEL_RE = /\bprivate\s+placement\b/i;
+
+const FORBIDDEN_PROFILE_KEYS = new Set<string>([
+  'verification_summary',
+  'source',
+  'source_url',
+  'source_listing_id',
+  'source_raw_payload',
+  'original_data',
+  'field_provenance',
+  'source_facts_ledger',
+  'unmapped_attributes',
+  'field_verification_status',
+  'verification_conflicts',
+  'agent_name',
+  'broker_name',
+  'showing_instructions',
+  'admin_notes',
+  'zestimate',
+  'rent_zestimate',
+  'rentZestimate',
+  'tax_annual_amount',
+  'tax_value',
+]);
+
+function scrubMaintenanceNode(node: unknown, depth = 0): unknown {
+  if (node == null || depth > 8) return node;
+  if (typeof node === 'string') {
+    if (PRIVATE_LABEL_RE.test(node)) return undefined;
+    return node;
+  }
+  if (Array.isArray(node)) {
+    return node
+      .map((item) => scrubMaintenanceNode(item, depth + 1))
+      .filter((item) => item !== undefined && !(typeof item === 'string' && THIRD_PARTY_PM_RE.test(item)));
+  }
+  if (typeof node === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      if (FORBIDDEN_PROFILE_KEYS.has(k)) continue;
+      if (k === 'quote' && typeof v === 'string' && (THIRD_PARTY_PM_RE.test(v) || PRIVATE_LABEL_RE.test(v))) {
+        continue;
+      }
+      const cleaned = scrubMaintenanceNode(v, depth + 1);
+      if (cleaned !== undefined) out[k] = cleaned;
+    }
+    return out;
+  }
+  return node;
+}
+
 /**
- * Strips raw internal quotes containing third-party PM names / portals
- * before sending maintenance_profile to public or private clients.
+ * Strips verification_summary, internal provenance keys (`source`), and raw
+ * internal quotes containing third-party PM names / portals before sending
+ * maintenance_profile to public or private clients.
  */
 export function sanitizeMaintenanceProfileForClient(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const p = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>;
-  const rp = p.recurring_programs as Record<string, unknown> | undefined;
-  if (rp && Array.isArray(rp.notes)) {
-    rp.notes = (rp.notes as string[]).filter((n) => typeof n === 'string' && !THIRD_PARTY_PM_RE.test(n));
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>;
+  } catch {
+    return null;
   }
-  const scrubQuotes = (obj: Record<string, unknown> | undefined) => {
-    if (!obj || typeof obj !== 'object') return;
-    for (const v of Object.values(obj)) {
-      if (v && typeof v === 'object' && !Array.isArray(v)) {
-        const rec = v as Record<string, unknown>;
-        if (typeof rec.quote === 'string' && THIRD_PARTY_PM_RE.test(rec.quote)) {
-          delete rec.quote;
-        }
-      }
-    }
-  };
-  scrubQuotes(p.systems as Record<string, unknown> | undefined);
-  scrubQuotes(p.upkeep_responsibilities as Record<string, unknown> | undefined);
-  delete p.verification_summary;
-  return p;
+  const scrubbed = scrubMaintenanceNode(parsed, 0);
+  if (!scrubbed || typeof scrubbed !== 'object' || Array.isArray(scrubbed)) return null;
+  return scrubbed as Record<string, unknown>;
 }
+
