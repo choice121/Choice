@@ -4,7 +4,10 @@ import {
   renderTemplateSync,
   type PartialResolver,
 } from './template-engine.ts';
-import { buildLeaseRenderContext } from './lease-context.ts';
+import {
+  applyMaintenanceScheduleFallback,
+  buildLeaseRenderContext,
+} from './lease-context.ts';
 import type { RenderedAddendum } from './lease-addenda.ts';
 import {
   appendCertificateOfCompletion,
@@ -305,12 +308,14 @@ export async function buildLeasePDF(
   y = pageHeight - BANNER_H - 22;
 
   // Lease body - Phase 01 templating engine.
-  const renderedRaw = await renderTemplate(
+  const renderCtx = buildLeaseRenderContext(app);
+  const renderedBody = await renderTemplate(
     templateText,
-    buildLeaseRenderContext(app),
+    renderCtx,
     { partials: opts?.partials },
   );
-  const rendered = sanitizeForPDF(renderedRaw);
+  const renderedWithMaint = applyMaintenanceScheduleFallback(renderedBody, templateText, renderCtx);
+  const rendered = sanitizeForPDF(renderedWithMaint);
   drawWrapped(rendered, bodySize, fontNormal, 4.5, INK, true);
 
   // ----- Framed Electronic Signature Cards --------------------------------

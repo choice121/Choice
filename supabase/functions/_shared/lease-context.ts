@@ -458,6 +458,17 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
     utilities:               utilities, // accessible as {{ utilities.electric.responsibility }} etc.
 
     // ---------- Phase 6 — Home Systems & Maintenance variables ----------
+    has_maintenance_details: Boolean(
+      Object.keys(mpSys).length ||
+      Object.keys(mpEnv).length ||
+      Object.keys(mpUpk).length ||
+      Object.keys(mpProg).length ||
+      Object.keys(mpCond).length ||
+      includedApps.length ||
+      tenantSuppliedApps.length ||
+      (linkedProp.structural_details && typeof linkedProp.structural_details === 'object' && Object.keys(linkedProp.structural_details as Record<string, unknown>).length) ||
+      hoaFeeAmt,
+    ),
     maintenance_schedule_html: maintenanceScheduleHtml,
     maintenance_schedule_text: maintenanceScheduleText,
     appliances_inventory_text: appliancesInventoryText,
@@ -475,3 +486,69 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
     app,
   };
 }
+
+/**
+ * Automatically injects the plain-text Home Systems, Appliances & Maintenance
+ * Schedule block before the signature block when a linked property has structured
+ * maintenance/system/appliance details and the template does not already embed
+ * a maintenance placeholder. Never alters untouched legacy properties.
+ */
+export function applyMaintenanceScheduleFallback(
+  renderedText: string,
+  rawTemplateText: string,
+  ctx: Record<string, unknown>,
+): string {
+  if (!ctx?.has_maintenance_details) return renderedText;
+  if (/maintenance_schedule_|home_systems_summary|HOME SYSTEMS, APPLIANCES & MAINTENANCE SCHEDULE/i.test(rawTemplateText)) {
+    return renderedText;
+  }
+  if (/HOME SYSTEMS, APPLIANCES & MAINTENANCE SCHEDULE/i.test(renderedText)) {
+    return renderedText;
+  }
+
+  const lines: string[] = [
+    '    ----------------------------------------------------------',
+    '',
+    '    HOME SYSTEMS, APPLIANCES & MAINTENANCE SCHEDULE',
+    '',
+  ];
+  const indent = (s: string) =>
+    s.split('\n').map((l) => `    ${l}`).join('\n');
+
+  if (ctx.home_systems_summary) {
+    lines.push(indent(`Home Systems: ${String(ctx.home_systems_summary)}`), '');
+  }
+  if (ctx.maintenance_schedule_text) {
+    lines.push('    Maintenance & Upkeep Responsibilities:');
+    lines.push(indent(String(ctx.maintenance_schedule_text)), '');
+  }
+  if (ctx.hvac_filter_clause) {
+    lines.push(indent(`HVAC Filter Care: ${String(ctx.hvac_filter_clause)}`), '');
+  }
+  if (ctx.yard_snow_pest_clause) {
+    lines.push(indent(`Exterior Upkeep: ${String(ctx.yard_snow_pest_clause)}`), '');
+  }
+  if (ctx.appliances_inventory_text) {
+    lines.push(indent(`Appliances: ${String(ctx.appliances_inventory_text)}`), '');
+  }
+  const hoaClause = String(ctx.hoa_maintenance_clause || '');
+  if (hoaClause && !hoaClause.startsWith('No HOA maintenance')) {
+    lines.push(indent(`HOA Obligations: ${hoaClause}`), '');
+  }
+  if (ctx.rbp_program_clause) {
+    lines.push(indent(String(ctx.rbp_program_clause)), '');
+  }
+  if (ctx.safety_features_note) {
+    lines.push(indent(`Safety & Equipment: ${String(ctx.safety_features_note)}`), '');
+  }
+
+  const block = lines.join('\n').replace(/\n+$/, '');
+  const sigMatch = renderedText.match(/\n[ \t]*(?:LANDLORD SIGNATURE:|TENANT SIGNATURE:|ELECTRONIC SIGNATURES|IN WITNESS WHEREOF)/i);
+  if (sigMatch && sigMatch.index != null) {
+    const before = renderedText.slice(0, sigMatch.index).replace(/\n+$/, '');
+    const after = renderedText.slice(sigMatch.index);
+    return `${before}\n\n${block}\n${after}`;
+  }
+  return `${renderedText.replace(/\n+$/, '')}\n\n${block}\n`;
+}
+

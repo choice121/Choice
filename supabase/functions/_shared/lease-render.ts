@@ -26,6 +26,45 @@
   import type { PartialResolver } from './template-engine.ts';
   import { prependSummaryPage } from './plain-summary.ts';
 
+  const PROP_HYDRATE_SELECT = [
+    'id', 'year_built', 'property_type', 'state', 'monthly_rent', 'security_deposit',
+    'utilities_included', 'utility_details', 'maintenance_profile', 'structural_details',
+    'appliances', 'hoa_fee', 'hoa_fee_frequency',
+  ].join(', ');
+
+  export async function ensureLinkedPropertyOnApp(
+    supabase: SupabaseClient,
+    app: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const existing = app.linked_property;
+    if (existing && typeof existing === 'object' && !Array.isArray(existing) && Object.keys(existing as Record<string, unknown>).length > 0) {
+      return app;
+    }
+    const propId = String(app.property_id || '').trim();
+    if (propId) {
+      try {
+        const { data } = await supabase
+          .from('properties')
+          .select(PROP_HYDRATE_SELECT)
+          .eq('id', propId)
+          .maybeSingle();
+        if (data) return { ...app, linked_property: data };
+      } catch (_) {}
+    }
+    const addr = typeof app.property_address === 'string' ? app.property_address.trim() : '';
+    if (!addr) return app;
+    try {
+      const { data } = await supabase
+        .from('properties')
+        .select(PROP_HYDRATE_SELECT)
+        .ilike('address', addr.split(',')[0].trim())
+        .limit(1)
+        .maybeSingle();
+      if (data) return { ...app, linked_property: data };
+    } catch (_) {}
+    return app;
+  }
+
   export interface ResolvedLeaseTemplate {
     template_body: string;
     name: string;
@@ -364,10 +403,12 @@
       esignConsents = await loadEsignConsentsForCert(supabase, app_id);
     }
 
+    const hydratedApp = await ensureLinkedPropertyOnApp(supabase, app);
+
     // 1-4. Build + hash + (optionally) append cert + final hash
     let finalized;
     try {
-      finalized = await buildLeasePDFFinalized(app, templateText, {
+      finalized = await buildLeasePDFFinalized(hydratedApp, templateText, {
         partials,
         addenda,
         addendaAssetBaseUrl,
@@ -425,7 +466,7 @@
     // deterministic so the body hash is stable across builds.)
     if (certificate && finalized.certificate_appended) {
       try {
-        finalized = await buildLeasePDFFinalized(app, templateText, {
+        finalized = await buildLeasePDFFinalized(hydratedApp, templateText, {
           partials,
           addenda,
           addendaAssetBaseUrl,
@@ -454,7 +495,7 @@
       try {
         finalized = {
           ...finalized,
-          bytes: await prependSummaryPage(finalized.bytes, app),
+          bytes: await prependSummaryPage(finalized.bytes, hydratedApp),
         };
       } catch (e) {
         // Non-fatal: log the error and continue with the unsummarised PDF.

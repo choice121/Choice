@@ -1,8 +1,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { handleCors, jsonOk, jsonErr } from '../_shared/cors.ts';
 import { renderTemplate, createSupabasePartialResolver } from '../_shared/template-engine.ts';
-import { buildLeaseRenderContext } from '../_shared/lease-context.ts';
-import { resolveLeaseTemplate } from '../_shared/lease-render.ts';
+import { buildLeaseRenderContext, applyMaintenanceScheduleFallback } from '../_shared/lease-context.ts';
+import { resolveLeaseTemplate, ensureLinkedPropertyOnApp } from '../_shared/lease-render.ts';
 import { fetchAttachedAddenda } from '../_shared/lease-addenda.ts';
 import { ESIGN_DISCLOSURE, ESIGN_DISCLOSURE_VERSION } from '../_shared/esign-consent.ts';
 import { resolveLease } from '../_shared/lease-resolve.ts';
@@ -60,7 +60,7 @@ Deno.serve(async (req: Request) => {
   const { data: app, error } = await supabase
     .from('applications')
     .select(
-      'app_id,first_name,last_name,email,phone,property_address,' +
+      'app_id,property_id,first_name,last_name,email,phone,property_address,' +
       'lease_start_date,lease_end_date,monthly_rent,security_deposit,move_in_costs,' +
       'lease_notes,lease_status,lease_pdf_url,negotiation_language,preferred_language,' +
       'holding_fee_paid,holding_fee_amount,holding_fee_credit_amount,' +
@@ -132,15 +132,21 @@ Deno.serve(async (req: Request) => {
 
   // 4. Render template
   const leaseResolved = await resolveLease(supabase, { app_id: app.app_id });
-  const renderSource = leaseResolved.ok
+  const rawRenderSource = leaseResolved.ok
     ? { ...app, ...leaseResolved.lease, _co_applicants: coApplicantsList }
     : { ...app, _co_applicants: coApplicantsList };
+  const renderSource = await ensureLinkedPropertyOnApp(supabase, rawRenderSource);
   const tmpl = await resolveLeaseTemplate(supabase, renderSource);
+  const renderCtx = buildLeaseRenderContext(renderSource);
   const rendered = tmpl
-    ? await renderTemplate(
+    ? applyMaintenanceScheduleFallback(
+        await renderTemplate(
+          tmpl.template_body,
+          renderCtx,
+          { partials: createSupabasePartialResolver(supabase) },
+        ),
         tmpl.template_body,
-        buildLeaseRenderContext(renderSource),
-        { partials: createSupabasePartialResolver(supabase) },
+        renderCtx,
       )
     : '';
 

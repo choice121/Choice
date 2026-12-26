@@ -16,7 +16,10 @@ import {
   normalizeApifyGooglePlaces,
   mergeApifyAndGeoapifyPlaces,
 } from '../supabase/functions/_shared/location-intelligence.ts';
-import { buildLeaseRenderContext } from '../supabase/functions/_shared/lease-context.ts';
+import {
+  applyMaintenanceScheduleFallback,
+  buildLeaseRenderContext,
+} from '../supabase/functions/_shared/lease-context.ts';
 import {
   normalizeAndValidatePricingConfig,
   calculatePropertyRent,
@@ -224,6 +227,21 @@ await test('lease-context.ts renders escaped HTML maintenance schedule and all 9
   assert.match(String(ctx.hoa_maintenance_clause), /\$45\.00/);
   assert.match(String(ctx.rbp_program_clause), /\$39\.00\/month/);
   assert.match(String(ctx.safety_features_note), /Smoke detectors/);
+  assert.equal(ctx.has_maintenance_details, true);
+
+  const tpl = '1. PREMISES\n\n    Sample body.\n\n    LANDLORD SIGNATURE:\n    ________________\n';
+  const injected = applyMaintenanceScheduleFallback(tpl, tpl, ctx);
+  assert.match(injected, /HOME SYSTEMS, APPLIANCES & MAINTENANCE SCHEDULE/);
+  assert.ok(injected.indexOf('HOME SYSTEMS, APPLIANCES & MAINTENANCE SCHEDULE') < injected.indexOf('LANDLORD SIGNATURE:'));
+
+  // Never duplicate when template already embeds a placeholder
+  const tplWithPlaceholder = '1. PREMISES\n\n{{maintenance_schedule_text}}\n\n    LANDLORD SIGNATURE:\n';
+  assert.equal(applyMaintenanceScheduleFallback('already', tplWithPlaceholder, ctx), 'already');
+
+  // Never alter untouched legacy properties without maintenance details
+  const legacyCtx = buildLeaseRenderContext({ first_name: 'Legacy', monthly_rent: 1200 });
+  assert.equal(legacyCtx.has_maintenance_details, false);
+  assert.equal(applyMaintenanceScheduleFallback(tpl, tpl, legacyCtx), tpl);
 });
 
 await test('pricing-engine enforces original_monthly_rent anchor & bounded [target_min, target_max]', async () => {
