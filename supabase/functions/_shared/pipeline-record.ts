@@ -13,6 +13,11 @@ import {
   computeSourceSnapshotHash,
   extractLeasingFactsFromNarrative,
 } from './import-intelligence.ts';
+import {
+  cleanMisclassifiedExteriorFeatures,
+  extractMaintenanceProfile,
+  sanitizeHoaFeeFrequency,
+} from './maintenance-profile.ts';
 
 // ── Quality-score weights (shared across all import channels) ────────────
 export const CORE_FIELDS = [
@@ -382,6 +387,16 @@ export interface PipelineRecordInput {
   normalized_address_key?: string | null;
   rental_eligibility_status?: string | null;
   is_dual_listed?: boolean | null;
+  cleaning_fee?: number | null;
+  cleaning_fee_refundable?: boolean | null;
+  key_deposit?: number | null;
+  minimum_income_multiplier?: number | null;
+  minimum_credit_score?: number | null;
+  required_documents?: string[] | null;
+  public_context?: string | Record<string, unknown> | null;
+  maintenance_profile?: string | Record<string, unknown> | null;
+  maintenance_facts_raw?: string | Record<string, unknown> | null;
+  missing_detail_stage?: boolean | null;
 }
 
 export function buildPipelineRecord(body: PipelineRecordInput): Record<string, unknown> {
@@ -542,7 +557,7 @@ export function buildPipelineRecord(body: PipelineRecordInput): Record<string, u
     move_in_special:      safeStr(body.move_in_special),
     parking_fee:          safeInt(body.parking_fee),
     hoa_fee:              safeInt(body.hoa_fee),
-    hoa_fee_frequency:    safeStr(body.hoa_fee_frequency),
+    hoa_fee_frequency:    sanitizeHoaFeeFrequency(body.hoa_fee_frequency),
     tax_annual_amount:    safeInt(body.tax_annual_amount),
     tax_value:            safeInt(body.tax_value) ?? safeInt(body.tax_annual_amount),
 
@@ -682,6 +697,32 @@ export function buildPipelineRecord(body: PipelineRecordInput): Record<string, u
     fp.narrative_facts = narrativeFacts;
     record.field_provenance = fp;
   }
+
+  // Clean Zillow misclassified interior items out of structural_details.exterior_features
+  if (record.structural_details && typeof record.structural_details === 'object' && !Array.isArray(record.structural_details)) {
+    const sdObj = { ...(record.structural_details as Record<string, unknown>) };
+    if (sdObj.exterior_features) {
+      const cleanedExt = cleanMisclassifiedExteriorFeatures(sdObj.exterior_features, sdObj.interior_features);
+      if (cleanedExt.moved.length > 0) {
+        sdObj.exterior_features = cleanedExt.exterior.length ? cleanedExt.exterior : null;
+        sdObj.interior_features = cleanedExt.interior.length ? cleanedExt.interior : null;
+        record.structural_details = sdObj;
+      }
+    }
+  }
+
+  // Phase 2: Structured maintenance_profile + lossless maintenance_facts_raw sentence bank
+  const maintResult = extractMaintenanceProfile(record);
+  record.maintenance_profile = maintResult.profile;
+  record.maintenance_facts_raw = maintResult.facts_raw;
+
+  // Flag search-stage/stub imports lacking description AND structured resoFacts
+  const hasRichText = typeof record.original_description === 'string' && record.original_description.trim().length >= 30;
+  const hasStruct = Boolean(
+    record.structural_details && typeof record.structural_details === 'object' &&
+    Object.values(record.structural_details as Record<string, unknown>).some((v) => v != null && !(Array.isArray(v) && v.length === 0))
+  );
+  record.missing_detail_stage = Boolean((bodyAny.missing_detail_stage === true) || (!hasRichText && !hasStruct));
 
   // Layer 3: Deterministic public context (EPA pre-1978 lead-paint flag)
   if (bodyAny.public_context && typeof bodyAny.public_context === 'object' && !Array.isArray(bodyAny.public_context)) {

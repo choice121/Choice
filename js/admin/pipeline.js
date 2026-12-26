@@ -321,6 +321,9 @@
           ${l.source ? `<span class="src-badge src-${S.esc(l.source)}">${srcLabel}</span>` : ''}
           ${qsBadge(score)}
           ${validationBadgeHtml(l)}
+          ${l.missing_detail_stage ? `<span class="qs-badge qs-low" title="Search-stage import only — enrich or verify details before publishing">🔍 Search Only — Enrich</span>` : ''}
+          ${l.is_dual_listed ? `<span class="qs-badge qs-mid" title="For Sale + Rental signal — live Zillow FOR_RENT check runs on publish">🏠/🏷️ Dual-Listed: Verify Rent</span>` : ''}
+          ${Array.isArray(l.verification_conflicts) && l.verification_conflicts.length ? `<span class="qs-badge qs-low" title="${S.esc(l.verification_conflicts.map(c => (c.slot || c.field || 'Conflict') + ': ' + (c.message || c.detail || '')).join(' | '))}">⚠ ${l.verification_conflicts.length} Conflict${l.verification_conflicts.length === 1 ? '' : 's'}</span>` : ''}
           ${folderBadge}
           ${batchBadge}
           ${srcImp === 'admin-url' ? `<span class="qs-badge qs-high" title="Imported via admin URL import">🖥 Desktop</span>` : ''}
@@ -335,6 +338,13 @@
         <div class="pl-rent">${fmt$$(l.monthly_rent)}/mo</div>
         <div class="pl-tags">
           ${missing.length ? `<span class="qs-badge qs-low" title="Missing: ${S.esc(missing.join(', '))}">${missing.length} missing</span>` : '<span class="qs-badge qs-high">✓ Complete</span>'}
+          ${(() => {
+            const mp = parseJSON(l.maintenance_profile);
+            const mm = Array.isArray(mp?.verification_summary?.missing_maintenance_slots) ? mp.verification_summary.missing_maintenance_slots : [];
+            if (mm.length) return `<span class="qs-badge qs-mid" title="Unverified maintenance slots: ${S.esc(mm.join(', '))}">🔧 ${mm.length} maint. unverified</span>`;
+            if (mp && mp.systems) return `<span class="qs-badge qs-high" title="Home systems & maintenance verified or marked Confirm in lease">🔧 Maint. Ready</span>`;
+            return '';
+          })()}
           ${isEnriched(l) ? `<span class="qs-badge qs-high" title="Phase 2 scrape data available">Full data</span>` : ''}
           ${l.available_date ? `<span class="qs-badge" style="background:rgba(99,102,241,.1);color:var(--brand)">Avail ${S.esc(l.available_date)}</span>` : ''}
           ${l.listed_at ? `<span class="qs-badge" style="background:rgba(120,120,120,.08);color:var(--text-muted)" title="Original listing date from the source site">Listed ${S.esc(new Date(l.listed_at + 'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}))}</span>` : l.scraped_at ? `<span class="qs-badge" style="background:rgba(120,120,120,.08);color:var(--text-muted)" title="Source listing date missing; showing import timestamp as a fallback">Imported ${S.esc(new Date(l.scraped_at).toLocaleDateString('en-US',{month:'short',day:'numeric'}))}</span>` : ''}
@@ -536,6 +546,8 @@
         <div class="pl-panel-sub">${S.esc([l.city, l.state, l.zip].filter(Boolean).join(', '))}
           ${score != null ? ` · <span class="qs-badge ${qsClass(score)}">Q: ${score}/100</span>` : ''}
           ${compScore != null ? ` · <span class="qs-badge ${qsClass(compScore)}" title="Leasing-data completeness score">C: ${compScore}/100</span>` : ''}
+          ${l.missing_detail_stage ? ` · <span class="qs-badge qs-low">🔍 Search Only — Enrich</span>` : ''}
+          ${l.is_dual_listed ? ` · <span class="qs-badge qs-mid">🏠/🏷️ Dual-Listed</span>` : ''}
           ${anomalies.length ? ` · <span class="qs-badge qs-low" title="${S.esc(anomalyTip)}">⚠ ${anomalies.length} flag${anomalies.length===1?'':'s'}</span>` : ''}
           ${pubCtx.lead_paint_pre_1978 ? ` · <span class="qs-badge qs-med" title="Built pre-1978: EPA lead pamphlet disclosure applies">EPA Lead</span>` : ''}
           ${pubCtx.fema_flood_zone ? ` · <span class="qs-badge ${pubCtx.fema_sfha ? 'qs-low' : 'qs-high'}" title="FEMA Flood Zone${pubCtx.fema_sfha ? ' (SFHA)' : ''}">Flood: ${S.esc(String(pubCtx.fema_flood_zone))}</span>` : ''}
@@ -596,6 +608,77 @@
               <span style="font-weight:700;color:${c.status==='passed'?'#22c55e':c.status==='rejected'?'#ef4444':'#eab308'}">${S.esc(c.status)}${c.reason ? ' ('+S.esc(c.reason)+')' : ''}</span>
             </div>`).join('')}</div>` : ''}
           </div>`;
+        })()}
+      </div>
+
+      <!-- Home Systems & Maintenance Refill / Verify -->
+      <div class="pl-section" id="pl-maint-verify-section">
+        <div class="pl-section-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <span>Home Systems &amp; Maintenance Verify</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-outline btn-sm" id="pl-check-readiness-btn" style="font-size:.68rem;padding:2px 8px">📋 Check Readiness</button>
+            ${!isPublished ? `<button type="button" class="btn btn-primary btn-sm" id="pl-save-maint-verify-btn" style="font-size:.68rem;padding:2px 10px">🔒 Save &amp; Verify Maintenance</button>` : ''}
+          </div>
+        </div>
+        ${(() => {
+          const mp = parseJSON(l.maintenance_profile) || {};
+          const ver = mp.verification_summary || {};
+          const conflicts = Array.isArray(l.verification_conflicts) ? l.verification_conflicts : (parseJSON(l.verification_conflicts) || []);
+          const factsRaw = Array.isArray(l.maintenance_facts_raw) ? l.maintenance_facts_raw : (parseJSON(l.maintenance_facts_raw) || []);
+          const fp = parseJSON(l.field_provenance) || {};
+          const fvs = (fp.field_verification_status && typeof fp.field_verification_status === 'object') ? fp.field_verification_status : {};
+
+          const slotRows = [
+            { key: 'hvac_heating', label: 'Heating System', val: mp.systems?.hvac_heating?.value ?? l.heating_type ?? '', status: mp.systems?.hvac_heating?.status || fvs.hvac_heating?.status || '', quote: mp.systems?.hvac_heating?.quote || fvs.hvac_heating?.evidence_quote || '' },
+            { key: 'hvac_cooling', label: 'Cooling System', val: mp.systems?.hvac_cooling?.value ?? l.cooling_type ?? '', status: mp.systems?.hvac_cooling?.status || fvs.hvac_cooling?.status || '', quote: mp.systems?.hvac_cooling?.quote || fvs.hvac_cooling?.evidence_quote || '' },
+            { key: 'hvac_filter_responsibility', label: 'HVAC Filter Care', val: mp.systems?.hvac_filter_responsibility?.party || '', status: mp.systems?.hvac_filter_responsibility?.status || fvs.hvac_filter_responsibility?.status || '', quote: mp.systems?.hvac_filter_responsibility?.quote || fvs.hvac_filter_responsibility?.evidence_quote || '' },
+            { key: 'water_heater', label: 'Water Heater', val: mp.systems?.water_heater?.value || '', status: mp.systems?.water_heater?.status || fvs.water_heater?.status || '', quote: mp.systems?.water_heater?.quote || fvs.water_heater?.evidence_quote || '' },
+            { key: 'water_supply', label: 'Water Supply', val: mp.systems?.water_supply || '', status: fvs.water_supply?.status || (mp.systems?.water_supply ? 'extracted' : ''), quote: fvs.water_supply?.evidence_quote || '' },
+            { key: 'sewer_type', label: 'Sewer / Septic', val: mp.systems?.sewer_type || '', status: fvs.sewer_type?.status || (mp.systems?.sewer_type ? 'extracted' : ''), quote: fvs.sewer_type?.evidence_quote || '' },
+            { key: 'lawn_care', label: 'Lawn / Yard Care', val: mp.upkeep_responsibilities?.lawn_care?.party || '', status: mp.upkeep_responsibilities?.lawn_care?.status || fvs.lawn_care?.status || '', quote: mp.upkeep_responsibilities?.lawn_care?.quote || fvs.lawn_care?.evidence_quote || '' },
+            { key: 'pest_control', label: 'Pest Control', val: mp.upkeep_responsibilities?.pest_control?.party || '', status: mp.upkeep_responsibilities?.pest_control?.status || fvs.pest_control?.status || '', quote: mp.upkeep_responsibilities?.pest_control?.quote || fvs.pest_control?.evidence_quote || '' },
+            { key: 'appliances', label: 'Included Appliances', val: Array.isArray(mp.upkeep_responsibilities?.appliance_repair?.included_appliances) && mp.upkeep_responsibilities.appliance_repair.included_appliances.length ? mp.upkeep_responsibilities.appliance_repair.included_appliances.join(', ') : jArrToText(l.appliances), status: fvs.appliances?.status || ((mp.upkeep_responsibilities?.appliance_repair?.included_appliances?.length || jArrToText(l.appliances)) ? 'extracted' : ''), quote: fvs.appliances?.evidence_quote || '' },
+          ];
+
+          const summaryBanner = `
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;font-size:.73rem">
+              <span class="qs-badge qs-high">Verified: ${Number(ver.verified_fields || 0)}</span>
+              <span class="qs-badge ${Array.isArray(ver.missing_maintenance_slots) && ver.missing_maintenance_slots.length ? 'qs-mid' : 'qs-high'}">Unverified slots: ${Array.isArray(ver.missing_maintenance_slots) ? ver.missing_maintenance_slots.length : 0}</span>
+              ${conflicts.length ? `<span class="qs-badge qs-low">Conflicts: ${conflicts.length}</span>` : ''}
+            </div>`;
+
+          const conflictsBox = conflicts.length ? `
+            <div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.25);font-size:.74rem">
+              <strong>Verification Conflicts:</strong>
+              <ul style="margin:4px 0 0;padding-left:16px">
+                ${conflicts.map(c => `<li><strong>${S.esc(c.slot || c.field || 'Conflict')}:</strong> ${S.esc(c.message || c.detail || JSON.stringify(c))}</li>`).join('')}
+              </ul>
+            </div>` : '';
+
+          const gridRows = slotRows.map(s => `
+            <div class="pl-mv-row" data-slot="${S.esc(s.key)}" style="display:grid;grid-template-columns:130px 1fr 145px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)">
+              <div style="font-size:.73rem;font-weight:600;color:var(--text)">${S.esc(s.label)}</div>
+              <div style="display:flex;flex-direction:column;gap:4px">
+                <input type="text" class="pl-mv-val" data-slot="${S.esc(s.key)}" value="${S.esc(String(s.val ?? ''))}" placeholder="Value or party (tenant / landlord / hoa)" style="width:100%;font-size:.74rem;padding:4px 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)">
+                <input type="text" class="pl-mv-quote" data-slot="${S.esc(s.key)}" value="${S.esc(String(s.quote ?? ''))}" placeholder="Source evidence quote or lease note" style="width:100%;font-size:.7rem;padding:3px 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface-2);color:var(--muted-2)">
+              </div>
+              <select class="pl-mv-status" data-slot="${S.esc(s.key)}" style="font-size:.72rem;padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)">
+                <option value=""${!s.status ? ' selected' : ''}>— keep (${S.esc(s.status || 'unset')}) —</option>
+                <option value="operator_verified"${s.status === 'operator_verified' ? ' selected' : ''}>✓ Operator Verified</option>
+                <option value="unknown_confirm_in_lease"${s.status === 'unknown_confirm_in_lease' ? ' selected' : ''}>Confirm in Lease</option>
+                <option value="confirmed_absent"${s.status === 'confirmed_absent' ? ' selected' : ''}>Not Present / N/A</option>
+              </select>
+            </div>`).join('');
+
+          const factsBox = factsRaw.length ? `
+            <details style="margin-top:8px">
+              <summary style="cursor:pointer;font-size:.74rem;font-weight:600;color:var(--brand)">Captured Maintenance Sentence Bank (${factsRaw.length} extracted sentences)</summary>
+              <div style="margin-top:6px;max-height:180px;overflow:auto;display:flex;flex-direction:column;gap:4px;font-size:.72rem;padding:8px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border)">
+                ${factsRaw.map(f => `<div><span class="qs-badge" style="font-size:.64rem">${S.esc(f.tag || 'fact')}</span> <span style="color:var(--muted-2)">[${S.esc(f.source || '')}]</span> ${S.esc(f.text || '')}</div>`).join('')}
+              </div>
+            </details>` : '';
+
+          return summaryBanner + conflictsBox + `<div id="pl-readiness-result" style="display:none;margin-bottom:8px"></div>` + `<div style="display:flex;flex-direction:column;gap:2px">${gridRows}</div>` + factsBox;
         })()}
       </div>
 
@@ -987,6 +1070,91 @@
     const reimportBtn = panel.querySelector('#pl-reimport-btn');
     if(reimportBtn) reimportBtn.addEventListener('click', () => {
       openImportModal(l.source_url);
+    });
+
+    // Check publish readiness (non-rigid)
+    const readinessBtn = panel.querySelector('#pl-check-readiness-btn');
+    if(readinessBtn) readinessBtn.addEventListener('click', async () => {
+      readinessBtn.disabled = true; readinessBtn.textContent = 'Checking…';
+      const box = panel.querySelector('#pl-readiness-result');
+      try {
+        const { data, error } = await CP.sb().functions.invoke('receive-pipeline-import', {
+          body: { action: 'publish_readiness_check', pipeline_id: l.id }
+        });
+        if(error) throw error;
+        const res = typeof data === 'string' ? JSON.parse(data) : data;
+        if(!res?.ok) throw new Error(res?.error || 'Readiness check failed');
+        const rpt = res.report || (Array.isArray(res.reports) ? res.reports[0] : null) || {};
+        const blockers = Array.isArray(rpt.blockers) ? rpt.blockers : [];
+        const warnings = Array.isArray(rpt.warnings) ? rpt.warnings : [];
+        if(box){
+          box.style.display = 'block';
+          box.innerHTML = `<div style="padding:8px 10px;border-radius:8px;font-size:.73rem;background:${rpt.ready ? 'rgba(16,185,129,.1)' : 'rgba(239,68,68,.1)'};border:1px solid ${rpt.ready ? 'rgba(16,185,129,.3)' : 'rgba(239,68,68,.3)'}">
+            <div><strong>${rpt.ready ? '✓ Ready to publish' : '⛔ Blockers found'}</strong></div>
+            ${blockers.length ? `<div style="margin-top:4px;color:#ef4444">Blockers: ${blockers.map(b => S.esc(b)).join(', ')}</div>` : ''}
+            ${warnings.length ? `<div style="margin-top:4px;color:#d97706">Warnings (non-blocking): ${warnings.map(w => S.esc(w)).join(' · ')}</div>` : ''}
+          </div>`;
+        }
+      } catch(err){
+        S.toast('Readiness check error: ' + (err.message || 'unknown'), 'error');
+      } finally {
+        readinessBtn.disabled = false; readinessBtn.textContent = '📋 Check Readiness';
+      }
+    });
+
+    // Save & lock operator-verified maintenance slots
+    const saveMaintBtn = panel.querySelector('#pl-save-maint-verify-btn');
+    if(saveMaintBtn) saveMaintBtn.addEventListener('click', async () => {
+      const verifiedFields = {};
+      panel.querySelectorAll('.pl-mv-row').forEach(rowEl => {
+        const slot = rowEl.dataset.slot;
+        const stEl = rowEl.querySelector('.pl-mv-status');
+        const valEl = rowEl.querySelector('.pl-mv-val');
+        const qEl = rowEl.querySelector('.pl-mv-quote');
+        if(!slot || !stEl) return;
+        const status = stEl.value;
+        const val = valEl ? valEl.value.trim() : '';
+        const quote = qEl ? qEl.value.trim() : '';
+        if(!status) return;
+        verifiedFields[slot] = {
+          value: (slot === 'appliances' && val) ? val.split(',').map(x => x.trim()).filter(Boolean) : (val || null),
+          party: (slot === 'lawn_care' || slot === 'pest_control' || slot === 'hvac_filter_responsibility') && val ? val.toLowerCase() : undefined,
+          status,
+          evidence_quote: quote || null,
+          source_ref: 'pipeline_admin_manual_verify'
+        };
+      });
+      if(!Object.keys(verifiedFields).length){
+        S.toast('Select a verification status (Verified / Confirm in Lease / Not Present) on at least one maintenance row first.', 'info');
+        return;
+      }
+      saveMaintBtn.disabled = true; saveMaintBtn.textContent = 'Saving…';
+      try {
+        const { data, error } = await CP.sb().functions.invoke('receive-pipeline-import', {
+          body: {
+            action: 'apply_verified_enrichment',
+            pipeline_id: l.id,
+            verified_fields: verifiedFields,
+            allow_without_quote: true,
+            operator_manual_edit: true,
+            force_overwrite_operator: true,
+            mark_edited: true
+          }
+        });
+        if(error) throw error;
+        const res = typeof data === 'string' ? JSON.parse(data) : data;
+        if(!res?.ok) throw new Error(res?.error || 'Maintenance verify save failed');
+        l.maintenance_profile = res.maintenance_profile;
+        if(res.completeness_score != null) l.completeness_score = res.completeness_score;
+        if(res.data_quality_score != null) l.data_quality_score = res.data_quality_score;
+        S.toast(`Verified ${res.applied_slots?.length || 0} maintenance slot(s) ✓`, 'success');
+        _cClear();
+        openPanel(l);
+        refreshCard(l.id);
+      } catch(err){
+        S.toast('Maintenance verify error: ' + (err.message || 'unknown'), 'error');
+        saveMaintBtn.disabled = false; saveMaintBtn.textContent = '🔒 Save & Verify Maintenance';
+      }
     });
   }
 

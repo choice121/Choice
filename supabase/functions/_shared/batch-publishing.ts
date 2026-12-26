@@ -4,6 +4,8 @@
 // strict client-safe field projection, and leak detection.
 // ============================================================
 
+import { sanitizeMaintenanceProfileForClient } from './maintenance-profile.ts';
+
 export interface BatchOverlaySnapshot {
   property_id?: string | null;
   published_rent?: number | string | null;
@@ -106,6 +108,9 @@ export const CLIENT_SAFE_PROPERTY_FIELDS = [
   'default_proration_method',
   'default_late_fee_flat',
   'default_late_fee_daily',
+  'maintenance_profile',
+  'maintenance_facts_raw',
+  'public_context',
   'featured',
   'created_at',
   'updated_at',
@@ -349,6 +354,45 @@ export function sanitizeUtilityDetailsForClient(raw: unknown): Record<string, un
     : null;
 }
 
+const MAINTENANCE_FACT_FILTER_RE = /\b(?:s\s*&\s*s\s+property|invitation\s+homes|american\s+homes\s+4\s+rent|progress\s+residential|tricon|firstkey|main\s+street\s+renewal|pet\s+(?:deposit|fee|policy|friendly|allowed|restrictions?)|cats?\s+allowed|dogs?\s+allowed|lease\s+term|minimum\s+lease|available\s+(?:date|from|now)|move[- ]?in\s+date)\b/i;
+
+export function sanitizeMaintenanceFactsRawForClient(raw: unknown): Array<Record<string, unknown>> | null {
+  let list: unknown = raw;
+  if (typeof list === 'string') {
+    const trimmed = list.trim();
+    if (!trimmed || trimmed === '[]') return null;
+    try { list = JSON.parse(trimmed); } catch { return null; }
+  }
+  if (!Array.isArray(list)) return null;
+  const out: Array<Record<string, unknown>> = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const text = typeof rec.text === 'string' ? rec.text.trim() : '';
+    if (!text || EXTERNAL_PORTAL_RE.test(text) || PRIVATE_LABEL_RE.test(text) || MAINTENANCE_FACT_FILTER_RE.test(text)) {
+      continue;
+    }
+    out.push({
+      tag: typeof rec.tag === 'string' ? rec.tag.trim() : 'fact',
+      source: typeof rec.source === 'string' ? rec.source.trim() : 'listing',
+      text,
+    });
+  }
+  return out.length > 0 ? out : null;
+}
+
+export function sanitizePublicContextForClient(raw: unknown): Record<string, unknown> | null {
+  const src = parseMaybeJsonObject(raw);
+  if (!src) return null;
+  const out: Record<string, unknown> = {};
+  if (typeof src.lead_paint_pre_1978 === 'boolean') out.lead_paint_pre_1978 = src.lead_paint_pre_1978;
+  if (typeof src.fema_flood_zone === 'string' && src.fema_flood_zone.trim()) out.fema_flood_zone = src.fema_flood_zone.trim();
+  if (typeof src.fema_sfha === 'boolean') out.fema_sfha = src.fema_sfha;
+  if (typeof src.fema_checked_at === 'string' && src.fema_checked_at.trim()) out.fema_checked_at = src.fema_checked_at.trim();
+  if (typeof src.year_built_decade === 'string' && src.year_built_decade.trim()) out.year_built_decade = src.year_built_decade.trim();
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 export function sanitizeClientPhotos(photos: unknown): ClientPhotoRow[] {
   if (!Array.isArray(photos)) return [];
   return photos
@@ -526,6 +570,12 @@ export function projectClientSafeProperty(
         safe[field] = row[field] == null ? null : sanitizeStructuralDetailsForClient(row[field]);
       } else if (field === 'utility_details') {
         safe[field] = row[field] == null ? null : sanitizeUtilityDetailsForClient(row[field]);
+      } else if (field === 'maintenance_profile') {
+        safe[field] = row[field] == null ? null : sanitizeMaintenanceProfileForClient(row[field]);
+      } else if (field === 'maintenance_facts_raw') {
+        safe[field] = row[field] == null ? null : sanitizeMaintenanceFactsRawForClient(row[field]);
+      } else if (field === 'public_context') {
+        safe[field] = row[field] == null ? null : sanitizePublicContextForClient(row[field]);
       } else {
         safe[field] = row[field];
       }
@@ -675,7 +725,7 @@ export function detectLeakedInternalStrings(prop: Record<string, unknown>): Leak
     }
   }
 
-  for (const nestedKey of ['structural_details', 'utility_details', 'location_details']) {
+  for (const nestedKey of ['structural_details', 'utility_details', 'location_details', 'maintenance_profile', 'maintenance_facts_raw', 'public_context']) {
     if (prop && prop[nestedKey] != null) {
       scanNestedObjectForLeaks(prop[nestedKey], nestedKey, leaks, 0);
     }

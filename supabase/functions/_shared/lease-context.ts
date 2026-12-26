@@ -216,6 +216,187 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
   const occupantsNames = [primaryFullName, ...occupyingCoNames].filter(Boolean);
   const allApplicantNames = [primaryFullName, ...coApplicantNames].filter(Boolean);
 
+  // Phase — Home Systems & Maintenance variables derived from linked property or app
+  const linkedProp = (app.linked_property && typeof app.linked_property === 'object' && !Array.isArray(app.linked_property))
+    ? (app.linked_property as Record<string, unknown>)
+    : {};
+  const mp = (linkedProp.maintenance_profile && typeof linkedProp.maintenance_profile === 'object' && !Array.isArray(linkedProp.maintenance_profile))
+    ? (linkedProp.maintenance_profile as Record<string, unknown>)
+    : ((app.maintenance_profile && typeof app.maintenance_profile === 'object' && !Array.isArray(app.maintenance_profile))
+        ? (app.maintenance_profile as Record<string, unknown>)
+        : {});
+
+  const mpSys = (mp.systems && typeof mp.systems === 'object') ? (mp.systems as Record<string, any>) : {};
+  const mpEnv = (mp.exterior_envelope && typeof mp.exterior_envelope === 'object') ? (mp.exterior_envelope as Record<string, any>) : {};
+  const mpUpk = (mp.upkeep_responsibilities && typeof mp.upkeep_responsibilities === 'object') ? (mp.upkeep_responsibilities as Record<string, any>) : {};
+  const mpProg = (mp.recurring_programs && typeof mp.recurring_programs === 'object') ? (mp.recurring_programs as Record<string, any>) : {};
+  const mpCond = (mp.condition_and_safety && typeof mp.condition_and_safety === 'object') ? (mp.condition_and_safety as Record<string, any>) : {};
+
+  const escapeHtml = (s: unknown) =>
+    String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const fmtParty = (party: unknown): string => {
+    const p = String(party || '').toLowerCase();
+    if (p === 'landlord') return 'Landlord';
+    if (p === 'tenant') return 'Tenant';
+    if (p === 'shared') return 'Shared';
+    if (p === 'hoa') return 'HOA';
+    if (p === 'program') return 'Resident Benefits Program';
+    if (p === 'mixed') return 'Landlord / Tenant (see itemized list)';
+    if (p === 'n/a') return 'Not Applicable';
+    return 'Confirmed at Lease Execution';
+  };
+
+  type MaintRow = { item: string; responsibility: string; details: string };
+  const maintRows: MaintRow[] = [];
+
+  if (mpSys.hvac_filter_responsibility) {
+    const hf = mpSys.hvac_filter_responsibility;
+    maintRows.push({
+      item: 'HVAC Air Filters',
+      responsibility: hf.status === 'unknown_confirm_in_lease' ? 'Confirmed at Lease Execution' : fmtParty(hf.party),
+      details: [hf.frequency ? `Schedule: ${hf.frequency}` : '', hf.notes || ''].filter(Boolean).join(' — ') || 'Replace clean filters per schedule to protect HVAC equipment.',
+    });
+  } else {
+    maintRows.push({
+      item: 'HVAC Air Filters',
+      responsibility: 'Tenant (Standard Care)',
+      details: 'Tenant shall inspect and replace disposable HVAC air filters at least every 30–60 days.',
+    });
+  }
+
+  const upkeepDefs: Array<[string, string]> = [
+    ['lawn_care', 'Lawn & Yard Care'],
+    ['snow_removal', 'Snow & Ice Removal'],
+    ['pest_control', 'Pest Control'],
+    ['pool_spa_care', 'Pool / Spa Maintenance'],
+    ['gutter_cleaning', 'Gutter Cleaning'],
+  ];
+  for (const [k, label] of upkeepDefs) {
+    const u = mpUpk[k];
+    if (!u || typeof u !== 'object') continue;
+    if (u.status === 'confirmed_absent') continue;
+    maintRows.push({
+      item: label,
+      responsibility: u.status === 'unknown_confirm_in_lease' ? 'Confirmed at Lease Execution' : fmtParty(u.party),
+      details: u.notes ? String(u.notes) : (u.status === 'unknown_confirm_in_lease' ? 'Responsibility confirmed prior to move-in.' : 'Maintain property grounds and exteriors in clean condition.'),
+    });
+  }
+
+  if (mpEnv.sprinklers_irrigation?.value) {
+    maintRows.push({
+      item: 'Sprinklers / Irrigation',
+      responsibility: fmtParty(mpUpk.lawn_care?.party || 'tenant'),
+      details: String(mpEnv.sprinklers_irrigation.value),
+    });
+  }
+
+  const appRepair = (mpUpk.appliance_repair && typeof mpUpk.appliance_repair === 'object') ? mpUpk.appliance_repair : {};
+  const includedApps: string[] = Array.isArray(appRepair.included_appliances) && appRepair.included_appliances.length
+    ? appRepair.included_appliances.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+    : (Array.isArray(linkedProp.appliances) ? linkedProp.appliances.map((x: unknown) => String(x || '').trim()).filter(Boolean) : []);
+  const tenantSuppliedApps: string[] = Array.isArray(appRepair.tenant_supplied)
+    ? appRepair.tenant_supplied.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+    : [];
+
+  if (includedApps.length || tenantSuppliedApps.length) {
+    maintRows.push({
+      item: 'Appliances',
+      responsibility: fmtParty(appRepair.party || (includedApps.length ? 'landlord' : 'unknown')),
+      details: [
+        includedApps.length ? `Provided: ${includedApps.join(', ')}` : '',
+        tenantSuppliedApps.length ? `Tenant-supplied / hookups: ${tenantSuppliedApps.join(', ')}` : '',
+      ].filter(Boolean).join('; '),
+    });
+  }
+
+  const maintenanceScheduleHtml = maintRows.length
+    ? `<table style="border-collapse:collapse;width:100%;font-size:12px;margin:6px 0 10px;">` +
+        `<thead><tr style="background:#f8fafc;">` +
+          `<th style="padding:5px 8px;border-bottom:2px solid #cbd5e1;text-align:left;">Maintenance Item</th>` +
+          `<th style="padding:5px 8px;border-bottom:2px solid #cbd5e1;text-align:left;">Responsible Party</th>` +
+          `<th style="padding:5px 8px;border-bottom:2px solid #cbd5e1;text-align:left;">Notes &amp; Schedule</th>` +
+        `</tr></thead>` +
+        `<tbody>${maintRows.map((r) =>
+          `<tr>` +
+            `<td style="padding:5px 8px;border-bottom:1px solid #eee;font-weight:600;">${escapeHtml(r.item)}</td>` +
+            `<td style="padding:5px 8px;border-bottom:1px solid #eee;">${escapeHtml(r.responsibility)}</td>` +
+            `<td style="padding:5px 8px;border-bottom:1px solid #eee;">${escapeHtml(r.details)}</td>` +
+          `</tr>`
+        ).join('')}</tbody>` +
+      `</table>`
+    : '';
+
+  const maintenanceScheduleText = maintRows
+    .map((r) => `${r.item}: ${r.responsibility}${r.details ? ` (${r.details})` : ''}`)
+    .join('\n');
+
+  const appliancesInventoryText = [
+    includedApps.length ? `Landlord-Provided Appliances: ${includedApps.join(', ')}.` : '',
+    tenantSuppliedApps.length ? `Tenant-Supplied / Hookups Only: ${tenantSuppliedApps.join(', ')}.` : '',
+  ].filter(Boolean).join(' ') || 'Appliances and hookups as inspected at move-in walkthrough.';
+
+  const homeSystemParts = [
+    mpSys.hvac_heating?.value ? `Heating: ${mpSys.hvac_heating.value}` : '',
+    mpSys.hvac_cooling?.value ? `Cooling: ${mpSys.hvac_cooling.value}` : '',
+    mpSys.water_heater?.value ? `Water Heater: ${mpSys.water_heater.value}` : '',
+    mpSys.water_supply ? `Water Supply: ${mpSys.water_supply}` : '',
+    mpSys.sewer_type ? `Sewer: ${mpSys.sewer_type}` : '',
+    mpSys.water_softener_filtration?.value ? `Water Treatment: ${mpSys.water_softener_filtration.value}` : '',
+    mpEnv.roof ? `Roof: ${mpEnv.roof}` : '',
+  ].filter(Boolean);
+  const homeSystemsSummary = homeSystemParts.join(' | ') || 'Residential mechanical systems delivered in clean working order.';
+
+  const hvacFilterObj = mpSys.hvac_filter_responsibility;
+  const hvacFilterClause = hvacFilterObj
+    ? (hvacFilterObj.party === 'program'
+        ? `HVAC filters are delivered under the property benefits program${hvacFilterObj.frequency ? ` (${hvacFilterObj.frequency})` : ''}; Tenant agrees to install delivered filters promptly upon arrival.`
+        : hvacFilterObj.party === 'landlord'
+          ? `Landlord handles scheduled HVAC air filter replacements${hvacFilterObj.frequency ? ` (${hvacFilterObj.frequency})` : ''}; Tenant shall provide reasonable access.`
+          : `Tenant is responsible for replacing HVAC air filters${hvacFilterObj.frequency ? ` (${hvacFilterObj.frequency})` : ' every 30–60 days'} to maintain system efficiency.`)
+    : 'Tenant shall inspect and replace disposable HVAC air filters regularly (every 30–60 days) during the tenancy.';
+
+  const yardSnowPestClause = [
+    mpUpk.lawn_care && mpUpk.lawn_care.status !== 'confirmed_absent'
+      ? `Lawn & Yard Care: ${fmtParty(mpUpk.lawn_care.party)}.`
+      : 'Lawn & Yard Care: Tenant unless specified otherwise in the Maintenance Schedule.',
+    mpUpk.snow_removal && mpUpk.snow_removal.status !== 'confirmed_absent'
+      ? `Snow Removal: ${fmtParty(mpUpk.snow_removal.party)}.`
+      : '',
+    mpUpk.pest_control && mpUpk.pest_control.status !== 'confirmed_absent'
+      ? `Pest Control: ${fmtParty(mpUpk.pest_control.party)}.`
+      : '',
+  ].filter(Boolean).join(' ');
+
+  const hoaCov = Array.isArray(mpProg.hoa_maintenance_coverage) ? mpProg.hoa_maintenance_coverage.filter(Boolean) : [];
+  const hoaFeeAmt = linkedProp.hoa_fee != null && Number(linkedProp.hoa_fee) > 0 ? fmtMoney(linkedProp.hoa_fee) : '';
+  const hoaFreqStr = linkedProp.hoa_fee_frequency ? ` (${String(linkedProp.hoa_fee_frequency)})` : '';
+  const hoaMaintenanceClause = (hoaCov.length || hoaFeeAmt)
+    ? `Property is subject to Homeowners Association rules${hoaFeeAmt ? ` (HOA assessment reference: ${hoaFeeAmt}${hoaFreqStr})` : ''}.${hoaCov.length ? ` HOA maintenance coverage includes: ${hoaCov.join('; ')}.` : ''}`
+    : 'No HOA maintenance obligations identified.';
+
+  const rbpFeeNum = mpProg.resident_benefits_package_fee != null ? Number(mpProg.resident_benefits_package_fee) : null;
+  const rbpInc = Array.isArray(mpProg.rbp_includes) ? mpProg.rbp_includes.filter(Boolean) : [];
+  const rbpProgramClause = (rbpFeeNum != null && Number.isFinite(rbpFeeNum) && rbpFeeNum > 0)
+    ? `Resident Benefits Package: ${fmtMoney(rbpFeeNum)}/month${rbpInc.length ? ` (includes ${rbpInc.join(', ')})` : ''}.`
+    : '';
+
+  const safetyArr = Array.isArray(mpCond.safety_features) ? mpCond.safety_features.filter(Boolean) : [];
+  const smartArr = Array.isArray(mpCond.smart_home_features) ? mpCond.smart_home_features.filter(Boolean) : [];
+  const fpDesc = mpCond.fireplace && mpCond.fireplace.present
+    ? `Fireplace (${mpCond.fireplace.type || 'Present'}) — Tenant shall use responsibly and never burn unapproved materials`
+    : '';
+  const safetyFeaturesNote = [
+    safetyArr.length ? `Installed Safety Features: ${safetyArr.join(', ')}.` : 'Smoke and carbon monoxide detectors must not be tampered with or disabled.',
+    smartArr.length ? `Smart Home Equipment: ${smartArr.join(', ')}.` : '',
+    fpDesc ? `${fpDesc}.` : '',
+  ].filter(Boolean).join(' ');
+
   return {
     tenant_full_name:           primaryFullName,
     occupants_names:            occupantsNames.join(', '),
@@ -275,6 +456,18 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
     utility_table_text:      utilityTableText,
     utility_summary:         utilitySummary,
     utilities:               utilities, // accessible as {{ utilities.electric.responsibility }} etc.
+
+    // ---------- Phase 6 — Home Systems & Maintenance variables ----------
+    maintenance_schedule_html: maintenanceScheduleHtml,
+    maintenance_schedule_text: maintenanceScheduleText,
+    appliances_inventory_text: appliancesInventoryText,
+    home_systems_summary:      homeSystemsSummary,
+    hvac_filter_clause:        hvacFilterClause,
+    yard_snow_pest_clause:     yardSnowPestClause,
+    hoa_maintenance_clause:    hoaMaintenanceClause,
+    rbp_program_clause:        rbpProgramClause,
+    safety_features_note:      safetyFeaturesNote,
+    maintenance_profile:       mp,
 
     // Convenience: also expose the raw application object as `app` so
     // future templates can reach for fields not pre-mapped here, e.g.

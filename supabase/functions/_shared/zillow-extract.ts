@@ -406,8 +406,11 @@ export function extractFromNextData(html: string): Record<string, unknown> | { _
 
   const vtour = prop.virtualTourUrl || prop.threeDimensionalTourUrl || prop.tour3d || prop.view3dUrl || (rf && (rf.virtualTourUrl || rf.threeDimensionalTourUrl)) || null;
   const sqftNum = prop.livingArea || prop.livingAreaValue || prop.area || rf.livingArea || null;
-  const hoaFee = safeInt(prop.monthlyHoaFee || prop.hoaFee || rf.hoaFee);
-  const hoaFreq = rf.hoaFeeFrequency || prop.hoaFeeFrequency || (prop.monthlyHoaFee ? 'Monthly' : null);
+  const hoaFee = safeInt(prop.monthlyHoaFee || prop.hoaFee || rf.hoaFee || prop.hoa?.fee);
+  const rawHoaFreq = rf.hoaFeeFrequency || prop.hoaFeeFrequency || prop.hoa?.feeFrequency || (prop.monthlyHoaFee ? 'Monthly' : null);
+  const hoaFreq = rawHoaFreq && !/[$€£]/.test(String(rawHoaFreq)) && !/^\d[\d,.\s]*$/.test(String(rawHoaFreq).trim())
+    ? String(rawHoaFreq).trim().toLowerCase()
+    : null;
   const taxAnnual = safeInt(prop.taxAnnualAmount || rf.taxAnnualAmount);
 
   return {

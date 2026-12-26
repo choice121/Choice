@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict';
+import {
+  sanitizeHoaFeeFrequency,
+  cleanMisclassifiedExteriorFeatures,
+  extractMaintenanceProfile,
+  sanitizeMaintenanceProfileForClient,
+} from '../supabase/functions/_shared/maintenance-profile.ts';
+import {
+  CLIENT_SAFE_PROPERTY_SELECT,
+  projectClientSafeProperty,
+  detectLeakedInternalStrings,
+} from '../supabase/functions/_shared/batch-publishing.ts';
+import {
+  toGeoCell,
+  recalculatePlaceDistances,
+  normalizeApifyGooglePlaces,
+  mergeApifyAndGeoapifyPlaces,
+} from '../supabase/functions/_shared/location-intelligence.ts';
+import { buildLeaseRenderContext } from '../supabase/functions/_shared/lease-context.ts';
+import {
+  normalizeAndValidatePricingConfig,
+  calculatePropertyRent,
+} from '../supabase/functions/_shared/pricing-engine.ts';
+
+let passed = 0;
+function test(name, fn) {
+  return Promise.resolve()
+    .then(fn)
+    .then(() => {
+      passed++;
+      console.log(`PASS: ${name}`);
+    });
+}
+
+await test('HOA frequency sanitizer rejects Apify dollar corruption ($1,773)', () => {
+  assert.equal(sanitizeHoaFeeFrequency('$1,773'), null);
+  assert.equal(sanitizeHoaFeeFrequency('$450/mo'), null);
+  assert.equal(sanitizeHoaFeeFrequency('1200'), null);
+  assert.equal(sanitizeHoaFeeFrequency('Monthly'), 'monthly');
+  assert.equal(sanitizeHoaFeeFrequency('Annually'), 'annually');
+  assert.equal(sanitizeHoaFeeFrequency('Quarterly'), 'quarterly');
+});
+
+await test('Exterior vs interior cleaner routes Double Sink Vanity / Island Kitchen / Fresh Paint cleanly', () => {
+  const res = cleanMisclassifiedExteriorFeatures(
+    ['Brick', 'Double Sink Vanity', 'Island Kitchen', 'Fresh Paint', 'Covered Patio'],
+    ['Walk-in Closet'],
+  );
+  assert.deepEqual(res.exterior, ['Brick', 'Covered Patio']);
+  assert.ok(res.interior.includes('Double Sink Vanity'));
+  assert.ok(res.interior.includes('Island Kitchen'));
+  assert.ok(res.interior.includes('Fresh Paint'));
+  assert.ok(res.interior.includes('Walk-in Closet'));
+  assert.equal(res.moved.length, 3);
+});
+
+await test('extractMaintenanceProfile extracts HVAC, water heater, lawn, RBP, and lossless raw sentences', () => {
+  const { profile, facts_raw } = extractMaintenanceProfile({
+    heating_type: 'Forced air gas furnace',
+    cooling_type: 'Central air',
+    appliances: ['Refrigerator', 'Washer / Dryer hookups only'],
+    original_description:
+      'Beautiful 3 bed home with central air and gas furnace. Features a tankless gas water heater, smoke detectors, and smart thermostat. ' +
+      'Mandatory Resident Benefits Package ($39/month) includes HVAC air filter delivery monthly and pest control. ' +
+      'Tenant is responsible for lawn care and mowing. Application Fee: $50.',
+    utility_details: { water_source: 'Public', sewer: 'Public Sewer' },
+    structural_details: { roof: 'Architectural Shingle', lot_features: ['Underground Sprinkler System'] },
+  });
+
+  assert.equal(profile.systems.hvac_heating?.value, 'Forced air gas furnace');
+  assert.equal(profile.systems.hvac_filter_responsibility?.party, 'program');
+  assert.equal(profile.systems.hvac_filter_responsibility?.frequency, 'monthly');
+  assert.match(profile.systems.water_heater?.value || '', /tankless/i);
+  assert.equal(profile.upkeep_responsibilities.lawn_care?.party, 'tenant');
+  assert.equal(profile.recurring_programs.resident_benefits_package_fee, 39);
+  assert.ok(profile.recurring_programs.rbp_includes.includes('HVAC air filter delivery'));
+  assert.ok(profile.upkeep_responsibilities.appliance_repair.included_appliances.includes('Refrigerator'));
+  assert.ok(profile.upkeep_responsibilities.appliance_repair.tenant_supplied.some((s) => /hookup/i.test(s)));
+  assert.ok(facts_raw.length >= 4);
+});
+
+await test('sanitizeMaintenanceProfileForClient strips internal verification_summary & third-party PM quotes', () => {
+  const sanitized = sanitizeMaintenanceProfileForClient({
+    version: 'v1',
+    systems: {
+      hvac_heating: { value: 'Central', status: 'extracted', quote: 'Contact Invitation Homes for repair' },
+    },
+    recurring_programs: {
+      notes: ['Apply on Zillow today', 'Quarterly filter delivery included'],
+    },
+    verification_summary: { verified_fields: 1, ready_to_publish: true },
+  });
+  assert.equal(sanitized.verification_summary, undefined);
+  assert.equal(sanitized.systems.hvac_heating.quote, undefined);
+  assert.deepEqual(sanitized.recurring_programs.notes, ['Quarterly filter delivery included']);
+});
+
+await test('Public/Private projection parity & zero internal string leaks', () => {
+  assert.ok(CLIENT_SAFE_PROPERTY_SELECT.includes('maintenance_profile'));
+  assert.ok(CLIENT_SAFE_PROPERTY_SELECT.includes('maintenance_facts_raw'));
+  assert.ok(CLIENT_SAFE_PROPERTY_SELECT.includes('public_context'));
+
+  const taintedProjected = projectClientSafeProperty(
+    {
+      id: 'prop-tainted',
+      status: 'private_placement',
+      title: '123 Main St, Yukon, OK 73099',
+      description: 'Private placement clean listing on https://www.zillow.com/foo',
+    },
+    null,
+    [],
+  );
+  const taintedAudit = detectLeakedInternalStrings(taintedProjected);
+  assert.equal(taintedAudit.clean, false);
+  assert.ok(taintedAudit.leaks.includes('private_placement_label_exposed'));
+  assert.ok(taintedAudit.leaks.includes('external_portal_url_in_description'));
+
+  const projected = projectClientSafeProperty(
+    {
+      id: 'prop-123',
+      status: 'private_placement',
+      title: '123 Main St, Yukon, OK 73099',
+      description: 'Clean home with attached garage. Application Fee: $50.',
+      monthly_rent: 1850,
+      agent_name: 'Secret Broker',
+      original_monthly_rent: 1750,
+      source_url: 'https://www.zillow.com/homedetails/123',
+      maintenance_profile: {
+        version: 'v1',
+        systems: { hvac_heating: { value: 'Gas furnace', status: 'operator_verified' } },
+        verification_summary: { verified_fields: 1 },
+      },
+      structural_details: { roof: 'Shingle', tax_value: 220000 },
+    },
+    null,
+    [{ id: 'ph-1', url: 'https://ik.imagekit.io/cp/1.jpg', display_order: 1 }],
+  );
+
+  assert.equal(projected.agent_name, undefined);
+  assert.equal(projected.original_monthly_rent, undefined);
+  assert.equal(projected.source_url, undefined);
+  assert.equal(projected.maintenance_profile.verification_summary, undefined);
+  assert.equal(projected.structural_details.tax_value, undefined);
+  assert.equal(projected.structural_details.roof, 'Shingle');
+
+  const leak = detectLeakedInternalStrings(projected);
+  assert.equal(leak.clean, true, `Unexpected leaks: ${JSON.stringify(leak)}`);
+});
+
+await test('Location intelligence geo_cell & strict 4-category Google Maps Places mapping + Park merge', () => {
+  const cell = toGeoCell(35.4676, -97.5164);
+  assert.match(cell, /^-?\d+:-?\d+$/);
+
+  const apifyPlaces = normalizeApifyGooglePlaces(
+    [
+      { title: 'Whole Foods Market', categoryName: 'Grocery store', location: { lat: 35.47, lng: -97.52 }, totalScore: 4.6, reviewsCount: 820, openingHours: [{ day: 'Monday', hours: '8 AM to 9 PM' }] },
+      { title: 'MERCY Hospital', categories: ['Hospital', 'Emergency room'], location: { lat: 35.48, lng: -97.53 }, totalScore: 4.4, reviewsCount: 1500 },
+      { title: 'Yukon High School', categoryName: 'High school', location: { lat: 35.49, lng: -97.54 }, totalScore: 4.5, reviewsCount: 95 },
+      { title: 'EMBARK Stop', categoryName: 'Bus stop', location: { lat: 35.468, lng: -97.517 }, totalScore: 4.0, reviewsCount: 12 },
+      { title: 'Sunset Leasing Office', categoryName: 'Apartment complex', location: { lat: 35.469, lng: -97.518 }, totalScore: 2.1, reviewsCount: 300 },
+    ],
+    35.4676,
+    -97.5164,
+  );
+  const categories = apifyPlaces.map((p) => p.category);
+  assert.ok(categories.includes('shopping'));
+  assert.ok(categories.includes('healthcare'));
+  assert.ok(categories.includes('school'));
+  assert.ok(categories.includes('transit'));
+  assert.ok(!apifyPlaces.some((p) => /Leasing Office/i.test(p.name)));
+
+  const merged = mergeApifyAndGeoapifyPlaces(apifyPlaces, [
+    { id: 'park-1', name: 'Chisholm Trail Park', category: 'park', distance_m: 450, lat: 35.471, lng: -97.519, address: null },
+  ]);
+  assert.ok(merged.some((p) => p.category === 'park'));
+  assert.equal(merged.find((p) => p.category === 'shopping')?.rating, 4.6);
+
+  const recalc = recalculatePlaceDistances(merged, 35.4676, -97.5164);
+  assert.ok(recalc.every((p) => Number.isFinite(p.distance_m)));
+});
+
+await test('lease-context.ts renders escaped HTML maintenance schedule and all 9 home-system clauses', () => {
+  const ctx = buildLeaseRenderContext({
+    first_name: 'Jane',
+    last_name: 'Doe',
+    monthly_rent: 1800,
+    security_deposit: 1800,
+    lease_state_code: 'OK',
+    linked_property: {
+      hoa_fee: 45,
+      hoa_fee_frequency: 'monthly',
+      maintenance_profile: {
+        systems: {
+          hvac_heating: { value: 'Gas furnace', status: 'operator_verified' },
+          hvac_cooling: { value: 'Central AC', status: 'operator_verified' },
+          hvac_filter_responsibility: { party: 'program', frequency: 'monthly', notes: 'Delivered via RBP' },
+          water_heater: { value: 'Tankless <script>alert(1)</script>', status: 'extracted' },
+          water_supply: 'Public',
+          sewer_type: 'Public Sewer',
+        },
+        upkeep_responsibilities: {
+          lawn_care: { party: 'tenant', notes: 'Mow front & back <img onerror=x>' },
+          pest_control: { party: 'landlord', notes: 'Quarterly exterior spray' },
+          appliance_repair: { party: 'landlord', included_appliances: ['Range', 'Dishwasher'], tenant_supplied: ['Washer/Dryer'] },
+        },
+        recurring_programs: {
+          resident_benefits_package_fee: 39,
+          rbp_includes: ['HVAC filters'],
+          hoa_maintenance_coverage: ['Common area lawn'],
+        },
+        condition_and_safety: {
+          safety_features: ['Smoke detectors', 'CO detectors'],
+        },
+      },
+    },
+  });
+
+  assert.ok(!String(ctx.maintenance_schedule_html).includes('<script>'));
+  assert.ok(!String(ctx.maintenance_schedule_html).includes('<img onerror'));
+  assert.match(String(ctx.maintenance_schedule_html), /&lt;img onerror=x&gt;/);
+  assert.match(String(ctx.hvac_filter_clause), /monthly/i);
+  assert.match(String(ctx.appliances_inventory_text), /Range, Dishwasher/);
+  assert.match(String(ctx.yard_snow_pest_clause), /Lawn & Yard Care: Tenant/);
+  assert.match(String(ctx.hoa_maintenance_clause), /\$45\.00/);
+  assert.match(String(ctx.rbp_program_clause), /\$39\.00\/month/);
+  assert.match(String(ctx.safety_features_note), /Smoke detectors/);
+});
+
+await test('pricing-engine enforces original_monthly_rent anchor & bounded [target_min, target_max]', async () => {
+  const cfg = normalizeAndValidatePricingConfig({
+    method: 'proportional_range',
+    source_min: 1500,
+    source_max: 2500,
+    target_min: 1200,
+    target_max: 1800,
+  });
+  assert.equal(cfg.ok, true);
+  const res = await calculatePropertyRent({ id: 'p1', original_monthly_rent: 2000, monthly_rent: 2000 }, cfg.normalized);
+  assert.equal(res.pricing_status, 'calculated');
+  assert.equal(res.calculated_rent, 1500);
+});
+
+console.log(`\nAll ${passed} upgrade phase verification tests passed!`);

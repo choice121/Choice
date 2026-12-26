@@ -256,5 +256,56 @@ test('isSniperMounted starts false (lazy mount) and substituteZpidInTemplate upd
   assert.strictEqual(parsedBody.variables.input.propertyId, '55443322');
 });
 
+test('v42: buildSubmitPayload forwards dual-listed/leasing/maintenance fields and smart-trims oversized source_raw_payload without wiping resoFacts', () => {
+  const engine = createEngine();
+  const hugeNearby = new Array(22000).fill('x').join('');
+  const payload = engine._testHooks.buildSubmitPayload({
+    source_listing_id: '44556677',
+    address: '901 Elm St',
+    city: 'Edmond',
+    state: 'OK',
+    zip: '73034',
+    monthly_rent: 1950,
+    is_dual_listed: true,
+    rental_eligibility_status: 'dual_listed_verify_rent',
+    missing_detail_stage: true,
+    cleaning_fee: 200,
+    cleaning_fee_refundable: false,
+    key_deposit: 50,
+    minimum_income_multiplier: 3,
+    minimum_credit_score: 640,
+    required_documents: ['Photo ID', 'Pay Stubs'],
+    source_raw_payload: {
+      zpid: '44556677',
+      homeStatus: 'FOR_SALE',
+      resoFacts: { roofType: 'Composition', heating: ['Forced Air'] },
+      buildingAttributes: { customAmenities: ['Storm Shelter'] },
+      atAGlanceFacts: [{ factLabel: 'Cooling', factValue: 'Central' }],
+      specialOffers: ['1 Month Free'],
+      nearbyProperties: new Array(100).fill(hugeNearby)
+    }
+  }, 'tier1_ssr_html');
+
+  assert.strictEqual(payload.is_dual_listed, true);
+  assert.strictEqual(payload.rental_eligibility_status, 'dual_listed_verify_rent');
+  assert.strictEqual(payload.missing_detail_stage, true);
+  assert.strictEqual(payload.cleaning_fee, 200);
+  assert.strictEqual(payload.cleaning_fee_refundable, false);
+  assert.strictEqual(payload.key_deposit, 50);
+  assert.strictEqual(payload.minimum_income_multiplier, 3);
+  assert.strictEqual(payload.minimum_credit_score, 640);
+  assert.deepStrictEqual(payload.required_documents, ['Photo ID', 'Pay Stubs']);
+  assert.ok(payload.source_raw_payload && payload.source_raw_payload.resoFacts);
+  assert.strictEqual(payload.source_raw_payload.resoFacts.roofType, 'Composition');
+  assert.strictEqual(payload.source_raw_payload.nearbyProperties, undefined);
+
+  const sDual = engine._testHooks.computeCardVisualState({
+    zpid: '44556677',
+    card: { zpid: '44556677', statusType: 'FOR_SALE', isDualListed: true, monthly_rent: 1950, source_raw_payload: { isForSale: true, isDualListed: true } }
+  });
+  assert.strictEqual(sDual.kind, 'ready');
+  assert.ok(sDual.label.includes('Dual-Listed'));
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail > 0 ? 1 : 0);

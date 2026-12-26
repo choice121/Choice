@@ -221,8 +221,53 @@
     return null;
   }
 
+  function sanitizeHoaFeeFrequencyExt(raw) {
+    if (raw == null) return null;
+    const s = String(raw).trim();
+    if (!s || /[$€£]/.test(s) || /^\d[\d,.\s]*$/.test(s)) return null;
+    const low = s.toLowerCase();
+    const MAP = {
+      monthly: 'monthly', mo: 'monthly', 'per month': 'monthly',
+      quarterly: 'quarterly', qtr: 'quarterly',
+      annually: 'annually', annual: 'annually', yearly: 'annually', yr: 'annually',
+      'semi-annual': 'semi-annual', semiannual: 'semi-annual', 'semi-annually': 'semi-annual',
+      weekly: 'weekly', 'bi-weekly': 'bi-weekly',
+    };
+    if (MAP[low]) return MAP[low];
+    for (const k of Object.keys(MAP)) {
+      if (low.includes(k)) return MAP[k];
+    }
+    return null;
+  }
+
+  function cleanMisclassifiedExteriorExt(exterior, interior) {
+    const RE = /\b(?:double\s+sink|vanity|island\s+kitchen|kitchen\s+island|walk[- ]?in\s+closet|large\s+closets?|pantry|ceiling\s+fan|fresh\s+paint|new\s+paint|sitting\s+area\s+upstairs|all\s+bedrooms\s+upstairs|\d+\s+full\s+bath|\d+\s+bedroom|primary\s+suite|master\s+suite|quartz\s+counter|granite\s+counter|stainless\s+steel|tray\s+ceiling|utility\s+room\s+inside)\b/i;
+    const extIn = Array.isArray(exterior) ? exterior.map(x => String(x || '').trim()).filter(Boolean) : [];
+    const intSet = new Set(Array.isArray(interior) ? interior.map(x => String(x || '').trim()).filter(Boolean) : []);
+    const extOut = [];
+    for (const item of extIn) {
+      if (RE.test(item)) intSet.add(item);
+      else extOut.push(item);
+    }
+    return {
+      exterior: extOut.length ? extOut : null,
+      interior: intSet.size ? Array.from(intSet) : null,
+    };
+  }
+
+  function parseDollarNumExt(v) {
+    if (v == null) return null;
+    const m = String(v).replace(/,/g, '').match(/\d+(?:\.\d+)?/);
+    if (!m) return null;
+    const n = parseFloat(m[0]);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+  }
+
   function buildCompactRawPayload(prop, url) {
     if (!prop || typeof prop !== 'object') return null;
+    const cleanHoa = prop.hoa && typeof prop.hoa === 'object'
+      ? { ...prop.hoa, feeFrequency: sanitizeHoaFeeFrequencyExt(prop.hoa.feeFrequency) }
+      : null;
     const snap = {
       source: 'zillow',
       source_url: url || null,
@@ -231,6 +276,9 @@
       homeStatus: prop.homeStatus || prop.listingStatus || null,
       homeType: prop.homeType || null,
       propertySubType: (prop.resoFacts && prop.resoFacts.propertySubType) || prop.homeSubType || null,
+      isForRent: prop.isForRent ?? null,
+      isForSale: prop.isForSale ?? null,
+      isDualListed: prop.isDualListed ?? null,
       address: prop.address || null,
       streetAddress: prop.streetAddress || null,
       city: prop.city || null,
@@ -246,10 +294,19 @@
       rentZestimate: prop.rentZestimate || null,
       taxAnnualAmount: prop.taxAnnualAmount || null,
       monthlyHoaFee: prop.monthlyHoaFee || prop.hoaFee || null,
+      hoa: cleanHoa,
       datePosted: prop.datePosted || prop.datePostedString || null,
       dateSold: prop.dateSold || null,
       timeOnZillow: prop.timeOnZillow || null,
+      yearBuiltEffective: (prop.resoFacts && prop.resoFacts.yearBuiltEffective) || prop.yearBuiltEffective || null,
+      attic: (prop.resoFacts && prop.resoFacts.attic) || prop.attic || null,
+      basementYN: (prop.resoFacts && prop.resoFacts.basementYN) ?? null,
       resoFacts: prop.resoFacts || null,
+      buildingAttributes: prop.buildingAttributes || null,
+      specialOffers: prop.specialOffers || null,
+      propertyFeatures: prop.propertyFeatures || null,
+      atAGlanceFacts: (prop.resoFacts && prop.resoFacts.atAGlanceFacts) || prop.atAGlanceFacts || null,
+      feesAndDues: (prop.resoFacts && prop.resoFacts.feesAndDues) || prop.feesAndDues || null,
       attrMap: prop.attrMap || null,
       attributionInfo: prop.attributionInfo || null,
       schools: Array.isArray(prop.schools) ? prop.schools.slice(0, 10) : null,
@@ -263,7 +320,7 @@
     };
     try {
       const json = JSON.stringify(snap);
-      if (json.length > 150000) {
+      if (json.length > 180000) {
         delete snap.priceHistory;
         delete snap.taxHistory;
       }
@@ -986,19 +1043,54 @@
       ? JSON.stringify(Array.isArray(leaseRaw) ? leaseRaw : [String(leaseRaw)])
       : null;
 
-    const hoaFee = safeI(prop.monthlyHoaFee || prop.hoaFee || rf.hoaFee);
-    const hoaFeeFreq = rf.hoaFeeFrequency || prop.hoaFeeFrequency || (prop.monthlyHoaFee ? 'Monthly' : null);
+    const ba = (prop.buildingAttributes && typeof prop.buildingAttributes === 'object') ? prop.buildingAttributes : {};
+    // Note: ba.applicationFee intentionally ignored — Choice enforces $50 platform invariant
+    if (Array.isArray(ba.customAmenities)) {
+      ba.customAmenities.forEach(item => {
+        String(item || '').split(/[?\n]+/).map(s => s.trim()).filter(Boolean).forEach(s => addA(s));
+      });
+    } else if (typeof ba.customAmenities === 'string') {
+      ba.customAmenities.split(/[?\n]+/).map(s => s.trim()).filter(Boolean).forEach(s => addA(s));
+    }
+    if (Array.isArray(ba.appliances)) {
+      ba.appliances.forEach(a => { const s = String(a || '').trim(); if (s && !appliances.includes(s)) appliances.push(s); });
+    }
+    const specialOffersList = Array.isArray(prop.specialOffers)
+      ? prop.specialOffers.map(o => typeof o === 'string' ? o : (o && (o.description || o.title || o.text))).filter(Boolean)
+      : (typeof prop.specialOffers === 'string' && prop.specialOffers.trim() ? [prop.specialOffers.trim()] : []);
+    const moveInSpecialStr = (rf.concessions ? String(rf.concessions) : (specialOffersList.length ? specialOffersList.join('; ') : '')).slice(0, 200) || null;
+
+    // Extract atAGlanceFacts one-time fee delta when Deposit & fees differs from One-time fees
+    const glanceFacts = Array.isArray(rf.atAGlanceFacts) ? rf.atAGlanceFacts : (Array.isArray(prop.atAGlanceFacts) ? prop.atAGlanceFacts : []);
+    let glanceOneTimeTotal = null;
+    let glanceDepositAndFees = null;
+    for (const gf of glanceFacts) {
+      if (!gf || !gf.factLabel) continue;
+      const lbl = String(gf.factLabel).toLowerCase();
+      if (/one[- ]?time\s+fees?/.test(lbl)) glanceOneTimeTotal = parseDollarNumExt(gf.factValue);
+      else if (/deposit\s*&?\s*fees?/.test(lbl)) glanceDepositAndFees = parseDollarNumExt(gf.factValue);
+    }
+    const atAGlanceFeeDelta = (glanceOneTimeTotal != null && glanceDepositAndFees != null && glanceOneTimeTotal > glanceDepositAndFees)
+      ? Math.round((glanceOneTimeTotal - glanceDepositAndFees) * 100) / 100
+      : null;
+
+    const hoaFee = safeI(prop.monthlyHoaFee || prop.hoaFee || rf.hoaFee || (prop.hoa && prop.hoa.fee));
+    const hoaFeeFreq = sanitizeHoaFeeFrequencyExt(
+      rf.hoaFeeFrequency || prop.hoaFeeFrequency || (prop.hoa && prop.hoa.feeFrequency) || (prop.monthlyHoaFee ? 'Monthly' : null)
+    );
     const taxAnnual = safeI(prop.taxAnnualAmount || rf.taxAnnualAmount);
     const rentNum = parseRent(prop.price || prop.unformattedPrice);
     const sqftNum = sqft ? parseInt(String(sqft), 10) : null;
+
+    const cleanedExtInt = cleanMisclassifiedExteriorExt(rf.exteriorFeatures, rf.interiorFeatures);
 
     const structuralDetails = {
       architectural_style: rf.architecturalStyle || prop.architecturalStyle || null,
       construction_materials: rf.constructionMaterials || null,
       foundation_details: rf.foundationDetails || null,
       roof: rf.roofType || rf.roof || null,
-      exterior_features: rf.exteriorFeatures || null,
-      interior_features: rf.interiorFeatures || null,
+      exterior_features: cleanedExtInt.exterior,
+      interior_features: cleanedExtInt.interior,
       window_features: rf.windowFeatures || null,
       fencing: rf.fencing || null,
       patio_and_porch_features: rf.patioAndPorchFeatures || null,
@@ -1012,22 +1104,26 @@
       other_structures: rf.otherStructures || null,
       lot_features: rf.lotFeatures || null,
       security_features: rf.securityFeatures || null,
-      ev_charging: evCharging
+      ev_charging: evCharging,
+      attic: rf.attic ?? prop.attic ?? null,
+      basement_yn: rf.basementYN ?? hasBasement,
+      year_built_effective: safeI(rf.yearBuiltEffective || prop.yearBuiltEffective),
+      has_building_attributes: Object.keys(ba).length > 0 ? true : null
     };
 
     const utilityDetails = {
       utilities_included_confirmed: Array.isArray(rf.utilitiesIncluded) ? rf.utilitiesIncluded : null,
-      utilities: rf.utilities || null,
+      utilities: rf.utilities || ba.utilitiesIncluded || null,
       electric: rf.electric || null,
       gas: rf.gas || null,
       water_source: rf.waterSource || null,
       sewer: rf.sewer || null,
       green_energy: rf.greenEnergyEfficient || rf.greenBuildingVerificationType || null,
       internet_availability: rf.internetService || rf.internet || null,
-      heating_systems: rf.heating || null,
-      cooling_systems: rf.cooling || null,
+      heating_systems: rf.heating || ba.heating || null,
+      cooling_systems: rf.cooling || ba.cooling || null,
       appliances: rf.appliances || appliances || null,
-      laundry_features: rf.laundryFeatures || null
+      laundry_features: rf.laundryFeatures || ba.laundryFeatures || null
     };
 
     const financialDetails = {
@@ -1044,8 +1140,10 @@
       hoa_fee_frequency: hoaFeeFreq,
       tax_annual_amount: taxAnnual,
       tax_assessed_value: prop.taxAssessedValue || rf.taxAssessedValue || null,
-      concessions: rf.concessions || null,
+      concessions: moveInSpecialStr,
+      special_offers: specialOffersList.length ? specialOffersList : null,
       deposits_and_fees: rf.depositsAndFees || null,
+      at_a_glance_fee_delta: atAGlanceFeeDelta,
       price_history: Array.isArray(prop.priceHistory) ? prop.priceHistory.slice(0, 25) : null,
       tax_history: Array.isArray(prop.taxHistory) ? prop.taxHistory.slice(0, 15) : null
     };
@@ -1137,7 +1235,7 @@
       hoa_fee_frequency: hoaFeeFreq,
       tax_annual_amount: taxAnnual,
       last_months_rent: safeI(rf.lastMonthRent),
-      move_in_special: rf.concessions ? String(rf.concessions).slice(0, 200) : null,
+      move_in_special: moveInSpecialStr,
       parking,
       ev_charging: evCharging,
       amenities: JSON.stringify(Object.keys(amenityMap)),
@@ -1160,6 +1258,8 @@
       location_details: locationDetails,
       floor_plans: floorPlans,
       videos: videosList.length ? videosList : null,
+      is_dual_listed: Boolean(prop.isDualListed || (prop.isForSale === true && prop.isForRent === true)),
+      missing_detail_stage: Boolean(!(prop.description || rf.description) && Object.keys(rf).length === 0 && Object.keys(ba).length === 0),
       source_raw_payload: buildCompactRawPayload(prop, url),
     });
   }
@@ -3152,16 +3252,34 @@
   }
 
   function evaluateZillowEligibility(payload, prohibitedProfiles) {
+    const raw = (payload && payload.source_raw_payload && typeof payload.source_raw_payload === 'object')
+      ? payload.source_raw_payload
+      : {};
     const srcStatus = String(
       (payload && (payload.source_status || payload.statusType || payload.statusText)) ||
-      (payload && payload.source_raw_payload && payload.source_raw_payload.homeStatus) ||
+      raw.homeStatus ||
       ''
     ).trim();
     const upperStatus = srcStatus.toUpperCase();
 
-    const nonRentalPattern = /\b(FOR_SALE|SOLD|RECENTLY_SOLD|PENDING|CONTINGENT|FORECLOSURE|AUCTION|OFF_MARKET|PRE_FORECLOSURE|FOR\s+SALE|HOUSE\s+FOR\s+SALE|HOME\s+FOR\s+SALE|CONDO\s+FOR\s+SALE|RECENTLY\s+SOLD|AUCTION)\b/i;
-    const isExplicitRental = /\b(FOR_RENT|FOR\s+RENT|RENTAL)\b/i.test(upperStatus);
-    const isNonRental = !isExplicitRental && nonRentalPattern.test(srcStatus);
+    const strictClosedPattern = /\b(SOLD|RECENTLY_SOLD|PENDING|CONTINGENT|FORECLOSURE|AUCTION|OFF_MARKET|PRE_FORECLOSURE|RECENTLY\s+SOLD)\b/i;
+    const forSalePattern = /\b(FOR_SALE|FOR\s+SALE|HOUSE\s+FOR\s+SALE|HOME\s+FOR\s+SALE|CONDO\s+FOR\s+SALE)\b/i;
+    const isExplicitRental = /\b(FOR_RENT|FOR\s+RENT|RENTAL)\b/i.test(upperStatus) || raw.isForRent === true;
+    const hasSaleSignal = forSalePattern.test(srcStatus) || raw.isForSale === true;
+    const hasRentSignal = Boolean(
+      isExplicitRental ||
+      payload?.is_dual_listed === true ||
+      raw.isDualListed === true ||
+      (payload?.monthly_rent && Number(payload.monthly_rent) > 0 && Number(payload.monthly_rent) < 25000) ||
+      (raw.rentZestimate && Number(raw.rentZestimate) > 0)
+    );
+    const isStrictlyClosed = !isExplicitRental && strictClosedPattern.test(srcStatus);
+    const isDualListed = Boolean(
+      !isStrictlyClosed &&
+      ((hasSaleSignal && hasRentSignal) || payload?.is_dual_listed === true || raw.isDualListed === true)
+    );
+    // Do NOT skip dual-listed FOR_SALE properties — stage with dual_listed_verify_rent for publish-time live rent check
+    const isNonRental = isStrictlyClosed || (hasSaleSignal && !isDualListed && !isExplicitRental);
 
     const prohibitedMatch = matchProhibitedProfileClient(payload, prohibitedProfiles || []);
 
@@ -3175,6 +3293,7 @@
     } catch (_) {}
 
     const warnings = [];
+    if (isDualListed) warnings.push('Dual-listed (verify live For-Rent price at publish)');
     if (photos.length === 0) warnings.push('No photos found');
     else if (photos.length < 4) warnings.push(`Only ${photos.length} photo${photos.length === 1 ? '' : 's'}`);
     if (!payload || !payload.description) warnings.push('Missing description');
@@ -3187,10 +3306,18 @@
       blockedReason = `Prohibited profile: ${prohibitedMatch.canonical_name || prohibitedMatch.matched_term}`;
     }
 
+    const rentalEligibilityStatus = isDualListed
+      ? 'dual_listed_verify_rent'
+      : isNonRental
+        ? (isStrictlyClosed ? 'off_market' : 'sale_only')
+        : 'rental_only';
+
     return {
       eligible: !blockedReason,
       blockedReason,
       isNonRental,
+      isDualListed,
+      rentalEligibilityStatus,
       statusCode: srcStatus || null,
       prohibitedMatch,
       photoCount: photos.length,

@@ -142,3 +142,27 @@ Every property follows this complete lifecycle:
 3. **Recommended Evolution (Planned)**:
    - Prefer moving client-specific overrides (rent, deposit, fees, requirements, utility matrix, notes) into per-share overrides on `public.property_share_properties` referencing a single canonical `properties` row, rather than cloning entire rows when only pricing/terms change.
 
+---
+
+## 9. AI-Agnostic Manual Refill, Evidence Verification & Batch Pricing Protocol
+**STATUS: MANDATORY FOR ANY AI PUBLISHING OR ENRICHING PIPELINE BATCHES**
+
+1. **Non-Rigid Maintenance Enrichment & Verification Gate (Never Guess)**:
+   - Before publishing any newly imported batch (`publish-batch`), call `receive-pipeline-import` with `action: "get_enrichment_brief"` (`batch_id` or `pipeline_id`).
+   - Inspect `original_description`, `maintenance_facts_raw`, `source_raw_summary`, `missing_maintenance_slots`, and `missing_detail_stage` (if `missing_detail_stage: true`, only search-stage data was captured — fetch/verify full listing details first).
+   - Call `receive-pipeline-import` with `action: "apply_verified_enrichment"` to supply verified values into `verified_fields`.
+   - **Evidence Requirement**: Every `ai_inferred` or `operator_verified` value supplied by AI/automation MUST cite an exact `evidence_quote` (min 4 chars) from `original_description` or `source_raw_summary`. If the source genuinely omits a maintenance slot (e.g., HVAC filter party, lawn care, pest control, water supply), set `status: "unknown_confirm_in_lease"` (or `"confirmed_absent"` when explicitly absent) — NEVER invent facts, and NEVER hard-block publishing because the source lacked text.
+   - Do NOT overwrite slots already locked as `operator_verified` unless explicitly authorized by an admin (`force_overwrite_operator: true`).
+   - Run `action: "publish_readiness_check"` before calling `publish-batch` and respect all platform invariants (`$50` application fee, `1x` monthly rent deposit in DB / `0` in description, preserved authentic `original_description`).
+
+2. **Publish-Time Verified Nearby Places (Strict 4-Category Scope)**:
+   - `publish-batch` automatically triggers non-blocking `property-location` enrichment (`mode: "publish_enrich"`) on BOTH public (`active`) and private (`private_placement`) publishes, cached by ~0.5-mile `geo_cell`.
+   - Google Maps Places (`apify_google_maps`) is strictly limited to verified ratings and opening hours for **Grocery/Shopping (`shopping`), Hospitals/Healthcare (`healthcare`), Schools (`school`), and Public Transit (`transit`)**, with Geoapify as baseline/fallback (`maxReviews: 0`, zero leasing-office verification or review scraping).
+
+3. **Dual-Listed Properties (`FOR_SALE` + Rental Signal)**:
+   - Never silently drop a property just because its source card carried a `FOR_SALE` signal alongside a rental cue. Save it flagged `is_dual_listed: true` / `rental_eligibility_status: "dual_listed_verify_rent"`.
+   - At publish time, `publish-batch` checks live Zillow `FOR_RENT` pricing (direct HTML check + Apify detail fallback) and resolves verified `monthly_rent` + `original_monthly_rent` before publishing.
+
+4. **Batch-Scoped Structured Pricing Adjustment (Opt-In Only)**:
+   - Do NOT alter scraped rents on normal batches (`pricing_task_required` unset/false).
+   - ONLY when the operator explicitly asks an AI to adjust pricing into a target range for a particular batch, register `task_config.pricing_task_required: true` with explicit `pricing_rules` (`target_min`, `target_max`, anchored on `original_monthly_rent` via `pricing-engine.ts`), NEVER via arbitrary or generic overrides. Passing `enforce_pricing` without explicit `pricing_rules` returns `400 pricing_clarification_required`.

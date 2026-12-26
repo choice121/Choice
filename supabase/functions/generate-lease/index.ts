@@ -56,6 +56,11 @@ interface LinkedPropertyLeaseMeta {
   default_late_fee_daily: number | null;
   utilities_included: string[] | null;
   utility_details: Record<string, unknown> | null;
+  maintenance_profile: Record<string, unknown> | null;
+  structural_details: Record<string, unknown> | null;
+  appliances: string[] | null;
+  hoa_fee: number | null;
+  hoa_fee_frequency: string | null;
 }
 
 const EMPTY_PROP_META: LinkedPropertyLeaseMeta = {
@@ -65,6 +70,8 @@ const EMPTY_PROP_META: LinkedPropertyLeaseMeta = {
   cleaning_fee_refundable: null, key_deposit: null, default_rent_due_day: null,
   default_proration_method: null, default_late_fee_flat: null,
   default_late_fee_daily: null, utilities_included: null, utility_details: null,
+  maintenance_profile: null, structural_details: null, appliances: null,
+  hoa_fee: null, hoa_fee_frequency: null,
 };
 
 const PROP_LEASE_SELECT = [
@@ -72,6 +79,7 @@ const PROP_LEASE_SELECT = [
   'admin_fee', 'last_months_rent', 'parking_fee', 'cleaning_fee', 'cleaning_fee_refundable',
   'key_deposit', 'default_rent_due_day', 'default_proration_method', 'default_late_fee_flat',
   'default_late_fee_daily', 'utilities_included', 'utility_details',
+  'maintenance_profile', 'structural_details', 'appliances', 'hoa_fee', 'hoa_fee_frequency',
 ].join(', ');
 
 /**
@@ -132,6 +140,33 @@ function buildPropertyUtilitySeed(prop: LinkedPropertyLeaseMeta): Record<string,
     else if (/pool/.test(t)) key = 'pool_maintenance';
     if (key && !(key in seeded)) {
       seeded[key] = { responsibility: 'landlord', notes: 'Included in rent' };
+    }
+  }
+  const mp = (prop.maintenance_profile && typeof prop.maintenance_profile === 'object')
+    ? (prop.maintenance_profile as Record<string, unknown>)
+    : null;
+  const upk = (mp?.upkeep_responsibilities && typeof mp.upkeep_responsibilities === 'object')
+    ? (mp.upkeep_responsibilities as Record<string, Record<string, unknown>>)
+    : null;
+  if (upk) {
+    const upkMap: Array<[string, string]> = [
+      ['lawn_care', 'lawn_care'],
+      ['snow_removal', 'snow_removal'],
+      ['pest_control', 'pest_control'],
+      ['pool_spa_care', 'pool_maintenance'],
+    ];
+    for (const [mpKey, matKey] of upkMap) {
+      const u = upk[mpKey];
+      if (!u || matKey in seeded) continue;
+      const party = String(u.party || '').toLowerCase();
+      if (party === 'tenant' || party === 'landlord' || party === 'shared') {
+        seeded[matKey] = {
+          responsibility: party,
+          notes: typeof u.notes === 'string' && u.notes.trim() ? u.notes.trim() : undefined,
+        };
+      } else if (party === 'hoa') {
+        seeded[matKey] = { responsibility: 'landlord', notes: 'Covered via HOA' };
+      }
     }
   }
   return seeded;
@@ -333,7 +368,7 @@ Deno.serve(async (req: Request) => {
     .eq('app_id', app_id)
     .order('applicant_index', { ascending: true });
   const coApplicantRowsSafe = (applicantRowsSafe || []).filter((a: { is_primary?: boolean }) => !a.is_primary);
-  const mergedApp = { ...app, ...leaseFields, _co_applicants: coApplicantRowsSafe };
+  const mergedApp = { ...app, ...leaseFields, _co_applicants: coApplicantRowsSafe, linked_property: propMeta };
 
   // ----- Phase 04: pick required addenda BEFORE we commit anything -----
   const addendaForApp = {
@@ -459,7 +494,7 @@ Deno.serve(async (req: Request) => {
   const fin = await finalizeAndStorePdf({
     supabase,
     app_id,
-    app:                 { ...(appWithSnap || mergedApp), _co_applicants: coApplicantRowsSafe },
+    app:                 { ...(appWithSnap || mergedApp), _co_applicants: coApplicantRowsSafe, linked_property: propMeta },
     templateText:        tmpl.template_body,
     templateVersionId:   tmpl.version_id,
     templateVersion:     tmpl.version_number,

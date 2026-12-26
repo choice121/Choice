@@ -37,6 +37,73 @@ import {
   mergeSecondarySourceFacts,
   type PhotoAnnotation,
 } from '../_shared/import-intelligence.ts';
+import {
+  cleanMisclassifiedExteriorFeatures,
+  extractMaintenanceProfile,
+  sanitizeHoaFeeFrequency,
+  type FieldVerifyStatus,
+  type MaintenanceProfile,
+} from '../_shared/maintenance-profile.ts';
+import {
+  encryptApifyToken,
+  fingerprintApifyToken,
+  maskApifyToken,
+  probeApifyTokenLimits,
+  resolveUnifiedKeyPool,
+  toMaskedKey,
+} from '../_shared/apify-key-pool.ts';
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+const ADMIN_JWT_ALLOWED_ACTIONS = new Set([
+  'get_enrichment_brief',
+  'apply_verified_enrichment',
+  'publish_readiness_check',
+  'sync_apify_pool_limits',
+  'upsert_apify_key',
+  'get_import_intelligence',
+  'fuse_cross_source',
+]);
+
+const VALID_VERIFY_STATUSES = new Set<FieldVerifyStatus>([
+  'extracted',
+  'ai_inferred',
+  'operator_verified',
+  'unknown_confirm_in_lease',
+  'confirmed_absent',
+]);
+
+const ALL_MAINTENANCE_SLOTS = [
+  'hvac_heating',
+  'hvac_cooling',
+  'hvac_filter_responsibility',
+  'water_heater',
+  'water_supply',
+  'sewer_type',
+  'water_softener_filtration',
+  'electric_service',
+  'gas_service',
+  'roof',
+  'foundation',
+  'fencing',
+  'sprinklers_irrigation',
+  'lawn_care',
+  'snow_removal',
+  'pest_control',
+  'pool_spa_care',
+  'gutter_cleaning',
+  'appliances',
+  'resident_benefits_package_fee',
+  'hoa_maintenance_coverage',
+  'safety_features',
+] as const;
 
 type ImageEntry = string | {
   url: string;
@@ -223,29 +290,17 @@ const IMAGEKIT_UPLOAD_URL = 'https://upload.imagekit.io/api/v1/files/upload';
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return permissiveCorsResponse(req);
 
-  // ── Auth: shared secret ──────────────────────────────────────
-  const IMPORT_SECRET = Deno.env.get('SHORTCUT_IMPORT_SECRET') || Deno.env.get('IMPORT_SECRET');
-  if (!IMPORT_SECRET) {
-    console.error('[receive-pipeline-import] Import secret is not configured');
-    return permissiveJsonErr(503, 'Import service is not configured', req);
-  }
-  const url = new URL(req.url);
-  const incoming = url.searchParams.get('secret') || req.headers.get('x-import-secret');
-  if (!incoming || incoming !== IMPORT_SECRET) {
-    return permissiveJsonErr(401, 'Invalid import secret', req);
-  }
-
   const SUPABASE_URL = Deno.env.get('SUPABASE_URL');
   const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SERVICE_ROLE_KEY');
   if (!SUPABASE_URL || !SERVICE_KEY) {
     console.error('[receive-pipeline-import] Supabase service configuration is missing');
     return permissiveJsonErr(503, 'Import service is not configured', req);
   }
-  const adminClient  = createClient(SUPABASE_URL, SERVICE_KEY, {
+  const adminClient = createClient(SUPABASE_URL, SERVICE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  // ── GET or Action Handling ──────────────────────────────────
+  const url = new URL(req.url);
   const actionFromQuery = url.searchParams.get('action');
 
   let body: Record<string, unknown> = {};
@@ -258,6 +313,42 @@ Deno.serve(async (req) => {
   }
 
   const action = safeStr(body.action) || actionFromQuery;
+
+  // ── Auth: shared secret (extensions/scripts) OR verified Admin JWT / service role (admin UI enrichment actions) ──
+  const IMPORT_SECRET = Deno.env.get('SHORTCUT_IMPORT_SECRET') || Deno.env.get('IMPORT_SECRET') || '';
+  const incomingSecret = url.searchParams.get('secret') || req.headers.get('x-import-secret') || '';
+  const hasValidSecret = Boolean(IMPORT_SECRET && incomingSecret && constantTimeEqual(incomingSecret, IMPORT_SECRET));
+
+  let authActor = 'secret';
+  if (!hasValidSecret) {
+    const authHeader = req.headers.get('authorization') || '';
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const token = bearerMatch ? bearerMatch[1].trim() : '';
+
+    if (token && constantTimeEqual(token, SERVICE_KEY)) {
+      authActor = 'service_role';
+    } else if (token && action && ADMIN_JWT_ALLOWED_ACTIONS.has(action)) {
+      const { data: userData, error: userErr } = await adminClient.auth.getUser(token);
+      if (userErr || !userData?.user) {
+        return permissiveJsonErr(401, 'Invalid session or import secret', req);
+      }
+      const { data: adminRow, error: roleErr } = await adminClient
+        .from('admin_roles')
+        .select('user_id')
+        .eq('user_id', userData.user.id)
+        .maybeSingle();
+      if (roleErr || !adminRow) {
+        return permissiveJsonErr(403, 'Admin role required for this action', req);
+      }
+      authActor = userData.user.email || userData.user.id;
+    } else {
+      if (!IMPORT_SECRET) {
+        console.error('[receive-pipeline-import] Import secret is not configured');
+        return permissiveJsonErr(503, 'Import service is not configured', req);
+      }
+      return permissiveJsonErr(401, 'Invalid import secret', req);
+    }
+  }
 
   // 0A. CREATE 4-DIGIT BATCH + 1:1 DISPOSABLE FOLDER
   if (action === 'create_batch') {
@@ -962,6 +1053,661 @@ Deno.serve(async (req) => {
       filled_fields: fusion.filled_fields,
       conflicts_added: fusion.conflicts.length,
       completeness_score: nextComp.score,
+    }, req);
+  }
+
+  // ── 0H. GET ENRICHMENT BRIEF (For Any AI or Operator Manual Refill) ────────
+  if (action === 'get_enrichment_brief' || (req.method === 'GET' && actionFromQuery === 'get_enrichment_brief')) {
+    const pipelineId = safeStr(body.pipeline_id) || safeStr(url.searchParams.get('pipeline_id'));
+    const batchId = safeStr(body.batch_id) || safeStr(url.searchParams.get('batch_id'));
+    const limitParam = Math.min(Math.max(safeInt(body.limit) || safeInt(url.searchParams.get('limit')) || 50, 1), 100);
+
+    if (!pipelineId && !batchId) {
+      return permissiveJsonErr(400, 'pipeline_id or batch_id is required', req);
+    }
+
+    let q = adminClient
+      .schema('pipeline')
+      .from('pipeline_properties')
+      .select('id, batch_id, source, source_listing_id, source_url, status, title, address, city, state, zip, property_type, bedrooms, bathrooms, half_bathrooms, square_footage, year_built, monthly_rent, original_monthly_rent, hoa_fee, hoa_fee_frequency, heating_type, cooling_type, laundry_type, parking, garage_spaces, ev_charging, appliances, utilities_included, structural_details, utility_details, financial_details, original_description, description, maintenance_profile, maintenance_facts_raw, missing_detail_stage, is_dual_listed, rental_eligibility_status, field_provenance, verification_conflicts, completeness_score, data_quality_score, missing_fields, source_raw_payload');
+
+    q = pipelineId ? q.eq('id', pipelineId).limit(1) : q.eq('batch_id', batchId!).order('folder_serial', { ascending: true }).limit(limitParam);
+
+    const { data: rows, error: qErr } = await q;
+    if (qErr) return permissiveJsonErr(500, qErr.message, req);
+    if (!rows || rows.length === 0) {
+      return permissiveJsonErr(404, 'No matching pipeline properties found', req);
+    }
+
+    const briefs = rows.map((row: Record<string, unknown>) => {
+      const maint = (row.maintenance_profile && typeof row.maintenance_profile === 'object' && !Array.isArray(row.maintenance_profile))
+        ? (row.maintenance_profile as Record<string, unknown>)
+        : extractMaintenanceProfile(row).profile as unknown as Record<string, unknown>;
+      const verSummary = (maint.verification_summary && typeof maint.verification_summary === 'object')
+        ? (maint.verification_summary as Record<string, unknown>)
+        : {};
+      const fp = (row.field_provenance && typeof row.field_provenance === 'object' && !Array.isArray(row.field_provenance))
+        ? (row.field_provenance as Record<string, unknown>)
+        : {};
+      const rawPayload = (row.source_raw_payload && typeof row.source_raw_payload === 'object' && !Array.isArray(row.source_raw_payload))
+        ? (row.source_raw_payload as Record<string, unknown>)
+        : {};
+      const rf = (rawPayload.resoFacts && typeof rawPayload.resoFacts === 'object' && !Array.isArray(rawPayload.resoFacts))
+        ? (rawPayload.resoFacts as Record<string, unknown>)
+        : {};
+      const ba = (rawPayload.buildingAttributes && typeof rawPayload.buildingAttributes === 'object' && !Array.isArray(rawPayload.buildingAttributes))
+        ? (rawPayload.buildingAttributes as Record<string, unknown>)
+        : {};
+
+      const fieldVerStatus = (fp.field_verification_status && typeof fp.field_verification_status === 'object')
+        ? (fp.field_verification_status as Record<string, unknown>)
+        : {};
+
+      return {
+        pipeline_id: row.id,
+        batch_id: row.batch_id,
+        title: row.title,
+        address: row.address,
+        city: row.city,
+        state: row.state,
+        zip: row.zip,
+        source: row.source,
+        source_url: row.source_url,
+        property_type: row.property_type,
+        bedrooms: row.bedrooms,
+        bathrooms: row.bathrooms,
+        half_bathrooms: row.half_bathrooms,
+        square_footage: row.square_footage,
+        year_built: row.year_built,
+        monthly_rent: row.monthly_rent,
+        original_monthly_rent: row.original_monthly_rent,
+        hoa_fee: row.hoa_fee,
+        hoa_fee_frequency: row.hoa_fee_frequency,
+        missing_detail_stage: Boolean(row.missing_detail_stage),
+        is_dual_listed: Boolean(row.is_dual_listed),
+        rental_eligibility_status: row.rental_eligibility_status || null,
+        completeness_score: row.completeness_score,
+        data_quality_score: row.data_quality_score,
+        original_description: row.original_description || row.description || null,
+        maintenance_facts_raw: Array.isArray(row.maintenance_facts_raw) ? row.maintenance_facts_raw : [],
+        maintenance_profile: maint,
+        field_verification_status: fieldVerStatus,
+        missing_maintenance_slots: Array.isArray(verSummary.missing_maintenance_slots) ? verSummary.missing_maintenance_slots : [],
+        verified_count: Number(verSummary.verified_fields || 0),
+        unverified_count: Number(verSummary.unverified_fields || 0),
+        conflicts: Array.isArray(row.verification_conflicts) ? row.verification_conflicts : [],
+        source_raw_summary: {
+          atAGlanceFacts: rf.atAGlanceFacts ?? rawPayload.atAGlanceFacts ?? null,
+          otherFacts: rf.otherFacts ?? null,
+          feesAndDues: rf.feesAndDues ?? null,
+          heating: rf.heating ?? null,
+          cooling: rf.cooling ?? null,
+          appliances: rf.appliances ?? null,
+          laundryFeatures: rf.laundryFeatures ?? null,
+          waterSource: rf.waterSource ?? null,
+          sewer: rf.sewer ?? null,
+          roofType: rf.roofType ?? rf.roof ?? null,
+          foundationDetails: rf.foundationDetails ?? null,
+          fencing: rf.fencing ?? null,
+          associationAmenities: rf.associationAmenities ?? null,
+          customAmenities: ba.customPropertyAmenities ?? ba.customUnitAmenities ?? ba.customAmenities ?? null,
+          specialOffers: rawPayload.specialOffers ?? null,
+        },
+        invariants_note: {
+          application_fee: 50,
+          security_deposit_policy: '1x monthly_rent',
+          preserve_original_description: true,
+          unknown_fallback_status: 'unknown_confirm_in_lease',
+        },
+      };
+    });
+
+    return permissiveJsonOk({
+      ok: true,
+      count: briefs.length,
+      briefs,
+      brief: pipelineId ? briefs[0] : undefined,
+    }, req);
+  }
+
+  // ── 0I. APPLY VERIFIED ENRICHMENT (AI / Operator Refill & Evidence Lock) ───
+  if (action === 'apply_verified_enrichment') {
+    if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
+    const pipelineId = safeStr(body.pipeline_id);
+    if (!pipelineId) return permissiveJsonErr(400, 'pipeline_id is required', req);
+
+    const verifiedFieldsRaw = body.verified_fields;
+    if (!verifiedFieldsRaw || typeof verifiedFieldsRaw !== 'object' || Array.isArray(verifiedFieldsRaw)) {
+      return permissiveJsonErr(400, 'verified_fields object is required', req);
+    }
+
+    const { data: row, error: fetchErr } = await adminClient
+      .schema('pipeline')
+      .from('pipeline_properties')
+      .select('*')
+      .eq('id', pipelineId)
+      .maybeSingle();
+
+    if (fetchErr) return permissiveJsonErr(500, fetchErr.message, req);
+    if (!row) return permissiveJsonErr(404, 'Pipeline listing not found', req);
+
+    const r = { ...(row as Record<string, unknown>) };
+    const fp = (r.field_provenance && typeof r.field_provenance === 'object' && !Array.isArray(r.field_provenance))
+      ? { ...(r.field_provenance as Record<string, unknown>) }
+      : {};
+    const existingVerMap = (fp.field_verification_status && typeof fp.field_verification_status === 'object' && !Array.isArray(fp.field_verification_status))
+      ? { ...(fp.field_verification_status as Record<string, any>) }
+      : {};
+
+    const sd = (r.structural_details && typeof r.structural_details === 'object' && !Array.isArray(r.structural_details))
+      ? { ...(r.structural_details as Record<string, unknown>) }
+      : {};
+    const ud = (r.utility_details && typeof r.utility_details === 'object' && !Array.isArray(r.utility_details))
+      ? { ...(r.utility_details as Record<string, unknown>) }
+      : {};
+
+    const allowWithoutQuote = body.allow_without_quote === true && (authActor !== 'secret' || body.operator_manual_edit === true);
+    const forceOverwriteOperator = body.force_overwrite_operator === true;
+    const verifiedBy = safeStr(body.verified_by) || authActor;
+    const nowIso = new Date().toISOString();
+
+    const appliedSlots: string[] = [];
+    const skippedLocked: string[] = [];
+
+    for (const [slotKey, rawEntry] of Object.entries(verifiedFieldsRaw as Record<string, unknown>)) {
+      if (!slotKey) continue;
+      const prevEntry = existingVerMap[slotKey];
+      if (prevEntry?.status === 'operator_verified' && !forceOverwriteOperator) {
+        const incomingStatus = typeof rawEntry === 'object' && rawEntry && 'status' in rawEntry
+          ? String((rawEntry as Record<string, unknown>).status || '')
+          : '';
+        if (incomingStatus !== 'operator_verified') {
+          skippedLocked.push(slotKey);
+          continue;
+        }
+      }
+
+      const entryObj: Record<string, unknown> =
+        rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry)
+          ? (rawEntry as Record<string, unknown>)
+          : {
+              value: rawEntry === 'unknown_confirm_in_lease' || rawEntry === 'confirmed_absent' ? null : rawEntry,
+              status: rawEntry === 'unknown_confirm_in_lease'
+                ? 'unknown_confirm_in_lease'
+                : rawEntry === 'confirmed_absent'
+                  ? 'confirmed_absent'
+                  : 'operator_verified',
+            };
+
+      const rawStatus = String(entryObj.status || 'ai_inferred').trim() as FieldVerifyStatus;
+      const status: FieldVerifyStatus = VALID_VERIFY_STATUSES.has(rawStatus) ? rawStatus : 'ai_inferred';
+      const evidenceQuote = safeStr(entryObj.evidence_quote ?? entryObj.quote);
+
+      // Require evidence_quote when AI claims a positive inferred or verified fact
+      if ((status === 'ai_inferred' || status === 'operator_verified') && !allowWithoutQuote) {
+        if (!evidenceQuote || evidenceQuote.length < 4) {
+          return permissiveJsonErr(
+            400,
+            `evidence_quote (at least 4 chars) is required for "${slotKey}" when status is "${status}". Use status "unknown_confirm_in_lease" if the source omits this detail.`,
+            req,
+          );
+        }
+      }
+
+      const val = entryObj.value ?? null;
+      existingVerMap[slotKey] = {
+        value: val,
+        status,
+        evidence_quote: evidenceQuote || null,
+        source_ref: safeStr(entryObj.source_ref) || 'ai_verified_enrichment',
+        party: safeStr(entryObj.party) || null,
+        frequency: safeStr(entryObj.frequency) || null,
+        notes: safeStr(entryObj.notes) || null,
+        verified_by: verifiedBy,
+        verified_at: nowIso,
+      };
+      appliedSlots.push(slotKey);
+
+      // Sync verified scalar/structured fields back into pipeline columns (preserving invariants!)
+      if (status !== 'unknown_confirm_in_lease') {
+        switch (slotKey) {
+          case 'heating_type':
+          case 'hvac_heating':
+            r.heating_type = status === 'confirmed_absent' ? null : safeStr(val);
+            break;
+          case 'cooling_type':
+          case 'hvac_cooling':
+            r.cooling_type = status === 'confirmed_absent' ? null : safeStr(val);
+            if (r.cooling_type && /central/i.test(String(r.cooling_type))) r.has_central_air = true;
+            break;
+          case 'laundry_type':
+            r.laundry_type = status === 'confirmed_absent' ? null : safeStr(val);
+            break;
+          case 'parking':
+            r.parking = status === 'confirmed_absent' ? null : safeStr(val);
+            break;
+          case 'garage_spaces':
+            r.garage_spaces = safeInt(val);
+            break;
+          case 'ev_charging':
+            r.ev_charging = status === 'confirmed_absent' ? null : safeStr(val);
+            break;
+          case 'property_type':
+            r.property_type = normalizePropType(val) || r.property_type;
+            break;
+          case 'bedrooms':
+            r.bedrooms = safeInt(val) ?? r.bedrooms;
+            break;
+          case 'bathrooms':
+            r.bathrooms = safeFloat(val) ?? r.bathrooms;
+            r.total_bathrooms = r.bathrooms;
+            break;
+          case 'half_bathrooms':
+            r.half_bathrooms = safeInt(val);
+            break;
+          case 'square_footage':
+            r.square_footage = safeInt(val) ?? r.square_footage;
+            break;
+          case 'year_built':
+            r.year_built = safeInt(val) ?? r.year_built;
+            break;
+          case 'hoa_fee':
+            r.hoa_fee = safeInt(val);
+            break;
+          case 'hoa_fee_frequency':
+            r.hoa_fee_frequency = sanitizeHoaFeeFrequency(val);
+            break;
+          case 'monthly_rent': {
+            const nextRent = safeInt(val);
+            if (nextRent && nextRent > 0) {
+              r.monthly_rent = nextRent;
+              r.security_deposit = nextRent; // invariant: 1x monthly rent
+              if ((r.original_monthly_rent == null || r.is_dual_listed === true) && body.live_rental_verified === true) {
+                r.original_monthly_rent = nextRent;
+              }
+            }
+            break;
+          }
+          case 'appliances':
+            if (Array.isArray(val)) r.appliances = JSON.stringify(val.map((x) => String(x || '').trim()).filter(Boolean));
+            else if (typeof val === 'string') r.appliances = val.startsWith('[') ? val : JSON.stringify(val.split(',').map((x) => x.trim()).filter(Boolean));
+            break;
+          case 'utilities_included':
+            if (Array.isArray(val)) r.utilities_included = JSON.stringify(val.map((x) => String(x || '').trim()).filter(Boolean));
+            else if (typeof val === 'string') r.utilities_included = val.startsWith('[') ? val : JSON.stringify(val.split(',').map((x) => x.trim()).filter(Boolean));
+            break;
+          case 'water_supply':
+          case 'water_source':
+            ud.water_source = status === 'confirmed_absent' ? null : (val ?? null);
+            break;
+          case 'sewer_type':
+          case 'sewer':
+            ud.sewer = status === 'confirmed_absent' ? null : (val ?? null);
+            break;
+          case 'electric_service':
+          case 'electric':
+            ud.electric = status === 'confirmed_absent' ? null : (val ?? null);
+            break;
+          case 'gas_service':
+          case 'gas':
+            ud.gas = status === 'confirmed_absent' ? null : (val ?? null);
+            break;
+          case 'roof':
+            sd.roof = status === 'confirmed_absent' ? null : (val ?? null);
+            break;
+          case 'foundation':
+            sd.foundation_details = status === 'confirmed_absent' ? null : (val ?? null);
+            break;
+          case 'fencing':
+            sd.fencing = status === 'confirmed_absent' ? null : (val ?? null);
+            break;
+          default:
+            break;
+        }
+      }
+    }
+
+    // Re-clean exterior vs interior misclassifications & preserve invariants
+    if (sd.exterior_features) {
+      const cleanedExt = cleanMisclassifiedExteriorFeatures(sd.exterior_features, sd.interior_features);
+      if (cleanedExt.moved.length > 0) {
+        sd.exterior_features = cleanedExt.exterior.length ? cleanedExt.exterior : null;
+        sd.interior_features = cleanedExt.interior.length ? cleanedExt.interior : null;
+      }
+    }
+
+    r.structural_details = sd;
+    r.utility_details = ud;
+    r.application_fee = 50; // invariant
+    if (r.monthly_rent) r.security_deposit = r.monthly_rent; // invariant
+
+    // Rebuild deterministic profile, then overlay locked verified slots
+    const extracted = extractMaintenanceProfile(r);
+    const profile: MaintenanceProfile = extracted.profile;
+
+    const applyFactOverlay = (slot: string, cur: any) => {
+      const v = existingVerMap[slot];
+      if (!v) return cur;
+      return {
+        value: v.status === 'unknown_confirm_in_lease'
+          ? 'Confirm in lease'
+          : v.status === 'confirmed_absent'
+            ? 'Not present'
+            : (typeof v.value === 'string' || typeof v.value === 'number' || typeof v.value === 'boolean' ? String(v.value) : (cur?.value ?? 'Verified')),
+        source: v.source_ref || 'ai_verified_enrichment',
+        quote: v.evidence_quote || cur?.quote || null,
+        status: v.status,
+        verified_by: v.verified_by,
+        verified_at: v.verified_at,
+      };
+    };
+
+    const applyUpkeepOverlay = (slot: string, cur: any) => {
+      const v = existingVerMap[slot];
+      if (!v) return cur;
+      const party = (v.party || (typeof v.value === 'string' && ['tenant', 'landlord', 'shared', 'hoa', 'n/a', 'unknown'].includes(v.value.toLowerCase()) ? v.value.toLowerCase() : 'unknown')) as any;
+      return {
+        party,
+        notes: v.notes || cur?.notes || null,
+        quote: v.evidence_quote || cur?.quote || null,
+        status: v.status,
+      };
+    };
+
+    profile.systems.hvac_heating = applyFactOverlay('hvac_heating', applyFactOverlay('heating_type', profile.systems.hvac_heating));
+    profile.systems.hvac_cooling = applyFactOverlay('hvac_cooling', applyFactOverlay('cooling_type', profile.systems.hvac_cooling));
+    profile.systems.water_heater = applyFactOverlay('water_heater', profile.systems.water_heater);
+    profile.systems.water_softener_filtration = applyFactOverlay('water_softener_filtration', profile.systems.water_softener_filtration);
+    profile.exterior_envelope.sprinklers_irrigation = applyFactOverlay('sprinklers_irrigation', profile.exterior_envelope.sprinklers_irrigation);
+
+    if (existingVerMap.hvac_filter_responsibility) {
+      const hv = existingVerMap.hvac_filter_responsibility;
+      const party = (hv.party || (typeof hv.value === 'string' && ['tenant', 'landlord', 'program', 'unknown'].includes(hv.value.toLowerCase()) ? hv.value.toLowerCase() : 'unknown')) as any;
+      profile.systems.hvac_filter_responsibility = {
+        party,
+        frequency: hv.frequency || profile.systems.hvac_filter_responsibility?.frequency || null,
+        notes: hv.notes || profile.systems.hvac_filter_responsibility?.notes || null,
+        quote: hv.evidence_quote || profile.systems.hvac_filter_responsibility?.quote || null,
+        status: hv.status,
+      };
+    }
+
+    profile.upkeep_responsibilities.lawn_care = applyUpkeepOverlay('lawn_care', profile.upkeep_responsibilities.lawn_care);
+    profile.upkeep_responsibilities.snow_removal = applyUpkeepOverlay('snow_removal', profile.upkeep_responsibilities.snow_removal);
+    profile.upkeep_responsibilities.pest_control = applyUpkeepOverlay('pest_control', profile.upkeep_responsibilities.pest_control);
+    profile.upkeep_responsibilities.pool_spa_care = applyUpkeepOverlay('pool_spa_care', profile.upkeep_responsibilities.pool_spa_care);
+    profile.upkeep_responsibilities.gutter_cleaning = applyUpkeepOverlay('gutter_cleaning', profile.upkeep_responsibilities.gutter_cleaning);
+
+    if (existingVerMap.resident_benefits_package_fee) {
+      const feeNum = safeFloat(existingVerMap.resident_benefits_package_fee.value);
+      if (feeNum !== null) profile.recurring_programs.resident_benefits_package_fee = feeNum;
+    }
+    if (existingVerMap.safety_features && Array.isArray(existingVerMap.safety_features.value)) {
+      profile.condition_and_safety.safety_features = Array.from(new Set([
+        ...profile.condition_and_safety.safety_features,
+        ...(existingVerMap.safety_features.value as string[]).map((x) => String(x).trim()).filter(Boolean),
+      ]));
+    }
+    if (existingVerMap.recent_updates && Array.isArray(existingVerMap.recent_updates.value)) {
+      profile.condition_and_safety.recent_updates = Array.from(new Set([
+        ...profile.condition_and_safety.recent_updates,
+        ...(existingVerMap.recent_updates.value as string[]).map((x) => String(x).trim()).filter(Boolean),
+      ]));
+    }
+
+    // Recompute non-rigid verification_summary
+    const missingSlots: string[] = [];
+    if (!profile.systems.hvac_heating && !existingVerMap.hvac_heating && !existingVerMap.heating_type) missingSlots.push('hvac_heating');
+    if (!profile.systems.hvac_cooling && !existingVerMap.hvac_cooling && !existingVerMap.cooling_type) missingSlots.push('hvac_cooling');
+    if (!profile.systems.hvac_filter_responsibility && !existingVerMap.hvac_filter_responsibility) missingSlots.push('hvac_filter_responsibility');
+    if (!profile.upkeep_responsibilities.lawn_care && !existingVerMap.lawn_care) missingSlots.push('lawn_care');
+    if (!profile.upkeep_responsibilities.pest_control && !existingVerMap.pest_control) missingSlots.push('pest_control');
+    if (!profile.systems.water_supply && !existingVerMap.water_supply) missingSlots.push('water_supply');
+    if (!profile.systems.sewer_type && !existingVerMap.sewer_type) missingSlots.push('sewer_type');
+    if (!profile.upkeep_responsibilities.appliance_repair.included_appliances.length && !profile.upkeep_responsibilities.appliance_repair.tenant_supplied.length && !existingVerMap.appliances) {
+      missingSlots.push('appliances');
+    }
+
+    const verifiedCount = Object.values(existingVerMap).filter((v: any) =>
+      v && ['operator_verified', 'ai_inferred', 'unknown_confirm_in_lease', 'confirmed_absent'].includes(v.status)
+    ).length;
+    const conflictCount = Array.isArray(r.verification_conflicts) ? (r.verification_conflicts as unknown[]).length : 0;
+
+    profile.verification_summary = {
+      verified_fields: verifiedCount,
+      unverified_fields: missingSlots.length,
+      conflicts: conflictCount,
+      missing_maintenance_slots: missingSlots,
+      ready_to_publish: body.mark_ready === true || (missingSlots.length === 0 && conflictCount === 0) || verifiedCount > 0,
+    };
+
+    fp.field_verification_status = existingVerMap;
+    fp.last_enrichment_at = nowIso;
+    fp.last_enriched_by = verifiedBy;
+
+    const annotations = Array.isArray(r.photo_annotations) ? (r.photo_annotations as PhotoAnnotation[]) : [];
+    const comp = computeCompletenessAndAnomalies(r, annotations);
+    const ctx = computePublicContextFlags(r);
+    const snapHash = computeSourceSnapshotHash(r);
+    const qScore = qualityScore(r);
+    const mFields = missingFields(r);
+
+    const updateFields: Record<string, unknown> = {
+      heating_type: r.heating_type,
+      cooling_type: r.cooling_type,
+      laundry_type: r.laundry_type,
+      has_central_air: r.has_central_air,
+      parking: r.parking,
+      garage_spaces: r.garage_spaces,
+      ev_charging: r.ev_charging,
+      property_type: r.property_type,
+      bedrooms: r.bedrooms,
+      bathrooms: r.bathrooms,
+      half_bathrooms: r.half_bathrooms,
+      total_bathrooms: r.total_bathrooms,
+      square_footage: r.square_footage,
+      year_built: r.year_built,
+      hoa_fee: r.hoa_fee,
+      hoa_fee_frequency: r.hoa_fee_frequency,
+      monthly_rent: r.monthly_rent,
+      original_monthly_rent: r.original_monthly_rent,
+      security_deposit: r.security_deposit,
+      application_fee: 50,
+      appliances: r.appliances,
+      utilities_included: r.utilities_included,
+      structural_details: sd,
+      utility_details: ud,
+      maintenance_profile: profile,
+      maintenance_facts_raw: extracted.facts_raw,
+      missing_detail_stage: body.clear_missing_detail_stage === true ? false : Boolean(r.missing_detail_stage),
+      field_provenance: fp,
+      completeness_score: comp.score,
+      missing_critical_fields: comp.missing_critical_fields,
+      anomaly_flags: comp.anomaly_flags,
+      public_context: ctx,
+      source_snapshot_hash: snapHash,
+      data_quality_score: qScore,
+      missing_fields: mFields,
+      updated_at: nowIso,
+    };
+
+    if (body.mark_edited !== false && r.status === 'scraped') {
+      updateFields.status = 'edited';
+    }
+
+    const { error: updErr } = await adminClient
+      .schema('pipeline')
+      .from('pipeline_properties')
+      .update(updateFields)
+      .eq('id', pipelineId);
+
+    if (updErr) return permissiveJsonErr(500, updErr.message, req);
+
+    return permissiveJsonOk({
+      ok: true,
+      pipeline_id: pipelineId,
+      applied_slots: appliedSlots,
+      skipped_locked: skippedLocked,
+      verification_summary: profile.verification_summary,
+      completeness_score: comp.score,
+      data_quality_score: qScore,
+      maintenance_profile: profile,
+    }, req);
+  }
+
+  // ── 0J. PUBLISH READINESS CHECK (Non-Rigid Pre-Publish Gate) ───────────────
+  if (action === 'publish_readiness_check' || (req.method === 'GET' && actionFromQuery === 'publish_readiness_check')) {
+    const pipelineId = safeStr(body.pipeline_id) || safeStr(url.searchParams.get('pipeline_id'));
+    const batchId = safeStr(body.batch_id) || safeStr(url.searchParams.get('batch_id'));
+    if (!pipelineId && !batchId) return permissiveJsonErr(400, 'pipeline_id or batch_id is required', req);
+
+    let q = adminClient
+      .schema('pipeline')
+      .from('pipeline_properties')
+      .select('id, title, address, city, state, zip, monthly_rent, bedrooms, bathrooms, original_image_urls, local_image_paths, missing_detail_stage, is_dual_listed, rental_eligibility_status, maintenance_profile, verification_conflicts, validation_status, needs_review, review_reason, pricing_status');
+    q = pipelineId ? q.eq('id', pipelineId).limit(1) : q.eq('batch_id', batchId!).limit(100);
+
+    const { data: rows, error: qErr } = await q;
+    if (qErr) return permissiveJsonErr(500, qErr.message, req);
+    if (!rows || rows.length === 0) return permissiveJsonErr(404, 'No matching pipeline properties found', req);
+
+    const reports = rows.map((row: any) => {
+      const blockers: string[] = [];
+      const warnings: string[] = [];
+      if (!safeStr(row.address) || !safeStr(row.city) || !safeStr(row.state) || !safeStr(row.zip)) blockers.push('missing_address_fields');
+      if (!row.monthly_rent || Number(row.monthly_rent) <= 0) blockers.push('missing_monthly_rent');
+      if (row.bedrooms == null || row.bathrooms == null) blockers.push('missing_beds_or_baths');
+      const photos = parseImageEntries(row.local_image_paths).length ? parseImageEntries(row.local_image_paths) : parseImageEntries(row.original_image_urls);
+      if (photos.length === 0) blockers.push('no_photos');
+      if (row.needs_review === true || String(row.validation_status || '') === 'rejected') {
+        blockers.push(`validation:${row.review_reason || row.validation_status}`);
+      }
+      if (['held_out_of_range', 'error'].includes(String(row.pricing_status || ''))) {
+        blockers.push(`pricing:${row.pricing_status}`);
+      }
+
+      if (row.missing_detail_stage === true) {
+        warnings.push('missing_detail_stage: search-only import should be enriched or verified before publish');
+      }
+      if (row.is_dual_listed === true) {
+        warnings.push('dual_listed_verify_rent: FOR_SALE + rental signal will be live-verified on Zillow at publish time');
+      }
+      const verSummary = row.maintenance_profile?.verification_summary || {};
+      const missingSlots = Array.isArray(verSummary.missing_maintenance_slots) ? verSummary.missing_maintenance_slots : [];
+      if (missingSlots.length > 0) {
+        warnings.push(`unverified_maintenance_slots (${missingSlots.length}): use apply_verified_enrichment with evidence_quote or unknown_confirm_in_lease (non-blocking)`);
+      }
+
+      return {
+        pipeline_id: row.id,
+        title: row.title,
+        ready: blockers.length === 0,
+        blockers,
+        warnings,
+        missing_maintenance_slots: missingSlots,
+        verification_summary: verSummary,
+      };
+    });
+
+    return permissiveJsonOk({
+      ok: true,
+      all_ready: reports.every((r) => r.ready),
+      reports,
+      report: pipelineId ? reports[0] : undefined,
+    }, req);
+  }
+
+  // ── 0K. SYNC APIFY KEY POOL LIMITS ─────────────────────────────────────────
+  if (action === 'sync_apify_pool_limits') {
+    const pool = await resolveUnifiedKeyPool(adminClient);
+    await Promise.all(
+      pool.allKeys.map(async (k) => {
+        if (!k.token) return;
+        const probe = await probeApifyTokenLimits(k.token);
+        const nextStatus = !k.enabled ? 'disabled' : probe.status;
+        await adminClient
+          .schema('pipeline')
+          .from('apify_api_keys')
+          .update({
+            status: nextStatus,
+            usage_usd_cached: probe.usage_usd,
+            limit_usd_cached: probe.limit_usd,
+            monthly_reset_at: probe.monthly_reset_at || k.monthly_reset_at,
+            apify_username: probe.apify_username || k.apify_username,
+            cooldown_until: nextStatus === 'active' ? null : k.cooldown_until,
+            last_error: probe.error,
+            last_error_code: probe.ok ? null : probe.status_code,
+            last_checked_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('key_fingerprint', k.key_fingerprint);
+      }),
+    );
+    const refreshed = await resolveUnifiedKeyPool(adminClient);
+    return permissiveJsonOk({
+      ok: true,
+      active_count: refreshed.usableKeys.length,
+      total_count: refreshed.allKeys.length,
+      keys: refreshed.allKeys.map((k) => toMaskedKey(k)),
+    }, req);
+  }
+
+  // ── 0L. UPSERT ENCRYPTED APIFY KEY INTO VAULT POOL ────────────────────────
+  if (action === 'upsert_apify_key') {
+    if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
+    const rawToken = safeStr(body.token);
+    if (!rawToken || !rawToken.startsWith('apify_api_')) {
+      return permissiveJsonErr(400, 'Valid apify_api_* token is required', req);
+    }
+
+    const customLabel = safeStr(body.label);
+    const priority = Math.min(Math.max(safeInt(body.priority) ?? 50, 1), 9999);
+    const fp = await fingerprintApifyToken(rawToken);
+    const suffix = maskApifyToken(rawToken);
+    const probe = body.probe_first === false ? null : await probeApifyTokenLimits(rawToken);
+    if (probe && !probe.ok && probe.status === 'invalid') {
+      return permissiveJsonErr(400, probe.error || 'Apify rejected this API key', req);
+    }
+
+    const encrypted = await encryptApifyToken(rawToken);
+    const label = customLabel || (probe?.apify_username ? `Apify (${probe.apify_username})` : `Apify ••••${suffix}`);
+    const { data: savedRow, error: upErr } = await adminClient
+      .schema('pipeline')
+      .from('apify_api_keys')
+      .upsert(
+        {
+          label,
+          key_fingerprint: fp,
+          encrypted_token: encrypted,
+          token_suffix: suffix,
+          source: 'admin_pool',
+          priority,
+          enabled: true,
+          status: probe ? probe.status : 'active',
+          cooldown_until: null,
+          monthly_reset_at: probe?.monthly_reset_at || null,
+          usage_usd_cached: probe?.usage_usd ?? null,
+          limit_usd_cached: probe?.limit_usd ?? null,
+          apify_username: probe?.apify_username ?? null,
+          last_error: probe?.error ?? null,
+          last_error_code: probe && !probe.ok ? probe.status_code : null,
+          last_checked_at: probe ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key_fingerprint' },
+      )
+      .select('id, label, key_fingerprint, token_suffix, source, priority, enabled, status, cooldown_until, monthly_reset_at, usage_usd_cached, limit_usd_cached, apify_username, last_error, last_error_code, runs_started, failover_count, last_used_at, last_checked_at')
+      .single();
+
+    if (upErr) return permissiveJsonErr(500, upErr.message, req);
+
+    const pool = await resolveUnifiedKeyPool(adminClient);
+    return permissiveJsonOk({
+      ok: true,
+      key: savedRow,
+      probe,
+      active_count: pool.usableKeys.length,
+      total_count: pool.allKeys.length,
     }, req);
   }
 

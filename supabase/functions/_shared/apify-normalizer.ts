@@ -21,6 +21,10 @@ import {
   type PipelineRecordInput,
 } from './pipeline-record.ts';
 import {
+  cleanMisclassifiedExteriorFeatures,
+  sanitizeHoaFeeFrequency,
+} from './maintenance-profile.ts';
+import {
   STANDARD_UTILITY_KEYS,
   normalizeUtilityMatrix,
   type UtilityMatrix,
@@ -1689,23 +1693,66 @@ export function normalizeApifyZillowItem(
   const hasAssociationBool = parseYesNoBool(resoFacts.hasAssociation ?? hoaObj.hasAssociation ?? raw.hasAssociation);
   const hoaFee = hoaFeeRaw !== null ? Math.round(hoaFeeRaw) : null;
   const hoaFreq =
-    asStr(raw.hoaFeeFrequency ?? hoaObj.feeFrequency ?? resoFacts.hoaFeeFrequency ?? resoFacts.associationFeeFrequency) ||
+    sanitizeHoaFeeFrequency(raw.hoaFeeFrequency ?? hoaObj.feeFrequency ?? resoFacts.hoaFeeFrequency ?? resoFacts.associationFeeFrequency) ||
     (hoaFee !== null && hoaFee > 0 && (raw.monthlyHoaFee !== undefined || detailsBlock.monthlyHoaFee !== undefined || actorDetails.monthlyHoaFee !== undefined)
-      ? 'Monthly'
+      ? 'monthly'
       : null);
 
-  const exteriorFeatures = uniqStrList([
+  // Extract buildingAttributes (39 keys from maxcopell/zillow-detail-scraper — previously ignored!)
+  const ba = asObj(raw.buildingAttributes);
+  const baCustomList = uniqStrList([
+    parseFlexStringArray(ba.customPropertyAmenities),
+    parseFlexStringArray(ba.customUnitAmenities),
+    typeof ba.customAmenities === 'string'
+      ? ba.customAmenities.split(/[?|,;]+/).map((s) => s.trim()).filter(Boolean)
+      : [],
+  ]);
+  const baAppliances = parseFlexStringArray(ba.appliances);
+  const baFlooring = parseFlexStringArray(ba.floorCoverings);
+  const baSecurity = parseFlexStringArray(ba.securityTypes);
+  const baParking = parseFlexStringArray(ba.parkingTypes);
+  const baUtilsInc = parseFlexStringArray(ba.utilitiesIncluded);
+  const baComm = parseFlexStringArray(ba.communicationTypes);
+  const baOutdoor = parseFlexStringArray(ba.outdoorCommonAreas);
+  const baAdminFeeNum = asNum(ba.administrativeFee);
+
+  // Compute atAGlanceFacts one-time fee delta (e.g. One-time fees $1,828 - Deposit & fees $1,773 = $55)
+  const agList = Array.isArray(raw.atAGlanceFacts)
+    ? raw.atAGlanceFacts
+    : (Array.isArray(resoFacts.atAGlanceFacts) ? resoFacts.atAGlanceFacts : []);
+  let agDepositFees: number | null = null;
+  let agOneTimeFees: number | null = null;
+  for (const item of agList) {
+    const o = asObj(item);
+    const lbl = String(o.factLabel || '').toLowerCase();
+    const valNum = asNum(o.factValue);
+    if (valNum !== null && valNum > 0) {
+      if (lbl.includes('deposit & fees')) agDepositFees = valNum;
+      if (lbl.includes('one-time fees')) agOneTimeFees = valNum;
+    }
+  }
+  const hiddenOneTimeFeeDelta =
+    agOneTimeFees !== null && agDepositFees !== null && agOneTimeFees > agDepositFees
+      ? Math.round(agOneTimeFees - agDepositFees)
+      : null;
+
+  const rawExtFeatures = uniqStrList([
     parseFlexStringArray(resoFacts.exteriorFeatures),
     parseFlexStringArray(propFeatures.exteriorFeatures),
     parseFlexStringArray(propFeatures.exterior),
     parseFlexStringArray(detailsBlock.exteriorFeatures),
+    baOutdoor,
   ]);
-  const interiorFeatures = uniqStrList([
+  const rawIntFeatures = uniqStrList([
     parseFlexStringArray(resoFacts.interiorFeatures),
     parseFlexStringArray(propFeatures.interiorFeatures),
     parseFlexStringArray(propFeatures.interior),
     parseFlexStringArray(detailsBlock.interiorFeatures),
+    baCustomList.filter((c) => !/pet|breed|dog|cat|smok/i.test(c)),
   ]);
+  const cleanedExtInt = cleanMisclassifiedExteriorFeatures(rawExtFeatures, rawIntFeatures);
+  const exteriorFeatures = cleanedExtInt.exterior;
+  const interiorFeatures = cleanedExtInt.interior;
   const communityFeatures = uniqStrList([
     parseFlexStringArray(resoFacts.communityFeatures),
     parseFlexStringArray(propFeatures.community),
@@ -1872,10 +1919,12 @@ export function normalizeApifyZillowItem(
     pool_features: poolFeatures.length ? poolFeatures : null,
     spa_features: spaFeatures.length ? spaFeatures : null,
     levels: asStr(resoFacts.levels) || asNum(raw.stories ?? resoFacts.stories),
-    accessibility_features: accessibilityFeatures.length ? accessibilityFeatures : null,
-    security_features: securityFeatures.length ? securityFeatures : null,
-    parking_features: parkingList.length ? parkingList : null,
-    other_structures: otherStructures.length ? otherStructures : null,
+    accessibility_features: uniqStrList([accessibilityFeatures, ba.hasDisabledAccess === true ? ['Disabled Access'] : []]).length
+      ? uniqStrList([accessibilityFeatures, ba.hasDisabledAccess === true ? ['Disabled Access'] : []]) : null,
+    security_features: uniqStrList([securityFeatures, baSecurity]).length ? uniqStrList([securityFeatures, baSecurity]) : null,
+    parking_features: uniqStrList([parkingList, baParking]).length ? uniqStrList([parkingList, baParking]) : null,
+    other_structures: uniqStrList([otherStructures, ba.hasStorage === true ? ['Storage'] : []]).length
+      ? uniqStrList([otherStructures, ba.hasStorage === true ? ['Storage'] : []]) : null,
     lot_features: lotFeatures.length ? lotFeatures : null,
     lot_size_dimensions: asStr(resoFacts.lotSizeDimensions),
     garage_spaces_raw: garageSpacesExplicit,
@@ -1888,7 +1937,7 @@ export function normalizeApifyZillowItem(
   };
 
   const utilityDetails: Record<string, unknown> = {
-    utilities_included_confirmed: utilitiesIncluded.length ? utilitiesIncluded : null,
+    utilities_included_confirmed: uniqStrList([utilitiesIncluded, baUtilsInc]).length ? uniqStrList([utilitiesIncluded, baUtilsInc]) : null,
     utilities: utilitiesAllRaw.length ? utilitiesAllRaw : null,
     electric: electricList.length ? electricList : null,
     gas: gasList.length ? gasList : null,
@@ -1896,18 +1945,29 @@ export function normalizeApifyZillowItem(
     sewer: sewerList.length ? sewerList : null,
     trash: trashList.length ? trashList : null,
     recycling: recyclingList.length ? recyclingList : null,
-    internet: internetList.length ? internetList : null,
-    cable: cableList.length ? cableList : null,
+    internet: uniqStrList([internetList, baComm.filter((c) => /internet|wifi|fiber/i.test(c))]).length
+      ? uniqStrList([internetList, baComm.filter((c) => /internet|wifi|fiber/i.test(c))]) : null,
+    cable: uniqStrList([cableList, baComm.filter((c) => /cable/i.test(c))]).length
+      ? uniqStrList([cableList, baComm.filter((c) => /cable/i.test(c))]) : null,
     green_energy: greenEnergyList.length ? greenEnergyList : null,
-    heating_systems: heating.length ? heating : null,
-    cooling_systems: cooling.length ? cooling : null,
-    appliances: appliances.length ? appliances : null,
-    laundry_features: laundryRaw.length ? laundryRaw : null,
+    heating_systems: uniqStrList([heating, asStr(ba.heatingSource) && ba.heatingSource !== 'Unknown' ? [String(ba.heatingSource)] : []]).length
+      ? uniqStrList([heating, asStr(ba.heatingSource) && ba.heatingSource !== 'Unknown' ? [String(ba.heatingSource)] : []]) : null,
+    cooling_systems: uniqStrList([cooling, asStr(ba.airConditioning) && ba.airConditioning !== 'Unknown' ? [String(ba.airConditioning)] : []]).length
+      ? uniqStrList([cooling, asStr(ba.airConditioning) && ba.airConditioning !== 'Unknown' ? [String(ba.airConditioning)] : []]) : null,
+    appliances: uniqStrList([appliances, baAppliances]).length ? uniqStrList([appliances, baAppliances]) : null,
+    laundry_features: uniqStrList([laundryRaw, ba.hasSharedLaundry === true ? ['Shared Laundry'] : []]).length
+      ? uniqStrList([laundryRaw, ba.hasSharedLaundry === true ? ['Shared Laundry'] : []]) : null,
     utility_matrix: utilityMatrix,
   };
 
   const parkingFeeNum = asNum(raw.parkingFee ?? resoFacts.parkingFee);
-  const adminFeeNum = asNum(raw.adminFee ?? resoFacts.adminFee);
+  // Ignore buildingAttributes.applicationFee (Choice enforces $50); use administrativeFee cleanly!
+  const adminFeeNum = asNum(raw.adminFee ?? resoFacts.adminFee ?? baAdminFeeNum);
+  const specialOffersArr = Array.isArray(raw.specialOffers)
+    ? raw.specialOffers
+        .map((so) => typeof so === 'string' ? so.trim() : String(asObj(so).description || '').trim())
+        .filter(Boolean)
+    : [];
   const financialDetails: Record<string, unknown> = {
     asking_rent: askingRent,
     is_dual_listed: rentalEligibility.isDualListed,
@@ -1917,6 +1977,10 @@ export function normalizeApifyZillowItem(
     hoa_includes: hoaIncludesList.length ? hoaIncludesList : null,
     parking_fee: parkingFeeNum !== null && parkingFeeNum >= 0 ? Math.round(parkingFeeNum) : null,
     admin_fee: adminFeeNum !== null && adminFeeNum >= 0 ? Math.round(adminFeeNum) : null,
+    one_time_fee_delta: hiddenOneTimeFeeDelta,
+    special_offers: specialOffersArr.length ? specialOffersArr : null,
+    deposit_fee_min: asNum(ba.depositFeeMin),
+    deposit_fee_max: asNum(ba.depositFeeMax),
   };
 
   const extractionDepth: ExtractionDepth =
@@ -2221,11 +2285,12 @@ export function normalizeApifyZillowItem(
     amenities: JSON.stringify(amenities),
     appliances: JSON.stringify(appliances),
     utilities_included: JSON.stringify(utilitiesIncluded),
-    flooring: flooring.length ? JSON.stringify(flooring) : null,
-    heating_type: heating.join(', ') || asStr(resoFacts.heating),
-    cooling_type: cooling.join(', ') || asStr(resoFacts.cooling),
+    flooring: uniqStrList([flooring, baFlooring]).length ? JSON.stringify(uniqStrList([flooring, baFlooring])) : null,
+    heating_type: heating.join(', ') || asStr(resoFacts.heating) || (asStr(ba.heatingSource) && ba.heatingSource !== 'Unknown' ? asStr(ba.heatingSource) : null),
+    cooling_type: cooling.join(', ') || asStr(resoFacts.cooling) || (asStr(ba.airConditioning) && ba.airConditioning !== 'Unknown' ? asStr(ba.airConditioning) : null),
     laundry_type: normalizedLaundry,
     has_central_air: centralAir,
+    missing_detail_stage: Boolean(ctx.actorId !== DEFAULT_DETAIL_ACTOR_ID && !descriptionText && Object.keys(resoFacts).length === 0),
     original_image_urls: JSON.stringify(photos),
     agent_name: posterProfile.agent_name,
     broker_name: posterProfile.broker_name,

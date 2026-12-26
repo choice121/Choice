@@ -14,8 +14,127 @@ import {
   generateAndPersistClientMessage,
 } from '../_shared/client-message-generator.ts';
 import { verifyBatchWorkerLease } from '../_shared/worker-lease.ts';
+import { extractFromNextData } from '../_shared/zillow-extract.ts';
+import { fetchApifyWithFailover, resolveUnifiedKeyPool } from '../_shared/apify-key-pool.ts';
+import { calculatePropertyRent, normalizeAndValidatePricingConfig } from '../_shared/pricing-engine.ts';
 
 const PUBLIC_SITE_BASE = 'https://choice-properties-site.pages.dev';
+
+function isAllowedZillowUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || !raw.trim()) return false;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === 'https:' && /^(?:www\.)?zillow\.com$/i.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function verifyLiveZillowRental(
+  adminClient: ReturnType<typeof createClient>,
+  sourceUrl: string,
+): Promise<{ ok: boolean; liveRent?: number; via?: string; error?: string }> {
+  if (!isAllowedZillowUrl(sourceUrl)) {
+    return { ok: false, error: 'dual_listed_invalid_zillow_url' };
+  }
+
+  // 1. Fast direct __NEXT_DATA__ live check first
+  try {
+    const res = await fetch(sourceUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const html = await res.text();
+      const extracted = extractFromNextData(html) as Record<string, unknown>;
+      if (extracted && !extracted._error) {
+        const st = String(extracted.source_status || '').toUpperCase();
+        const rent = Number(extracted.monthly_rent);
+        if (st === 'FOR_RENT' && Number.isFinite(rent) && rent > 0 && rent < 50000) {
+          return { ok: true, liveRent: Math.round(rent), via: 'zillow_live_html' };
+        }
+        if (st && st !== 'FOR_RENT') {
+          return { ok: false, error: `dual_listed_not_for_rent_live:${st}` };
+        }
+      }
+    } else {
+      await res.body?.cancel();
+    }
+  } catch {
+    // Fall back to Apify detail verification
+  }
+
+  // 2. Apify Zillow detail fallback if direct Zillow HTML is bot-challenged
+  try {
+    const pool = await resolveUnifiedKeyPool(adminClient);
+    if (!pool.usableKeys.length) {
+      return { ok: false, error: 'dual_listed_live_check_unavailable_no_apify_keys' };
+    }
+    const apifyRes = await fetchApifyWithFailover({
+      adminClient,
+      path: '/acts/maxcopell~zillow-detail-scraper/run-sync-get-dataset-items?timeout=30&memory=512',
+      method: 'POST',
+      keys: pool.usableKeys,
+      selectionSeed: sourceUrl,
+      recordUseOnSuccess: true,
+      body: {
+        startUrls: [{ url: sourceUrl }],
+        propertyStatus: 'FOR_RENT',
+      },
+    });
+    if (apifyRes.ok && Array.isArray(apifyRes.data) && apifyRes.data.length > 0) {
+      const item = apifyRes.data[0] as Record<string, unknown>;
+      const st = String(item.homeStatus || item.listingStatus || '').toUpperCase();
+      const rawP = item.unformattedPrice ?? item.price;
+      const rent = typeof rawP === 'number'
+        ? rawP
+        : Number(String(rawP || '').replace(/[^0-9.]/g, ''));
+      if ((!st || st.includes('RENT')) && Number.isFinite(rent) && rent > 0 && rent < 50000) {
+        return { ok: true, liveRent: Math.round(rent), via: 'apify_zillow_detail' };
+      }
+      return { ok: false, error: `dual_listed_not_for_rent_apify:${st || 'unknown'}` };
+    }
+  } catch (err) {
+    return { ok: false, error: `dual_listed_live_check_error:${err instanceof Error ? err.message : 'unknown'}` };
+  }
+
+  return { ok: false, error: 'dual_listed_live_check_failed' };
+}
+
+function triggerNonBlockingPlacesEnrichment(
+  supabaseUrl: string,
+  serviceKey: string,
+  propertyIds: string[],
+): void {
+  if (!propertyIds.length) return;
+  const importSecret = Deno.env.get('SHORTCUT_IMPORT_SECRET') || Deno.env.get('IMPORT_SECRET') || '';
+  const job = fetch(`${supabaseUrl}/functions/v1/property-location`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${serviceKey}`,
+      ...(importSecret ? { 'x-import-secret': importSecret } : {}),
+    },
+    body: JSON.stringify({
+      action: 'enrich_google_places',
+      mode: 'publish_enrich',
+      property_ids: propertyIds,
+    }),
+  })
+    .then((r) => r.body?.cancel())
+    .catch((err) => {
+      console.warn('[publish-batch] Non-blocking places enrich failed:', err instanceof Error ? err.message : String(err));
+    });
+
+  const edgeRuntime = (globalThis as unknown as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+  if (edgeRuntime && typeof edgeRuntime.waitUntil === 'function') {
+    edgeRuntime.waitUntil(job);
+  }
+}
 
 interface AdminAuthResult {
   ok: boolean;
@@ -249,6 +368,40 @@ Deno.serve(async (req) => {
     }, 400, origin);
   }
 
+  // 1b. Load extended pipeline metadata (dual-listed status, source_url, pricing_status, original_monthly_rent)
+  const candIds = candidates.map((c) => String(c.id || '')).filter(Boolean);
+  const { data: extRows } = candIds.length
+    ? await adminClient
+        .schema('pipeline')
+        .from('pipeline_properties')
+        .select('id, source, source_url, source_listing_id, address, is_dual_listed, rental_eligibility_status, monthly_rent, original_monthly_rent, pricing_status, pricing_method, last_priced_hash')
+        .in('id', candIds)
+    : { data: [] };
+  const extById = new Map<string, Record<string, unknown>>();
+  for (const r of (extRows || []) as Array<Record<string, unknown>>) {
+    if (r.id) extById.set(String(r.id), r);
+  }
+
+  // 1c. Batch-scoped Structured Pricing Enforcement (ONLY when batch has pricing_task_required: true)
+  const pricingTaskRequired = batchTaskConfig.pricing_task_required === true || body.enforce_pricing === true;
+  let validatedBatchPricing: ReturnType<typeof normalizeAndValidatePricingConfig> | null = null;
+  if (pricingTaskRequired) {
+    const rawPricingCfg =
+      (body.pricing_config && typeof body.pricing_config === 'object' ? body.pricing_config : null) ||
+      (batchTaskConfig.pricing_config && typeof batchTaskConfig.pricing_config === 'object' ? batchTaskConfig.pricing_config : null) ||
+      (batchTaskConfig.pricing && typeof batchTaskConfig.pricing === 'object' ? batchTaskConfig.pricing : null) ||
+      batchTaskConfig;
+    validatedBatchPricing = normalizeAndValidatePricingConfig(rawPricingCfg as Record<string, unknown>);
+    if (!validatedBatchPricing.ok || validatedBatchPricing.normalized.method === 'none') {
+      return jsonResp({
+        ok: false,
+        error: 'pricing_clarification_required',
+        batch_id: String(batchMeta.id || rawBatchId),
+        message: validatedBatchPricing.message || 'This batch requires structured price adjustment rules (proportional_range with source_min < source_max and target_min <= target_max, fixed, or individual_map) before publishing.',
+      }, 400, origin);
+    }
+  }
+
   // 2. Publish each property inside its own isolated DB transaction (partial-success safe)
   const results: Array<Record<string, unknown>> = [];
   const errors: Array<Record<string, unknown>> = [];
@@ -260,6 +413,97 @@ Deno.serve(async (req) => {
   for (const cand of candidates) {
     const pipelineId = String(cand.id || '');
     if (!pipelineId) continue;
+    const ext = extById.get(pipelineId) || cand;
+
+    // 2a. Dual-listed live Zillow verification (FOR_SALE listing with rental signal)
+    const isDualListed = ext.is_dual_listed === true || ext.rental_eligibility_status === 'dual_listed_verify_rent';
+    if (isDualListed && ext.rental_eligibility_status !== 'verified_for_rent') {
+      const srcUrl = String(ext.source_url || '');
+      const liveCheck = await verifyLiveZillowRental(adminClient, srcUrl);
+      if (!liveCheck.ok || !liveCheck.liveRent) {
+        failedCount++;
+        const msg = liveCheck.error || 'dual_listed_live_check_failed';
+        errors.push({ pipeline_id: pipelineId, address: cand.address || null, error: msg });
+        results.push({
+          pipeline_id: pipelineId,
+          ok: false,
+          status: 'failed',
+          title: cand.title || cand.address || pipelineId,
+          error: msg,
+        });
+        await adminClient.rpc('pipeline_record_publish_failure', {
+          p_batch_id: String(batchMeta.id || rawBatchId),
+          p_pipeline_id: pipelineId,
+          p_error: msg,
+        });
+        continue;
+      }
+
+      ext.original_monthly_rent = liveCheck.liveRent;
+      ext.monthly_rent = liveCheck.liveRent;
+      ext.rental_eligibility_status = 'verified_for_rent';
+      await adminClient
+        .schema('pipeline')
+        .from('pipeline_properties')
+        .update({
+          original_monthly_rent: liveCheck.liveRent,
+          monthly_rent: liveCheck.liveRent,
+          security_deposit: liveCheck.liveRent,
+          rental_eligibility_status: 'verified_for_rent',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', pipelineId);
+    }
+
+    // 2b. Batch-scoped structured pricing enforcement (opt-in only)
+    if (pricingTaskRequired && validatedBatchPricing?.ok) {
+      const priceCalc = await calculatePropertyRent(ext, validatedBatchPricing.normalized);
+      if (priceCalc.pricing_status !== 'calculated' || !priceCalc.calculated_rent) {
+        failedCount++;
+        const msg = priceCalc.reason || `pricing_${priceCalc.pricing_status}`;
+        await adminClient
+          .schema('pipeline')
+          .from('pipeline_properties')
+          .update({
+            pricing_status: priceCalc.pricing_status,
+            needs_review: true,
+            review_reason: msg,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', pipelineId);
+        errors.push({ pipeline_id: pipelineId, address: cand.address || null, error: msg });
+        results.push({
+          pipeline_id: pipelineId,
+          ok: false,
+          status: 'failed',
+          title: cand.title || cand.address || pipelineId,
+          error: msg,
+        });
+        await adminClient.rpc('pipeline_record_publish_failure', {
+          p_batch_id: String(batchMeta.id || rawBatchId),
+          p_pipeline_id: pipelineId,
+          p_error: msg,
+        });
+        continue;
+      }
+      if (!priceCalc.idempotent_skip) {
+        await adminClient
+          .schema('pipeline')
+          .from('pipeline_properties')
+          .update({
+            original_monthly_rent: priceCalc.original_rent,
+            monthly_rent: priceCalc.calculated_rent,
+            security_deposit: priceCalc.calculated_rent,
+            pricing_status: 'calculated',
+            pricing_method: priceCalc.method,
+            last_priced_hash: priceCalc.config_hash,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', pipelineId);
+        cand.monthly_rent = priceCalc.calculated_rent;
+        cand.pricing_method = priceCalc.method;
+      }
+    }
 
     if (cand.needs_review === true || String(cand.validation_status || 'pending') !== 'passed') {
       failedCount++;
@@ -482,6 +726,12 @@ Deno.serve(async (req) => {
       });
   } catch {
     // Non-fatal audit logging
+  }
+
+  // 5b. Non-blocking publish-time 4-category Google Maps Places enrichment (grocery, hospitals, schools, transit)
+  // Fires identically for BOTH private_placement and active (public) publishes.
+  if (publishedPropertyIds.length > 0 && body.skip_places_enrich !== true) {
+    triggerNonBlockingPlacesEnrichment(supabaseUrl, serviceKey, publishedPropertyIds);
   }
 
   // 6. Optional inline post-publish live verification + automated client message

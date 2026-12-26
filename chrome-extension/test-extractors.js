@@ -327,7 +327,7 @@ t('Zillow lossless fields, acre lot conversion, schools, floor plans, photo meta
   assert.strictEqual(p.property_subtype, 'Detached Single Family');
   assert.strictEqual(p.lot_size_sqft, 21780);
   assert.strictEqual(p.hoa_fee, 125);
-  assert.strictEqual(p.hoa_fee_frequency, 'Monthly');
+  assert.strictEqual(p.hoa_fee_frequency, 'monthly');
   assert.strictEqual(p.tax_annual_amount, 4200);
   assert.strictEqual(p.ev_charging, 'Level 2 Charger');
   assert.strictEqual(p.minimum_lease_months, 12);
@@ -719,6 +719,64 @@ t('Zillow Favorites route detection + link-anchored cards without property-card'
   assert.strictEqual(cards[0].address, '501 Maple St');
   assert.strictEqual(cards[0].monthly_rent, 1750);
   assert.strictEqual(cards[0].bathrooms, 2.5);
+});
+
+t('v42: HOA feeFrequency corruption guard, buildingAttributes, specialOffers, fee delta, exterior cleanup, and dual-listed staging', () => {
+  const Z = 'https://www.zillow.com/homedetails/901-Elm-St-Edmond-OK-73034/99887766_zpid/';
+  const d = doc(cache({
+    zpid: 99887766,
+    address: { streetAddress: '901 Elm St', city: 'Edmond', state: 'OK', zipcode: '73034' },
+    bedrooms: 3,
+    bathrooms: 2,
+    livingArea: 1650,
+    homeType: 'SINGLE_FAMILY',
+    homeStatus: 'FOR_SALE',
+    isForSale: true,
+    isForRent: true,
+    price: 1850,
+    hoa: { fee: 75, feeFrequency: '$1,773' },
+    buildingAttributes: {
+      applicationFee: 250,
+      customAmenities: ['Smart Thermostat?Storm Shelter?Sprinkler System'],
+      appliances: ['Dishwasher']
+    },
+    specialOffers: [{ description: 'Half off first full month!' }],
+    resoFacts: {
+      exteriorFeatures: ['Brick', 'Double Sink Vanity', 'Kitchen Island'],
+      interiorFeatures: ['Ceiling Fan'],
+      atAGlanceFacts: [
+        { factLabel: 'One-time fees', factValue: '$2,100' },
+        { factLabel: 'Deposit & fees', factValue: '$1,850' }
+      ],
+      yearBuiltEffective: 2021,
+      attic: 'Pull Down Stairs'
+    }
+  }));
+  const p = api.extractZillow(d, Z);
+  assert.strictEqual(p.hoa_fee, 75);
+  assert.strictEqual(p.hoa_fee_frequency, null);
+  assert.strictEqual(p.move_in_special, 'Half off first full month!');
+  assert.strictEqual(p.financial_details.at_a_glance_fee_delta, 250);
+  assert.ok(JSON.parse(p.amenities).includes('Storm Shelter'));
+  assert.ok(JSON.parse(p.amenities).includes('Sprinkler System'));
+  assert.ok(!p.structural_details.exterior_features.includes('Double Sink Vanity'));
+  assert.ok(p.structural_details.interior_features.includes('Double Sink Vanity'));
+  assert.strictEqual(p.structural_details.year_built_effective, 2021);
+  assert.strictEqual(p.is_dual_listed, true);
+
+  const elig = api.evaluateZillowEligibility(p, []);
+  assert.strictEqual(elig.eligible, true);
+  assert.strictEqual(elig.isNonRental, false);
+  assert.strictEqual(elig.isDualListed, true);
+  assert.strictEqual(elig.rentalEligibilityStatus, 'dual_listed_verify_rent');
+
+  const saleOnly = api.evaluateZillowEligibility({
+    source_status: 'FOR_SALE',
+    monthly_rent: 350000,
+    source_raw_payload: { homeStatus: 'FOR_SALE', isForSale: true }
+  }, []);
+  assert.strictEqual(saleOnly.isNonRental, true);
+  assert.strictEqual(saleOnly.isDualListed, false);
 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

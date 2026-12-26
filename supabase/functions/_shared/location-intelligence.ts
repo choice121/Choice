@@ -8,7 +8,36 @@ export type NearbyPlace = {
   lat: number;
   lng: number;
   address: string | null;
+  rating?: number | null;
+  user_ratings_total?: number | null;
+  opening_hours?: string[] | null;
+  open_now?: boolean | null;
+  place_provider?: string | null;
 };
+
+/**
+ * 0.5-mile approximate grid cell key (~0.0072 deg lat/lng step).
+ */
+export function toGeoCell(lat: number, lng: number): string {
+  return `${Math.round(lat / 0.0072)}:${Math.round(lng / 0.0072)}`;
+}
+
+export function recalculatePlaceDistances(
+  places: NearbyPlace[],
+  propertyLat: number,
+  propertyLng: number,
+): NearbyPlace[] {
+  if (!Array.isArray(places)) return [];
+  return places
+    .map((p) => {
+      const dist = haversineMeters(propertyLat, propertyLng, Number(p.lat), Number(p.lng));
+      return {
+        ...p,
+        distance_m: Number.isFinite(dist) ? Math.round(dist / 10) * 10 : p.distance_m,
+      };
+    })
+    .sort((a, b) => a.distance_m - b.distance_m);
+}
 
 const CATEGORY_RULES: Array<[NearbyCategory, RegExp]> = [
   ['school', /^education\.(school|college|university|kindergarten)(\.|$)/i],
@@ -385,4 +414,131 @@ export async function fetchLevel2CensusSchoolDistrict(params: {
     clearTimeout(timer);
   }
 }
+
+function mapApifyGooglePlaceCategory(rawCat: string, searchTerm: string): NearbyCategory | null {
+  const hay = `${rawCat} ${searchTerm}`.toLowerCase();
+  if (/\b(?:grocery|supermarket|market|walmart|target|trader\s*joe|aldi|kroger|costco|whole\s*foods|sprouts|crest)\b/.test(hay)) {
+    return 'shopping';
+  }
+  if (/\b(?:hospital|urgent\s*care|medical\s*center|clinic|emergency\s*room|health)\b/.test(hay)) {
+    return 'healthcare';
+  }
+  if (/\b(?:school|elementary|middle\s*school|high\s*school|academy|college|university)\b/.test(hay)) {
+    return 'school';
+  }
+  if (/\b(?:transit|bus\s*stop|bus\s*station|train\s*station|subway|rail|light\s*rail|metro\s*station)\b/.test(hay)) {
+    return 'transit';
+  }
+  return null;
+}
+
+function formatApifyOpeningHours(rawHours: unknown): string[] | null {
+  if (!Array.isArray(rawHours) || rawHours.length === 0) return null;
+  const out: string[] = [];
+  for (const entry of rawHours) {
+    if (typeof entry === 'string' && entry.trim()) {
+      out.push(entry.trim());
+    } else if (entry && typeof entry === 'object') {
+      const o = entry as Record<string, unknown>;
+      const day = String(o.day || '').trim();
+      const hrs = String(o.hours || '').trim();
+      if (day && hrs) out.push(`${day}: ${hrs}`);
+    }
+  }
+  return out.length > 0 ? out.slice(0, 7) : null;
+}
+
+export function normalizeApifyGooglePlaces(
+  items: unknown,
+  propertyLat: number,
+  propertyLng: number,
+): NearbyPlace[] {
+  if (!Array.isArray(items)) return [];
+  const bestByCat = new Map<NearbyCategory, NearbyPlace[]>();
+  const seen = new Set<string>();
+
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    if (item.permanentlyClosed === true) continue;
+
+    const name = String(item.title || item.name || '').trim();
+    if (!name) continue;
+
+    const loc = (item.location && typeof item.location === 'object') ? (item.location as Record<string, unknown>) : {};
+    const lat = Number(loc.lat ?? item.lat);
+    const lng = Number(loc.lng ?? item.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+
+    const rawCat = [
+      String(item.categoryName || ''),
+      ...(Array.isArray(item.categories) ? item.categories.map((c) => String(c || '')) : []),
+    ].join(' ');
+    const searchTerm = String(item.searchString || '');
+    const category = mapApifyGooglePlaceCategory(rawCat, searchTerm);
+    if (!category) continue;
+
+    const dist = haversineMeters(propertyLat, propertyLng, lat, lng);
+    if (dist > 8500) continue;
+
+    const key = String(item.placeId || `${category}:${name.toLowerCase()}`);
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const scoreRaw = Number(item.totalScore ?? item.rating);
+    const reviewsRaw = Number(item.reviewsCount ?? item.userRatingsTotal);
+    const openingHours = formatApifyOpeningHours(item.openingHours);
+
+    const place: NearbyPlace = {
+      id: key,
+      name,
+      category,
+      distance_m: Math.round(dist / 10) * 10,
+      lat,
+      lng,
+      address: typeof item.address === 'string' && item.address.trim()
+        ? item.address.trim()
+        : (typeof item.street === 'string' && item.street.trim() ? item.street.trim() : null),
+      rating: Number.isFinite(scoreRaw) && scoreRaw > 0 && scoreRaw <= 5 ? Math.round(scoreRaw * 10) / 10 : null,
+      user_ratings_total: Number.isFinite(reviewsRaw) && reviewsRaw >= 0 ? Math.round(reviewsRaw) : null,
+      opening_hours: openingHours,
+      open_now: null,
+      place_provider: 'apify_google_maps',
+    };
+
+    const arr = bestByCat.get(category) || [];
+    arr.push(place);
+    bestByCat.set(category, arr);
+  }
+
+  return [...bestByCat.values()]
+    .flatMap((arr) => arr.sort((a, b) => a.distance_m - b.distance_m).slice(0, 4))
+    .sort((a, b) => a.distance_m - b.distance_m)
+    .slice(0, 16);
+}
+
+/**
+ * Merges verified Google Maps ratings & opening hours (strictly for grocery,
+ * hospitals, schools, and transit) over the Geoapify baseline without dropping parks.
+ */
+export function mergeApifyAndGeoapifyPlaces(
+  geoapifyPlaces: NearbyPlace[],
+  apifyPlaces: NearbyPlace[],
+): NearbyPlace[] {
+  if (!apifyPlaces.length) return geoapifyPlaces;
+  const apifyCategories = new Set(apifyPlaces.map((p) => p.category));
+  const preservedGeo = geoapifyPlaces.filter((p) => !apifyCategories.has(p.category));
+  const combined = [...apifyPlaces, ...preservedGeo];
+  const byCat = new Map<NearbyCategory, NearbyPlace[]>();
+  for (const p of combined) {
+    const arr = byCat.get(p.category) || [];
+    arr.push(p);
+    byCat.set(p.category, arr);
+  }
+  return [...byCat.values()]
+    .flatMap((arr) => arr.sort((a, b) => a.distance_m - b.distance_m).slice(0, 4))
+    .sort((a, b) => a.distance_m - b.distance_m)
+    .slice(0, 20);
+}
+
 

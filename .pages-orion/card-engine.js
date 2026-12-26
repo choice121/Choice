@@ -66,7 +66,7 @@
     var last429Until = 0;
     var adaptiveConcurrency = 4;
     var cleanSuccessStreak = 0;
-    var stats = { totalQueued: 0, completed: 0, saved: 0, skipped: 0, failed: 0 };
+    var stats = { totalQueued: 0, completed: 0, saved: 0, skipped: 0, failed: 0, dualListed: 0, missingDetail: 0 };
     var hudEl = null;
     var hudMinimized = true;
     var hudActiveMode = 'saver';
@@ -616,22 +616,58 @@
         location_details: extracted.location_details || null,
         floor_plans: extracted.floor_plans || null,
         videos: extracted.videos || null,
+        is_dual_listed: Boolean(extracted.is_dual_listed),
+        rental_eligibility_status: extracted.rental_eligibility_status || null,
+        missing_detail_stage: Boolean(extracted.missing_detail_stage),
+        cleaning_fee: extracted.cleaning_fee != null ? extracted.cleaning_fee : null,
+        cleaning_fee_refundable: typeof extracted.cleaning_fee_refundable === 'boolean' ? extracted.cleaning_fee_refundable : null,
+        key_deposit: extracted.key_deposit != null ? extracted.key_deposit : null,
+        minimum_income_multiplier: extracted.minimum_income_multiplier != null ? extracted.minimum_income_multiplier : null,
+        minimum_credit_score: extracted.minimum_credit_score != null ? extracted.minimum_credit_score : null,
+        required_documents: Array.isArray(extracted.required_documents) ? extracted.required_documents : null,
+        maintenance_profile: extracted.maintenance_profile || null,
+        maintenance_facts_raw: extracted.maintenance_facts_raw || null,
         source_raw_payload: extracted.source_raw_payload || null,
         enforce_prohibited_block: Boolean(settings.autoSkipProhibited),
         field_provenance: {
           source: 'zillow',
-          extractor_version: 'v' + (ctx ? ctx.VERSION : '36.0.0'),
+          extractor_version: 'v' + (ctx ? ctx.VERSION : '42.0.0'),
           captured_at: new Date().toISOString(),
           save_nonce: nonce,
           hydration_tier: tier,
           zero_tab_card_save: true,
           normalized_defaults: ['application_fee']
         },
-        _import: 'browser-extension-v' + (ctx ? ctx.VERSION : '36.0.0')
+        _import: 'browser-extension-v' + (ctx ? ctx.VERSION : '42.0.0')
       };
 
-      if (JSON.stringify(payload).length > 1900000 && payload.source_raw_payload) {
-        payload.source_raw_payload = null;
+      // Smart trimmer: preserve resoFacts, buildingAttributes, atAGlanceFacts, specialOffers instead of wiping the whole payload
+      if (payload.source_raw_payload && JSON.stringify(payload).length > 1900000) {
+        var trimmed = Object.assign({}, payload.source_raw_payload);
+        delete trimmed.nearbyProperties;
+        delete trimmed.nearbyHomes;
+        if (Array.isArray(trimmed.priceHistory)) trimmed.priceHistory = trimmed.priceHistory.slice(0, 5);
+        if (Array.isArray(trimmed.taxHistory)) trimmed.taxHistory = trimmed.taxHistory.slice(0, 5);
+        payload.source_raw_payload = trimmed;
+        if (JSON.stringify(payload).length > 1900000) {
+          delete trimmed.priceHistory;
+          delete trimmed.taxHistory;
+          delete trimmed.schools;
+          delete trimmed.floorPlans;
+          payload.source_raw_payload = trimmed;
+        }
+        if (JSON.stringify(payload).length > 1900000) {
+          payload.source_raw_payload = {
+            source: 'zillow',
+            zpid: trimmed.zpid || null,
+            homeStatus: trimmed.homeStatus || null,
+            resoFacts: trimmed.resoFacts || null,
+            buildingAttributes: trimmed.buildingAttributes || null,
+            atAGlanceFacts: trimmed.atAGlanceFacts || null,
+            specialOffers: trimmed.specialOffers || null,
+            _trimmed: true
+          };
+        }
       }
       return payload;
     }
@@ -757,29 +793,39 @@
       }, 28000);
 
       if ((!batchResp || batchResp.bridgeFailure) && ctx && ctx.EDGE_URL && ctx.SECRET) {
-        try {
-          var directBodyStr = JSON.stringify({
-            action: 'import_batch',
-            listings: listings,
-            batch_id: batchId,
-            folder_id: folderId,
-            folder_name: folderName,
-            enforce_prohibited_block: Boolean(settings.autoSkipProhibited)
-          });
-          var directRes = await fetch(ctx.EDGE_URL + '?secret=' + encodeURIComponent(ctx.SECRET), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-import-secret': ctx.SECRET },
-            body: directBodyStr,
-            keepalive: directBodyStr.length < 61440
-          });
-          var directBody = await directRes.json().catch(function () { return null; });
-          if (directRes.ok && directBody && directBody.ok) {
-            batchResp = directBody;
-            if (directBody.saved > 0) {
-              sendBg({ type: 'SAVED', count: directBody.saved }, 2500).catch(function () {});
+        var directBodyStr = JSON.stringify({
+          action: 'import_batch',
+          listings: listings,
+          batch_id: batchId,
+          folder_id: folderId,
+          folder_name: folderName,
+          enforce_prohibited_block: Boolean(settings.autoSkipProhibited)
+        });
+        for (var tryIdx = 0; tryIdx < 2; tryIdx++) {
+          try {
+            var directRes = await fetch(ctx.EDGE_URL + '?secret=' + encodeURIComponent(ctx.SECRET), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-import-secret': ctx.SECRET },
+              body: directBodyStr,
+              keepalive: directBodyStr.length < 61440
+            });
+            var directBody = await directRes.json().catch(function () { return null; });
+            if (directRes.ok && directBody && directBody.ok) {
+              batchResp = directBody;
+              if (directBody.saved > 0) {
+                sendBg({ type: 'SAVED', count: directBody.saved }, 2500).catch(function () {});
+              }
+              break;
             }
+            if (directRes.status >= 500 || directRes.status === 429) {
+              await sleep(jitterMs(450 * (tryIdx + 1), 950 * (tryIdx + 1)));
+              continue;
+            }
+            break;
+          } catch (_) {
+            if (tryIdx === 0) await sleep(jitterMs(450, 950));
           }
-        } catch (_) {}
+        }
       }
 
       return batchResp;
@@ -962,6 +1008,11 @@
       await ensureProhibitedProfiles(false);
       var elig = global.CP_Extractors.evaluateZillowEligibility(merged, prohibitedProfiles);
 
+      if (elig.isDualListed) {
+        merged.is_dual_listed = true;
+        merged.rental_eligibility_status = 'dual_listed_verify_rent';
+        stats.dualListed += 1;
+      }
       if (elig.isNonRental && settings.autoSkipForSale && !rec.forceExplicit) {
         markBgJobsStatus([zpid], 'dropped');
         updateCardPill(rec, 'for_sale', 'For Sale — Skip', elig.blockedReason);
@@ -974,17 +1025,17 @@
       }
 
       if (!isLosslessHdpPayload(merged, hdpResult.tier, hdpResult.payload)) {
-        markBgJobsStatus([zpid], 'dropped');
-        var failReason = !merged.address
-          ? 'Could not extract property address'
-          : (hdpResult.blocked
-            ? 'Zillow rate-limited or challenged HDP request — click Retry Failed'
-            : 'Incomplete property details (no description or photos) — click Retry Failed');
-        markRecordFailure(rec, failReason);
-        return { status: 'failed', deferred: false };
+        // Only hard-fail if address is missing; otherwise flag missing_detail_stage so AI/operator refills instead of silently dropping
+        if (!merged.address) {
+          markBgJobsStatus([zpid], 'dropped');
+          markRecordFailure(rec, 'Could not extract property address');
+          return { status: 'failed', deferred: false };
+        }
+        merged.missing_detail_stage = true;
+        stats.missingDetail += 1;
       }
 
-      updateCardPill(rec, 'saving', 'Saving…');
+      updateCardPill(rec, 'saving', elig.isDualListed ? 'Saving (Dual)…' : 'Saving…');
 
       var payload = buildSubmitPayload(merged, hdpResult.tier);
       var flushNow = queue.length === 0 && activeWorkers <= 1;
@@ -1255,6 +1306,9 @@
       }
 
       var elig = global.CP_Extractors.evaluateZillowEligibility(rec.card, prohibitedProfiles);
+      if (elig.isDualListed) {
+        return { kind: 'ready', label: '+ Dual-Listed', title: 'Dual-listed (For Sale + Rental signal) — saves for live For-Rent verification at publish' };
+      }
       if (elig.isNonRental) {
         return { kind: 'for_sale', label: 'For Sale — Skip', title: elig.blockedReason };
       }
@@ -1431,9 +1485,26 @@
     }
 
     function onWindowNetTapMessage(event) {
-      if (!event || !event.data || event.data.type !== 'CP_ZILLOW_UNHEART_TEMPLATE') return;
+      if (!event || !event.data) return;
       if (event.source && typeof window !== 'undefined' && event.source !== window) return;
-      if (event.data.template) saveUnheartTemplate(event.data.template, false);
+      if (event.data.type === 'CP_ZILLOW_UNHEART_TEMPLATE' && event.data.template) {
+        saveUnheartTemplate(event.data.template, false);
+        return;
+      }
+      if (event.data.type === 'CP_ZILLOW_DETAIL_JSON' && event.data.zpid && event.data.property) {
+        try {
+          var z = String(event.data.zpid);
+          if (!hdpCache[z] && global.CP_Extractors && global.CP_Extractors.normalizeZillowGraphqlProperty) {
+            var norm = global.CP_Extractors.normalizeZillowGraphqlProperty(
+              event.data.property,
+              'https://www.zillow.com/homedetails/' + z + '_zpid/'
+            );
+            if (norm && norm.address) {
+              hdpCache[z] = norm;
+            }
+          }
+        } catch (_) {}
+      }
     }
 
     function onWindowNetTapCustomEvent(event) {
@@ -2186,13 +2257,17 @@
       }
 
       if (countEl) {
+        var extraStats =
+          (stats.dualListed > 0 ? ' • ' + stats.dualListed + ' dual' : '') +
+          (stats.missingDetail > 0 ? ' • ' + stats.missingDetail + ' needs detail' : '') +
+          (stats.failed > 0 ? ' • ' + stats.failed + ' failed' : '');
         if (isFavoritesMode) {
           var statusNote = favoritesDiscovering ? ' (scanning pages…)' : '';
           countEl.textContent = '★ Favorites: ' + displayTotal + ' total • ' + unsaved.length + ' unsaved' +
-            (stats.saved > 0 ? ' • ' + stats.saved + ' saved' : '') + statusNote;
+            (stats.saved > 0 ? ' • ' + stats.saved + ' saved' : '') + extraStats + statusNote;
         } else {
           countEl.textContent = detectedTotal + ' cards • ' + unsaved.length + ' unsaved' +
-            (stats.saved > 0 ? ' • ' + stats.saved + ' saved' : '');
+            (stats.saved > 0 ? ' • ' + stats.saved + ' saved' : '') + extraStats;
         }
       }
       if (miniLabel) {

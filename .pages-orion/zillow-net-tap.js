@@ -149,6 +149,64 @@
     };
   }
 
+  // Passive read-only HDP detail JSON capture (never modifies requests or auth)
+  function isPotentialDetailResponse(url, bodyStr) {
+    var u = String(url || '').toLowerCase();
+    var b = String(bodyStr || '');
+    if (u.indexOf('/graphql') === -1 && u.indexOf('zillow.com/async') === -1 && u.indexOf('forrent') === -1) return false;
+    return /ForRentDoubleScroll|ForSaleDoubleScroll|FullRenderQuery|Hdp|property/i.test(u + ' ' + b);
+  }
+
+  function cacheDetailPropertyFromJson(json) {
+    try {
+      if (!json || typeof json !== 'object') return;
+      var prop = (json.data && json.data.property) ||
+        (json.data && json.data.viewer && json.data.viewer.property) ||
+        (json.property && json.property.zpid ? json.property : null);
+      if (!prop || !prop.zpid) return;
+      var z = String(prop.zpid);
+      if (!prop.description && !prop.resoFacts && !prop.buildingAttributes && !prop.atAGlanceFacts) return;
+      window.__CP_ZILLOW_DETAIL_CACHE__ = window.__CP_ZILLOW_DETAIL_CACHE__ || {};
+      window.__CP_ZILLOW_DETAIL_CACHE__[z] = { property: prop, capturedAt: Date.now() };
+      var keys = Object.keys(window.__CP_ZILLOW_DETAIL_CACHE__);
+      if (keys.length > 60) {
+        delete window.__CP_ZILLOW_DETAIL_CACHE__[keys[0]];
+      }
+      window.postMessage({
+        type: 'CP_ZILLOW_DETAIL_JSON',
+        zpid: z,
+        property: prop,
+        capturedAt: Date.now()
+      }, '*');
+    } catch (_) {}
+  }
+
+  // Wrap fetch observer for passive detail capture (chains on top of unheart wrapper)
+  var wrappedFetch = window.fetch;
+  if (typeof wrappedFetch === 'function') {
+    window.fetch = function (input, init) {
+      var url = '';
+      var bodyStr = '';
+      try {
+        url = typeof input === 'string' ? input : (input && input.url) || '';
+        bodyStr = init && init.body != null ? normalizeBodyToString(init.body) : '';
+      } catch (_) {}
+      var p = wrappedFetch.apply(this, arguments);
+      try {
+        if (isPotentialDetailResponse(url, bodyStr)) {
+          p.then(function (res) {
+            if (!res || !res.ok || typeof res.clone !== 'function') return;
+            var ct = '';
+            try { ct = String(res.headers.get('content-type') || ''); } catch (_) {}
+            if (ct.indexOf('json') === -1) return;
+            res.clone().json().then(cacheDetailPropertyFromJson).catch(function () {});
+          }).catch(function () {});
+        }
+      } catch (_) {}
+      return p;
+    };
+  }
+
   // XMLHttpRequest interception (older mobile/Orion bundles or fallback clients)
   if (typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype) {
     var origOpen = XMLHttpRequest.prototype.open;
@@ -197,6 +255,12 @@
                   capturedAt: Date.now()
                 });
               }
+            }
+          });
+        } else if (isPotentialDetailResponse(url, bodyStr)) {
+          xhr.addEventListener('load', function () {
+            if (xhr.status >= 200 && xhr.status < 300 && typeof xhr.responseText === 'string' && xhr.responseText.charAt(0) === '{') {
+              try { cacheDetailPropertyFromJson(JSON.parse(xhr.responseText)); } catch (_) {}
             }
           });
         }
