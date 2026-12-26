@@ -27,6 +27,16 @@ import {
 } from '../_shared/pipeline-record.ts';
 import { extractPosterProfileSignal } from '../_shared/apify-normalizer.ts';
 import { matchProhibitedProfiles, type ProhibitedProfileRule } from '../_shared/property-validation.ts';
+import {
+  computeCompletenessAndAnomalies,
+  computePortalHealthAlerts,
+  computePublicContextFlags,
+  computeRecordDriftDiff,
+  computeSourceSnapshotHash,
+  fetchFemaFloodZone,
+  mergeSecondarySourceFacts,
+  type PhotoAnnotation,
+} from '../_shared/import-intelligence.ts';
 
 type ImageEntry = string | {
   url: string;
@@ -857,6 +867,104 @@ Deno.serve(async (req) => {
   }
 
   // 5D. BULK BATCH IMPORT (Up to 25 listings per request, 1-shot DB scope & pre-checks)
+  // 0F. IMPORT INTELLIGENCE DASHBOARD (Portal Schema Health + Cross-Source Candidates)
+  if (action === 'get_import_intelligence' || (req.method === 'GET' && actionFromQuery === 'get_import_intelligence')) {
+    const [{ data: healthRows, error: healthErr }, { data: candidateRows, error: candErr }] = await Promise.all([
+      adminClient.from('v_portal_extraction_health').select('*'),
+      adminClient.from('v_pipeline_cross_source_candidates').select('*').order('distinct_sources', { ascending: false }).limit(50),
+    ]);
+    if (healthErr && candErr) {
+      return permissiveJsonErr(500, 'Import intelligence views unavailable: ' + (healthErr.message || candErr.message), req);
+    }
+    const safeHealth = Array.isArray(healthRows) ? healthRows as Array<Record<string, unknown>> : [];
+    const safeCandidates = Array.isArray(candidateRows) ? candidateRows as Array<Record<string, unknown>> : [];
+    return permissiveJsonOk({
+      ok: true,
+      portal_health: safeHealth,
+      health_alerts: computePortalHealthAlerts(safeHealth),
+      cross_source_candidates: safeCandidates,
+    }, req);
+  }
+
+  // 0G. CROSS-SOURCE LISTING FUSION (gap-fill only, zero deletions, logs conflicts)
+  if (action === 'fuse_cross_source') {
+    const primaryId = safeStr(body.primary_id);
+    const secondaryId = safeStr(body.secondary_id);
+    if (!primaryId || !secondaryId || primaryId === secondaryId) {
+      return permissiveJsonErr(400, 'Distinct primary_id and secondary_id are required', req);
+    }
+    const { data: rows, error: fetchErr } = await adminClient
+      .schema('pipeline')
+      .from('pipeline_properties')
+      .select('*')
+      .in('id', [primaryId, secondaryId]);
+    if (fetchErr) return permissiveJsonErr(500, fetchErr.message, req);
+    const primary = (rows || []).find((r) => String(r.id) === primaryId) as Record<string, unknown> | undefined;
+    const secondary = (rows || []).find((r) => String(r.id) === secondaryId) as Record<string, unknown> | undefined;
+    if (!primary || !secondary) {
+      return permissiveJsonErr(404, 'One or both pipeline records were not found', req);
+    }
+
+    const fusion = mergeSecondarySourceFacts(primary, secondary);
+    const prevFp = (primary.field_provenance && typeof primary.field_provenance === 'object' && !Array.isArray(primary.field_provenance))
+      ? { ...(primary.field_provenance as Record<string, unknown>) }
+      : {};
+    const prevFills = Array.isArray(prevFp.cross_source_fills) ? prevFp.cross_source_fills : [];
+    const nextFp = {
+      ...prevFp,
+      cross_source_fills: [
+        ...prevFills,
+        {
+          secondary_id: secondaryId,
+          secondary_source: secondary.source,
+          filled_fields: fusion.filled_fields,
+          fused_at: new Date().toISOString(),
+        },
+      ],
+    };
+
+    const prevConflicts = Array.isArray(primary.verification_conflicts) ? primary.verification_conflicts : [];
+    const nextConflicts = [...prevConflicts, ...fusion.conflicts];
+    const annotations = Array.isArray(primary.photo_annotations) ? primary.photo_annotations as PhotoAnnotation[] : [];
+    const nextComp = computeCompletenessAndAnomalies(fusion.merged, annotations);
+    const nextCtx = computePublicContextFlags(fusion.merged);
+    const nextHash = computeSourceSnapshotHash(fusion.merged);
+
+    const updatePayload: Record<string, unknown> = {
+      field_provenance: nextFp,
+      verification_conflicts: nextConflicts,
+      public_context: nextCtx,
+      completeness_score: nextComp.score,
+      missing_critical_fields: nextComp.missing_critical_fields,
+      anomaly_flags: nextComp.anomaly_flags,
+      source_snapshot_hash: nextHash,
+      updated_at: new Date().toISOString(),
+    };
+    for (const f of fusion.filled_fields) {
+      if (f === 'utility_details.utility_matrix') {
+        updatePayload.utility_details = fusion.merged.utility_details;
+      } else {
+        updatePayload[f] = fusion.merged[f];
+      }
+    }
+
+    const { error: updErr } = await adminClient
+      .schema('pipeline')
+      .from('pipeline_properties')
+      .update(updatePayload)
+      .eq('id', primaryId);
+    if (updErr) return permissiveJsonErr(500, updErr.message, req);
+
+    return permissiveJsonOk({
+      ok: true,
+      primary_id: primaryId,
+      secondary_id: secondaryId,
+      filled_fields: fusion.filled_fields,
+      conflicts_added: fusion.conflicts.length,
+      completeness_score: nextComp.score,
+    }, req);
+  }
+
   if (action === 'import_batch') {
     if (req.method !== 'POST') {
       return permissiveJsonErr(405, 'Method not allowed', req);
@@ -1167,31 +1275,46 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Parallel Geoapify enrichment (runs whenever county OR neighborhood is missing and coordinates exist)
-    if (geoapifyKey && pendingInserts.length > 0) {
+    // Parallel Geoapify + FEMA flood zone enrichment (non-fatal, timeout-guarded)
+    if (pendingInserts.length > 0) {
       await Promise.all(pendingInserts.map(async (entry) => {
         const lat = safeFloat(entry.item.lat);
         const lng = safeFloat(entry.item.lng);
         const county = safeStr(entry.item.county);
         const neighborhood = safeStr(entry.item.neighborhood);
-        if ((!county || !neighborhood) && lat != null && lng != null) {
-          try {
-            const gRes = await fetch(
-              `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${geoapifyKey}`,
-              { signal: AbortSignal.timeout(1500) }
-            );
-            if (gRes.ok) {
-              const gJson = await gRes.json();
-              const props = gJson?.features?.[0]?.properties;
-              if (props) {
-                if (!county && props.county) entry.item.county = props.county;
-                if (!neighborhood && (props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district)) {
-                  entry.item.neighborhood = props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district;
+        const jobs: Promise<unknown>[] = [];
+        if (geoapifyKey && (!county || !neighborhood) && lat != null && lng != null) {
+          jobs.push((async () => {
+            try {
+              const gRes = await fetch(
+                `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${geoapifyKey}`,
+                { signal: AbortSignal.timeout(1500) }
+              );
+              if (gRes.ok) {
+                const gJson = await gRes.json();
+                const props = gJson?.features?.[0]?.properties;
+                if (props) {
+                  if (!county && props.county) entry.item.county = props.county;
+                  if (!neighborhood && (props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district)) {
+                    entry.item.neighborhood = props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district;
+                  }
                 }
               }
-            }
-          } catch (_) {}
+            } catch (_) {}
+          })());
         }
+        if (lat != null && lng != null) {
+          jobs.push((async () => {
+            const fema = await fetchFemaFloodZone(lat, lng);
+            if (fema) {
+              const prevCtx = (entry.item.public_context && typeof entry.item.public_context === 'object' && !Array.isArray(entry.item.public_context))
+                ? (entry.item.public_context as Record<string, unknown>)
+                : {};
+              entry.item.public_context = { ...prevCtx, fema_flood_zone: fema.flood_zone, fema_sfha: fema.sfha, fema_checked_at: fema.checked_at };
+            }
+          })());
+        }
+        if (jobs.length > 0) await Promise.all(jobs);
       }));
     }
 
@@ -1636,6 +1759,34 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Layer 6: Non-destructive re-scrape drift detection (tracks changes without overwriting admin edits)
+    let driftResult: ReturnType<typeof computeRecordDriftDiff> | null = null;
+    try {
+      const { data: prevSnap } = await adminClient
+        .schema('pipeline')
+        .from('pipeline_properties')
+        .select('monthly_rent, bedrooms, bathrooms, square_footage, source_status, heating_type, cooling_type, laundry_type, original_image_urls, source_snapshot_hash')
+        .eq('id', existing.id)
+        .maybeSingle();
+      if (prevSnap) {
+        const candidateRecord = buildPipelineRecord(body as unknown as Parameters<typeof buildPipelineRecord>[0]);
+        const nextHash = computeSourceSnapshotHash(candidateRecord);
+        if (prevSnap.source_snapshot_hash !== nextHash) {
+          const diff = computeRecordDriftDiff(prevSnap as Record<string, unknown>, candidateRecord);
+          if (diff.has_changes) {
+            driftResult = diff;
+            await adminClient
+              .schema('pipeline')
+              .from('pipeline_properties')
+              .update({ change_diff: diff, source_snapshot_hash: nextHash, updated_at: new Date().toISOString() })
+              .eq('id', existing.id);
+          }
+        }
+      }
+    } catch (driftErr) {
+      console.warn('[receive-pipeline-import] Drift diff failed (non-fatal):', driftErr);
+    }
+
     const dupStatus = existing.status ? String(existing.status) : 'scraped';
     const dupMessage = targetBatchId
       ? `Already in Batch #${targetBatchId}`
@@ -1649,6 +1800,8 @@ Deno.serve(async (req) => {
       ok: false,
       duplicate: true,
       folder_updated: Boolean(updatedFolderInfo),
+      drift_detected: Boolean(driftResult?.has_changes),
+      change_diff: driftResult,
       id: existing.id,
       title: existing.title,
       status: dupStatus,
@@ -1667,29 +1820,44 @@ Deno.serve(async (req) => {
   let county = safeStr(body.county);
   let neighborhood = safeStr(body.neighborhood);
 
+  const enrichJobs: Promise<unknown>[] = [];
   if ((!county || !neighborhood) && lat != null && lng != null) {
     const actualKey = Deno.env.get('GEOAPIFY_API_KEY');
     if (actualKey) {
-      try {
-        const res = await fetch(
-          `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${actualKey}`,
-          { signal: AbortSignal.timeout(2500) }
-        );
-        if (res.ok) {
-          const json = await res.json();
-          const props = json?.features?.[0]?.properties;
-          if (props) {
-            if (!county && props.county) body.county = props.county;
-            if (!neighborhood && (props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district)) {
-              body.neighborhood = props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district;
+      enrichJobs.push((async () => {
+        try {
+          const res = await fetch(
+            `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${actualKey}`,
+            { signal: AbortSignal.timeout(2500) }
+          );
+          if (res.ok) {
+            const json = await res.json();
+            const props = json?.features?.[0]?.properties;
+            if (props) {
+              if (!county && props.county) body.county = props.county;
+              if (!neighborhood && (props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district)) {
+                body.neighborhood = props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district;
+              }
             }
           }
+        } catch (e) {
+          console.warn('[receive-pipeline-import] Geoapify reverse geocode failed:', e);
         }
-      } catch (e) {
-        console.warn('[receive-pipeline-import] Geoapify reverse geocode failed:', e);
-      }
+      })());
     }
   }
+  if (lat != null && lng != null) {
+    enrichJobs.push((async () => {
+      const fema = await fetchFemaFloodZone(lat, lng);
+      if (fema) {
+        const prevCtx = (body.public_context && typeof body.public_context === 'object' && !Array.isArray(body.public_context))
+          ? (body.public_context as Record<string, unknown>)
+          : {};
+        body.public_context = { ...prevCtx, fema_flood_zone: fema.flood_zone, fema_sfha: fema.sfha, fema_checked_at: fema.checked_at };
+      }
+    })());
+  }
+  if (enrichJobs.length > 0) await Promise.all(enrichJobs);
 
   const record = buildPipelineRecord(body as unknown as Parameters<typeof buildPipelineRecord>[0]);
   record.batch_id = targetBatchId;
@@ -1865,6 +2033,11 @@ Deno.serve(async (req) => {
     id: record.id,
     title: String(record.title),
     score: record.data_quality_score,
+    completeness_score: record.completeness_score,
+    missing_critical_fields: record.missing_critical_fields,
+    anomaly_flags: record.anomaly_flags,
+    public_context: record.public_context,
+    source_snapshot_hash: record.source_snapshot_hash,
     photos: sourceImageUrls.length,
     photos_queued: false,
     source_cdn_photos: sourceImageUrls.length,

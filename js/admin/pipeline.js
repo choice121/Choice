@@ -522,6 +522,12 @@
     const enriched = isEnriched(l);
     const srcType  = importSource(l);
     const photoCount = imageUrls(l.original_image_urls).length;
+    const compScore = l.completeness_score;
+    const anomalies = Array.isArray(l.anomaly_flags) ? l.anomaly_flags : (parseJSON(l.anomaly_flags) || []);
+    const pubCtx = (l.public_context && typeof l.public_context === 'object') ? l.public_context : (parseJSON(l.public_context) || {});
+    const drift = (l.change_diff && typeof l.change_diff === 'object') ? l.change_diff : (parseJSON(l.change_diff) || {});
+    const anomalyTip = anomalies.map(a => `${a.severity || 'info'}: ${a.message || a.code}`).join(' | ');
+    const driftTip = Array.isArray(drift.changed_fields) ? `Changed on re-scrape: ${drift.changed_fields.join(', ')}` : '';
 
     return `
     <div class="pl-panel-hd">
@@ -529,6 +535,11 @@
         <div class="pl-panel-title">${S.esc(l.address || '(no address)')}</div>
         <div class="pl-panel-sub">${S.esc([l.city, l.state, l.zip].filter(Boolean).join(', '))}
           ${score != null ? ` · <span class="qs-badge ${qsClass(score)}">Q: ${score}/100</span>` : ''}
+          ${compScore != null ? ` · <span class="qs-badge ${qsClass(compScore)}" title="Leasing-data completeness score">C: ${compScore}/100</span>` : ''}
+          ${anomalies.length ? ` · <span class="qs-badge qs-low" title="${S.esc(anomalyTip)}">⚠ ${anomalies.length} flag${anomalies.length===1?'':'s'}</span>` : ''}
+          ${pubCtx.lead_paint_pre_1978 ? ` · <span class="qs-badge qs-med" title="Built pre-1978: EPA lead pamphlet disclosure applies">EPA Lead</span>` : ''}
+          ${pubCtx.fema_flood_zone ? ` · <span class="qs-badge ${pubCtx.fema_sfha ? 'qs-low' : 'qs-high'}" title="FEMA Flood Zone${pubCtx.fema_sfha ? ' (SFHA)' : ''}">Flood: ${S.esc(String(pubCtx.fema_flood_zone))}</span>` : ''}
+          ${drift.has_changes ? ` · <span class="qs-badge qs-med" title="${S.esc(driftTip)}">↻ Drift</span>` : ''}
           ${srcType === 'ios'       ? ` · <span class="qs-badge qs-high" title="Imported from Zillow detail page via iOS Scriptable">📱 iOS import</span>` :
             srcType === 'admin-url' ? ` · <span class="qs-badge qs-high" title="Imported via admin URL import on desktop">🖥 Desktop import</span>` :
             srcType === 'enriched'  ? ` · <span class="qs-badge qs-high" title="Phase 2 detail scrape complete">✓ Full data</span>` :

@@ -6,6 +6,13 @@
 // ============================================================
 
 import { normalizeUtilityMatrix } from './utility-matrix.ts';
+import {
+  annotatePhotoEntries,
+  computeCompletenessAndAnomalies,
+  computePublicContextFlags,
+  computeSourceSnapshotHash,
+  extractLeasingFactsFromNarrative,
+} from './import-intelligence.ts';
 
 // ── Quality-score weights (shared across all import channels) ────────────
 export const CORE_FIELDS = [
@@ -606,6 +613,94 @@ export function buildPipelineRecord(body: PipelineRecordInput): Record<string, u
     rental_eligibility_status: safeStr(body.rental_eligibility_status),
     is_dual_listed:            safeBool(body.is_dual_listed) ?? false,
   };
+
+  // ── Advanced Import Intelligence Layers (non-destructive, zero reordering) ──
+  const bodyAny = body as Record<string, unknown>;
+  const narrativeFacts = extractLeasingFactsFromNarrative(
+    safeStr(record.original_description) ?? safeStr(record.description),
+    safeInt(record.monthly_rent),
+  );
+
+  // Layer 1: Fill ONLY missing fee/requirement fields from narrative quotes
+  const pickNumOrNull = (v: unknown): number | null => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+  };
+  if (record.admin_fee == null && narrativeFacts.admin_fee) {
+    record.admin_fee = Math.round(narrativeFacts.admin_fee.value);
+  }
+  if (record.parking_fee == null && narrativeFacts.parking_fee) {
+    record.parking_fee = Math.round(narrativeFacts.parking_fee.value);
+  }
+  if (record.last_months_rent == null && narrativeFacts.last_months_rent) {
+    record.last_months_rent = Math.round(narrativeFacts.last_months_rent.value);
+  }
+  const cleanFeeVal = pickNumOrNull(bodyAny.cleaning_fee) ?? narrativeFacts.cleaning_fee?.value ?? null;
+  if (cleanFeeVal !== null) record.cleaning_fee = cleanFeeVal;
+  if (typeof bodyAny.cleaning_fee_refundable === 'boolean') {
+    record.cleaning_fee_refundable = bodyAny.cleaning_fee_refundable;
+  } else if (narrativeFacts.cleaning_fee_refundable) {
+    record.cleaning_fee_refundable = narrativeFacts.cleaning_fee_refundable.value;
+  }
+  const keyDepVal = pickNumOrNull(bodyAny.key_deposit) ?? narrativeFacts.key_deposit?.value ?? null;
+  if (keyDepVal !== null) record.key_deposit = keyDepVal;
+  const incMultVal = pickNumOrNull(bodyAny.minimum_income_multiplier) ?? narrativeFacts.minimum_income_multiplier?.value ?? null;
+  if (incMultVal !== null && incMultVal > 0 && incMultVal <= 10) {
+    record.minimum_income_multiplier = incMultVal;
+  }
+  const minCredVal = safeInt(bodyAny.minimum_credit_score) ?? (narrativeFacts.minimum_credit_score ? Math.round(narrativeFacts.minimum_credit_score.value) : null);
+  if (minCredVal !== null && minCredVal >= 300 && minCredVal <= 850) {
+    record.minimum_credit_score = minCredVal;
+  }
+  if (Array.isArray(bodyAny.required_documents) && bodyAny.required_documents.length > 0) {
+    record.required_documents = bodyAny.required_documents.map((d) => String(d).trim()).filter(Boolean).slice(0, 20);
+  } else if (narrativeFacts.required_documents) {
+    record.required_documents = narrativeFacts.required_documents.value;
+  }
+
+  // Merge narrative utility hints into utility_details.utility_matrix ONLY where currently n/a
+  if (Object.keys(narrativeFacts.utility_hints).length > 0) {
+    const baseUd = (record.utility_details && typeof record.utility_details === 'object' && !Array.isArray(record.utility_details))
+      ? { ...(record.utility_details as Record<string, unknown>) }
+      : {};
+    const existingMatrix = normalizeUtilityMatrix(baseUd.utility_matrix ?? {});
+    for (const [k, hint] of Object.entries(narrativeFacts.utility_hints)) {
+      if (existingMatrix[k] && existingMatrix[k].responsibility === 'n/a') {
+        existingMatrix[k] = { responsibility: hint.responsibility, notes: hint.quote.slice(0, 200) };
+      }
+    }
+    record.utility_details = { ...baseUd, utility_matrix: existingMatrix };
+  }
+
+  // Record quoted narrative extraction evidence inside field_provenance
+  const hasNarrativeEvidence = Object.keys(narrativeFacts.utility_hints).length > 0 ||
+    Object.keys(narrativeFacts).some((k) => k !== 'utility_hints');
+  if (hasNarrativeEvidence) {
+    const fp = (record.field_provenance && typeof record.field_provenance === 'object' && !Array.isArray(record.field_provenance))
+      ? { ...(record.field_provenance as Record<string, unknown>) }
+      : {};
+    fp.narrative_facts = narrativeFacts;
+    record.field_provenance = fp;
+  }
+
+  // Layer 3: Deterministic public context (EPA pre-1978 lead-paint flag)
+  if (bodyAny.public_context && typeof bodyAny.public_context === 'object' && !Array.isArray(bodyAny.public_context)) {
+    record.public_context = bodyAny.public_context;
+  }
+  record.public_context = computePublicContextFlags(record);
+
+  // Layer 4: Photo annotations (preserves 100% exact original photo order & count)
+  const photoAnnotations = annotatePhotoEntries(record.original_image_urls);
+  record.photo_annotations = photoAnnotations;
+
+  // Layer 5: Completeness score (0–100), missing critical fields, and anomaly flags
+  const comp = computeCompletenessAndAnomalies(record, photoAnnotations);
+  record.completeness_score = comp.score;
+  record.missing_critical_fields = comp.missing_critical_fields;
+  record.anomaly_flags = comp.anomaly_flags;
+
+  // Layer 6: Source snapshot hash for re-scrape drift detection
+  record.source_snapshot_hash = computeSourceSnapshotHash(record);
 
   record.data_quality_score = qualityScore(record);
   record.missing_fields     = missingFields(record);
