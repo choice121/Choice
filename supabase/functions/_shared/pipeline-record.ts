@@ -588,7 +588,7 @@ export function buildPipelineRecord(body: PipelineRecordInput): Record<string, u
     laundry_type:         finalLaundry,
 
     // Photos
-    original_image_urls:  safeJsonStr(body.original_image_urls) ?? '[]',
+    original_image_urls:  safeJsonStr(body.original_image_urls ?? (body as Record<string, unknown>).images) ?? '[]',
     local_image_paths:    safeJsonStr(body.local_image_paths) ?? '[]',
 
     // Agent / broker
