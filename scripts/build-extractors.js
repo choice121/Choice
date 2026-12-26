@@ -205,6 +205,88 @@ function normalizeDate(v: unknown): string | null {
   return s.slice(0, 40);
 }
 
+const STANDARD_UTILITY_KEYS = [
+  'electric', 'gas', 'water', 'sewer', 'trash', 'recycling',
+  'internet', 'cable', 'hoa', 'lawn_care', 'snow_removal',
+  'pest_control', 'pool_maintenance',
+] as const;
+
+function stripFeaturePrefix(val: unknown, kind: 'heating' | 'cooling'): string | null {
+  if (val == null) return null;
+  const raw = String(val).trim();
+  if (!raw) return null;
+  const re = kind === 'heating'
+    ? /^(?:heating\\s*features?|heat(?:ing)?|hvac)\\s*[:\\-–]\\s*/i
+    : /^(?:cooling\\s*features?|cool(?:ing)?|a\\/?c|hvac)\\s*[:\\-–]\\s*/i;
+  return raw.replace(re, '').trim() || null;
+}
+
+function scrubDescriptionMinimal(raw: unknown): string | null {
+  if (raw == null) return null;
+  let text = String(raw).trim();
+  if (!text) return null;
+  text = text.replace(/https?:\\/\\/(?:www\\.)?(?:zillow|realtor|apartments|redfin|turbotenant|rentspree|appfolio|insidemaps)\\.com[^\\s)>]*/gi, '');
+  text = text.replace(/(?:free\\s+application(?:\\s+fee)?|\\$0(?:\\.00)?\\s+application(?:\\s+fee)?|application\\s+fee\\s+(?:is\\s+)?waived|no\\s+application\\s+fee)/gi, '$50 application fee');
+  text = text.replace(/[^.!?\\n]*\\b10\\/30\\/2026\\b[^.!?\\n]*[.!?]?/gi, '');
+  text = text.replace(/[ \\t]{2,}/g, ' ').replace(/\\n{3,}/g, '\\n\\n').trim();
+  return text || null;
+}
+
+function toStrList(v: unknown): string[] {
+  if (!v) return [];
+  if (Array.isArray(v)) return v.map((x) => String(x || '').trim()).filter(Boolean);
+  if (typeof v === 'string') return v.split(',').map((s) => s.trim()).filter(Boolean);
+  return [];
+}
+
+function matchUtilityKeys(text: string): Array<typeof STANDARD_UTILITY_KEYS[number]> {
+  const low = text.toLowerCase();
+  const hits: Array<typeof STANDARD_UTILITY_KEYS[number]> = [];
+  if (/\\belectric|electricity\\b/.test(low)) hits.push('electric');
+  if (/\\bgas|natural\\s+gas|propane\\b/.test(low)) hits.push('gas');
+  if (/\\bwater\\b/.test(low) && !/\\bwaterfront|water\\s+heater|water\\s+softener\\b/.test(low)) hits.push('water');
+  if (/\\bsewer|septic\\b/.test(low)) hits.push('sewer');
+  if (/\\btrash|garbage|refuse\\b/.test(low)) hits.push('trash');
+  if (/\\brecycl/.test(low)) hits.push('recycling');
+  if (/\\binternet|wifi|fiber\\b/.test(low)) hits.push('internet');
+  if (/\\bcable|satellite\\b/.test(low)) hits.push('cable');
+  if (/\\bhoa|association\\b/.test(low)) hits.push('hoa');
+  if (/\\blawn|landscap|yard\\s+care\\b/.test(low)) hits.push('lawn_care');
+  if (/\\bsnow\\b/.test(low)) hits.push('snow_removal');
+  if (/\\bpest\\b/.test(low)) hits.push('pest_control');
+  if (/\\bpool\\s+maint/.test(low)) hits.push('pool_maintenance');
+  return hits;
+}
+
+function buildCanonicalUtilityMatrix(rf: Record<string, unknown>): Record<string, { responsibility: 'tenant' | 'landlord' | 'shared' | 'n/a'; notes: string }> {
+  const matrix: Record<string, { responsibility: 'tenant' | 'landlord' | 'shared' | 'n/a'; notes: string }> = {};
+  for (const k of STANDARD_UTILITY_KEYS) matrix[k] = { responsibility: 'n/a', notes: '' };
+  for (const item of toStrList(rf.utilitiesIncluded)) {
+    if (/^(?:none|no|n\\/a)$/i.test(item)) continue;
+    for (const k of matchUtilityKeys(item)) matrix[k] = { responsibility: 'landlord', notes: item };
+  }
+  for (const item of toStrList(rf.utilities)) {
+    if (/^(?:none|no|n\\/a)$/i.test(item)) continue;
+    const isTenant = /\\b(?:tenant|renter|resident)\\b/i.test(item);
+    const isLandlord = /\\b(?:landlord|owner|included|paid)\\b/i.test(item);
+    for (const k of matchUtilityKeys(item)) {
+      if (isLandlord) matrix[k] = { responsibility: 'landlord', notes: item };
+      else if (isTenant && matrix[k].responsibility === 'n/a') matrix[k] = { responsibility: 'tenant', notes: item };
+    }
+  }
+  const hints: Array<[typeof STANDARD_UTILITY_KEYS[number], unknown]> = [
+    ['electric', rf.electric], ['gas', rf.gas], ['water', rf.waterSource], ['sewer', rf.sewer],
+    ['trash', rf.trash], ['recycling', rf.recycling], ['internet', rf.internetService ?? rf.internet], ['cable', rf.cable],
+  ];
+  for (const [k, val] of hints) {
+    const list = toStrList(val).filter((s) => !/^(?:none|no|n\\/a)$/i.test(s));
+    if (list.length > 0 && matrix[k].responsibility === 'n/a') {
+      matrix[k] = { responsibility: 'tenant', notes: list.join(', ') };
+    }
+  }
+  return matrix;
+}
+
 // ── Zillow __NEXT_DATA__ extraction ───────────────────────────────────
 export function extractFromNextData(html: string): Record<string, unknown> | { _error: string; _blocked?: boolean } {
   // Extract __NEXT_DATA__ script tag via regex
@@ -381,6 +463,7 @@ export function extractFromNextData(html: string): Record<string, unknown> | { _
     if (!t) return 'Rental';
     return t.replace(/_/g, ' ').replace(/\\b\\w/g, (c: string) => c.toUpperCase());
   }
+  const city = addr.city || prop.city || null;
   const streetAddr = addr.streetAddress || prop.streetAddress;
   const unitMatch = typeof streetAddr === 'string' ? streetAddr.match(/(?:,?\\s+(?:#|apt\\.?|unit|ste\\.?|suite)\\s*([a-z0-9-]+))$/i) : null;
   const unitNumber = addr.unitNumber || prop.unitNumber || rf.unitNumber || (unitMatch ? unitMatch[1].trim() : null);
@@ -422,7 +505,7 @@ export function extractFromNextData(html: string): Record<string, unknown> | { _
     total_units: prop.unitCount || prop.numberOfUnitsTotal || null,
     property_type: propType,
     property_subtype: rf.propertySubType || prop.homeSubType || rf.structureType || null,
-    description: prop.description || rf.description || null,
+    description: scrubDescriptionMinimal(prop.description || rf.description),
     original_description: prop.description || rf.description || null,
     showing_instructions: rf.showingInstructions || prop.showingInstructions || null,
     neighborhood: prop.neighborhoodName || prop.neighborhood || rf.subdivision || rf.subdivisionName || (prop.parentRegion as Record<string, unknown> | null)?.name || (prop.adTargets as Record<string, unknown> | null)?.neighborhood || addr.neighborhood || null,
@@ -455,8 +538,8 @@ export function extractFromNextData(html: string): Record<string, unknown> | { _
     appliances: JSON.stringify(rf.appliances || []),
     flooring: rf.flooring ? JSON.stringify(Array.isArray(rf.flooring) ? rf.flooring : [String(rf.flooring)]) : null,
     utilities_included: JSON.stringify(rf.utilitiesIncluded || rf.utilities || []),
-    heating_type: (rf.heating as string[] | undefined)?.join(', ') || null,
-    cooling_type: (rf.cooling as string[] | undefined)?.join(', ') || null,
+    heating_type: stripFeaturePrefix((rf.heating as string[] | undefined)?.join(', ') || null, 'heating'),
+    cooling_type: stripFeaturePrefix((rf.cooling as string[] | undefined)?.join(', ') || null, 'cooling'),
     laundry_type: (rf.laundryFeatures as string[] | undefined)?.join(', ') || null,
     has_basement: basement,
     has_central_air: centralAir,
@@ -496,6 +579,7 @@ export function extractFromNextData(html: string): Record<string, unknown> | { _
       cooling_systems: rf.cooling || null,
       appliances: rf.appliances || null,
       laundry_features: rf.laundryFeatures || null,
+      utility_matrix: buildCanonicalUtilityMatrix(rf),
     },
     financial_details: {
       price_per_sqft: rf.pricePerSquareFoot || prop.pricePerSquareFoot || null,

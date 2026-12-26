@@ -1105,6 +1105,12 @@
         has_basement: p.has_basement ?? null, has_central_air: p.has_central_air ?? null,
         monthly_rent: p.monthly_rent ?? null, security_deposit: p.security_deposit ?? null,
         application_fee: p.application_fee ?? null, admin_fee: p.admin_fee ?? null,
+        cleaning_fee: p.cleaning_fee ?? null, cleaning_fee_refundable: p.cleaning_fee_refundable ?? null,
+        key_deposit: p.key_deposit ?? null,
+        default_rent_due_day: p.default_rent_due_day ?? 1,
+        default_proration_method: p.default_proration_method || 'daily',
+        default_late_fee_flat: p.default_late_fee_flat ?? null,
+        default_late_fee_daily: p.default_late_fee_daily ?? null,
         last_months_rent: p.last_months_rent ?? null, minimum_lease_months: p.minimum_lease_months ?? null,
         minimum_income_multiplier: p.minimum_income_multiplier ?? null, minimum_credit_score: p.minimum_credit_score ?? null,
         available_date: null, listed_at: null, description: p.description || null, virtual_tour_url: p.virtual_tour_url || null,
@@ -1112,6 +1118,7 @@
         appliances: Array.isArray(p.appliances) ? [...p.appliances] : [],
         flooring: Array.isArray(p.flooring) ? [...p.flooring] : [],
         utilities_included: Array.isArray(p.utilities_included) ? [...p.utilities_included] : [],
+        utility_details: (p.utility_details && typeof p.utility_details === 'object') ? JSON.parse(JSON.stringify(p.utility_details)) : null,
         lease_terms: Array.isArray(p.lease_terms) ? [...p.lease_terms] : [],
         parking: p.parking || null, garage_spaces: p.garage_spaces ?? null, parking_fee: p.parking_fee ?? null,
         laundry_type: p.laundry_type || null, heating_type: p.heating_type || null, cooling_type: p.cooling_type || null,
@@ -1493,6 +1500,39 @@
                 </label>
               </div>
               <div class="pd-edit-row">
+                <label class="pd-edit-label">Cleaning fee ($)
+                  <input class="pd-edit-input" name="cleaning_fee" type="number" value="${esc(String(p.cleaning_fee ?? ''))}" placeholder="0" min="0">
+                </label>
+                <label class="pd-edit-label">Cleaning fee refundable
+                  <select class="pd-edit-input" name="cleaning_fee_refundable">
+                    <option value="" ${p.cleaning_fee_refundable === null || p.cleaning_fee_refundable === undefined ? 'selected' : ''}>—</option>
+                    <option value="true" ${p.cleaning_fee_refundable === true ? 'selected' : ''}>Refundable</option>
+                    <option value="false" ${p.cleaning_fee_refundable === false ? 'selected' : ''}>Non-refundable</option>
+                  </select>
+                </label>
+                <label class="pd-edit-label">Key deposit ($)
+                  <input class="pd-edit-input" name="key_deposit" type="number" value="${esc(String(p.key_deposit ?? ''))}" placeholder="0" min="0">
+                </label>
+              </div>
+              <div class="pd-edit-row">
+                <label class="pd-edit-label">Rent due day (1–28)
+                  <input class="pd-edit-input" name="default_rent_due_day" type="number" value="${esc(String(p.default_rent_due_day ?? 1))}" placeholder="1" min="1" max="28">
+                </label>
+                <label class="pd-edit-label">Proration method
+                  <select class="pd-edit-input" name="default_proration_method">
+                    <option value="daily" ${(!p.default_proration_method || p.default_proration_method === 'daily') ? 'selected' : ''}>Daily (actual month)</option>
+                    <option value="30day" ${p.default_proration_method === '30day' ? 'selected' : ''}>30-day basis</option>
+                    <option value="none" ${p.default_proration_method === 'none' ? 'selected' : ''}>None (full month)</option>
+                  </select>
+                </label>
+                <label class="pd-edit-label">Default late fee flat ($)
+                  <input class="pd-edit-input" name="default_late_fee_flat" type="number" value="${esc(String(p.default_late_fee_flat ?? ''))}" placeholder="0" min="0">
+                </label>
+                <label class="pd-edit-label">Default late fee daily ($)
+                  <input class="pd-edit-input" name="default_late_fee_daily" type="number" value="${esc(String(p.default_late_fee_daily ?? ''))}" placeholder="0" min="0">
+                </label>
+              </div>
+              <div class="pd-edit-row">
                 <label class="pd-edit-label">HOA fee ($)
                   <input class="pd-edit-input" name="hoa_fee" type="number" value="${esc(String(p.hoa_fee ?? ''))}" placeholder="0" min="0">
                 </label>
@@ -1545,6 +1585,40 @@
               <label class="pd-edit-label">Utilities included
                 ${_tagPicker('utilities_included', UTILITY_OPTIONS, p.utilities_included)}
               </label>
+              <div style="margin:10px 0 14px;padding:12px;border:1px solid var(--border-color,rgba(0,0,0,.1));border-radius:8px">
+                <div style="font-size:12px;font-weight:700;margin-bottom:8px">13-Utility Responsibility Matrix (auto-synced to property page &amp; lease)</div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px">
+                  ${(() => {
+                    const _mxKeys = [
+                      ['electric','Electric'],['gas','Gas'],['water','Water'],['sewer','Sewer'],
+                      ['trash','Trash / Garbage'],['recycling','Recycling'],['internet','Internet'],
+                      ['cable','Cable / TV'],['hoa','HOA Dues'],['lawn_care','Lawn Care'],
+                      ['snow_removal','Snow Removal'],['pest_control','Pest Control'],['pool_maintenance','Pool Maintenance'],
+                    ];
+                    const _ud = (p.utility_details && typeof p.utility_details === 'object') ? p.utility_details : {};
+                    const _mx = (_ud.utility_matrix && typeof _ud.utility_matrix === 'object' && !Array.isArray(_ud.utility_matrix))
+                      ? _ud.utility_matrix
+                      : ((_ud.matrix && typeof _ud.matrix === 'object' && !Array.isArray(_ud.matrix)) ? _ud.matrix : {});
+                    return _mxKeys.map(([k, lbl]) => {
+                      const entry = _mx[k];
+                      const cur = (entry && typeof entry === 'object' ? String(entry.responsibility || 'n/a') : String(entry || 'n/a')).toLowerCase();
+                      const note = (entry && typeof entry === 'object' && typeof entry.notes === 'string') ? entry.notes : '';
+                      return `<div style="display:flex;flex-direction:column;gap:3px;font-size:12px">
+                        <span style="font-weight:600">${esc(lbl)}</span>
+                        <div style="display:flex;gap:4px">
+                          <select class="pd-edit-input" name="umx_${k}" style="padding:4px 6px;font-size:11.5px;flex:0 0 105px">
+                            <option value="n/a" ${(!cur || cur==='n/a') ? 'selected' : ''}>— Unset</option>
+                            <option value="landlord" ${cur==='landlord' ? 'selected' : ''}>Landlord</option>
+                            <option value="tenant" ${cur==='tenant' ? 'selected' : ''}>Tenant</option>
+                            <option value="shared" ${cur==='shared' ? 'selected' : ''}>Shared</option>
+                          </select>
+                          <input class="pd-edit-input" type="text" name="umxn_${k}" value="${esc(note)}" placeholder="Notes" style="padding:4px 6px;font-size:11.5px;flex:1;min-width:0">
+                        </div>
+                      </div>`;
+                    }).join('');
+                  })()}
+                </div>
+              </div>
               <div class="pd-edit-row">
                 <label class="pd-edit-label">Parking type
                   ${_makeSelect('parking', PARKING_TYPE_OPTIONS, p.parking || '')}
@@ -2091,6 +2165,13 @@
       security_deposit:   getNum('security_deposit'),
       application_fee:    getNum('application_fee'),
       admin_fee:          getNum('admin_fee'),
+      cleaning_fee:       getNum('cleaning_fee'),
+      cleaning_fee_refundable: getBool('cleaning_fee_refundable'),
+      key_deposit:        getNum('key_deposit'),
+      default_rent_due_day: getNum('default_rent_due_day') != null ? Math.max(1, Math.min(28, Math.round(getNum('default_rent_due_day')))) : 1,
+      default_proration_method: get('default_proration_method') || 'daily',
+      default_late_fee_flat: getNum('default_late_fee_flat'),
+      default_late_fee_daily: getNum('default_late_fee_daily'),
       last_months_rent:   getNum('last_months_rent'),
       hoa_fee:            getNum('hoa_fee'),
       hoa_fee_frequency:  get('hoa_fee_frequency') || null,
@@ -2147,6 +2228,38 @@
       } else if (_editInitialFormState[k] !== currentFormState[k]) {
         patch[k] = v;
       }
+    }
+
+    // Merge 13-utility responsibility matrix into utility_details without losing scraped fields
+    const _umxKeys = [
+      'electric','gas','water','sewer','trash','recycling','internet',
+      'cable','hoa','lawn_care','snow_removal','pest_control','pool_maintenance'
+    ];
+    let _umxChanged = false;
+    const _baseUd = (_editOriginal && typeof _editOriginal.utility_details === 'object' && _editOriginal.utility_details !== null)
+      ? JSON.parse(JSON.stringify(_editOriginal.utility_details))
+      : {};
+    const _rawMx = (typeof _baseUd.utility_matrix === 'object' && _baseUd.utility_matrix !== null && !Array.isArray(_baseUd.utility_matrix))
+      ? _baseUd.utility_matrix
+      : ((typeof _baseUd.matrix === 'object' && _baseUd.matrix !== null && !Array.isArray(_baseUd.matrix)) ? _baseUd.matrix : {});
+    const _nextMatrix = { ..._rawMx };
+    _umxKeys.forEach(k => {
+      const rKey = 'umx_' + k;
+      const nKey = 'umxn_' + k;
+      const curR = get(rKey) || 'n/a';
+      const curN = get(nKey) || '';
+      const initR = _editInitialFormState ? (_editInitialFormState[rKey] || 'n/a') : 'n/a';
+      const initN = _editInitialFormState ? (_editInitialFormState[nKey] || '') : '';
+      if (curR !== initR || curN !== initN) _umxChanged = true;
+      if (curR === 'n/a' && !curN) {
+        delete _nextMatrix[k];
+      } else {
+        _nextMatrix[k] = { responsibility: curR, notes: curN };
+      }
+    });
+    if (_umxChanged) {
+      _baseUd.utility_matrix = _nextMatrix;
+      patch.utility_details = _baseUd;
     }
 
     let error = null;

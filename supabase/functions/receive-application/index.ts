@@ -23,6 +23,11 @@ import {
   type ApplicantRole,
   type SubmissionMethod,
 } from '../_shared/application-rules.ts';
+import {
+  type ClientOverridesSnapshot,
+  sanitizeClientOverrides,
+  sha256Hex,
+} from '../_shared/batch-publishing.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -590,8 +595,44 @@ Deno.serve(async (req: Request) => {
 
   const locale: 'en' | 'es' = fv(fields['Preferred Language']).toLowerCase().startsWith('es') ? 'es' : 'en';
   const perAdultFee     = typeof prop.application_fee === 'number' && prop.application_fee > 0 ? prop.application_fee : 50;
-  const enforcedRent    = typeof prop.monthly_rent === 'number' ? prop.monthly_rent : null;
-  const enforcedDeposit = typeof prop.security_deposit === 'number' ? prop.security_deposit : null;
+
+  // Optional per-client share overrides: resolve server-side from active, unrevoked, unexpired share token
+  let shareOverrides: ClientOverridesSnapshot = {};
+  const rawShareToken = fv(fields['_share_token'] || fields['share_token']);
+  if (rawShareToken && SHARE_TOKEN_RE.test(rawShareToken)) {
+    try {
+      const tokenHash = await sha256Hex(rawShareToken);
+      const { data: shareData } = await supabase
+        .from('property_shares')
+        .select('id, expires_at')
+        .eq('token_hash', tokenHash)
+        .is('revoked_at', null)
+        .gt('expires_at', new Date().toISOString())
+        .maybeSingle();
+
+      if (shareData?.id) {
+        const { data: linkRow } = await supabase
+          .from('property_share_properties')
+          .select('client_overrides')
+          .eq('share_id', shareData.id)
+          .eq('property_id', submittedPropertyId)
+          .maybeSingle();
+
+        if (linkRow && (linkRow as Record<string, unknown>).client_overrides) {
+          shareOverrides = sanitizeClientOverrides((linkRow as Record<string, unknown>).client_overrides);
+        }
+      }
+    } catch {
+      // Non-fatal: canonical property values remain the fallback if share override column/row unavailable
+    }
+  }
+
+  const baseRent        = typeof prop.monthly_rent === 'number' ? prop.monthly_rent : null;
+  const baseDeposit     = typeof prop.security_deposit === 'number' ? prop.security_deposit : null;
+  const enforcedRent    = shareOverrides.monthly_rent !== undefined ? shareOverrides.monthly_rent : baseRent;
+  const enforcedDeposit = shareOverrides.security_deposit !== undefined
+    ? shareOverrides.security_deposit
+    : (shareOverrides.monthly_rent !== undefined ? shareOverrides.monthly_rent : baseDeposit);
   const enforcedAddress = prop.address || fv(fields['Property Address']) || null;
   const stateCode       = String(prop.state || fv(fields['Property State']) || '').trim().toUpperCase().slice(0, 2);
 
@@ -863,10 +904,21 @@ Deno.serve(async (req: Request) => {
     co_applicant_consent: coApplicants.length > 0 ? allCoAuthorized : null,
     co_applicant_consent_timestamp: allCoAuthorized ? nowIso : null,
     co_applicant_consent_version: allCoAuthorized ? consentVer : null,
-    // Economics & state
+    // Economics & state (stamped with any active per-client share overrides so generate-lease matches quoted terms)
     application_fee: enforcedFee,
     monthly_rent: enforcedRent,
     security_deposit: enforcedDeposit,
+    ...(shareOverrides.admin_fee !== undefined ? { admin_fee: shareOverrides.admin_fee } : {}),
+    ...(shareOverrides.cleaning_fee !== undefined ? { cleaning_fee: shareOverrides.cleaning_fee } : {}),
+    ...(shareOverrides.cleaning_fee_refundable !== undefined ? { cleaning_fee_refundable: shareOverrides.cleaning_fee_refundable } : {}),
+    ...(shareOverrides.key_deposit !== undefined ? { key_deposit: shareOverrides.key_deposit } : {}),
+    ...(shareOverrides.last_months_rent !== undefined ? { last_month_rent: shareOverrides.last_months_rent } : {}),
+    ...(shareOverrides.parking_fee !== undefined ? { parking_fee: shareOverrides.parking_fee } : {}),
+    ...(shareOverrides.default_rent_due_day !== undefined ? { rent_due_day_of_month: shareOverrides.default_rent_due_day } : {}),
+    ...(shareOverrides.default_proration_method !== undefined ? { rent_proration_method: shareOverrides.default_proration_method } : {}),
+    ...(shareOverrides.default_late_fee_flat !== undefined ? { lease_late_fee_flat: shareOverrides.default_late_fee_flat } : {}),
+    ...(shareOverrides.default_late_fee_daily !== undefined ? { lease_late_fee_daily: shareOverrides.default_late_fee_daily } : {}),
+    ...(shareOverrides.utility_matrix !== undefined ? { utility_responsibilities: shareOverrides.utility_matrix } : {}),
     lease_status: 'none',
     move_in_status: 'pending',
     payment_status: initialPaymentStatus,
@@ -891,21 +943,45 @@ Deno.serve(async (req: Request) => {
   );
 
   // ── Insert primary application row ────────────────────────────────────────
-  let { data: insertedApp, error: insertErr } = await supabase
-    .from('applications')
-    .insert(cleanApp)
-    .select('id, app_id')
-    .single();
-
-  if (insertErr && (insertErr.code === 'PGRST204' || insertErr.code === '42703' || /application_payment_state/i.test(insertErr.message || ''))) {
-    const { application_payment_state: _omitted, ...legacyCleanApp } = cleanApp;
-    const retry = await supabase
+  let pendingInsert: Record<string, unknown> = { ...cleanApp };
+  let insertedApp: { id: string; app_id: string } | null = null;
+  let insertErr: { code?: string; message?: string } | null = null;
+  const OPTIONAL_INSERT_COLS = new Set([
+    'application_payment_state',
+    'admin_fee',
+    'cleaning_fee',
+    'cleaning_fee_refundable',
+    'key_deposit',
+    'last_month_rent',
+    'parking_fee',
+    'rent_due_day_of_month',
+    'rent_proration_method',
+    'lease_late_fee_flat',
+    'lease_late_fee_daily',
+    'utility_responsibilities',
+  ]);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const res = await supabase
       .from('applications')
-      .insert(legacyCleanApp)
+      .insert(pendingInsert)
       .select('id, app_id')
       .single();
-    insertedApp = retry.data;
-    insertErr = retry.error;
+    insertedApp = res.data as { id: string; app_id: string } | null;
+    insertErr = res.error;
+    if (!insertErr) break;
+    if (insertErr.code !== 'PGRST204' && insertErr.code !== '42703') break;
+    const msg = insertErr.message || '';
+    const colMatch = msg.match(/'([a-z0-9_]+)'\s+column/i) || msg.match(/column\s+"?([a-z0-9_]+)"?\s+of/i);
+    const badCol = colMatch?.[1];
+    if (badCol && OPTIONAL_INSERT_COLS.has(badCol) && badCol in pendingInsert) {
+      delete pendingInsert[badCol];
+      continue;
+    }
+    if ('application_payment_state' in pendingInsert && /application_payment_state/i.test(msg)) {
+      delete pendingInsert.application_payment_state;
+      continue;
+    }
+    break;
   }
 
   if (insertErr) {
@@ -1331,6 +1407,8 @@ Deno.serve(async (req: Request) => {
     'Third Choice Payment Method Other': '',
     '_householdPaymentMode': householdPaymentMode,
     '_initialAmountDue': initialAmountDue,
+    ...(enforcedRent !== null ? { '_monthlyRent': enforcedRent, 'Monthly Rent': enforcedRent } : {}),
+    ...(enforcedDeposit !== null ? { '_securityDeposit': enforcedDeposit, 'Security Deposit': enforcedDeposit } : {}),
     '_creditApplied': !!appliedCreditId && (creditRedeemed || initialPaymentStatus === 'waived'),
     '_remainingCredits': remainingCreditsAfter,
     '_coApplicantsList': coApplicants.map(c => {

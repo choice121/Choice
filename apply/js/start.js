@@ -116,12 +116,27 @@
       source += '#share=' + encodeURIComponent(shareToken);
     }
 
+    var deposit = params.get('deposit') || (stored && stored.security_deposit) || '';
+    var adminFee = params.get('admin_fee') || (stored && stored.admin_fee) || '';
+    var cleaningFee = (stored && stored.cleaning_fee) || '';
+    var keyDeposit = (stored && stored.key_deposit) || '';
+    var lastMonth = params.get('last_months_rent') || (stored && stored.last_months_rent) || '';
+    var minIncomeMult = (stored && stored.minimum_income_multiplier) || '';
+    var minCredit = (stored && stored.minimum_credit_score) || '';
+
     return {
       params: params,
       id: id,
       title: title,
       cityStateZip: [city, state].filter(Boolean).join(', ') + (zip ? ' ' + zip : ''),
       rent: rent,
+      deposit: deposit,
+      adminFee: adminFee,
+      cleaningFee: cleaningFee,
+      keyDeposit: keyDeposit,
+      lastMonth: lastMonth,
+      minIncomeMult: minIncomeMult,
+      minCredit: minCredit,
       fee: fee,
       beds: beds,
       baths: baths,
@@ -223,6 +238,17 @@
       var feeNum = Number(ctx.fee);
       var feeAmt = Number.isFinite(feeNum) && feeNum >= 0 ? feeNum : 50;
       chips.push('$' + feeAmt + (isEs ? ' / adulto' : ' / adult fee'));
+      var rentNum = Number(String(ctx.rent || '').replace(/[^0-9.]/g, '')) || 0;
+      var depNum = Number(String(ctx.deposit || '').replace(/[^0-9.]/g, '')) || rentNum;
+      if (rentNum > 0) {
+        var estTotal = rentNum + depNum + (Number(ctx.adminFee) || 0) + (Number(ctx.cleaningFee) || 0) + (Number(ctx.keyDeposit) || 0) + (Number(ctx.lastMonth) || 0);
+        chips.push((isEs ? 'Mudanza est. ~$' : 'Est. move-in ~$') + estTotal.toLocaleString());
+        var mult = Number(ctx.minIncomeMult) || 2.5;
+        chips.push((isEs ? 'Ingreso mín. ' : 'Income guide: ') + mult + '× ($' + Math.round(rentNum * mult).toLocaleString() + (isEs ? '/mes)' : '/mo)'));
+      }
+      if (ctx.minCredit) {
+        chips.push((isEs ? 'Crédito mín. ' : 'Credit: ') + ctx.minCredit + '+');
+      }
 
       metaEl.innerHTML = chips.map(function (c) {
         var span = document.createElement('span');

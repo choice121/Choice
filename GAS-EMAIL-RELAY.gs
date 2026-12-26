@@ -55,8 +55,13 @@ function jsonAscii(obj) {
   });
 }
 
+function getSecretTrimmed(cfg) {
+  return String((cfg && cfg.secret) || '').trim();
+}
+
 function authorizeRequest(rawBody, body, e, cfg) {
-  if (!cfg.secret) return { ok: false, error: 'Relay not configured' };
+  var secret = getSecretTrimmed(cfg);
+  if (!secret) return { ok: false, error: 'Relay not configured (missing Script Property RELAY_SECRET)' };
   var nowSec = Math.floor(Date.now() / 1000);
 
   var qts  = e && e.parameter ? e.parameter.ts  : null;
@@ -67,11 +72,11 @@ function authorizeRequest(rawBody, body, e, cfg) {
     if (Math.abs(nowSec - tsU) > SIG_WINDOW_SECONDS) {
       return { ok: false, error: 'Timestamp outside ±5 min window' };
     }
-    var expectedUrlSig = hmacSha256Hex(cfg.secret, tsU + '.' + (rawBody || ''));
+    var expectedUrlSig = hmacSha256Hex(secret, tsU + '.' + (rawBody || ''));
     if (constantTimeEquals(String(qsig).toLowerCase(), expectedUrlSig)) {
       return { ok: true, mode: 'signed-url' };
     }
-    return { ok: false, error: 'Bad signature' };
+    return { ok: false, error: 'Bad signature (check GAS_RELAY_SECRET matches Script Property RELAY_SECRET)' };
   }
 
   if (!body || body.ts == null || !body.sig) {
@@ -85,11 +90,11 @@ function authorizeRequest(rawBody, body, e, cfg) {
   var bodyNoSig = {};
   for (var k in body) { if (body.hasOwnProperty(k) && k !== 'sig') bodyNoSig[k] = body[k]; }
   var sigLower  = String(body.sig).toLowerCase();
-  var expectedA = hmacSha256Hex(cfg.secret, ts + '.' + jsonAscii(bodyNoSig));
+  var expectedA = hmacSha256Hex(secret, ts + '.' + jsonAscii(bodyNoSig));
   if (constantTimeEquals(sigLower, expectedA)) return { ok: true, mode: 'signed' };
-  var expectedU = hmacSha256Hex(cfg.secret, ts + '.' + JSON.stringify(bodyNoSig));
+  var expectedU = hmacSha256Hex(secret, ts + '.' + JSON.stringify(bodyNoSig));
   if (constantTimeEquals(sigLower, expectedU)) return { ok: true, mode: 'signed-legacy' };
-  return { ok: false, error: 'Bad signature' };
+  return { ok: false, error: 'Bad signature (check GAS_RELAY_SECRET matches Script Property RELAY_SECRET)' };
 }
 
 // ── Entry points ────────────────────────────────────────────────────────────

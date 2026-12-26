@@ -13,7 +13,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1798001506542"></script>
+  <script src="/js/cp-error-reporter.js?v=1798312134886"></script>
   <script nonce="__CSP_NONCE__">
     (function(){
       try {
@@ -56,9 +56,9 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></noscript>
-  <link rel="stylesheet" href="/css/cp-design.css?v=1798001506542">
-  <link rel="stylesheet" href="/css/cp-marketing.css?v=1798001506542">
-  <link rel="stylesheet" href="/css/premium-design.css?v=1798001506542">
+  <link rel="stylesheet" href="/css/cp-design.css?v=1798312134886">
+  <link rel="stylesheet" href="/css/cp-marketing.css?v=1798312134886">
+  <link rel="stylesheet" href="/css/premium-design.css?v=1798312134886">
   <!-- Leaflet loaded lazily via IntersectionObserver in renderMap() -->
   <style>
     /* ── CRITICAL CSS & THEME VARIABLES ───────────────────────────────────── */
@@ -1265,11 +1265,11 @@
 
 
   </style>
-<script defer src="/config.js?v=1798001506542"></script>
-<script defer src="/js/supabase.min.js?v=1798001506542"></script>
-<script defer src="/js/cp-ui.js?v=1798001506542"></script>
-<script type="module" src="/js/cp-api.js?v=1798001506542"></script>
-<script defer src="/js/components.js?v=1798001506542"></script>
+<script defer src="/config.js?v=1798312134886"></script>
+<script defer src="/js/supabase.min.js?v=1798312134886"></script>
+<script defer src="/js/cp-ui.js?v=1798312134886"></script>
+<script type="module" src="/js/cp-api.js?v=1798312134886"></script>
+<script defer src="/js/components.js?v=1798312134886"></script>
 </head>
 <body data-portal="public" data-page="property">
 
@@ -1446,22 +1446,28 @@
 
     </div><!-- /.cs-price-card -->
 
-    <!-- Renter requirements strip (pets, smoking, credit, income) -->
+    <!-- Renter requirements & how to qualify -->
     <div id="renterReqsSection" style="display:none;margin-top:16px"></div>
 
     <!-- Costs — shown early so price/apply are near the top on mobile -->
     <div class="prop-section" id="costsSection">
-      <div class="prop-section-eyebrow">Costs</div>
+      <div class="prop-section-eyebrow">Costs &amp; estimator</div>
       <div class="prop-section-head">What you'll <em>pay</em>.</div>
       <table class="prop-cost-table">
         <tbody>
           <tr><td>Monthly Rent</td><td id="sidebarRent"><span class="skeleton" style="height:14px;width:60px;border-radius:3px;display:inline-block"></span></td></tr>
-          <tr><td>Application Fee</td><td id="sidebarFee">$50</td></tr>
+          <tr><td>Security Deposit <span style="font-size:11px;opacity:.75">(refundable)</span></td><td id="sidebarDeposit">—</td></tr>
+          <tr><td>Application Fee <span style="font-size:11px;opacity:.75">(per adult)</span></td><td id="sidebarFee">$50</td></tr>
           <tr id="sidebarLastMonthRow" style="display:none"><td>Last Month's Rent</td><td id="sidebarLastMonth">—</td></tr>
-          <tr id="sidebarAdminFeeRow" style="display:none"><td>Admin Fee</td><td id="sidebarAdminFee">—</td></tr>
+          <tr id="sidebarAdminFeeRow" style="display:none"><td>Admin / Move-In Fee</td><td id="sidebarAdminFee">—</td></tr>
+          <tr id="sidebarCleaningFeeRow" style="display:none"><td>Cleaning Fee</td><td id="sidebarCleaningFee">—</td></tr>
+          <tr id="sidebarKeyDepositRow" style="display:none"><td>Key Deposit</td><td id="sidebarKeyDeposit">—</td></tr>
+          <tr id="sidebarParkingFeeRow" style="display:none"><td>Monthly Parking Fee</td><td id="sidebarParkingFee">—</td></tr>
           <tr id="sidebarMoveInSpecialRow" style="display:none"><td>Special Offer</td><td id="sidebarMoveInSpecial" style="color:#10b981">—</td></tr>
         </tbody>
       </table>
+      <!-- Interactive Move-In & Monthly Cost Estimator (JS-populated) -->
+      <div id="moveInEstimatorMount" style="margin-top:16px"></div>
 
       <!-- Apply strip -->
       <div class="prop-apply-strip" id="applyStrip">
@@ -1732,7 +1738,7 @@
 <div class="toast-container" id="toastContainer"></div>
 
 <!-- Leaflet loaded lazily -->
-<script type="module" src="/js/property.js?v=1798001506542"></script>
+<script type="module" src="/js/property.js?v=1798312134886"></script>
 
 <!-- Contact drawer overlay (mobile) -->
 <div class="contact-drawer-overlay" id="contactDrawerOverlay" aria-hidden="true"></div>

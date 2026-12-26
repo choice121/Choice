@@ -37,31 +37,104 @@ async function verifyAdmin(req: Request): Promise<{ ok: boolean; userId?: string
   return { ok: true, userId: user.id, userEmail: user.email };
 }
 
+interface LinkedPropertyLeaseMeta {
+  id: string | null;
+  year_built: number | null;
+  property_type: string | null;
+  state: string | null;
+  monthly_rent: number | null;
+  security_deposit: number | null;
+  admin_fee: number | null;
+  last_months_rent: number | null;
+  parking_fee: number | null;
+  cleaning_fee: number | null;
+  cleaning_fee_refundable: boolean | null;
+  key_deposit: number | null;
+  default_rent_due_day: number | null;
+  default_proration_method: string | null;
+  default_late_fee_flat: number | null;
+  default_late_fee_daily: number | null;
+  utilities_included: string[] | null;
+  utility_details: Record<string, unknown> | null;
+}
+
+const EMPTY_PROP_META: LinkedPropertyLeaseMeta = {
+  id: null, year_built: null, property_type: null, state: null,
+  monthly_rent: null, security_deposit: null, admin_fee: null,
+  last_months_rent: null, parking_fee: null, cleaning_fee: null,
+  cleaning_fee_refundable: null, key_deposit: null, default_rent_due_day: null,
+  default_proration_method: null, default_late_fee_flat: null,
+  default_late_fee_daily: null, utilities_included: null, utility_details: null,
+};
+
+const PROP_LEASE_SELECT = [
+  'id', 'year_built', 'property_type', 'state', 'monthly_rent', 'security_deposit',
+  'admin_fee', 'last_months_rent', 'parking_fee', 'cleaning_fee', 'cleaning_fee_refundable',
+  'key_deposit', 'default_rent_due_day', 'default_proration_method', 'default_late_fee_flat',
+  'default_late_fee_daily', 'utilities_included', 'utility_details',
+].join(', ');
+
 /**
- * Phase 04 - look up the property's year_built and property_type so
- * the addenda selector can decide whether federal lead-paint applies
- * (year_built<1978) and so JSONB applies_when predicates can match.
- * Best-effort: missing or unmatched property is non-fatal; the
- * selector's conservative default (assume disclosure may apply when
- * year is unknown) keeps us legally safe.
+ * Resolve the linked property strictly by `app.property_id` FIRST so duplicate
+ * multi-client private_placement addresses never cross-wire terms. Only falls
+ * back to address matching when `property_id` is absent (legacy rows).
  */
-async function fetchPropertyMetaForAddenda(app: Record<string, unknown>): Promise<{ year_built: number | null; property_type: string | null }> {
+async function fetchPropertyForLease(app: Record<string, unknown>): Promise<LinkedPropertyLeaseMeta> {
+  const propId = String(app.property_id || '').trim();
+  if (propId) {
+    try {
+      const { data } = await supabase
+        .from('properties')
+        .select(PROP_LEASE_SELECT)
+        .eq('id', propId)
+        .maybeSingle();
+      if (data) return { ...EMPTY_PROP_META, ...(data as Partial<LinkedPropertyLeaseMeta>) };
+    } catch (_) { /* fall through to legacy address lookup only if property_id missing */ }
+  }
   const addr = (app.property_address as string | undefined)?.trim();
-  if (!addr) return { year_built: null, property_type: null };
+  if (!addr) return EMPTY_PROP_META;
   try {
     const { data } = await supabase
       .from('properties')
-      .select('year_built, property_type')
+      .select(PROP_LEASE_SELECT)
       .ilike('address', addr.split(',')[0].trim())
+      .limit(1)
       .maybeSingle();
-    if (data) {
-      return {
-        year_built: (data as { year_built: number | null }).year_built ?? null,
-        property_type: (data as { property_type: string | null }).property_type ?? null,
-      };
-    }
+    if (data) return { ...EMPTY_PROP_META, ...(data as Partial<LinkedPropertyLeaseMeta>) };
   } catch (_) { /* non-fatal */ }
-  return { year_built: null, property_type: null };
+  return EMPTY_PROP_META;
+}
+
+function buildPropertyUtilitySeed(prop: LinkedPropertyLeaseMeta): Record<string, unknown> {
+  const rawUd = (prop.utility_details && typeof prop.utility_details === 'object') ? prop.utility_details : {};
+  const rawMatrix = (rawUd.utility_matrix && typeof rawUd.utility_matrix === 'object' && !Array.isArray(rawUd.utility_matrix))
+    ? (rawUd.utility_matrix as Record<string, unknown>)
+    : ((rawUd.matrix && typeof rawUd.matrix === 'object' && !Array.isArray(rawUd.matrix))
+        ? (rawUd.matrix as Record<string, unknown>)
+        : {});
+  const seeded: Record<string, unknown> = { ...rawMatrix };
+  const included = Array.isArray(prop.utilities_included) ? prop.utilities_included : [];
+  for (const item of included) {
+    const t = String(item || '').toLowerCase();
+    let key: string | null = null;
+    if (/electric/.test(t)) key = 'electric';
+    else if (/\bgas\b/.test(t)) key = 'gas';
+    else if (/water/.test(t)) key = 'water';
+    else if (/sewer|septic/.test(t)) key = 'sewer';
+    else if (/trash|garbage|refuse/.test(t)) key = 'trash';
+    else if (/recycl/.test(t)) key = 'recycling';
+    else if (/internet|wi-?fi/.test(t)) key = 'internet';
+    else if (/cable|\btv\b/.test(t)) key = 'cable';
+    else if (/\bhoa\b/.test(t)) key = 'hoa';
+    else if (/lawn|yard|landscap/.test(t)) key = 'lawn_care';
+    else if (/snow/.test(t)) key = 'snow_removal';
+    else if (/pest/.test(t)) key = 'pest_control';
+    else if (/pool/.test(t)) key = 'pool_maintenance';
+    if (key && !(key in seeded)) {
+      seeded[key] = { responsibility: 'landlord', notes: 'Included in rent' };
+    }
+  }
+  return seeded;
 }
 
 Deno.serve(async (req: Request) => {
@@ -91,73 +164,107 @@ Deno.serve(async (req: Request) => {
     return jsonErr(400, `Cannot generate lease: application status is "${app.status}". Application must be approved first.`);
   }
 
+  // 1b. Resolve linked property by app.property_id FIRST (multi-client safe)
+  const propMeta = await fetchPropertyForLease(app);
+
   // 2. Resolve the lease state code (Phase 03 - no silent default).
   const explicitState = (lease_data.lease_state_code as string | undefined)?.trim();
   const appState      = (app.lease_state_code as string | undefined)?.trim()
-                     || (app.property_state_code as string | undefined)?.trim();
+                     || (app.property_state_code as string | undefined)?.trim()
+                     || (propMeta.state as string | undefined)?.trim();
   const leaseStateCode = (explicitState || appState || '').toUpperCase();
   if (!leaseStateCode) {
     return jsonErr(400,
-      'Cannot generate lease: lease state is not set on this application. ' +
+      'Cannot generate lease: lease state is not set on this application or linked property. ' +
       'Set lease_state_code on the application (or pass lease_data.lease_state_code in this request) before generating a lease.');
   }
   if (!/^[A-Z]{2}$/.test(leaseStateCode)) {
     return jsonErr(400, `Invalid lease_state_code "${leaseStateCode}" - must be a 2-letter US state code.`);
   }
 
-  // 3. Merge admin-supplied lease fields (Phase 07 added itemized + utilities)
+  // 3. Merge admin-supplied lease fields with linked property defaults (Phase 07+)
   const pickNum = (v: unknown, fallback: unknown) => {
     if (v === null) return null;
     if (v === undefined) return fallback ?? null;
     const n = typeof v === 'number' ? v : Number(v);
     return Number.isFinite(n) ? n : (fallback ?? null);
   };
+  const hasMatrixEntries = (m: unknown): boolean => {
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return false;
+    return Object.values(m as Record<string, unknown>).some(v => {
+      if (typeof v === 'string') return v !== '' && v !== 'n/a';
+      if (v && typeof v === 'object') {
+        const r = String((v as Record<string, unknown>).responsibility || 'n/a').toLowerCase();
+        return r !== '' && r !== 'n/a';
+      }
+      return false;
+    });
+  };
+  const rawUtilitiesInput = hasMatrixEntries(lease_data.utility_responsibilities)
+    ? lease_data.utility_responsibilities
+    : (hasMatrixEntries(app.utility_responsibilities)
+        ? app.utility_responsibilities
+        : buildPropertyUtilitySeed(propMeta));
+
+  const resolvedMonthlyRent = pickNum(lease_data.monthly_rent, app.monthly_rent ?? propMeta.monthly_rent);
+  const resolvedDeposit = pickNum(
+    lease_data.security_deposit,
+    app.security_deposit ?? propMeta.security_deposit ?? resolvedMonthlyRent,
+  );
 
   const leaseFields: Record<string, unknown> = {
     lease_start_date:       lease_data.lease_start_date       ?? app.lease_start_date,
     lease_end_date:         lease_data.lease_end_date         ?? app.lease_end_date,
-    monthly_rent:           lease_data.monthly_rent           ?? app.monthly_rent,
-    security_deposit:       lease_data.security_deposit       ?? app.security_deposit,
+    monthly_rent:           resolvedMonthlyRent,
+    security_deposit:       resolvedDeposit,
     move_in_costs:          lease_data.move_in_costs          ?? app.move_in_costs,
     lease_notes:            lease_data.lease_notes            ?? app.lease_notes,
     lease_landlord_name:    lease_data.lease_landlord_name    ?? app.lease_landlord_name    ?? 'Choice Properties',
     lease_landlord_address: lease_data.lease_landlord_address ?? app.lease_landlord_address ?? '',
-    lease_late_fee_flat:    lease_data.lease_late_fee_flat    ?? app.lease_late_fee_flat,
-    lease_late_fee_daily:   lease_data.lease_late_fee_daily   ?? app.lease_late_fee_daily,
+    lease_late_fee_flat:    pickNum(lease_data.lease_late_fee_flat,  app.lease_late_fee_flat  ?? propMeta.default_late_fee_flat),
+    lease_late_fee_daily:   pickNum(lease_data.lease_late_fee_daily, app.lease_late_fee_daily ?? propMeta.default_late_fee_daily),
     lease_state_code:       leaseStateCode,
     lease_pets_policy:      lease_data.lease_pets_policy      ?? app.lease_pets_policy,
     lease_smoking_policy:   lease_data.lease_smoking_policy   ?? app.lease_smoking_policy,
 
-    // Phase 07 — itemized financial components
-    first_month_rent:        pickNum(lease_data.first_month_rent,        app.first_month_rent),
-    last_month_rent:         pickNum(lease_data.last_month_rent,         app.last_month_rent),
+    // Phase 07 — itemized financial components (auto-pulled from linked property if unset)
+    first_month_rent:        pickNum(lease_data.first_month_rent,        app.first_month_rent ?? resolvedMonthlyRent),
+    last_month_rent:         pickNum(lease_data.last_month_rent,         app.last_month_rent  ?? propMeta.last_months_rent),
     pet_deposit:             pickNum(lease_data.pet_deposit,             app.pet_deposit),
     pet_rent:                pickNum(lease_data.pet_rent,                app.pet_rent),
-    admin_fee:               pickNum(lease_data.admin_fee,               app.admin_fee),
-    key_deposit:             pickNum(lease_data.key_deposit,             app.key_deposit),
-    parking_fee:             pickNum(lease_data.parking_fee,             app.parking_fee),
-    cleaning_fee:            pickNum(lease_data.cleaning_fee,            app.cleaning_fee),
+    admin_fee:               pickNum(lease_data.admin_fee,               app.admin_fee        ?? propMeta.admin_fee),
+    key_deposit:             pickNum(lease_data.key_deposit,             app.key_deposit      ?? propMeta.key_deposit),
+    parking_fee:             pickNum(lease_data.parking_fee,             app.parking_fee      ?? propMeta.parking_fee),
+    cleaning_fee:            pickNum(lease_data.cleaning_fee,            app.cleaning_fee     ?? propMeta.cleaning_fee),
     cleaning_fee_refundable: typeof lease_data.cleaning_fee_refundable === 'boolean'
                                ? lease_data.cleaning_fee_refundable
-                               : (app.cleaning_fee_refundable ?? null),
+                               : (app.cleaning_fee_refundable ?? propMeta.cleaning_fee_refundable ?? null),
     rent_due_day_of_month:   (() => {
-                               const v = pickNum(lease_data.rent_due_day_of_month, app.rent_due_day_of_month ?? 1);
+                               const v = pickNum(lease_data.rent_due_day_of_month, app.rent_due_day_of_month ?? propMeta.default_rent_due_day ?? 1);
                                const n = Number(v);
                                return Math.max(1, Math.min(28, Number.isFinite(n) ? Math.round(n) : 1));
                              })(),
-    rent_proration_method:   (lease_data.rent_proration_method ?? app.rent_proration_method ?? 'daily') as ProrationMethod,
+    rent_proration_method:   (lease_data.rent_proration_method ?? app.rent_proration_method ?? propMeta.default_proration_method ?? 'daily') as ProrationMethod,
 
     // Phase 07 — utility responsibility matrix (always normalized to canonical shape)
-    utility_responsibilities: normalizeUtilityMatrix(
-      lease_data.utility_responsibilities ?? app.utility_responsibilities ?? {}
-    ),
+    utility_responsibilities: normalizeUtilityMatrix(rawUtilitiesInput ?? {}),
 
     updated_at:             new Date().toISOString(),
   };
 
-  // Phase 07 — auto-compute prorated first month when not explicitly set
-  // and the move-in date lands mid-cycle.
+  // Sanity guard: reject accidental admin_fee spikes (> monthly_rent) unless explicitly confirmed
   const monthlyRent = Number(leaseFields.monthly_rent) || 0;
+  const adminFeeNum = Number(leaseFields.admin_fee) || 0;
+  if (monthlyRent > 0 && adminFeeNum > monthlyRent && lease_data.confirm_high_admin_fee !== true) {
+    return jsonErr(
+      400,
+      `Admin fee ($${adminFeeNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}) exceeds monthly rent ($${monthlyRent.toLocaleString('en-US', { minimumFractionDigits: 2 })}). ` +
+      `Please double-check the amount or pass confirm_high_admin_fee: true if intentional.`
+    );
+  }
+
+  // Phase 07 — auto-compute prorated first month when not explicitly set
+  // and always persist first_month_rent, move_in_costs, and holding_fee_credit_amount.
   const startDate   = leaseFields.lease_start_date as string | undefined;
   let prorationDetail: ReturnType<typeof computeFirstMonthProration> | null = null;
   if (startDate && monthlyRent > 0) {
@@ -176,9 +283,32 @@ Deno.serve(async (req: Request) => {
         leaseFields.prorated_first_month = prorationDetail.proratedAmount;
       }
     } catch (_) {
-      // bad date — leave proration unset, lease still generates
       leaseFields.prorated_first_month = lease_data.prorated_first_month ?? app.prorated_first_month ?? null;
     }
+  }
+  if (leaseFields.first_month_rent == null && monthlyRent > 0) {
+    leaseFields.first_month_rent = monthlyRent;
+  }
+  const n0 = (v: unknown) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : 0; };
+  const firstCharge = n0(leaseFields.prorated_first_month) || n0(leaseFields.first_month_rent) || monthlyRent;
+  const computedMoveInTotal = Math.round((
+    firstCharge +
+    n0(leaseFields.last_month_rent) +
+    n0(leaseFields.security_deposit) +
+    n0(leaseFields.pet_deposit) +
+    n0(leaseFields.admin_fee) +
+    n0(leaseFields.key_deposit) +
+    n0(leaseFields.parking_fee) +
+    n0(leaseFields.cleaning_fee)
+  ) * 100) / 100;
+  if (computedMoveInTotal > 0 && (lease_data.move_in_costs == null)) {
+    leaseFields.move_in_costs = computedMoveInTotal;
+  }
+  if (app.holding_fee_paid === true) {
+    const rawCredit = Math.max(0, Number(app.holding_fee_credit_amount ?? app.holding_fee_amount ?? 0) || 0);
+    leaseFields.holding_fee_credit_amount = rawCredit > 0 && computedMoveInTotal > 0
+      ? Math.min(computedMoveInTotal, rawCredit)
+      : rawCredit;
   }
 
   // Phase 07 — state-cap validation (defense-in-depth: also enforced in DB).
@@ -206,9 +336,6 @@ Deno.serve(async (req: Request) => {
   const mergedApp = { ...app, ...leaseFields, _co_applicants: coApplicantRowsSafe };
 
   // ----- Phase 04: pick required addenda BEFORE we commit anything -----
-  // We do this early so a missing-addendum error short-circuits before
-  // we mutate the application or write a versioned PDF row.
-  const propMeta = await fetchPropertyMetaForAddenda(mergedApp);
   const addendaForApp = {
     ...mergedApp,
     property_year_built: propMeta.year_built,
@@ -399,9 +526,13 @@ Deno.serve(async (req: Request) => {
           endDate: updatedApp.lease_end_date || undefined,
           rent: updatedApp.monthly_rent || undefined,
           deposit: updatedApp.security_deposit || undefined,
+          adminFee: updatedApp.admin_fee || undefined,
+          cleaningFee: updatedApp.cleaning_fee || undefined,
+          keyDeposit: updatedApp.key_deposit || undefined,
           moveInCosts: updatedApp.move_in_costs || undefined,
           propertyState: updatedApp.lease_state_code || updatedApp.state || undefined,
           reservationCredit: resCredit > 0 ? resCredit : undefined,
+          prorationNote: prorationDetail?.explanation || undefined,
           locale: leaseLocale,
         }),
       });

@@ -11,6 +11,28 @@ export interface BatchOverlaySnapshot {
   published_description?: string | null;
 }
 
+export interface ClientOverridesSnapshot {
+  monthly_rent?: number;
+  security_deposit?: number;
+  admin_fee?: number;
+  cleaning_fee?: number;
+  cleaning_fee_refundable?: boolean;
+  key_deposit?: number;
+  last_months_rent?: number;
+  parking_fee?: number;
+  minimum_income_multiplier?: number;
+  minimum_credit_score?: number;
+  required_documents?: string[];
+  default_rent_due_day?: number;
+  default_proration_method?: 'daily' | '30day' | 'none';
+  default_late_fee_flat?: number;
+  default_late_fee_daily?: number;
+  utility_matrix?: Record<string, { responsibility: 'tenant' | 'landlord' | 'shared' | 'n/a'; notes: string }>;
+  move_in_special?: string;
+  client_note?: string;
+  published_description?: string;
+}
+
 export interface ClientPhotoRow {
   id?: string;
   property_id?: string;
@@ -55,6 +77,9 @@ export const CLIENT_SAFE_PROPERTY_FIELDS = [
   'last_months_rent',
   'application_fee',
   'admin_fee',
+  'cleaning_fee',
+  'cleaning_fee_refundable',
+  'key_deposit',
   'move_in_special',
   'hoa_fee',
   'hoa_fee_frequency',
@@ -76,6 +101,11 @@ export const CLIENT_SAFE_PROPERTY_FIELDS = [
   'floor_plans',
   'minimum_income_multiplier',
   'minimum_credit_score',
+  'required_documents',
+  'default_rent_due_day',
+  'default_proration_method',
+  'default_late_fee_flat',
+  'default_late_fee_daily',
   'featured',
   'created_at',
   'updated_at',
@@ -337,10 +367,154 @@ export function sanitizeClientPhotos(photos: unknown): ClientPhotoRow[] {
     .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
 }
 
+const VALID_OVERRIDE_UTILITY_KEYS = new Set<string>([
+  'electric', 'gas', 'water', 'sewer', 'trash', 'recycling',
+  'internet', 'cable', 'hoa', 'lawn_care', 'snow_removal',
+  'pest_control', 'pool_maintenance',
+]);
+
+const VALID_OVERRIDE_RESPONSIBILITIES = new Set<string>([
+  'tenant', 'landlord', 'shared', 'n/a',
+]);
+
+function coerceNonNegativeMoney(v: unknown, max = 100000): number | undefined {
+  if (v === null || v === undefined || v === '') return undefined;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > max) return undefined;
+  return Math.round(n * 100) / 100;
+}
+
+function sanitizeOverrideText(v: unknown, maxLen: number): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const trimmed = v.trim();
+  if (!trimmed) return undefined;
+  if (EXTERNAL_PORTAL_RE.test(trimmed)) return undefined;
+  if (PRIVATE_LABEL_RE.test(trimmed)) return undefined;
+  return trimmed.slice(0, maxLen);
+}
+
+/**
+ * Strictly allowlists and validates per-client overrides stored on
+ * `public.property_share_properties.client_overrides`.
+ * `application_fee` is intentionally excluded (always $50 platform invariant).
+ */
+export function sanitizeClientOverrides(raw: unknown): ClientOverridesSnapshot {
+  const src = parseMaybeJsonObject(raw);
+  if (!src) return {};
+
+  const out: ClientOverridesSnapshot = {};
+
+  const rent = coerceNonNegativeMoney(src.monthly_rent, 100000);
+  if (rent !== undefined && rent > 0) out.monthly_rent = rent;
+
+  const deposit = coerceNonNegativeMoney(src.security_deposit, 200000);
+  if (deposit !== undefined) out.security_deposit = deposit;
+
+  const adminFee = coerceNonNegativeMoney(src.admin_fee, 50000);
+  if (adminFee !== undefined) out.admin_fee = adminFee;
+
+  const cleaningFee = coerceNonNegativeMoney(src.cleaning_fee, 25000);
+  if (cleaningFee !== undefined) out.cleaning_fee = cleaningFee;
+
+  if (typeof src.cleaning_fee_refundable === 'boolean') {
+    out.cleaning_fee_refundable = src.cleaning_fee_refundable;
+  }
+
+  const keyDeposit = coerceNonNegativeMoney(src.key_deposit, 10000);
+  if (keyDeposit !== undefined) out.key_deposit = keyDeposit;
+
+  const lastMonthsRent = coerceNonNegativeMoney(src.last_months_rent, 100000);
+  if (lastMonthsRent !== undefined) out.last_months_rent = lastMonthsRent;
+
+  const parkingFee = coerceNonNegativeMoney(src.parking_fee, 10000);
+  if (parkingFee !== undefined) out.parking_fee = parkingFee;
+
+  const lateFeeFlat = coerceNonNegativeMoney(src.default_late_fee_flat, 10000);
+  if (lateFeeFlat !== undefined) out.default_late_fee_flat = lateFeeFlat;
+
+  const lateFeeDaily = coerceNonNegativeMoney(src.default_late_fee_daily, 1000);
+  if (lateFeeDaily !== undefined) out.default_late_fee_daily = lateFeeDaily;
+
+  if (src.minimum_income_multiplier !== null && src.minimum_income_multiplier !== undefined && src.minimum_income_multiplier !== '') {
+    const mult = Number(src.minimum_income_multiplier);
+    if (Number.isFinite(mult) && mult > 0 && mult <= 10) {
+      out.minimum_income_multiplier = Math.round(mult * 100) / 100;
+    }
+  }
+
+  if (src.minimum_credit_score !== null && src.minimum_credit_score !== undefined && src.minimum_credit_score !== '') {
+    const score = Math.round(Number(src.minimum_credit_score));
+    if (Number.isInteger(score) && score >= 300 && score <= 850) {
+      out.minimum_credit_score = score;
+    }
+  }
+
+  if (src.default_rent_due_day !== null && src.default_rent_due_day !== undefined && src.default_rent_due_day !== '') {
+    const day = Math.round(Number(src.default_rent_due_day));
+    if (Number.isInteger(day) && day >= 1 && day <= 28) {
+      out.default_rent_due_day = day;
+    }
+  }
+
+  if (typeof src.default_proration_method === 'string') {
+    const m = src.default_proration_method.trim().toLowerCase();
+    if (m === 'daily' || m === '30day' || m === 'none') {
+      out.default_proration_method = m;
+    }
+  }
+
+  if (Array.isArray(src.required_documents)) {
+    const docs = src.required_documents
+      .map((d) => sanitizeOverrideText(d, 120))
+      .filter((d): d is string => Boolean(d))
+      .slice(0, 20);
+    if (docs.length > 0) out.required_documents = docs;
+  }
+
+  const rawMatrix = parseMaybeJsonObject(src.utility_matrix);
+  if (rawMatrix) {
+    const matrixOut: Record<string, { responsibility: 'tenant' | 'landlord' | 'shared' | 'n/a'; notes: string }> = {};
+    for (const [key, val] of Object.entries(rawMatrix)) {
+      if (!VALID_OVERRIDE_UTILITY_KEYS.has(key) || val == null) continue;
+      if (typeof val === 'string') {
+        const lower = val.trim().toLowerCase();
+        const resp = (lower === 'na' || lower === 'none' || lower === '')
+          ? 'n/a'
+          : (VALID_OVERRIDE_RESPONSIBILITIES.has(lower) ? lower : 'n/a');
+        matrixOut[key] = { responsibility: resp as 'tenant' | 'landlord' | 'shared' | 'n/a', notes: '' };
+      } else if (typeof val === 'object' && !Array.isArray(val)) {
+        const entry = val as Record<string, unknown>;
+        const lower = typeof entry.responsibility === 'string' ? entry.responsibility.trim().toLowerCase() : 'n/a';
+        const resp = (lower === 'na' || lower === 'none' || lower === '')
+          ? 'n/a'
+          : (VALID_OVERRIDE_RESPONSIBILITIES.has(lower) ? lower : 'n/a');
+        const notes = typeof entry.notes === 'string' ? entry.notes.trim().slice(0, 500) : '';
+        matrixOut[key] = {
+          responsibility: resp as 'tenant' | 'landlord' | 'shared' | 'n/a',
+          notes: EXTERNAL_PORTAL_RE.test(notes) || PRIVATE_LABEL_RE.test(notes) ? '' : notes,
+        };
+      }
+    }
+    if (Object.keys(matrixOut).length > 0) out.utility_matrix = matrixOut;
+  }
+
+  const special = sanitizeOverrideText(src.move_in_special, 200);
+  if (special) out.move_in_special = special;
+
+  const clientNote = sanitizeOverrideText(src.client_note, 1000);
+  if (clientNote) out.client_note = clientNote;
+
+  const pubDesc = sanitizeOverrideText(src.published_description, 10000);
+  if (pubDesc) out.published_description = pubDesc;
+
+  return out;
+}
+
 export function projectClientSafeProperty(
   row: Record<string, unknown>,
   overlay?: BatchOverlaySnapshot | null,
   photos?: unknown,
+  clientOverrides?: ClientOverridesSnapshot | Record<string, unknown> | null,
 ): Record<string, unknown> {
   const safe: Record<string, unknown> = {};
 
@@ -376,9 +550,50 @@ export function projectClientSafeProperty(
     }
   }
 
+  // Per-client share overrides layer cleanly over canonical row + batch overlay
+  const co = clientOverrides ? sanitizeClientOverrides(clientOverrides) : null;
+  let hasExplicitDepositOverride = false;
+  if (co && Object.keys(co).length > 0) {
+    if (co.monthly_rent !== undefined) {
+      safe.monthly_rent = co.monthly_rent;
+      safe.security_deposit = co.monthly_rent;
+    }
+    if (co.security_deposit !== undefined) {
+      safe.security_deposit = co.security_deposit;
+      hasExplicitDepositOverride = true;
+    }
+    if (co.admin_fee !== undefined) safe.admin_fee = co.admin_fee;
+    if (co.cleaning_fee !== undefined) safe.cleaning_fee = co.cleaning_fee;
+    if (co.cleaning_fee_refundable !== undefined) safe.cleaning_fee_refundable = co.cleaning_fee_refundable;
+    if (co.key_deposit !== undefined) safe.key_deposit = co.key_deposit;
+    if (co.last_months_rent !== undefined) safe.last_months_rent = co.last_months_rent;
+    if (co.parking_fee !== undefined) safe.parking_fee = co.parking_fee;
+    if (co.minimum_income_multiplier !== undefined) safe.minimum_income_multiplier = co.minimum_income_multiplier;
+    if (co.minimum_credit_score !== undefined) safe.minimum_credit_score = co.minimum_credit_score;
+    if (co.required_documents !== undefined) safe.required_documents = co.required_documents;
+    if (co.default_rent_due_day !== undefined) safe.default_rent_due_day = co.default_rent_due_day;
+    if (co.default_proration_method !== undefined) safe.default_proration_method = co.default_proration_method;
+    if (co.default_late_fee_flat !== undefined) safe.default_late_fee_flat = co.default_late_fee_flat;
+    if (co.default_late_fee_daily !== undefined) safe.default_late_fee_daily = co.default_late_fee_daily;
+    if (co.move_in_special !== undefined) safe.move_in_special = co.move_in_special;
+    if (co.client_note !== undefined) safe.client_note = co.client_note;
+    if (co.published_description !== undefined) safe.description = co.published_description;
+    if (co.utility_matrix !== undefined) {
+      const baseUtil = parseMaybeJsonObject(safe.utility_details) || {};
+      const baseMatrix = parseMaybeJsonObject(baseUtil.utility_matrix) || parseMaybeJsonObject(baseUtil.matrix) || {};
+      safe.utility_details = {
+        ...baseUtil,
+        utility_matrix: {
+          ...baseMatrix,
+          ...co.utility_matrix,
+        },
+      };
+    }
+  }
+
   // Enforce Choice non-negotiable client invariants
   safe.application_fee = 50;
-  if (safe.monthly_rent != null && Number(safe.monthly_rent) > 0) {
+  if (!hasExplicitDepositOverride && safe.monthly_rent != null && Number(safe.monthly_rent) > 0) {
     safe.security_deposit = Number(safe.monthly_rent);
   }
 

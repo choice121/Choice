@@ -184,9 +184,7 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
         dueDay:      Number(app.rent_due_day_of_month) || 1,
         method:      ((app.rent_proration_method as ProrationMethod) || 'daily'),
       });
-      if (r.prorationDays > 0 && r.prorationDays !== r.divisorDays) {
-        prorationExplanation = r.explanation;
-      }
+      prorationExplanation = r.explanation;
     } catch (_) { /* leave blank */ }
   }
 
@@ -240,8 +238,8 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
     landlord_address:    String(app.lease_landlord_address || ''),
     late_fee_flat:       app.lease_late_fee_flat  ? fmtMoney(app.lease_late_fee_flat)  : '',
     late_fee_daily:      app.lease_late_fee_daily ? fmtMoney(app.lease_late_fee_daily) : '',
-    state_code:          String(app.lease_state_code    || 'MI'),
-    pets_policy:         String(app.lease_pets_policy   || 'No pets allowed.'),
+    state_code:          String(app.lease_state_code    || ''),
+    pets_policy:         String(app.lease_pets_policy   || 'Per executed lease agreement and applicable property addendum.'),
     smoking_policy:      String(app.lease_smoking_policy || 'No smoking permitted on premises.'),
     desired_lease_term:  String(app.desired_lease_term  || ''),
     app_id:              String(app.app_id || app.id || ''),

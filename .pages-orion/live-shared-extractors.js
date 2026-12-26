@@ -520,9 +520,157 @@
     return url;
   }
 
+  // ── Canonical Utility Matrix & Minimal Cleanup Helpers ─────────
+  const CP_STANDARD_UTILITY_KEYS = [
+    'electric', 'gas', 'water', 'sewer', 'trash', 'recycling',
+    'internet', 'cable', 'hoa', 'lawn_care', 'snow_removal',
+    'pest_control', 'pool_maintenance',
+  ];
+
+  function stripFeaturePrefix(val, kind) {
+    if (val == null) return null;
+    const raw = String(val).trim();
+    if (!raw) return null;
+    const re = kind === 'heating'
+      ? /^(?:heating\s*features?|heat(?:ing)?|hvac)\s*[:\-–]\s*/i
+      : /^(?:cooling\s*features?|cool(?:ing)?|a\/?c|hvac)\s*[:\-–]\s*/i;
+    const cleaned = raw.replace(re, '').trim();
+    return cleaned || null;
+  }
+
+  function toUtilityList(v) {
+    if (!v) return [];
+    if (Array.isArray(v)) return v.map(x => String(x || '').trim()).filter(Boolean);
+    if (typeof v === 'string') {
+      const t = v.trim();
+      if (!t || t === '[]') return [];
+      if (t.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(t);
+          if (Array.isArray(parsed)) return parsed.map(x => String(x || '').trim()).filter(Boolean);
+        } catch (_) {}
+      }
+      return t.split(',').map(s => s.trim()).filter(Boolean);
+    }
+    return [];
+  }
+
+  function matchUtilityTokensExt(text) {
+    const low = String(text || '').toLowerCase();
+    const hits = [];
+    if (/\belectric|electricity\b/.test(low)) hits.push('electric');
+    if (/\bgas|natural\s+gas|propane\b/.test(low)) hits.push('gas');
+    if (/\bwater\b/.test(low) && !/\bwaterfront|water\s+heater|water\s+softener\b/.test(low)) hits.push('water');
+    if (/\bsewer|septic\b/.test(low)) hits.push('sewer');
+    if (/\btrash|garbage|refuse\b/.test(low)) hits.push('trash');
+    if (/\brecycl/.test(low)) hits.push('recycling');
+    if (/\binternet|wifi|fiber\b/.test(low)) hits.push('internet');
+    if (/\bcable|satellite\b/.test(low)) hits.push('cable');
+    if (/\bhoa|association\b/.test(low)) hits.push('hoa');
+    if (/\blawn|landscap|yard\s+care\b/.test(low)) hits.push('lawn_care');
+    if (/\bsnow\b/.test(low)) hits.push('snow_removal');
+    if (/\bpest\b/.test(low)) hits.push('pest_control');
+    if (/\bpool\s+maint/.test(low)) hits.push('pool_maintenance');
+    return hits;
+  }
+
+  function buildCanonicalUtilityMatrix(payload) {
+    const ud = (payload.utility_details && typeof payload.utility_details === 'object' && !Array.isArray(payload.utility_details))
+      ? payload.utility_details
+      : {};
+    const existing = (ud.utility_matrix && typeof ud.utility_matrix === 'object' && !Array.isArray(ud.utility_matrix))
+      ? ud.utility_matrix
+      : null;
+
+    const matrix = {};
+    for (const k of CP_STANDARD_UTILITY_KEYS) {
+      matrix[k] = { responsibility: 'n/a', notes: '' };
+    }
+    if (existing) {
+      for (const k of Object.keys(existing)) {
+        const entry = existing[k];
+        if (!entry) continue;
+        if (typeof entry === 'string') {
+          const low = entry.toLowerCase().trim();
+          matrix[k] = {
+            responsibility: (low === 'tenant' || low === 'landlord' || low === 'shared') ? low : 'n/a',
+            notes: '',
+          };
+        } else if (typeof entry === 'object' && !Array.isArray(entry)) {
+          const low = String(entry.responsibility || '').toLowerCase().trim();
+          matrix[k] = {
+            responsibility: (low === 'tenant' || low === 'landlord' || low === 'shared') ? low : 'n/a',
+            notes: typeof entry.notes === 'string' ? entry.notes.slice(0, 500) : '',
+          };
+        }
+      }
+      return matrix;
+    }
+
+    const includedList = [
+      ...toUtilityList(ud.utilities_included_confirmed),
+      ...toUtilityList(payload.utilities_included),
+    ];
+    for (const item of includedList) {
+      if (/^(?:none|no|n\/a)$/i.test(item)) continue;
+      const isTenant = /\b(?:tenant|renter|resident)\b/i.test(item) && !/\b(?:included|landlord|owner|paid)\b/i.test(item);
+      for (const k of matchUtilityTokensExt(item)) {
+        if (isTenant) {
+          if (matrix[k].responsibility === 'n/a') matrix[k] = { responsibility: 'tenant', notes: item };
+        } else {
+          matrix[k] = { responsibility: 'landlord', notes: item };
+        }
+      }
+    }
+
+    for (const item of toUtilityList(ud.utilities)) {
+      if (/^(?:none|no|n\/a)$/i.test(item)) continue;
+      const isTenantPaid = /\b(?:tenant|renter|resident)\b/i.test(item);
+      const isLandlordPaid = /\b(?:landlord|owner|included|paid)\b/i.test(item);
+      for (const k of matchUtilityTokensExt(item)) {
+        if (isLandlordPaid) {
+          matrix[k] = { responsibility: 'landlord', notes: item };
+        } else if (isTenantPaid && matrix[k].responsibility === 'n/a') {
+          matrix[k] = { responsibility: 'tenant', notes: item };
+        }
+      }
+    }
+
+    const serviceHints = [
+      ['electric', ud.electric],
+      ['gas', ud.gas],
+      ['water', ud.water_source],
+      ['sewer', ud.sewer],
+      ['trash', ud.trash],
+      ['recycling', ud.recycling],
+      ['internet', ud.internet_availability],
+      ['cable', ud.cable],
+    ];
+    for (const [key, val] of serviceHints) {
+      const list = toUtilityList(val).filter(s => !/^(?:none|no|n\/a)$/i.test(s));
+      if (list.length > 0 && matrix[key].responsibility === 'n/a') {
+        matrix[key] = { responsibility: 'tenant', notes: list.join(', ') };
+      }
+    }
+
+    return matrix;
+  }
+
+  function scrubListingDescriptionMinimal(raw) {
+    if (raw == null) return null;
+    let text = String(raw).trim();
+    if (!text) return null;
+    // Preserve authentic prose — apply only minimal privacy/invariant scrubbing
+    text = text.replace(/https?:\/\/(?:www\.)?(?:zillow|realtor|apartments|redfin|turbotenant|rentspree|appfolio|insidemaps)\.com[^\s)>]*/gi, '');
+    text = text.replace(/(?:free\s+application(?:\s+fee)?|\$0(?:\.00)?\s+application(?:\s+fee)?|application\s+fee\s+(?:is\s+)?waived|no\s+application\s+fee)/gi, '$50 application fee');
+    text = text.replace(/[^.!?\n]*\b10\/30\/2026\b[^.!?\n]*[.!?]?/gi, '');
+    text = text.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    return text || null;
+  }
+
   // ── Base payload ─────────────────────────────────────────────
   function basePayload(source, id, url, overrides) {
-    return Object.assign({
+    const out = Object.assign({
       source, source_listing_id: id, source_url: url,
       title: null, address: null, unit_number: null, city: null, state: null, zip: null, lat: null, lng: null,
       monthly_rent: null, bedrooms: null, bathrooms: null, half_bathrooms: null, total_bathrooms: null,
@@ -545,6 +693,29 @@
       floor_plans: null, videos: null, source_raw_payload: null,
       _import: 'browser-extension-v5.0-resilient'
     }, overrides);
+
+    if (out.heating_type) out.heating_type = stripFeaturePrefix(out.heating_type, 'heating');
+    if (out.cooling_type) out.cooling_type = stripFeaturePrefix(out.cooling_type, 'cooling');
+
+    // Preserve original_description verbatim; run minimal privacy/invariant scrub on description only
+    if (out.original_description == null && out.description != null) {
+      out.original_description = String(out.description);
+    }
+    if (out.description != null) {
+      out.description = scrubListingDescriptionMinimal(out.description);
+    }
+
+    // Emit canonical 13-key utility_details.utility_matrix across all 8 portals
+    const baseUd = (out.utility_details && typeof out.utility_details === 'object' && !Array.isArray(out.utility_details))
+      ? out.utility_details
+      : {};
+    const matrix = buildCanonicalUtilityMatrix(out);
+    const hasAssigned = Object.keys(matrix).some(k => matrix[k].responsibility !== 'n/a');
+    if (hasAssigned || Object.keys(baseUd).length > 0) {
+      out.utility_details = Object.assign({}, baseUd, { utility_matrix: matrix });
+    }
+
+    return out;
   }
 
   // ── Zillow Primary NextData Extractor ─────────────────────────

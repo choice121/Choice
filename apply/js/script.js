@@ -1025,8 +1025,14 @@ class RentalApplication {
         const formatUsPhoneWithCursor = (el) => {
             const raw = el.value;
             const selStart = typeof el.selectionStart === 'number' ? el.selectionStart : raw.length;
-            const digitsBeforeCursor = raw.slice(0, selStart).replace(/\D/g, '').length;
-            const digits = raw.replace(/\D/g, '').slice(0, 10);
+            let rawDigits = raw.replace(/\D/g, '');
+            let digitsBeforeCursor = raw.slice(0, selStart).replace(/\D/g, '').length;
+            // Strip leading US country code "1" on pasted/autofilled 11-digit numbers (e.g. +1 (405) 555-1234)
+            if (rawDigits.length >= 11 && rawDigits[0] === '1') {
+                rawDigits = rawDigits.slice(1);
+                if (digitsBeforeCursor > 0) digitsBeforeCursor -= 1;
+            }
+            const digits = rawDigits.slice(0, 10);
             const m = digits.match(/(\d{0,3})(\d{0,3})(\d{0,4})/);
             const formatted = !m[2] ? m[1] : '(' + m[1] + ') ' + m[2] + (m[3] ? '-' + m[3] : '');
             if (raw !== formatted) {
@@ -1462,10 +1468,13 @@ class RentalApplication {
                     }
                 }
             } else if (field.type === 'tel') {
-                const phoneDigits = field.value.replace(/\D/g, '');
-                isValid = phoneDigits.length >= 10;
+                let phoneDigits = field.value.replace(/\D/g, '');
+                if (phoneDigits.length === 11 && phoneDigits[0] === '1') phoneDigits = phoneDigits.slice(1);
+                isValid = phoneDigits.length === 10;
                 if (!isValid) {
-                    errorMessage = this.state.language === 'es' ? 'Teléfono inválido' : 'Invalid phone';
+                    errorMessage = this.state.language === 'es'
+                        ? 'Ingrese un número válido de 10 dígitos, ej. (555) 123-4567.'
+                        : 'Please enter a valid 10-digit US phone number, e.g. (555) 123-4567.';
                 }
             }
         }

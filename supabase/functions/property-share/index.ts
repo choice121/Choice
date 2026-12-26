@@ -9,11 +9,13 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildCorsHeaders, corsResponse } from '../_shared/cors.ts';
 import {
   type BatchOverlaySnapshot,
+  type ClientOverridesSnapshot,
   CLIENT_SAFE_COLLECTION_SELECT,
   CLIENT_SAFE_PHOTO_SELECT,
   CLIENT_SAFE_PROPERTY_SELECT,
   mintShareToken,
   projectClientSafeProperty,
+  sanitizeClientOverrides,
   sha256Hex,
 } from '../_shared/batch-publishing.ts';
 
@@ -125,6 +127,53 @@ function normalizeShareToken(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
 }
 
+function isMissingColumnError(err: { code?: string; message?: string } | null | undefined, colName: string): boolean {
+  if (!err) return false;
+  return err.code === '42703' || err.code === 'PGRST204' || new RegExp(colName, 'i').test(err.message || '');
+}
+
+async function loadShareLinksWithOverrides(
+  adminClient: ReturnType<typeof createClient>,
+  shareId: string,
+): Promise<{
+  propertyIds: string[];
+  overridesMap: Map<string, ClientOverridesSnapshot>;
+  error: { code?: string; message?: string } | null;
+}> {
+  const overridesMap = new Map<string, ClientOverridesSnapshot>();
+  let { data, error } = await adminClient
+    .from('property_share_properties')
+    .select('property_id, client_overrides')
+    .eq('share_id', shareId);
+
+  if (error && isMissingColumnError(error, 'client_overrides')) {
+    const fallback = await adminClient
+      .from('property_share_properties')
+      .select('property_id')
+      .eq('share_id', shareId);
+    data = fallback.data as typeof data;
+    error = fallback.error;
+  }
+
+  if (error) {
+    return { propertyIds: [], overridesMap, error };
+  }
+
+  const rows = Array.isArray(data) ? data : [];
+  const idSet = new Set<string>();
+  for (const row of rows) {
+    const rec = row as Record<string, unknown>;
+    const pid = rec.property_id ? String(rec.property_id) : '';
+    if (!pid) continue;
+    idSet.add(pid);
+    if (rec.client_overrides && typeof rec.client_overrides === 'object') {
+      const cleaned = sanitizeClientOverrides(rec.client_overrides);
+      if (Object.keys(cleaned).length > 0) overridesMap.set(pid, cleaned);
+    }
+  }
+  return { propertyIds: Array.from(idSet), overridesMap, error: null };
+}
+
 async function fetchAllPhotosForPropertyIds(
   supabase: ReturnType<typeof createClient>,
   propertyIds: string[],
@@ -231,22 +280,19 @@ Deno.serve(async (req) => {
         ).catch(() => {});
       }
 
-      const [{ data: linkData, error: linkError }, overlayMap] = await Promise.all([
-        supabase
-          .from('property_share_properties')
-          .select('property_id')
-          .eq('share_id', shareData.id),
+      const [linkRes, overlayMap] = await Promise.all([
+        loadShareLinksWithOverrides(supabase, shareData.id),
         loadBatchOverlayMap(supabase, shareData.id),
       ]);
 
-      if (linkError) {
+      if (linkRes.error) {
         return jsonResp({ error: 'share_links_lookup_failed' }, 500, origin);
       }
-      if (!linkData || linkData.length === 0) {
+      if (linkRes.propertyIds.length === 0) {
         return jsonResp({ properties: [] }, 200, origin);
       }
 
-      const propertyIds = Array.from(new Set(linkData.map((l) => String(l.property_id)).filter(Boolean)));
+      const propertyIds = linkRes.propertyIds;
 
       const [{ data: properties, error: propError }, photos] = await Promise.all([
         supabase
@@ -275,7 +321,12 @@ Deno.serve(async (req) => {
       const enriched = (properties || []).map((prop) => {
         const rec = prop as Record<string, unknown>;
         const pid = String(rec.id);
-        return projectClientSafeProperty(rec, overlayMap.get(pid) || null, photoMap[pid] || []);
+        return projectClientSafeProperty(
+          rec,
+          overlayMap.get(pid) || null,
+          photoMap[pid] || [],
+          linkRes.overridesMap.get(pid) || null,
+        );
       });
 
       return jsonResp({ properties: enriched }, 200, origin);
@@ -307,6 +358,7 @@ Deno.serve(async (req) => {
       photos.sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0));
 
       let overlayMap = new Map<string, BatchOverlaySnapshot>();
+      let overridesMap = new Map<string, ClientOverridesSnapshot>();
       let collection: Array<Record<string, unknown>> = [];
 
       const rawToken = normalizeShareToken(body.token);
@@ -322,43 +374,45 @@ Deno.serve(async (req) => {
             .maybeSingle();
 
           if (shareData) {
-            overlayMap = await loadBatchOverlayMap(supabase, shareData.id);
-            const { data: linkData } = await supabase
-              .from('property_share_properties')
-              .select('property_id')
-              .eq('share_id', shareData.id);
+            const [loadedOverlays, linkRes] = await Promise.all([
+              loadBatchOverlayMap(supabase, shareData.id),
+              loadShareLinksWithOverrides(supabase, shareData.id),
+            ]);
+            overlayMap = loadedOverlays;
+            overridesMap = linkRes.overridesMap;
 
-            if (linkData && linkData.length > 0) {
-              const otherIds = Array.from(
-                new Set(linkData.map((l) => String(l.property_id)).filter((id) => id && id !== property.id)),
-              );
-              if (otherIds.length > 0) {
-                const [{ data: otherProps }, otherPhotos] = await Promise.all([
-                  supabase
-                    .from('properties')
-                    .select(CLIENT_SAFE_COLLECTION_SELECT)
-                    .in('id', otherIds)
-                    .in('status', ['active', 'private_placement']),
-                  fetchAllPhotosForPropertyIds(supabase, otherIds),
-                ]);
+            const otherIds = linkRes.propertyIds.filter((id) => id && id !== property.id);
+            if (otherIds.length > 0) {
+              const [{ data: otherProps }, otherPhotos] = await Promise.all([
+                supabase
+                  .from('properties')
+                  .select(CLIENT_SAFE_COLLECTION_SELECT)
+                  .in('id', otherIds)
+                  .in('status', ['active', 'private_placement']),
+                fetchAllPhotosForPropertyIds(supabase, otherIds),
+              ]);
 
-                const otherPhotoMap: Record<string, Array<Record<string, unknown>>> = {};
-                for (const ph of otherPhotos) {
-                  const pid = String(ph.property_id || '');
-                  if (!pid) continue;
-                  if (!otherPhotoMap[pid]) otherPhotoMap[pid] = [];
-                  otherPhotoMap[pid].push(ph);
-                }
-                for (const pid of Object.keys(otherPhotoMap)) {
-                  otherPhotoMap[pid].sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0));
-                }
-
-                collection = (otherProps || []).map((p) => {
-                  const rec = p as Record<string, unknown>;
-                  const pid = String(rec.id);
-                  return projectClientSafeProperty(rec, overlayMap.get(pid) || null, otherPhotoMap[pid] || []);
-                });
+              const otherPhotoMap: Record<string, Array<Record<string, unknown>>> = {};
+              for (const ph of otherPhotos) {
+                const pid = String(ph.property_id || '');
+                if (!pid) continue;
+                if (!otherPhotoMap[pid]) otherPhotoMap[pid] = [];
+                otherPhotoMap[pid].push(ph);
               }
+              for (const pid of Object.keys(otherPhotoMap)) {
+                otherPhotoMap[pid].sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0));
+              }
+
+              collection = (otherProps || []).map((p) => {
+                const rec = p as Record<string, unknown>;
+                const pid = String(rec.id);
+                return projectClientSafeProperty(
+                  rec,
+                  overlayMap.get(pid) || null,
+                  otherPhotoMap[pid] || [],
+                  overridesMap.get(pid) || null,
+                );
+              });
             }
           }
         } catch {
@@ -366,10 +420,12 @@ Deno.serve(async (req) => {
         }
       }
 
+      const mainPid = String(property.id);
       const safeProperty = projectClientSafeProperty(
         property as Record<string, unknown>,
-        overlayMap.get(String(property.id)) || null,
+        overlayMap.get(mainPid) || null,
         photos,
+        overridesMap.get(mainPid) || null,
       );
 
       return jsonResp({ property: safeProperty, collection }, 200, origin);
@@ -410,17 +466,107 @@ Deno.serve(async (req) => {
         return jsonResp({ error: shareInsertErr.message }, 500, origin);
       }
 
-      const shareLinks = cleanIds.map((pId) => ({
-        share_id: shareId,
-        property_id: pId,
-      }));
-      const { error: linksErr } = await supabase.from('property_share_properties').insert(shareLinks);
+      const rawOverridesMap =
+        body.overrides_by_property_id && typeof body.overrides_by_property_id === 'object' && !Array.isArray(body.overrides_by_property_id)
+          ? (body.overrides_by_property_id as Record<string, unknown>)
+          : {};
+
+      const shareLinks = cleanIds.map((pId) => {
+        const cleaned = sanitizeClientOverrides(rawOverridesMap[pId]);
+        return {
+          share_id: shareId,
+          property_id: pId,
+          ...(Object.keys(cleaned).length > 0 ? { client_overrides: cleaned } : {}),
+        };
+      });
+      const hasAnyOverrides = shareLinks.some((l) => 'client_overrides' in l);
+      let { error: linksErr } = await supabase.from('property_share_properties').insert(shareLinks);
+      if (linksErr && !hasAnyOverrides && isMissingColumnError(linksErr, 'client_overrides')) {
+        const bareLinks = cleanIds.map((pId) => ({ share_id: shareId, property_id: pId }));
+        const retry = await supabase.from('property_share_properties').insert(bareLinks);
+        linksErr = retry.error;
+      }
       if (linksErr) {
         await supabase.from('property_shares').delete().eq('id', shareId);
         return jsonResp({ error: linksErr.message }, 500, origin);
       }
 
       return jsonResp({ token: rawToken, share_id: shareId, expires_at: expiresAt }, 200, origin);
+    }
+
+    if (action === 'update_overrides') {
+      const auth = await verifyAdminOrService(req, supabase, supabaseUrl, serviceRoleKey);
+      if (!auth.ok) {
+        return jsonResp({ error: auth.error }, auth.status, origin);
+      }
+
+      const propertyId = typeof body.property_id === 'string' ? body.property_id.trim() : '';
+      if (!propertyId) {
+        return jsonResp({ error: 'Missing property_id' }, 400, origin);
+      }
+
+      let shareId = typeof body.share_id === 'string' ? body.share_id.trim() : '';
+      if (!shareId) {
+        const token = normalizeShareToken(body.token);
+        if (!token) {
+          return jsonResp({ error: 'Missing share_id or token' }, 400, origin);
+        }
+        const tokenHash = await sha256Hex(token);
+        const { data: shareData, error: shareErr } = await supabase
+          .from('property_shares')
+          .select('id')
+          .eq('token_hash', tokenHash)
+          .maybeSingle();
+        if (shareErr) return jsonResp({ error: shareErr.message }, 500, origin);
+        if (!shareData?.id) return jsonResp({ error: 'share_not_found' }, 404, origin);
+        shareId = String(shareData.id);
+      }
+
+      const incoming = sanitizeClientOverrides(body.client_overrides ?? body.overrides ?? {});
+      const replaceAll = body.replace === true;
+
+      let nextOverrides: ClientOverridesSnapshot = incoming;
+      if (!replaceAll) {
+        const { data: existingLink, error: existingErr } = await supabase
+          .from('property_share_properties')
+          .select('client_overrides')
+          .eq('share_id', shareId)
+          .eq('property_id', propertyId)
+          .maybeSingle();
+
+        if (existingErr) {
+          return jsonResp({ error: existingErr.message }, 500, origin);
+        }
+        if (!existingLink) {
+          return jsonResp({ error: 'share_property_link_not_found' }, 404, origin);
+        }
+
+        const prev = sanitizeClientOverrides((existingLink as Record<string, unknown>).client_overrides);
+        nextOverrides = {
+          ...prev,
+          ...incoming,
+          ...(prev.utility_matrix || incoming.utility_matrix
+            ? { utility_matrix: { ...(prev.utility_matrix || {}), ...(incoming.utility_matrix || {}) } }
+            : {}),
+        };
+      }
+
+      const { data: updatedRow, error: updateErr } = await supabase
+        .from('property_share_properties')
+        .update({ client_overrides: nextOverrides })
+        .eq('share_id', shareId)
+        .eq('property_id', propertyId)
+        .select('share_id, property_id, client_overrides')
+        .maybeSingle();
+
+      if (updateErr) {
+        return jsonResp({ error: updateErr.message }, 500, origin);
+      }
+      if (!updatedRow) {
+        return jsonResp({ error: 'share_property_link_not_found' }, 404, origin);
+      }
+
+      return jsonResp({ ok: true, ...updatedRow }, 200, origin);
     }
 
     if (action === 'revoke') {

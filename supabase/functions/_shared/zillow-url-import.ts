@@ -169,6 +169,82 @@ function featureStrings(value: unknown): string[] {
   return value.map(textValue).filter((item): item is string => !!item);
 }
 
+const STANDARD_UTILITY_KEYS = [
+  "electric", "gas", "water", "sewer", "trash", "recycling",
+  "internet", "cable", "hoa", "lawn_care", "snow_removal",
+  "pest_control", "pool_maintenance",
+] as const;
+
+function stripFeaturePrefix(value: string | null, kind: "heating" | "cooling"): string | null {
+  if (!value) return null;
+  const re = kind === "heating"
+    ? /^(?:heating\s*features?|heat(?:ing)?|hvac)\s*[:\-–]\s*/i
+    : /^(?:cooling\s*features?|cool(?:ing)?|a\/?c|hvac)\s*[:\-–]\s*/i;
+  return value.replace(re, "").trim() || null;
+}
+
+function scrubDescriptionMinimal(raw: string | null): string | null {
+  if (!raw) return null;
+  let text = raw.trim();
+  if (!text) return null;
+  text = text.replace(/https?:\/\/(?:www\.)?(?:zillow|realtor|apartments|redfin|turbotenant|rentspree|appfolio|insidemaps)\.com[^\s)>]*/gi, "");
+  text = text.replace(/(?:free\s+application(?:\s+fee)?|\$0(?:\.00)?\s+application(?:\s+fee)?|application\s+fee\s+(?:is\s+)?waived|no\s+application\s+fee)/gi, "$50 application fee");
+  text = text.replace(/[^.!?\n]*\b10\/30\/2026\b[^.!?\n]*[.!?]?/gi, "");
+  text = text.replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  return text || null;
+}
+
+function matchUtilityKeys(text: string): Array<typeof STANDARD_UTILITY_KEYS[number]> {
+  const low = text.toLowerCase();
+  const hits: Array<typeof STANDARD_UTILITY_KEYS[number]> = [];
+  if (/\belectric|electricity\b/.test(low)) hits.push("electric");
+  if (/\bgas|natural\s+gas|propane\b/.test(low)) hits.push("gas");
+  if (/\bwater\b/.test(low) && !/\bwaterfront|water\s+heater|water\s+softener\b/.test(low)) hits.push("water");
+  if (/\bsewer|septic\b/.test(low)) hits.push("sewer");
+  if (/\btrash|garbage|refuse\b/.test(low)) hits.push("trash");
+  if (/\brecycl/.test(low)) hits.push("recycling");
+  if (/\binternet|wifi|fiber\b/.test(low)) hits.push("internet");
+  if (/\bcable|satellite\b/.test(low)) hits.push("cable");
+  if (/\bhoa|association\b/.test(low)) hits.push("hoa");
+  if (/\blawn|landscap|yard\s+care\b/.test(low)) hits.push("lawn_care");
+  if (/\bsnow\b/.test(low)) hits.push("snow_removal");
+  if (/\bpest\b/.test(low)) hits.push("pest_control");
+  if (/\bpool\s+maint/.test(low)) hits.push("pool_maintenance");
+  return hits;
+}
+
+function buildCanonicalUtilityMatrix(resoFacts: Record<string, unknown>) {
+  const matrix: Record<string, { responsibility: "tenant" | "landlord" | "shared" | "n/a"; notes: string }> = {};
+  for (const k of STANDARD_UTILITY_KEYS) matrix[k] = { responsibility: "n/a", notes: "" };
+  for (const item of featureStrings(resoFacts.utilitiesIncluded)) {
+    if (/^(?:none|no|n\/a)$/i.test(item)) continue;
+    for (const k of matchUtilityKeys(item)) matrix[k] = { responsibility: "landlord", notes: item };
+  }
+  for (const item of featureStrings(resoFacts.utilities)) {
+    if (/^(?:none|no|n\/a)$/i.test(item)) continue;
+    const isTenant = /\b(?:tenant|renter|resident)\b/i.test(item);
+    const isLandlord = /\b(?:landlord|owner|included|paid)\b/i.test(item);
+    for (const k of matchUtilityKeys(item)) {
+      if (isLandlord) matrix[k] = { responsibility: "landlord", notes: item };
+      else if (isTenant && matrix[k].responsibility === "n/a") matrix[k] = { responsibility: "tenant", notes: item };
+    }
+  }
+  const hints: Array<[typeof STANDARD_UTILITY_KEYS[number], unknown]> = [
+    ["electric", resoFacts.electric], ["gas", resoFacts.gas],
+    ["water", resoFacts.waterSource], ["sewer", resoFacts.sewer],
+    ["trash", resoFacts.trash], ["recycling", resoFacts.recycling],
+    ["internet", resoFacts.internetService ?? resoFacts.internet], ["cable", resoFacts.cable],
+  ];
+  for (const [k, val] of hints) {
+    const raw = Array.isArray(val) ? featureStrings(val) : (textValue(val) ? [textValue(val)!] : []);
+    const list = raw.filter((s) => !/^(?:none|no|n\/a)$/i.test(s));
+    if (list.length > 0 && matrix[k].responsibility === "n/a") {
+      matrix[k] = { responsibility: "tenant", notes: list.join(", ") };
+    }
+  }
+  return matrix;
+}
+
 function photoUrl(value: unknown): string | null {
   if (typeof value === "string") return value.startsWith("https://") ? value : null;
   const photo = objectValue(value);
@@ -364,7 +440,7 @@ export function extractVerifiedZillowRental(
     floors: numericValue(property.stories ?? resoFacts.stories),
     garage_spaces: numericValue(property.garageParkingCapacity ?? property.garageSpaces ?? resoFacts.garageSpaces),
     total_units: numericValue(property.unitCount ?? property.numberOfUnitsTotal),
-    description: textValue(property.description || resoFacts.description),
+    description: scrubDescriptionMinimal(textValue(property.description || resoFacts.description)),
     original_description: textValue(property.description || resoFacts.description),
     showing_instructions: textValue(resoFacts.showingInstructions || property.showingInstructions),
     lat: numericValue(property.latitude ?? latLong.latitude),
@@ -393,8 +469,8 @@ export function extractVerifiedZillowRental(
     appliances: JSON.stringify(appliances),
     utilities_included: JSON.stringify(utilitiesIncluded),
     flooring: flooring.length ? JSON.stringify(flooring) : null,
-    heating_type: heating.join(", ") || textValue(resoFacts.heating),
-    cooling_type: cooling.join(", ") || textValue(resoFacts.cooling),
+    heating_type: stripFeaturePrefix(heating.join(", ") || textValue(resoFacts.heating), "heating"),
+    cooling_type: stripFeaturePrefix(cooling.join(", ") || textValue(resoFacts.cooling), "cooling"),
     laundry_type: laundry.join(", ") || textValue(resoFacts.laundry),
     has_basement: basement,
     has_central_air: centralAir,
@@ -431,6 +507,7 @@ export function extractVerifiedZillowRental(
       green_energy: resoFacts.greenEnergyEfficient || null,
       heating_systems: resoFacts.heating || null,
       cooling_systems: resoFacts.cooling || null,
+      utility_matrix: buildCanonicalUtilityMatrix(resoFacts),
     },
     financial_details: {
       price_per_sqft: resoFacts.pricePerSquareFoot || property.pricePerSquareFoot || null,

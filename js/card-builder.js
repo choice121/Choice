@@ -146,6 +146,27 @@
       return i === 0 ? s : '<span class="property-card-spec-sep">·</span>' + s;
     }).join('');
 
+    // ── Quick lifestyle cues (subtle, only when data exists) ──
+    var cueParts = [];
+    if (p.laundry_type) {
+      var lTxt = String(p.laundry_type).trim();
+      var shortLaundry = /in[- ]?unit|included|washer.*dryer/i.test(lTxt) ? 'W/D' : (/hookup/i.test(lTxt) ? 'W/D Hookup' : 'Laundry');
+      cueParts.push('<span class="property-card-spec-item" title="' + escAttr('Laundry: ' + lTxt) + '"><i class="fas fa-shirt"></i>' + esc(shortLaundry) + '</span>');
+    }
+    if (p.parking || (p.garage_spaces && Number(p.garage_spaces) > 0)) {
+      var pTxt = p.garage_spaces && Number(p.garage_spaces) > 0 ? (p.garage_spaces + '-Car Garage') : String(p.parking).trim();
+      if (pTxt.length > 18) pTxt = 'Parking';
+      cueParts.push('<span class="property-card-spec-item" title="' + escAttr('Parking: ' + (p.parking || pTxt)) + '"><i class="fas fa-car"></i>' + esc(pTxt) + '</span>');
+    }
+    if (p.has_central_air === true || /central/i.test(String(p.cooling_type || ''))) {
+      cueParts.push('<span class="property-card-spec-item" title="Central Air Conditioning"><i class="fas fa-snowflake"></i>Central A/C</span>');
+    }
+    var cuesHtml = cueParts.length
+      ? '<div class="property-card-specs" style="opacity:.86;font-size:.78rem;margin-top:4px">' + cueParts.slice(0, 3).map(function (c, i) {
+          return i === 0 ? c : '<span class="property-card-spec-sep">·</span>' + c;
+        }).join('') + '</div>'
+      : '';
+
     // ── Badge — priority: featured only (Private placement badges completely disabled) ──
     var badge = '';
     if (p.featured) {
@@ -158,7 +179,19 @@
 
     var listedLabel = listedDateLabel(p.listed_at, p.imported_at || p.created_at);
 
-    // Type chip removed from card — type is in the title and the filter bar.
+    // ── Human-friendly property type label ────────────────────
+    var _TYPE_MAP = {
+      SINGLE_FAMILY: 'Single Family',
+      DUPLEX: 'Duplex',
+      TOWNHOUSE: 'Townhouse',
+      APARTMENT: 'Apartment',
+      CONDO: 'Condo',
+      CONDOS: 'Condo',
+      MOBILE_HOME: 'Manufactured Home',
+      MULTI_FAMILY: 'Multi-Family'
+    };
+    var rawTypeKey = String(p.property_type || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+    var typeLabel = _TYPE_MAP[rawTypeKey] || '';
 
     // ── P2-B: Dots (≤6 photos) OR count pill (>6 photos) — never both ──
     var dotsHtml = '';
@@ -174,9 +207,16 @@
       }
     }
 
-    // ── Address ───────────────────────────────────────────────
+    // ── Headline & Address (avoid stacking duplicate address twice) ──
     var streetAddr = p.address ? (p.address + (p.unit_number ? ' ' + p.unit_number : '')) : '';
-    var addrLine = esc([streetAddr, p.city, p.state].filter(Boolean).join(', '));
+    var cityStateZip = [([p.city, p.state].filter(Boolean).join(', ')), p.zip || ''].filter(Boolean).join(' ');
+    var rawTitleStr = String(p.title || '').trim();
+    var titleIsAddress = Boolean(streetAddr) && rawTitleStr.toLowerCase().indexOf(streetAddr.toLowerCase().split(',')[0].trim()) !== -1;
+    var headlineText = esc(titleIsAddress ? streetAddr : (rawTitleStr || streetAddr || 'Rental property'));
+    var subtitleLine = titleIsAddress
+      ? esc([p.neighborhood || '', cityStateZip].filter(Boolean).join(' · '))
+      : esc([streetAddr, p.city, p.state].filter(Boolean).join(', '));
+    var showFooterCity = !titleIsAddress && p.city && p.state;
 
     // ── Price ─────────────────────────────────────────────────
     var rentHtml = fmtRent(p.monthly_rent);
@@ -211,23 +251,28 @@
 
         // ── Body — full-width link for click-through ───────────
         '<a href="' + escAttr(propUrl) + '" class="property-card-body" aria-label="' + title + '">' +
-          // 1. Title (2-line clamp — most prominent element)
-          '<div class="property-card-title">' + title + '</div>' +
-          // 2. Address inline
-          '<div class="property-card-addr">' +
-            '<i class="fas fa-location-dot"></i>' + addrLine +
-            (listedLabel ? '<span class="property-card-addr-sep">·</span><span class="property-card-listed-date">' + listedLabel + '</span>' : '') +
-          '</div>' +
-          // 3. Specs — beds + baths + sqft
+          // 1. Headline (street address when title is address, avoiding duplicate address lines)
+          '<div class="property-card-title">' + headlineText + '</div>' +
+          // 2. Subtitle (City, State ZIP or neighborhood — never repeating street address)
+          (subtitleLine
+            ? '<div class="property-card-addr">' +
+                '<i class="fas fa-location-dot"></i>' + subtitleLine +
+                (listedLabel ? '<span class="property-card-addr-sep">·</span><span class="property-card-listed-date">' + listedLabel + '</span>' : '') +
+              '</div>'
+            : '') +
+          // 3. Specs — beds + baths + sqft + subtle system cues
           (specsHtml ? '<div class="property-card-specs">' + specsHtml + '</div>' : '') +
-          // 4. Footer — price pinned to bottom (no divider)
+          cuesHtml +
+          // 4. Footer — price pinned to bottom + property type or city badge
           '<div class="property-card-footer">' +
             '<div class="property-card-price">' + rentHtml + rentUnit + '</div>' +
-            (p.city && p.state
-              ? '<span class="prop-city-badge" title="' + esc(p.city) + ', ' + esc(p.state) + '" aria-label="Location: ' + esc(p.city) + ', ' + esc(p.state) + '">' +
-                  '<i class="fas fa-location-dot"></i> ' + esc(p.city) + ', ' + esc(p.state) +
-                '</span>'
-              : '') +
+            (typeLabel
+              ? '<span class="prop-city-badge" style="letter-spacing:.01em">' + esc(typeLabel) + '</span>'
+              : (showFooterCity
+                  ? '<span class="prop-city-badge" title="' + esc(p.city) + ', ' + esc(p.state) + '" aria-label="Location: ' + esc(p.city) + ', ' + esc(p.state) + '">' +
+                      '<i class="fas fa-location-dot"></i> ' + esc(p.city) + ', ' + esc(p.state) +
+                    '</span>'
+                  : '')) +
           '</div>' +
         '</a>' +
 

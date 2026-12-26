@@ -128,3 +128,17 @@ Every property follows this complete lifecycle:
 
 - **Source of Truth**: Preserve authentic source descriptions and facts; never synthesize room sizes or rewrite listing text.
 - **Final Pre-Publishing Audit**: Verify $50 application fee, 1x deposit in DB / 0 in description, no lease terms, no available dates, strict original photo order, decimal bath accuracy, verified Census GPS coordinates, and **`virtual_tour_url: null` / `videos: null`** while `DISABLE_TOUR_AND_VIDEO_LINKS_ON_PUBLISH` is enabled.
+
+---
+
+## 8. Intentional Multi-Client Property Reuse & Non-Strict Duplicate Policy
+**STATUS: PERMANENT PLATFORM WORKFLOW (OWNER DIRECTIVE)**
+
+1. **Duplicate Addresses Across Client Placements Are Intentional**:
+   - Operators routinely pick any existing property (including already-published `private_placement` or `active` rows) and reuse/adjust its rent, security deposit, fees, requirements, utilities, or terms for a different client.
+   - **DO NOT run strict duplicate deletion, deduplication purges, or unique-address constraints** against `public.properties` (especially `status = 'private_placement'`).
+2. **Always Join by `property_id`, Never Fuzzy Address Matching**:
+   - All downstream workflows (applications, leases, addenda, cost statements, emails, share links) MUST resolve the linked property strictly by `property_id` first. Address matching is only permitted as a legacy fallback when `property_id` is `NULL`.
+3. **Recommended Evolution (Planned)**:
+   - Prefer moving client-specific overrides (rent, deposit, fees, requirements, utility matrix, notes) into per-share overrides on `public.property_share_properties` referencing a single canonical `properties` row, rather than cloning entire rows when only pricing/terms change.
+

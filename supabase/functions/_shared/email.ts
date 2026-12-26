@@ -409,6 +409,15 @@ export function applicationConfirmationHtml(
         <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${safeProp}</strong></td></tr>
         <tr><td>${es ? 'Referencia' : 'Reference ID'}</td><td style="font-family:monospace;">${escapeHtml(appId)}</td></tr>
         <tr><td>${es ? 'Fecha de inicio deseada' : 'Requested Move-In'}</td><td>${escapeHtml(fields?.['Requested Move-in Date'] || (es ? 'Por confirmar' : 'To be confirmed'))}</td></tr>
+        ${(() => {
+          const rentRaw = Number(String(fields?.['Monthly Rent'] ?? fields?.['Listed Rent'] ?? fields?.['_monthlyRent'] ?? '').replace(/[^0-9.]/g, ''));
+          if (!Number.isFinite(rentRaw) || rentRaw <= 0) return '';
+          const depRaw = Number(String(fields?.['Security Deposit'] ?? fields?.['_securityDeposit'] ?? rentRaw).replace(/[^0-9.]/g, '')) || rentRaw;
+          const estTotal = rentRaw + depRaw;
+          return `<tr><td>${es ? 'Renta mensual (ref.)' : 'Listed Monthly Rent'}</td><td>${formatMoney(rentRaw)}/mo</td></tr>` +
+                 `<tr><td>${es ? 'Depósito de seguridad (est.)' : 'Security Deposit (est.)'}</td><td>${formatMoney(depRaw)}</td></tr>` +
+                 `<tr><td>${es ? 'Mudanza estimada (referencia)' : 'Est. Move-In Snapshot'}</td><td>${formatMoney(estTotal)} <span style="font-size:11px;color:#64748b;">(${es ? 'confirmado en contrato' : 'exact total confirmed in lease'})</span></td></tr>`;
+        })()}
         <tr><td>${es ? 'Tarifa de solicitud' : 'Application Fee'}</td><td><strong>${escapeHtml(feeText)}</strong></td></tr>
         ${preferredMethods.length ? `<tr><td>${es ? 'Método(s) preferido(s)' : 'Preferred Method(s)'}</td><td>${preferredMethods.map((m) => `<span class="pay-pill">${escapeHtml(m)}</span>`).join('')}</td></tr>` : ''}
         ${coList.length ? `<tr><td>${es ? 'Miembros adicionales' : 'Additional Members'}</td><td>${coList.length}</td></tr>` : ''}
@@ -1183,7 +1192,7 @@ export function signingEmailHtml(
   propertyAddress: string,
   signingUrl: string,
   appId: string,
-  leaseData?: { term?: string; startDate?: string; endDate?: string; rent?: string | number; deposit?: string | number; moveInCosts?: string | number; propertyState?: string; reservationCredit?: string | number; locale?: string },
+  leaseData?: { term?: string; startDate?: string; endDate?: string; rent?: string | number; deposit?: string | number; adminFee?: string | number; cleaningFee?: string | number; keyDeposit?: string | number; moveInCosts?: string | number; propertyState?: string; reservationCredit?: string | number; prorationNote?: string; locale?: string },
 ): string {
   const loc = normalizeLocale(leaseData?.locale);
   const es = loc === 'es';
@@ -1204,9 +1213,13 @@ export function signingEmailHtml(
         ${leaseData?.term ? `<tr><td>${es ? 'Plazo' : 'Term'}</td><td>${escapeHtml(leaseData.term)}</td></tr>` : ''}
         ${leaseData?.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td><strong>${formatMoney(leaseData.rent)}</strong></td></tr>` : ''}
         ${leaseData?.deposit ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
+        ${leaseData?.adminFee ? `<tr><td>${es ? 'Cargo administrativo' : 'Admin / Move-In Fee'}</td><td>${formatMoney(leaseData.adminFee)}</td></tr>` : ''}
+        ${leaseData?.cleaningFee ? `<tr><td>${es ? 'Cargo de limpieza' : 'Cleaning Fee'}</td><td>${formatMoney(leaseData.cleaningFee)}</td></tr>` : ''}
+        ${leaseData?.keyDeposit ? `<tr><td>${es ? 'Depósito de llaves' : 'Key Deposit'}</td><td>${formatMoney(leaseData.keyDeposit)}</td></tr>` : ''}
         ${leaseData?.reservationCredit ? `<tr><td>${es ? 'Crédito de reserva' : 'Holding Deposit Credit'}</td><td>&minus;${formatMoney(leaseData.reservationCredit)}</td></tr>` : ''}
         ${leaseData?.moveInCosts ? `<tr><td>${es ? 'Total estimado mudanza' : 'Estimated Move-In Total'}</td><td><strong>${formatMoney(leaseData.moveInCosts)}</strong></td></tr>` : ''}
       </table>
+      ${leaseData?.prorationNote ? `<p style="font-size:12px;color:#526579;margin:8px 0 0;line-height:1.5;">${escapeHtml(leaseData.prorationNote)}</p>` : ''}
     </div>
     <div class="callout amber">
       <p>${es

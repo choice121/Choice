@@ -4,6 +4,21 @@ All modifications, extractor enhancements, and UI upgrades to the Choice Propert
 
 ---
 
+## [v41.0.0] - 2026-12-26
+### Canonical 13-Key Utility Matrix, Raw Prefix Cleanup & Minimal Invariant Scrubbing Across All Import Sources
+- **Canonical `utility_details.utility_matrix` (`src/extractors/shared-extractors.js`, `scripts/build-extractors.js`, `supabase/functions/_shared/zillow-extract.ts`, `supabase/functions/_shared/zillow-url-import.ts`)**:
+  - Added pure `buildCanonicalUtilityMatrix` helper emitting the canonical 13-key shape (`electric`, `gas`, `water`, `sewer`, `trash`, `recycling`, `internet`, `cable`, `hoa`, `lawn_care`, `snow_removal`, `pest_control`, `pool_maintenance`) matching `apify-normalizer.ts` and `pipeline-record.ts`.
+  - Runs centrally inside `basePayload()` so all 8 browser-extension portals (Zillow, Realtor.com, Apartments.com, Redfin, Opendoor, Progress Residential, CJ Real Estate/AppFolio, Invitation Homes) emit standardized matrices on capture.
+- **Raw Feature Prefix Cleanup & Minimal Description Scrubbing**:
+  - Strips leading `Heating Features:` / `Cooling Features:` / `HVAC:` prefixes on `heating_type` and `cooling_type` at extraction time.
+  - Applies strictly minimal scrubbing to `description` only (removing external portal URLs, normalizing `$0` / free application fee claims to `$50 application fee`, stripping expired `10/30/2026` promo sentences) while keeping `original_description` verbatim and leaving authentic prose untouched.
+  - Keeps `virtual_tour_url` and `videos` extraction intact (dropped only at publish time while `DISABLE_TOUR_AND_VIDEO_LINKS_ON_PUBLISH = true`).
+- **Bug Fix (`scripts/build-extractors.js` → `supabase/functions/_shared/zillow-extract.ts`)**:
+  - Fixed missing `const city = addr.city || prop.city || null;` declaration inside `extractFromNextData`.
+- **Verification**: Synced and packaged Chromium & Orion archives (`v41.0.0`); extractor test suite `41 passed, 0 failed`; extension validator passed.
+
+---
+
 ## [v40.0.0] - 2026-12-13
 ### Mobile Orion Performance Overhaul, Resilient Background Pipeline Saves, Zillow Favorites Instant Clear & Admin Pipeline Live Empty State
 - **Mobile-Specific Performance & Orion iPhone Optimizations (`/.pages-orion/`, `/chrome-extension/content.css`, `/src/extractors/shared-extractors.js`, `src/extractors/shared-card-engine.js`, `live-content.js`, `content.js`)**:
