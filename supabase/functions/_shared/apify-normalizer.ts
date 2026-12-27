@@ -1898,7 +1898,7 @@ export function normalizeApifyZillowItem(
         .filter((f) => {
           const lbl = asStr(f.factLabel);
           const val = asStr(f.factValue);
-          return Boolean(lbl && val && !isExcludedScopeKey(lbl) && !/date|days on zillow|price\/sqft|zestimate/i.test(lbl));
+          return Boolean(lbl && val && !isExcludedScopeKey(lbl) && !/date|days on zillow|price\/sqft|zestimate|pet|cat|dog|smok|lease|availab/i.test(lbl) && !/contact\s*manager/i.test(val));
         })
         .map((f) => ({ label: asStr(f.factLabel), value: asStr(f.factValue) }))
     : [];

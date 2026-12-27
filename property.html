@@ -462,6 +462,7 @@
     /* Amenities & Feature Tabs */
     .detail-tabs-wrap { background: transparent; }
     .detail-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--m-border); margin-bottom: 16px; }
+    .detail-block-subhead { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--m-muted-2); margin: 20px 0 10px; }
     .detail-tab {
       background: var(--m-surface); border: 1px solid var(--m-border); border-bottom: none;
       color: var(--m-muted); font-size: 13px; font-weight: 600; padding: 8px 16px;
@@ -1782,9 +1783,11 @@
         </div>
       </div>
       <div class="detail-tab-panel" id="panelUtilities" role="tabpanel" aria-labelledby="tabUtilities">
+        <div class="detail-block-subhead" id="utilitiesSubhead">Utilities &amp; Services</div>
         <div class="amenities-grid" id="utilitiesGrid"></div>
       </div>
       <div class="detail-tab-panel" id="panelLease" role="tabpanel" aria-labelledby="tabLease">
+        <div class="detail-block-subhead" id="leaseSubhead">Fee &amp; Qualification Highlights</div>
         <div class="amenities-grid" id="leaseGrid"></div>
       </div>
     </div>
@@ -1795,7 +1798,7 @@
 
     <div class="prop-divider" id="dividerAfterFeatures" style="display:none"></div>
 
-    <!-- Expanded property facts & home systems (collapsible accordions) -->
+    <!-- Expanded property facts & home systems (always visible) -->
     <div id="propFactsSection" style="display:none"></div>
     <div class="prop-divider" id="dividerAfterFacts" style="display:none"></div>
 
@@ -2037,7 +2040,7 @@
 <div class="toast-container" id="toastContainer"></div>
 
 <!-- Leaflet loaded lazily -->
-<script type="module" src="/js/property.js?v=1798350000000_e2e1"></script>
+<script type="module" src="/js/property.js?v=1798360000000_openfacts"></script>
 
 <!-- Contact drawer overlay (mobile) -->
 <div class="contact-drawer-overlay" id="contactDrawerOverlay" aria-hidden="true"></div>

@@ -1143,31 +1143,22 @@ function renderProperty(p) {
   const panelAmenities = document.getElementById('panelAmenities');
   if (hasAmenities || hasUtilities || hasLease) {
     detailTabsSection.style.display = '';
-    detailTabsBar.style.display = '';
+    if (detailTabsBar) detailTabsBar.style.display = 'none';
     const tabConfig = [
       { tabId: 'tabAmenities', panelId: 'panelAmenities', has: hasAmenities },
       { tabId: 'tabUtilities', panelId: 'panelUtilities', has: hasUtilities },
       { tabId: 'tabLease',     panelId: 'panelLease',     has: hasLease     },
     ];
-    let firstActive = null;
-    tabConfig.forEach(({ tabId, panelId, has }) => {
-      const tabEl   = document.getElementById(tabId);
+    tabConfig.forEach(({ panelId, has }) => {
       const panelEl = document.getElementById(panelId);
-      if (has) {
-        tabEl.style.display = '';
-        if (!firstActive) firstActive = { tabEl, panelEl };
-      } else {
-        tabEl.style.display = 'none';
-        panelEl.classList.remove('active');
-      }
+      if (!panelEl) return;
+      panelEl.classList.toggle('active', Boolean(has));
+      panelEl.style.display = has ? 'block' : 'none';
     });
-    if (firstActive) {
-      document.querySelectorAll('.detail-tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
-      document.querySelectorAll('.detail-tab-panel').forEach(pl => pl.classList.remove('active'));
-      firstActive.tabEl.classList.add('active');
-      firstActive.tabEl.setAttribute('aria-selected', 'true');
-      firstActive.panelEl.classList.add('active');
-    }
+    const utilSub = document.getElementById('utilitiesSubhead');
+    if (utilSub) utilSub.style.marginTop = hasAmenities ? '22px' : '0';
+    const leaseSub = document.getElementById('leaseSubhead');
+    if (leaseSub) leaseSub.style.marginTop = (hasAmenities || hasUtilities) ? '22px' : '0';
   } else {
     detailTabsSection.style.display = '';
     detailTabsBar.style.display = 'none';
@@ -4611,10 +4602,9 @@ function renderRenterRequirements(p) {
       ];
   const appFee = (p.application_fee != null && Number(p.application_fee) > 0) ? Number(p.application_fee) : 50;
 
-  const _reqsOpen = (typeof window !== 'undefined' && window.innerWidth > 900) ? ' open' : '';
   section.style.display = '';
   section.innerHTML = `
-    <details class="cp-reqs-accordion"${_reqsOpen}>
+    <details class="cp-reqs-accordion" open>
       <summary>
         <div>
           <div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--m-gold,#b8924a);margin-bottom:2px">Requirements &amp; How to Qualify</div>
@@ -4685,34 +4675,77 @@ function renderPropFacts(p) {
     </div>`;
   };
 
-  let _pfCardIdx = 0;
   const card = (heading, icon, rawRows) => {
     const rows = rawRows.filter(Boolean);
     if (!rows.length) return '';
-    const isOpen = (_pfCardIdx === 0) || (typeof window !== 'undefined' && window.innerWidth > 900);
-    _pfCardIdx++;
     rows[rows.length - 1] = rows[rows.length - 1].replace('class="pf-row"', 'class="pf-row pf-row-last"');
     return `
-      <details class="pf-card pf-card-details"${isOpen ? ' open' : ''}>
-        <summary class="pf-card-head">
+      <div class="pf-card">
+        <div class="pf-card-head">
           <span style="display:inline-flex;align-items:center;gap:7px">
             <i class="fas ${icon}" style="color:#c9a55c;font-size:10px"></i>
             <span class="pf-card-head-text">${heading}</span>
           </span>
-          <i class="fas fa-chevron-down pf-chevron" aria-hidden="true"></i>
-        </summary>
+        </div>
         <div class="pf-card-body">${rows.join('')}</div>
-      </details>`;
+      </div>`;
   };
 
   // ── Cards — unhidden structural, interior, systems & maintenance facts ─────
   const sd = (p.structural_details && typeof p.structural_details === 'object') ? p.structural_details : {};
+  const isBannedStructText = (txt) => /\b(?:pet|pets|cat|cats|dog|dogs|smok|lease.?term|available|contact\s*(?:manager|agent|broker|landlord)|zillow|realtor|apartments\.com|trulia|redfin|zestimate|days\s*on)\b/i.test(String(txt || ''));
   const fmtStructVal = (v) => {
-    if (Array.isArray(v)) return v.map(x => String(x || '').trim()).filter(Boolean).join(', ') || null;
-    if (typeof v === 'boolean') return v ? 'Yes' : null;
-    const s = String(v ?? '').trim();
-    return s && !/^(false|none|no)$/i.test(s) ? s : null;
+    if (v == null || v === false) return null;
+    if (Array.isArray(v)) {
+      const parts = v.map(x => fmtStructVal(x)).filter(Boolean);
+      return parts.length ? parts.join(', ') : null;
+    }
+    if (typeof v === 'object') {
+      const lbl = String(v.label || v.name || v.title || '').trim();
+      const val = v.value ?? v.text ?? v.detail ?? null;
+      if (lbl || val != null) {
+        const valStr = val != null ? fmtStructVal(val) : '';
+        if (isBannedStructText(lbl) || isBannedStructText(valStr)) return null;
+        if (lbl && valStr) return `${lbl}: ${valStr}`;
+        return valStr || null;
+      }
+      const pairs = Object.entries(v)
+        .filter(([ok]) => !isBannedStructText(ok))
+        .map(([ok, ov]) => {
+          const fs = fmtStructVal(ov);
+          if (!fs) return null;
+          return `${ok.replace(/_/g, ' ')}: ${fs}`;
+        })
+        .filter(Boolean);
+      return pairs.length ? pairs.join(' · ') : null;
+    }
+    if (typeof v === 'boolean') return 'Yes';
+    const str = String(v).trim();
+    if (!str || /^(false|none|no|null|undefined|n\/a|unknown)$/i.test(str) || isBannedStructText(str)) return null;
+    return str;
   };
+
+  // Parse structural_highlights [{ label, value }] safely without [object Object] or pet/contact noise
+  let fallbackSubtypeFromHighlights = null;
+  const highlightRows = [];
+  if (Array.isArray(sd.structural_highlights)) {
+    sd.structural_highlights.forEach((item) => {
+      if (item && typeof item === 'object') {
+        const lbl = String(item.label || item.name || item.title || '').trim();
+        const val = fmtStructVal(item.value ?? item.text ?? '');
+        if (!val || isBannedStructText(lbl)) return;
+        if (/^(type|property\s*type|home\s*type)$/i.test(lbl)) {
+          if (!p.property_subtype) fallbackSubtypeFromHighlights = val;
+          return;
+        }
+        if (/^(parking|heating|cooling|laundry|year\s*built)$/i.test(lbl)) return;
+        highlightRows.push(row(lbl || 'Highlight', val));
+      } else {
+        const val = fmtStructVal(item);
+        if (val) highlightRows.push(row('Highlight', val));
+      }
+    });
+  }
 
   // Interior: heating / cooling / laundry + any extra interior_features
   const interiorCard = card('Interior', 'fa-house', [
@@ -4726,18 +4759,20 @@ function renderPropFacts(p) {
     'architectural_style', 'construction_materials', 'foundation_details', 'roof',
     'exterior_features', 'fencing', 'fireplace_features', 'pool_features', 'ev_charging',
     'interior_features', 'window_features', 'other_structures', 'lot_features',
+    'structural_highlights',
   ]);
   const extraStructRows = Object.keys(sd)
     .filter((k) => !handledStructKeys.has(k) && !/(?:pet|smok|lease_term|available_date|zestimate|agent|broker|source|admin|showing|listing_id)/i.test(k))
     .map((k) => {
       const formatted = fmtStructVal(sd[k]);
-      if (!formatted || typeof sd[k] === 'object' && !Array.isArray(sd[k])) return '';
+      if (!formatted) return '';
       const label = k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
       return row(label, formatted);
     });
 
   const architectureCard = card('Home Architecture &amp; Systems', 'fa-compass-drafting', [
-    row('Property Subtype', p.property_subtype),
+    row('Property Subtype', p.property_subtype || fallbackSubtypeFromHighlights),
+    ...highlightRows,
     row('Architectural Style', fmtStructVal(sd.architectural_style)),
     row('Construction Materials', fmtStructVal(sd.construction_materials)),
     row('Foundation', fmtStructVal(sd.foundation_details)),
