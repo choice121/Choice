@@ -24,6 +24,10 @@ import {
   normalizeAndValidatePricingConfig,
   calculatePropertyRent,
 } from '../supabase/functions/_shared/pricing-engine.ts';
+import {
+  extractFeaturesFromNarrative,
+  extractMoveInSpecialFromNarrative,
+} from '../supabase/functions/_shared/pipeline-record.ts';
 
 let passed = 0;
 function test(name, fn) {
@@ -271,6 +275,62 @@ await test('pricing-engine enforces original_monthly_rent anchor & bounded [targ
   const res = await calculatePropertyRent({ id: 'p1', original_monthly_rent: 2000, monthly_rent: 2000 }, cfg.normalized);
   assert.equal(res.pricing_status, 'calculated');
   assert.equal(res.calculated_rent, 1500);
+});
+
+
+await test('Charlotte v42 real-world description & exterior cleanup regressions', () => {
+  // 1. Exterior cleanup moves Bathtub / Laundry Room / Lvp Flooring / Walk-In Closets & drops Pets Allowed / 24hr Maintenance / Single Family Home
+  const cleaned = cleanMisclassifiedExteriorFeatures(
+    ['Bathtub', 'Laundry Room', 'Lvp Flooring', 'Pets Allowed', 'Walk-In Closets', '24 Hour Emergency Maintenance', 'Near Shopping And Dining', 'Recently Renovated', 'Single Family Home', 'Stone', 'Vinyl'],
+    ['Ceiling Fan(s)'],
+  );
+  assert.deepEqual(cleaned.exterior, ['Stone', 'Vinyl']);
+  assert.ok(cleaned.interior.includes('Bathtub'));
+  assert.ok(cleaned.interior.includes('Laundry Room'));
+  assert.ok(cleaned.interior.includes('Lvp Flooring'));
+  assert.ok(cleaned.interior.includes('Walk-In Closets'));
+  assert.ok(!cleaned.interior.some((x) => /pets|24 hour|near shopping|recently renovated|single family/i.test(x)));
+
+  // 2. Single-sentence parenthesized RBP ($49.95/mo)
+  const rbp1 = extractMaintenanceProfile({
+    original_description: 'With stainless steel appliances and a "rocking chair" porch! Resident benefits package will be added to lease (smart lock, air filters, renter\'s insurance, credit boost, ID theft, contactless move-in and much more) for $49.95/mo.',
+  }).profile;
+  assert.equal(rbp1.recurring_programs.resident_benefits_package_fee, 49.95);
+  assert.ok(rbp1.recurring_programs.rbp_includes.includes('Smart lock'));
+  assert.ok(rbp1.recurring_programs.rbp_includes.includes('Identity theft protection'));
+  assert.ok(rbp1.recurring_programs.rbp_includes.includes('Contactless move-in'));
+  assert.ok(rbp1.recurring_programs.rbp_includes.includes('Credit building'));
+
+  // 3. Two-sentence RBP ($40/mo & $35/mo)
+  const rbp2 = extractMaintenanceProfile({
+    original_description: 'That\'s why we provide a Resident Benefits Package (RBP) to address common headaches for our residents. Our program handles pest control, air filter changes, utility set up, credit building and more at a rate of $40/month, added to every property as a required program.',
+  }).profile;
+  assert.equal(rbp2.recurring_programs.resident_benefits_package_fee, 40);
+  assert.ok(rbp2.recurring_programs.rbp_includes.includes('Pest control'));
+  assert.ok(rbp2.recurring_programs.rbp_includes.includes('HVAC air filter delivery'));
+
+  const rbp3 = extractMaintenanceProfile({
+    original_description: 'That\'s why we provide a Resident Benefits Package (RBP) for residents. The Total Monthly Price of $1775 includes rent, plus pest control, air filters, resident rewards, ID protection, utility setup assistance, credit building, and more at a rate of $35.00/month, plus renters insurance of $15/month.',
+  }).profile;
+  assert.equal(rbp3.recurring_programs.resident_benefits_package_fee, 35);
+  assert.ok(rbp3.recurring_programs.rbp_includes.includes('Resident rewards'));
+
+  // 4. Internet service package ($67), technology fee ($20), and tenant-required lawn care
+  const darwin = extractMaintenanceProfile({
+    original_description: 'This Home comes with Darwin\'s Internet Service Package, for an additional fee of $67, which includes high-speed internet service at a discounted rate. Technology Fee: $20/Month. In addition lawn care is required.',
+  }).profile;
+  assert.equal(darwin.recurring_programs.internet_service_fee_monthly, 67);
+  assert.equal(darwin.recurring_programs.technology_fee_monthly, 20);
+  assert.equal(darwin.upkeep_responsibilities.lawn_care?.party, 'tenant');
+
+  // 5. Dishwasher must NOT suppress Washer; Porch detected; move_in_special extracted
+  const feat = extractFeaturesFromNarrative('Includes dishwasher, washer, refrigerator, and a cozy rocking chair porch.');
+  assert.ok(feat.appliances.includes('Dishwasher'));
+  assert.ok(feat.appliances.includes('Washer'));
+  assert.ok(feat.amenities.includes('Porch'));
+
+  const mis = extractMoveInSpecialFromNarrative('LEASING SPECIAL!! $500 OFF 1ST MONTH\'S FULL RENT!! With a signed lease and move-in by 1/15!');
+  assert.ok(mis && /\$500 off 1st month/i.test(mis));
 });
 
 console.log(`\nAll ${passed} upgrade phase verification tests passed!`);

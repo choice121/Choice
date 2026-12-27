@@ -145,7 +145,7 @@ export function extractFeaturesFromNarrative(desc: string | null | undefined): R
     appSet.add('Washer');
     appSet.add('Dryer');
   } else {
-    if (/\bwashers?\b/i.test(text) && !/\bdishwasher/i.test(text) && !/\bwasher\s*hook[\s-]*ups?\b/i.test(text)) appSet.add('Washer');
+    if (/\bwashers?\b/i.test(text.replace(/\bdishwashers?\b/gi, '')) && !/\bwasher\s*hook[\s-]*ups?\b/i.test(text)) appSet.add('Washer');
     if (/\bdryers?\b/i.test(text) && !/\bdryer\s*hook[\s-]*ups?\b/i.test(text)) appSet.add('Dryer');
   }
   if (appSet.size > 0) res.appliances = Array.from(appSet);
@@ -206,6 +206,7 @@ export function extractFeaturesFromNarrative(desc: string | null | undefined): R
     extraAmenities.push('Backyard');
   }
   if (/\b(?:patio|balcony|deck)\b/i.test(text)) extraAmenities.push('Patio / Outdoor Living Area');
+  if (/\bporch\b/i.test(text)) extraAmenities.push('Porch');
   if (/\bfireplaces?\b/i.test(text)) extraAmenities.push('Fireplace');
   if (/\bbasement\b/i.test(text) && !/\bno\s*basement\b/i.test(text)) {
     extraAmenities.push('Basement Storage');
@@ -214,6 +215,14 @@ export function extractFeaturesFromNarrative(desc: string | null | undefined): R
   if (extraAmenities.length > 0) res.amenities = extraAmenities;
 
   return res;
+}
+
+export function extractMoveInSpecialFromNarrative(desc: string | null | undefined): string | null {
+  if (!desc || typeof desc !== 'string') return null;
+  const cleaned = desc.replace(/\s+/g, ' ').trim();
+  const m = cleaned.match(/\b((?:leasing|move[- ]?in)\s+special[^\n]{0,140}?(?:free|off|credit|waiv(?:ed|e)|month'?s?\s+(?:full\s+)?rent)[^.!\n]{0,90})/i);
+  if (!m) return null;
+  return m[1].replace(/[\s!]+$/, '').trim().slice(0, 180) || null;
 }
 
 // ── Normalize property_type to UPPER_UNDERSCORE ─────────────────────────
@@ -554,7 +563,7 @@ export function buildPipelineRecord(body: PipelineRecordInput): Record<string, u
     application_fee:      safeInt(body.application_fee),
     pet_deposit:          safeInt(body.pet_deposit),
     admin_fee:            safeInt(body.admin_fee),
-    move_in_special:      safeStr(body.move_in_special),
+    move_in_special:      safeStr(body.move_in_special) ?? extractMoveInSpecialFromNarrative(rawDescForHarvest),
     parking_fee:          safeInt(body.parking_fee),
     hoa_fee:              safeInt(body.hoa_fee),
     hoa_fee_frequency:    sanitizeHoaFeeFrequency(body.hoa_fee_frequency),

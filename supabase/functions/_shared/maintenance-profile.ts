@@ -83,6 +83,8 @@ export interface MaintenanceProfile {
     rbp_includes: string[];
     pool_maintenance_fee_monthly: number | null;
     septic_maintenance_fee_monthly: number | null;
+    internet_service_fee_monthly?: number | null;
+    technology_fee_monthly?: number | null;
     hoa_maintenance_coverage: string[];
     notes: string[];
   };
@@ -143,12 +145,14 @@ export function sanitizeHoaFeeFrequency(raw: unknown): string | null {
   return null;
 }
 
-const MISCLASSIFIED_INTERIOR_RE = /\b(?:double\s+sink|vanity|island\s+kitchen|kitchen\s+island|walk[- ]?in\s+closet|large\s+closets?|pantry|ceiling\s+fan|fresh\s+paint|new\s+paint|sitting\s+area\s+upstairs|all\s+bedrooms\s+upstairs|\d+\s+full\s+bath|\d+\s+bedroom|primary\s+suite|master\s+suite|quartz\s+counter|granite\s+counter|stainless\s+steel|tray\s+ceiling|utility\s+room\s+inside)\b/i;
+const MISCLASSIFIED_INTERIOR_RE = /\b(?:double\s+sink|vanity|island\s+kitchen|kitchen\s+island|walk[- ]?in\s+closets?|large\s+closets?|pantry|ceiling\s+fan|fresh\s+paint|new\s+paint|sitting\s+area\s+upstairs|all\s+bedrooms\s+upstairs|\d+\s+full\s+bath|\d+\s+bedroom|primary\s+suite|master\s+suite|quartz\s+counter|granite\s+counter|stainless\s+steel|tray\s+ceiling|utility\s+room\s+inside|laundry\s+room|bathtub|garden\s+tub|separate\s+shower|lvp\s+flooring|luxury\s+vinyl|vinyl\s+plank|dishwasher|refrigerator|microwave|range\s+oven|garbage\s+disposal)\b/i;
+
+const NON_EXTERIOR_DROP_RE = /\b(?:pets?\s+allowed|no\s+pets?|24[- ]?hour\s+emergency\s+maintenance|near\s+shopping\s+and\s+dining|recently\s+renovated|single\s+family\s+home)\b/i;
 
 export function cleanMisclassifiedExteriorFeatures(
   exterior: unknown,
   interior: unknown,
-): { exterior: string[]; interior: string[]; moved: string[] } {
+): { exterior: string[]; interior: string[]; moved: string[]; dropped?: string[] } {
   const toArr = (v: unknown): string[] => {
     if (Array.isArray(v)) return v.map((x) => String(x || '').trim()).filter(Boolean);
     if (typeof v === 'string' && v.trim()) {
@@ -165,15 +169,19 @@ export function cleanMisclassifiedExteriorFeatures(
   const intSet = new Set(toArr(interior));
   const extOut: string[] = [];
   const moved: string[] = [];
+  const dropped: string[] = [];
   for (const item of extIn) {
-    if (MISCLASSIFIED_INTERIOR_RE.test(item)) {
+    if (NON_EXTERIOR_DROP_RE.test(item)) {
+      dropped.push(item);
+      moved.push(item);
+    } else if (MISCLASSIFIED_INTERIOR_RE.test(item)) {
       moved.push(item);
       intSet.add(item);
     } else {
       extOut.push(item);
     }
   }
-  return { exterior: extOut, interior: Array.from(intSet), moved };
+  return { exterior: extOut, interior: Array.from(intSet), moved, dropped };
 }
 
 function splitCleanSentences(text: string): string[] {
@@ -324,6 +332,7 @@ function detectPartyFromSentence(sentence: string): 'tenant' | 'landlord' | 'sha
   if (/\bhoa\b/i.test(sentence) && /\b(?:includes?|covers?|handles?|maintains?|responsible)\b/i.test(sentence)) return 'hoa';
   if (/\b(?:included(?:\s+in\s+rent)?|landlord\s+(?:pays?|handles?|provides?|maintains?|covers?)|owner\s+(?:pays?|handles?|maintains?)|we\s+cover)\b/i.test(sentence)) return 'landlord';
   if (/\b(?:tenant|renter|resident)(?:s)?\s+(?:pays?|is\s+responsible|are\s+responsible|handles?|maintains?|covers?|mows?|shovels?)\b/i.test(sentence)) return 'tenant';
+  if (/\b(?:in\s+addition\s+)?(?:lawn\s+care|yard\s+(?:care|maintenance)|snow\s+removal)\s+(?:is\s+)?required\b/i.test(sentence)) return 'tenant';
   if (/\b(?:shared|split)\b/i.test(sentence)) return 'shared';
   return 'unknown';
 }
@@ -466,25 +475,70 @@ export function extractMaintenanceProfile(record: Record<string, unknown>): {
     tenantSupplied.push('Washer / Dryer (hookups noted)');
   }
 
-  // Recurring programs & monthly maintenance fees (RBP, Lease Easy, Pools, Septic)
+  // Recurring programs & monthly maintenance fees (RBP, Lease Easy, Pools, Septic, Internet/Tech)
   const rbpIncludes: string[] = [];
   let rbpFee: number | null = null;
   let poolMonthlyFee: number | null = null;
   let septicMonthlyFee: number | null = null;
+  let internetServiceFee: number | null = null;
+  let technologyFee: number | null = null;
   const programNotes: string[] = [];
-  for (const s of sentences) {
+  const collectRbpIncludes = (text: string) => {
+    if (/filter/i.test(text)) rbpIncludes.push('HVAC air filter delivery');
+    if (/pest/i.test(text)) rbpIncludes.push('Pest control');
+    if (/\b(?:renters?\s+insurance|liability\s+insurance|insurance)\b/i.test(text)) rbpIncludes.push('Renters / liability insurance');
+    if (/smart\s+home/i.test(text)) rbpIncludes.push('Smart home service');
+    if (/smart\s+lock|keyless/i.test(text)) rbpIncludes.push('Smart lock');
+    if (/utility\s+(?:set\s*up|management|concierge)/i.test(text)) rbpIncludes.push('Utility setup / management');
+    if (/credit\s+(?:build(?:ing)?|boost)/i.test(text)) rbpIncludes.push('Credit building');
+    if (/\b(?:id|identity)\s+(?:theft|protection)/i.test(text)) rbpIncludes.push('Identity theft protection');
+    if (/contactless\s+move[- ]?in/i.test(text)) rbpIncludes.push('Contactless move-in');
+    if (/resident\s+rewards/i.test(text)) rbpIncludes.push('Resident rewards');
+  };
+  const extractRbpFee = (text: string): number | null => {
+    const direct = parseFeeMonthly(text, /(?:package|bundle|rbp|rate|fee|program|cost)/i);
+    if (direct !== null) return direct;
+    // Handle parenthesized / long clauses: "Resident benefits package (...) for $49.95/mo"
+    const tail = text.match(/\b(?:for|at|at\s+a\s+rate\s+of)\s*\$\s?(\d{1,3}(?:\.\d{1,2})?)\s*(?:\/\s*mo|per\s+month|\/?\s*month|monthly)/i);
+    if (tail) {
+      const n = Number(tail[1]);
+      if (Number.isFinite(n) && n > 0 && n <= 300) return Math.round(n * 100) / 100;
+    }
+    return null;
+  };
+  for (let i = 0; i < sentences.length; i++) {
+    const s = sentences[i];
     if (/\b(?:resident\s+benefits?\s+package|lease\s+easy|rbp|benefits\s+bundle)\b/i.test(s)) {
+      const next = sentences[i + 1] || '';
+      const combined = /\b(?:our\s+program|total\s+monthly\s+price|at\s+a\s+rate\s+of|added\s+to\s+every)\b/i.test(next)
+        ? `${s} ${next}`
+        : s;
       if (rbpFee === null) {
-        const fee = parseFeeMonthly(s, /(?:package|bundle|rbp|rate|fee|program|cost)/i);
+        const fee = extractRbpFee(s) ?? (combined !== s ? extractRbpFee(next) : null);
         if (fee !== null) rbpFee = fee;
       }
-      if (/filter/i.test(s)) rbpIncludes.push('HVAC air filter delivery');
-      if (/pest/i.test(s)) rbpIncludes.push('Pest control');
-      if (/insurance/i.test(s)) rbpIncludes.push('Renters / liability insurance');
-      if (/smart\s+home/i.test(s)) rbpIncludes.push('Smart home service');
-      if (/utility\s+(?:set\s*up|management)/i.test(s)) rbpIncludes.push('Utility setup / management');
-      if (/credit\s+building/i.test(s)) rbpIncludes.push('Credit building');
+      collectRbpIncludes(combined);
       programNotes.push(clip(s, 200));
+      if (combined !== s && /\$|filter|pest|insurance/i.test(next)) {
+        programNotes.push(clip(next, 200));
+      }
+    }
+    if (internetServiceFee === null && /internet\s+service\s+package/i.test(s) && /\$/.test(s)) {
+      const im = s.match(/(?:additional\s+fee\s+of|fee\s+of|for)\s*\$\s?(\d{1,4}(?:\.\d{1,2})?)/i);
+      if (im) {
+        const n = Number(im[1]);
+        if (Number.isFinite(n) && n > 0 && n <= 500) {
+          internetServiceFee = Math.round(n * 100) / 100;
+          programNotes.push(clip(s, 200));
+        }
+      }
+    }
+    if (technologyFee === null && /technology\s+fee/i.test(s) && /\$/.test(s)) {
+      const fee = parseFeeMonthly(s, /technology\s+fee/i);
+      if (fee !== null) {
+        technologyFee = fee;
+        programNotes.push(clip(s, 200));
+      }
     }
     if (poolMonthlyFee === null && /\bpools?\b/i.test(s) && /\$/.test(s)) {
       poolMonthlyFee = parseFeeMonthly(s, /pools?(?:\s+service|\s+maintenance)?/i);
@@ -606,6 +660,8 @@ export function extractMaintenanceProfile(record: Record<string, unknown>): {
       rbp_includes: Array.from(new Set(rbpIncludes)),
       pool_maintenance_fee_monthly: poolMonthlyFee,
       septic_maintenance_fee_monthly: septicMonthlyFee,
+      internet_service_fee_monthly: internetServiceFee,
+      technology_fee_monthly: technologyFee,
       hoa_maintenance_coverage: Array.from(new Set(hoaCov)),
       notes: Array.from(new Set(programNotes)).slice(0, 5),
     },
