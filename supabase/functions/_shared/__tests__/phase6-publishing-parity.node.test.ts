@@ -14,7 +14,7 @@ import { validatePipelineProperty } from '../property-validation.ts';
 const ROOT_DIR = resolve(import.meta.dirname, '..', '..', '..', '..');
 
 function extractStringArrayFromSource(sourceText: string, constName: string): string[] {
-  const re = new RegExp(`const\\s+${constName}\\s*=\\s*\\[([\\s\\S]*?)\\];`);
+  const re = new RegExp(`const\\s+${constName}\\s*=\\s*\\[([\\s\\S]*?)\\](?:\\.join\\([^)]*\\))?;`);
   const match = sourceText.match(re);
   assert.ok(match, `Expected constant ${constName} to exist`);
   return Array.from(match[1].matchAll(/'([a-z0-9_]+)'/gi)).map((m) => m[1]);
@@ -279,20 +279,27 @@ test('CLIENT_SAFE property column lists stay synchronized across backend project
   assert.deepEqual(propertyJsFields, backendFields, 'js/property.js must match CLIENT_SAFE_PROPERTY_FIELDS');
   assert.deepEqual(cpApiFields, backendFields, 'js/cp-api.js must match CLIENT_SAFE_PROPERTY_FIELDS');
 
-  // Parse anon GRANT SELECT (...) ON public.properties FROM migration SQL
+  // Parse anon GRANT SELECT (...) ON public.properties across migration 000026
+  // plus additive 20261226000001 / 20261226000004 parity migrations.
   const grantMatch = migrationSql.match(
     /REVOKE SELECT ON public\.properties FROM anon;\s*GRANT SELECT\s*\(([\s\S]*?)\)\s*ON public\.properties TO anon;/i,
   );
   assert.ok(grantMatch, 'Expected anon column-level GRANT SELECT on public.properties in migration 000026');
-  const sqlGrantCols = grantMatch[1]
-    .split(',')
-    .map((s) => s.trim())
+  const allGrantSql = [
+    migrationSql,
+    readFileSync(resolve(ROOT_DIR, 'supabase/migrations/20261226000001_clean_property_data_and_requirements.sql'), 'utf8'),
+    readFileSync(resolve(ROOT_DIR, 'supabase/migrations/20261226000004_maintenance_profile_and_parity.sql'), 'utf8'),
+  ].join('\n');
+  const sqlGrantCols = Array.from(
+    allGrantSql.matchAll(/GRANT SELECT\s*\(([^)]+)\)\s*ON public\.properties TO anon(?:\s*,\s*authenticated)?;/gi),
+  )
+    .flatMap((m) => m[1].split(',').map((c) => c.trim()))
     .filter(Boolean);
 
   for (const field of backendFields) {
     assert.ok(
       sqlGrantCols.includes(field),
-      `Migration 000026 anon GRANT SELECT on public.properties is missing client-safe column: ${field}`,
+      `anon GRANT SELECT migrations on public.properties are missing client-safe column: ${field}`,
     );
   }
 

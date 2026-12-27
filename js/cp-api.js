@@ -535,8 +535,32 @@ function _attachPhotoArrays(row) {
   return row;
 }
 
-// Standard select fragment used by every property fetch below.
-const PROPERTIES_SELECT_FULL =
+// Client-safe property column allowlist — synchronized with
+// supabase/functions/_shared/batch-publishing.ts (CLIENT_SAFE_PROPERTY_FIELDS)
+// and js/property.js (CLIENT_SAFE_PROPERTY_SELECT). Zero select('*') or landlord joins.
+const CLIENT_SAFE_PROPERTY_COLUMNS = [
+  'id', 'status', 'title', 'description',
+  'address', 'unit_number', 'city', 'state',
+  'zip', 'county', 'neighborhood', 'location_context',
+  'lat', 'lng', 'property_type', 'property_subtype',
+  'year_built', 'floors', 'total_units', 'bedrooms',
+  'bathrooms', 'half_bathrooms', 'total_bathrooms', 'square_footage',
+  'lot_size_sqft', 'garage_spaces', 'monthly_rent', 'security_deposit',
+  'last_months_rent', 'application_fee', 'admin_fee', 'cleaning_fee',
+  'cleaning_fee_refundable', 'key_deposit', 'move_in_special', 'hoa_fee',
+  'hoa_fee_frequency', 'parking', 'parking_fee', 'ev_charging',
+  'amenities', 'appliances', 'utilities_included', 'utility_details',
+  'structural_details', 'location_details', 'flooring', 'heating_type',
+  'cooling_type', 'laundry_type', 'has_basement', 'has_central_air',
+  'floor_plans', 'minimum_income_multiplier', 'minimum_credit_score', 'required_documents',
+  'default_rent_due_day', 'default_proration_method', 'default_late_fee_flat', 'default_late_fee_daily',
+  'maintenance_profile', 'maintenance_facts_raw', 'public_context', 'featured',
+  'created_at', 'updated_at',
+];
+const PROPERTIES_SELECT_PUBLIC =
+  `${CLIENT_SAFE_PROPERTY_COLUMNS.join(', ')}, property_photos(id, url, file_id, display_order, is_hero, caption, room_label, media_type)`;
+// Admin-only select fragment (used exclusively by getListingsAdmin under authenticated admin RLS).
+const PROPERTIES_SELECT_ADMIN =
   '*, landlords(contact_name, business_name, avatar_url, verified), property_photos(id, url, file_id, display_order, is_hero, caption, room_label, media_type)';
 
 // ── Property type normalization ─────────────────────────────────────────────
@@ -924,7 +948,7 @@ const Properties = {
 
     let q = sb()
       .from('properties')
-      .select(PROPERTIES_SELECT_FULL, { count: 'exact' });
+      .select(PROPERTIES_SELECT_PUBLIC, { count: 'exact' });
 
     q = q.eq('status', 'active');
 
@@ -1045,7 +1069,7 @@ const Properties = {
 
     let q = sb()
       .from('properties')
-      .select(PROPERTIES_SELECT_FULL, { count: 'exact' });
+      .select(PROPERTIES_SELECT_ADMIN, { count: 'exact' });
 
     if (filters.status && filters.status !== 'all') q = q.eq('status', filters.status);
     if (filters.landlord) q = q.eq('landlord_id', filters.landlord);
@@ -1113,7 +1137,7 @@ const Properties = {
   },
 
   async getAll(filters = {}) {
-    let q = sb().from('properties').select(PROPERTIES_SELECT_FULL)
+    let q = sb().from('properties').select(PROPERTIES_SELECT_PUBLIC)
       .order('created_at', { ascending: false });
     if (filters.status)    q = q.eq('status', filters.status);
     if (filters.landlord)  q = q.eq('landlord_id', filters.landlord);
@@ -1128,15 +1152,11 @@ const Properties = {
     }
   },
   async getOne(id) {
-    // landlords(*) would 401 once authenticated SELECT is column-restricted (000013).
-    // Public landlord card only needs the safe-cols set granted to anon + authenticated.
+    // Strictly client-safe column allowlist (explicit columns only; no wildcard or landlord join).
     try {
       const { data, error } = await Net.retry(() =>
-        sb().from('properties').select('*, landlords(id, user_id, contact_name, business_name, avatar_url, verified, tagline), property_photos(id, url, file_id, display_order, is_hero, caption, room_label, media_type)').eq('id', id).single()
+        sb().from('properties').select(PROPERTIES_SELECT_PUBLIC).eq('id', id).single()
       );
-      if (data && data.landlords && !data.landlords.avatar_url) {
-        data.landlords.avatar_url = '/assets/avatar-placeholder.svg';
-      }
       if (data) _attachPhotoArrays(data);
       return _ok(data, error);
     } catch (err) {
