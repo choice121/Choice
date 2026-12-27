@@ -292,7 +292,9 @@ body[data-portal="public"] .nav-drawer {
   transition: right var(--m-dur-slow) var(--m-ease-out);
   box-shadow: var(--m-shadow-lg);
 }
-body[data-portal="public"] .nav-drawer.open { right: 0; }
+body[data-portal="public"] .nav-drawer:not(.open) { visibility: hidden; pointer-events: none; }
+body[data-portal="public"] .nav-drawer.open { right: 0; visibility: visible; pointer-events: auto; }
+html, body[data-portal="public"] { overflow-x: clip; }
 body[data-portal="public"] .nav-drawer-header {
   display: flex;
   align-items: center;
@@ -9136,7 +9138,6 @@ html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] .listin
 html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] .mv2-search-row,
 html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] .filter-bar,
 html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] .mv2-filter-bar,
-html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] .listings-sort,
 html[data-cp-share="1"] body[data-portal="public"][data-page="listings"] #moreFiltersDropdown {
   display: none !important;
 }
