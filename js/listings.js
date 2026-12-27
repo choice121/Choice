@@ -24,6 +24,10 @@ let activeMinBeds  = '';
 let activeMaxRent  = '';
 let activeMinRent  = '';
 let activeSearch   = '';
+let activeCity     = '';
+let activeState    = '';
+let activeSavedOnly = false;
+let activeMapBounds = null;
 let activeMinBaths = '';
 let activeMinSqft  = '';
 let activeMaxSqft  = '';
@@ -54,6 +58,10 @@ const PER_PAGE     = 24;
 function resetFilterState() {
   activeType     = 'all';
   activeSearch   = '';
+  activeCity     = '';
+  activeState    = '';
+  activeSavedOnly = false;
+  activeMapBounds = null;
   activeBeds     = '';
   activeMinBeds  = '';
   activeMaxRent  = '';
@@ -73,6 +81,10 @@ function hasAnyActiveFilter() {
   return Boolean(
     (activeType && activeType !== 'all') ||
     activeSearch ||
+    activeCity ||
+    activeState ||
+    activeSavedOnly ||
+    activeMapBounds ||
     activeBeds ||
     activeMinBeds ||
     activeMaxRent ||
@@ -129,7 +141,12 @@ function readURL() {
   // Curated #share= links must ALWAYS open unfiltered without carrying over
   // leftover query params, browser form state, or cached filter dropdown state.
   if (activeShareToken) {
+    try { sessionStorage.setItem('cp_last_share_token', activeShareToken); } catch (_) {}
+    const prevSort = sortBy;
+    const prevSaved = activeSavedOnly;
     resetFilterState();
+    sortBy = prevSort || 'newest';
+    activeSavedOnly = prevSaved;
     try { sessionStorage.removeItem('filters_dropdown_open'); } catch (_) {}
     const cleanShareUrl = `${window.location.pathname}#share=${encodeURIComponent(activeShareToken)}`;
     if (window.location.search || window.location.hash !== `#share=${encodeURIComponent(activeShareToken)}`) {
@@ -137,6 +154,10 @@ function readURL() {
     }
   } else {
     activeSearch   = p.get('q')        || '';
+    activeCity     = p.get('city')     || '';
+    activeState    = p.get('state')    || '';
+    activeSavedOnly = p.get('view') === 'saved';
+    if (p.get('view') === 'split' && window.innerWidth >= 1024) currentView = 'split';
     activeBeds     = p.get('beds')     || '';
     activeMinBeds  = p.get('minbeds')  || '';
     activeMaxRent  = p.get('maxrent')  || '';
@@ -190,6 +211,10 @@ function pushURL(replace = false) {
   const p = new URLSearchParams();
   if (activeTargetIds && activeTargetIds.length) p.set('p', activeTargetIds.join(','));
   if (activeSearch)   p.set('q',        activeSearch);
+  if (activeCity)     p.set('city',     activeCity);
+  if (activeState)    p.set('state',    activeState);
+  if (activeSavedOnly) p.set('view',    'saved');
+  else if (currentView === 'split') p.set('view', 'split');
   if (activeBeds)     p.set('beds',     activeBeds);
   if (activeMinBeds)  p.set('minbeds',  activeMinBeds);
   if (activeMaxRent)  p.set('maxrent',  activeMaxRent);
@@ -223,7 +248,19 @@ function syncShareFilterUI() {
   if (filterBar) filterBar.style.display = isShare ? 'none' : '';
 
   const sortWrap = document.querySelector('.listings-sort');
-  if (sortWrap) sortWrap.style.display = isShare ? 'none' : '';
+  if (sortWrap) sortWrap.style.display = '';
+  const retBar = document.getElementById('returnToShareBar');
+  const retBtn = document.getElementById('returnToShareBtn');
+  if (retBar && retBtn) {
+    let lastTok = '';
+    try { lastTok = sessionStorage.getItem('cp_last_share_token') || ''; } catch (_) {}
+    if (!isShare && !isAdminMode && lastTok) {
+      retBtn.href = '/listings.html#share=' + encodeURIComponent(lastTok);
+      retBar.classList.add('visible');
+    } else {
+      retBar.classList.remove('visible');
+    }
+  }
 
   const dropdown = document.getElementById('moreFiltersDropdown');
   if (dropdown && isShare) {
@@ -249,7 +286,11 @@ function syncShareFilterUI() {
   }
 
   if (isShare) {
+    const keepSort = sortBy;
+    const keepSaved = activeSavedOnly;
     resetFilterState();
+    sortBy = keepSort || 'newest';
+    activeSavedOnly = keepSaved;
   }
 }
 
@@ -289,7 +330,14 @@ function syncControls() {
   if (alaun)  alaun.value  = activeLaundry;
   if (aheat)  aheat.value  = activeHeating;
   if (apet)   apet.value   = activePetType;
+  const savedBtn = document.getElementById('savedFilterBtn');
+  if (savedBtn) {
+    savedBtn.classList.toggle('active', !!activeSavedOnly);
+    savedBtn.setAttribute('aria-pressed', activeSavedOnly ? 'true' : 'false');
+    savedBtn.innerHTML = (activeSavedOnly ? '<i class="fas fa-heart"></i>' : '<i class="far fa-heart"></i>') + ' <span>Saved</span>';
+  }
   updateFilterBadge();
+  renderActiveFilterChips();
 }
 
 // ── Admin mode detection & toolbar ───────────────────────────────────────
@@ -1447,6 +1495,11 @@ async function adminCSVExport() {
     readURL();
     syncControls();
     if (isAdminMode) syncAdminToolbarUI();
+    if (currentView === 'split') {
+      document.getElementById('listingsWorkspace')?.classList.add('is-split');
+      document.getElementById('btnListView')?.classList.remove('active');
+      document.getElementById('btnSplitView')?.classList.add('active');
+    }
     setupFilters();
     // Restore filter dropdown state from sessionStorage only for standard browse (never #share=)
     const filterDropdown = document.getElementById('moreFiltersDropdown');
@@ -1477,7 +1530,7 @@ function buildListingsCacheKey() {
   const scope = (isAdminMode && !activeShareToken && !(activeTargetIds && activeTargetIds.length))
     ? `adm:${adminStatusFilter}:${adminLandlordId || ''}`
     : `pub:${activeTargetIds.join(',')}`;
-  return `listings:${scope}:t=${activeType}:b=${activeBeds}:mb=${activeMinBaths}:minr=${activeMinRent}:maxr=${activeMaxRent}:mins=${activeMinSqft}:maxs=${activeMaxSqft}:am=${activeAmenity}:la=${activeLaundry}:he=${activeHeating}:pt=${activePetType}:q=${activeSearch}:s=${sortBy}:p=${currentPage}`;
+  return `listings:${scope}:t=${activeType}:b=${activeBeds}:mb=${activeMinBaths}:minr=${activeMinRent}:maxr=${activeMaxRent}:mins=${activeMinSqft}:maxs=${activeMaxSqft}:am=${activeAmenity}:la=${activeLaundry}:he=${activeHeating}:c=${activeCity}:st=${activeState}:sv=${activeSavedOnly?1:0}:q=${activeSearch}:s=${sortBy}:p=${currentPage}`;
 }
 
 function setListingsNetNotice(mode, message, withRetry = false) {
@@ -1533,7 +1586,7 @@ async function fetchAndRender(opts = {}) {
     }
 
   const useAdmin = isAdminMode && !activeShareToken && !(activeTargetIds && activeTargetIds.length);
-  const canCache = !activeShareToken;
+  const canCache = !activeShareToken && !activeSavedOnly && !activeMapBounds;
   const cacheKey = canCache ? buildListingsCacheKey() : '';
   const cached = (canCache && !opts.forceRefresh && window.CP?.Net?.cacheGet)
     ? window.CP.Net.cacheGet(cacheKey, 12 * 3600 * 1000)
@@ -1600,6 +1653,13 @@ async function fetchAndRender(opts = {}) {
           target_ids:   activeTargetIds,
           share_token:  activeShareToken,
           force_refresh: !!opts.forceRefresh,
+          ids:          activeSavedOnly ? [...savedIds] : undefined,
+          city:         activeCity,
+          state:        activeState,
+          min_lat:      activeMapBounds ? activeMapBounds.south : undefined,
+          max_lat:      activeMapBounds ? activeMapBounds.north : undefined,
+          min_lng:      activeMapBounds ? activeMapBounds.west : undefined,
+          max_lng:      activeMapBounds ? activeMapBounds.east : undefined,
           q:            activeSearch,
           type:         activeType,
           beds:         activeBeds,
@@ -1659,7 +1719,9 @@ async function fetchAndRender(opts = {}) {
 
     renderProperties(rows);
     renderPagination();
-    if (currentView === 'map') initMap(rows);
+    if (currentView === 'map' || currentView === 'split') {
+      loadLeaflet().then(() => initMap(rows)).catch(showMapLoadError);
+    }
 
     // Update admin count display
     if (isAdminMode) {
@@ -1687,10 +1749,17 @@ async function fetchAndRender(opts = {}) {
 // ── Trigger search (resets to page 1) ─────────────────────────────────────
 async function refreshResults() {
   if (activeShareToken) {
+    const keepSort = sortBy;
+    const keepSaved = activeSavedOnly;
     resetFilterState();
+    sortBy = keepSort || 'newest';
+    activeSavedOnly = keepSaved;
+    syncControls();
+    await fetchAndRender();
     return;
   }
   currentPage = 1;
+  syncControls();
   pushURL();
   await fetchAndRender();
 }
@@ -1752,17 +1821,33 @@ function renderProperties(props) {
   const hasShare = !!activeShareToken;
   const hasFilters = hasTargetIds || hasShare || activeType !== 'all' || activeSearch || activeBeds || activeMaxRent || activeMinRent || activeMinBaths || activeMinSqft || activeMaxSqft || activeAmenity || activeLaundry || activeHeating || activePetType;
 
+  renderCuratedSummaryBar(hasShare ? props : []);
   if (heading) {
-    if (hasShare) {
-      heading.innerHTML = `Shared Properties <span style="font-size:0.9rem;font-weight:400;color:var(--color-text-secondary);margin-left:8px">(${props.length} propert${props.length === 1 ? 'y' : 'ies'})</span>`;
+    if (activeSavedOnly) {
+      heading.textContent = 'Saved Homes';
+    } else if (hasShare) {
+      heading.textContent = 'Selected Properties';
     } else if (hasTargetIds) {
-      heading.innerHTML = `Tailored Selection <span style="font-size:0.9rem;font-weight:400;color:var(--color-text-secondary);margin-left:8px">(${props.length} propert${props.length === 1 ? 'y' : 'ies'})</span> <a href="/listings.html" style="font-size:0.85rem;color:var(--color-brand);margin-left:14px;font-weight:600;text-decoration:underline">Browse All Listings &rarr;</a>`;
+      heading.innerHTML = `Tailored Selection <a href="/listings.html" style="font-size:0.85rem;color:var(--color-brand);margin-left:14px;font-weight:600;text-decoration:underline">Browse All Listings &rarr;</a>`;
+    } else if (activeCity) {
+      heading.textContent = activeState ? `${activeCity}, ${activeState}` : activeCity;
     } else {
-      heading.textContent = hasFilters ? 'Results' : 'All Listings';
+      heading.textContent = hasFilters ? 'Filtered Results' : 'All Listings';
     }
   }
 
   if (!props.length) {
+    if (activeSavedOnly) {
+      grid.innerHTML = `
+      <div class="empty-state" style="grid-column:1/-1;text-align:center;padding:var(--s-16) var(--s-6)">
+        <div class="empty-state-icon"><i class="far fa-heart" style="font-size:40px;color:var(--color-text-muted)"></i></div>
+        <h3 style="margin:var(--s-4) 0 var(--s-2)">No saved homes yet</h3>
+        <p style="color:var(--color-text-secondary);margin-bottom:18px">Tap the heart icon on any home to save it here for quick comparison.</p>
+        <button type="button" id="exitSavedEmptyBtn" style="padding:10px 20px;border-radius:8px;border:none;background:#006aff;color:#fff;font-weight:700;cursor:pointer">View All Homes</button>
+      </div>`;
+      grid.querySelector('#exitSavedEmptyBtn')?.addEventListener('click', () => { activeSavedOnly = false; refreshResults(); });
+      return;
+    }
     grid.innerHTML = hasShare
       ? `
       <div class="empty-state" style="grid-column:1/-1;text-align:center;padding:var(--s-16) var(--s-6)">
@@ -1780,6 +1865,20 @@ function renderProperties(props) {
   }
 
   grid.innerHTML = props.map(p => buildCard(p)).join('');
+  props.forEach(p => {
+    const cardEl = document.getElementById('card-' + p.id);
+    if (!cardEl) return;
+    _allSeenProps.set(String(p.id), p);
+    const imgWrap = cardEl.querySelector('.property-card-img');
+    if (imgWrap && !imgWrap.querySelector('.cp-compare-card-btn')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cp-compare-card-btn' + (_compareIds.has(String(p.id)) ? ' selected' : '');
+      btn.dataset.id = String(p.id);
+      btn.innerHTML = _compareIds.has(String(p.id)) ? '<i class="fas fa-check"></i> Comparing' : '<i class="fas fa-scale-balanced"></i> Compare';
+      imgWrap.appendChild(btn);
+    }
+  });
 
   // Mark saved state only — click events handled by delegated listeners (P1-A)
   grid.querySelectorAll('.property-card-save').forEach(btn => {
@@ -1870,8 +1969,14 @@ function setupGridDelegation() {
 
   // City badge — navigate to the city-specific listing page
   grid.addEventListener('click', e => {
+    const cmpBtn = e.target.closest('.cp-compare-card-btn');
+    if (cmpBtn) {
+      e.preventDefault(); e.stopPropagation();
+      toggleCompareProperty(cmpBtn.dataset.id);
+      return;
+    }
     const btn = e.target.closest('.prop-city-badge');
-    if (!btn) return;
+    if (!btn || !btn.dataset.cityUrl) return;
     e.preventDefault(); e.stopPropagation();
     window.location.href = btn.dataset.cityUrl;
   });
@@ -2015,21 +2120,9 @@ function initMap(props, isBoundsUpdate = false) {
     }).addTo(mapInstance);
     L.control.zoom({ position: 'bottomright' }).addTo(mapInstance);
 
-    mapInstance.on('moveend', async () => {
-      if (currentView !== 'map' || mapProgrammaticMove || isFetchingBounds || activeShareToken || (activeTargetIds && activeTargetIds.length) || (isAdminMode && adminStatusFilter !== 'active')) return;
-      isFetchingBounds = true;
-      const b = mapInstance.getBounds();
-      const result = await CP.Properties.getListings({
-        q: activeSearch, type: activeType, beds: activeBeds,
-        min_baths: activeMinBaths, min_rent: activeMinRent, max_rent: activeMaxRent,
-        min_sqft: activeMinSqft, max_sqft: activeMaxSqft, amenity: activeAmenity,
-        laundry_type: activeLaundry, heating_type: activeHeating, pet_type: activePetType,
-        sort: sortBy, per_page: 50,
-        min_lat: b.getSouth(), max_lat: b.getNorth(),
-        min_lng: b.getWest(), max_lng: b.getEast()
-      });
-      isFetchingBounds = false;
-      if (result.ok) initMap(result.data.rows, true);
+    mapInstance.on('moveend', () => {
+      if ((currentView !== 'map' && currentView !== 'split') || mapProgrammaticMove || activeShareToken || (activeTargetIds && activeTargetIds.length) || (isAdminMode && adminStatusFilter !== 'active')) return;
+      document.getElementById('mapSearchAreaBtn')?.classList.add('visible');
     });
   }
   mapMarkers.forEach(m => m.remove()); mapMarkers = [];
@@ -2068,19 +2161,20 @@ function initMap(props, isBoundsUpdate = false) {
       }
     });
     marker.bindPopup(`
-      <a href="${popupHref}" class="map-popup-card">
-        <img class="map-popup-img" src="${safeImg}" alt="${safeTitle}" loading="lazy" referrerpolicy="no-referrer">
+      <div class="map-popup-card">
+        <a href="${popupHref}" style="display:block;text-decoration:none;color:inherit">
+          <img class="map-popup-img" src="${safeImg}" alt="${safeTitle}" loading="lazy" referrerpolicy="no-referrer">
+        </a>
         <div class="map-popup-body">
           <div class="map-popup-price">$${safeRent.toLocaleString()}<span>/mo</span></div>
           <div class="map-popup-title">${safeTitle}</div>
           <div class="map-popup-meta">
             ${p.bedrooms != null ? `<span>${p.bedrooms === 0 ? 'Studio' : p.bedrooms + ' bd'}</span>` : ''}
             ${p.bathrooms ? `<span>${p.bathrooms} ba</span>` : ''}
-            ${p.virtual_tour_url ? `<span style="background:#0284c7;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;font-weight:700"><i class="fas fa-cube"></i> 3D</span>` : ''}
           </div>
           <a href="${popupHref}" class="map-popup-apply">View Property →</a>
         </div>
-      </a>`, { maxWidth: 260 });
+      </div>`, { maxWidth: 260 });
     mapMarkers.push(marker);
   });
   if (bounds.length && !isBoundsUpdate) {
@@ -2091,30 +2185,228 @@ function initMap(props, isBoundsUpdate = false) {
   setTimeout(() => mapInstance.invalidateSize(), 50);
 }
 
-/* ─── View toggle ─── */
-document.getElementById('btnListView').addEventListener('click', () => {
-  currentView = 'list';
-  document.getElementById('listPanel').style.display = '';
-  document.getElementById('mapPanel').style.display = 'none';
-  document.getElementById('btnListView').classList.add('active');
-  document.getElementById('btnMapView').classList.remove('active');
+/* ─── View toggle & Map Error / Search-Area helpers ─── */
+function showMapLoadError() {
+  const err = document.getElementById('mapErrorOverlay');
+  const sp  = document.getElementById('mapLoadingSpinner');
+  if (sp) sp.style.display = 'none';
+  if (err) err.classList.add('visible');
+}
+async function setViewMode(mode) {
+  currentView = mode;
+  const ws   = document.getElementById('listingsWorkspace');
+  const lp   = document.getElementById('listPanel');
+  const mp   = document.getElementById('mapPanel');
+  const bL   = document.getElementById('btnListView');
+  const bS   = document.getElementById('btnSplitView');
+  const bM   = document.getElementById('btnMapView');
+  if (ws) ws.classList.toggle('is-split', mode === 'split');
+  if (lp) lp.style.display = mode === 'map' ? 'none' : '';
+  if (mp) mp.style.display = mode === 'list' ? 'none' : 'block';
+  bL?.classList.toggle('active', mode === 'list');
+  bS?.classList.toggle('active', mode === 'split');
+  bM?.classList.toggle('active', mode === 'map');
+  if (!activeShareToken) pushURL(true);
+  if (mode === 'map' || mode === 'split') {
+    document.getElementById('mapErrorOverlay')?.classList.remove('visible');
+    const mapSpinner = document.getElementById('mapLoadingSpinner');
+    if (mapSpinner && !window.L) mapSpinner.style.display = 'flex';
+    try {
+      await loadLeaflet();
+      initMap(pageProperties);
+    } catch (_) {
+      showMapLoadError();
+    }
+  }
+}
+document.getElementById('btnListView')?.addEventListener('click', () => setViewMode('list'));
+document.getElementById('btnSplitView')?.addEventListener('click', () => setViewMode('split'));
+document.getElementById('btnMapView')?.addEventListener('click', () => setViewMode('map'));
+document.getElementById('mapRetryBtn')?.addEventListener('click', () => setViewMode(currentView === 'split' ? 'split' : 'map'));
+document.getElementById('mapSearchAreaBtn')?.addEventListener('click', () => {
+  if (!mapInstance) return;
+  const b = mapInstance.getBounds();
+  activeMapBounds = { south: b.getSouth(), north: b.getNorth(), west: b.getWest(), east: b.getEast() };
+  document.getElementById('mapSearchAreaBtn')?.classList.remove('visible');
+  refreshResults();
 });
-document.getElementById('btnMapView').addEventListener('click', async () => {
-  currentView = 'map';
-  document.getElementById('listPanel').style.display = 'none';
-  document.getElementById('mapPanel').style.display = 'block';
-  document.getElementById('btnMapView').classList.add('active');
-  document.getElementById('btnListView').classList.remove('active');
-  // Show loading spinner while Leaflet loads
-  const mapSpinner = document.getElementById('mapLoadingSpinner');
-  if (mapSpinner) mapSpinner.style.display = 'flex';
-  
-  // Lazy-load Leaflet on first map view, then render existing markers
-  await loadLeaflet();
-  
-  // Do not fetch redundantly. The list view already fetched `pageProperties`.
-  initMap(pageProperties);
+document.getElementById('savedFilterBtn')?.addEventListener('click', () => {
+  activeSavedOnly = !activeSavedOnly;
+  refreshResults();
 });
+
+/* ─── Curated Summary Bar (no catalog counts) + Active Filter Chips + Compare ─── */
+const _compareIds = new Set();
+const _allSeenProps = new Map();
+
+function renderCuratedSummaryBar(props) {
+  const bar = document.getElementById('curatedSummaryBar');
+  const meta = document.getElementById('curatedSummaryMeta');
+  if (!bar || !meta) return;
+  if (!activeShareToken || !Array.isArray(props) || !props.length) {
+    bar.classList.remove('visible');
+    meta.innerHTML = '';
+    return;
+  }
+  const rents = props.map(p => Number(p.monthly_rent)).filter(n => Number.isFinite(n) && n > 0);
+  const beds  = props.map(p => Number(p.bedrooms)).filter(n => Number.isFinite(n));
+  const cities = [...new Set(props.map(p => [p.city, p.state].filter(Boolean).join(', ')).filter(Boolean))];
+  const chips = [];
+  if (cities.length) chips.push(`<span class="cp-curated-chip"><i class="fas fa-location-dot"></i> ${esc(cities.slice(0, 2).join(' & '))}</span>`);
+  if (rents.length) {
+    const minR = Math.min(...rents), maxR = Math.max(...rents);
+    chips.push(`<span class="cp-curated-chip"><i class="fas fa-tag"></i> $${minR.toLocaleString()}${maxR > minR ? ' – $' + maxR.toLocaleString() : ''}/mo</span>`);
+  }
+  if (beds.length) {
+    const minB = Math.min(...beds), maxB = Math.max(...beds);
+    chips.push(`<span class="cp-curated-chip"><i class="fas fa-bed"></i> ${minB === 0 ? 'Studio' : minB}${maxB > minB ? '–' + maxB : ''} Beds</span>`);
+  }
+  meta.innerHTML = chips.join('');
+  bar.classList.add('visible');
+}
+
+function renderActiveFilterChips() {
+  const wrap = document.getElementById('activeFilterChips');
+  if (!wrap) return;
+  if (activeShareToken && !activeSavedOnly) {
+    wrap.classList.remove('visible');
+    wrap.innerHTML = '';
+    return;
+  }
+  const chips = [];
+  if (activeSavedOnly) chips.push({ key: 'saved', label: 'Saved Homes' });
+  if (activeCity) chips.push({ key: 'city', label: activeState ? `${activeCity}, ${activeState}` : activeCity });
+  else if (activeState) chips.push({ key: 'state', label: `State: ${activeState}` });
+  if (activeSearch) chips.push({ key: 'q', label: `Search: "${activeSearch}"` });
+  if (activeType && activeType !== 'all') chips.push({ key: 'type', label: activeType.charAt(0).toUpperCase() + activeType.slice(1) });
+  if (activeBeds) chips.push({ key: 'beds', label: activeBeds === '0' ? 'Studio' : activeBeds === '4' ? '4+ Beds' : `${activeBeds} Bed` });
+  if (activeMinBeds) chips.push({ key: 'minbeds', label: `${activeMinBeds}+ Beds` });
+  if (activeMinBaths) chips.push({ key: 'minbaths', label: `${activeMinBaths}+ Baths` });
+  if (activeMinRent || activeMaxRent) {
+    const minL = activeMinRent ? `$${Number(activeMinRent).toLocaleString()}` : '$0';
+    const maxL = activeMaxRent ? `$${Number(activeMaxRent).toLocaleString()}` : 'Any';
+    chips.push({ key: 'rent', label: activeMinRent ? `${minL}–${maxL}` : `Under $${Number(activeMaxRent).toLocaleString()}` });
+  }
+  if (activeMinSqft || activeMaxSqft) chips.push({ key: 'sqft', label: `${activeMinSqft || 0}–${activeMaxSqft || '∞'} sqft` });
+  if (activeAmenity) chips.push({ key: 'amenity', label: activeAmenity.replace(/_/g, ' ') });
+  if (activeLaundry) chips.push({ key: 'laundry', label: `Laundry: ${activeLaundry}` });
+  if (activeHeating) chips.push({ key: 'heating', label: `Heating: ${activeHeating}` });
+  if (activeMapBounds) chips.push({ key: 'bounds', label: 'Map Area' });
+
+  if (!chips.length) {
+    wrap.classList.remove('visible');
+    wrap.innerHTML = '';
+    return;
+  }
+  wrap.innerHTML = chips.map(c =>
+    `<button type="button" class="cp-filter-chip" data-clear-key="${esc(c.key)}">${esc(c.label)} <i class="fas fa-times" style="font-size:10px"></i></button>`
+  ).join('') + (!activeShareToken ? `<button type="button" class="cp-filter-chip-clear" id="chipsClearAllBtn">Clear all</button>` : '');
+  wrap.classList.add('visible');
+
+  wrap.querySelectorAll('[data-clear-key]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.clearKey;
+      if (k === 'saved') activeSavedOnly = false;
+      if (k === 'city') { activeCity = ''; activeState = ''; }
+      if (k === 'state') activeState = '';
+      if (k === 'q') activeSearch = '';
+      if (k === 'type') activeType = 'all';
+      if (k === 'beds') activeBeds = '';
+      if (k === 'minbeds') activeMinBeds = '';
+      if (k === 'minbaths') activeMinBaths = '';
+      if (k === 'rent') { activeMinRent = ''; activeMaxRent = ''; }
+      if (k === 'sqft') { activeMinSqft = ''; activeMaxSqft = ''; }
+      if (k === 'amenity') activeAmenity = '';
+      if (k === 'laundry') activeLaundry = '';
+      if (k === 'heating') activeHeating = '';
+      if (k === 'bounds') activeMapBounds = null;
+      refreshResults();
+    });
+  });
+  wrap.querySelector('#chipsClearAllBtn')?.addEventListener('click', () => window.clearAllFilters());
+}
+
+function toggleCompareProperty(id) {
+  const key = String(id || '');
+  if (!key) return;
+  if (_compareIds.has(key)) {
+    _compareIds.delete(key);
+  } else {
+    if (_compareIds.size >= 3) {
+      showToast('You can compare up to 3 properties at once.', 'info');
+      return;
+    }
+    _compareIds.add(key);
+  }
+  document.querySelectorAll('.cp-compare-card-btn').forEach(b => {
+    const sel = _compareIds.has(b.dataset.id);
+    b.classList.toggle('selected', sel);
+    b.innerHTML = sel ? '<i class="fas fa-check"></i> Comparing' : '<i class="fas fa-scale-balanced"></i> Compare';
+  });
+  syncCompareBar();
+}
+
+function syncCompareBar() {
+  const bar = document.getElementById('compareBar');
+  const lbl = document.getElementById('compareBarLabel');
+  const btn = document.getElementById('openCompareBtn');
+  if (!bar || !lbl || !btn) return;
+  const n = _compareIds.size;
+  bar.classList.toggle('visible', n > 0);
+  lbl.textContent = n === 1 ? '1 home selected — pick 1 more to compare' : `${n} homes ready to compare`;
+  btn.disabled = n < 2;
+}
+
+function openCompareModal() {
+  const modal = document.getElementById('compareModal');
+  const body  = document.getElementById('compareModalBody');
+  if (!modal || !body) return;
+  const items = [..._compareIds].map(id => _allSeenProps.get(id)).filter(Boolean);
+  if (items.length < 2) return;
+  const shareSuffix = activeShareToken ? `#share=${encodeURIComponent(activeShareToken)}` : '';
+  const rows = [
+    ['Monthly Rent', p => p.monthly_rent ? `<strong>$${Number(p.monthly_rent).toLocaleString()}/mo</strong>` : 'TBD'],
+    ['Security Deposit', p => { const d = p.security_deposit || p.monthly_rent; return d ? `$${Number(d).toLocaleString()}` : 'Confirmed in lease'; }],
+    ['Application Fee', p => `$${Number(p.application_fee || 50).toLocaleString()} / adult`],
+    ['Bedrooms / Baths', p => `${p.bedrooms === 0 ? 'Studio' : (p.bedrooms ?? '—') + ' bd'} · ${p.bathrooms ?? '—'} ba`],
+    ['Approx. Size', p => p.square_footage ? `~${(Math.round(Number(p.square_footage)/25)*25).toLocaleString()} sqft` : '—'],
+    ['Neighborhood', p => esc(p.neighborhood || p.city || '—')],
+    ['School District', p => esc((p.location_details && p.location_details.school_district) || '—')],
+    ['Parking', p => esc(p.parking || '—')],
+    ['Laundry', p => esc(p.laundry_type || '—')],
+    ['Heating / Cooling', p => esc([p.heating_type, p.cooling_type].filter(Boolean).join(' / ') || '—')],
+  ];
+  const headerCells = items.map(p => {
+    const img = (Array.isArray(p.photo_urls) && p.photo_urls[0]) || (Array.isArray(p.property_photos) && p.property_photos[0]?.url) || '/assets/placeholder-property.jpg';
+    const href = `/property.html?id=${encodeURIComponent(p.id)}${shareSuffix}`;
+    return `<td>
+      <a href="${esc(href)}" style="text-decoration:none;color:inherit;display:block">
+        <img src="${esc(CONFIG.img(img, 'card'))}" alt="${esc(p.title || 'Home')}" style="width:100%;height:110px;object-fit:cover;border-radius:8px;margin-bottom:8px">
+        <div style="font-weight:700;font-size:13.5px;line-height:1.3">${esc(p.title || p.address || 'Property')}</div>
+      </a>
+    </td>`;
+  }).join('');
+  const bodyRows = rows.map(([lbl, fn]) =>
+    `<tr><th>${esc(lbl)}</th>${items.map(p => `<td>${fn(p)}</td>`).join('')}</tr>`
+  ).join('');
+  const actionRow = `<tr><th>Next Step</th>${items.map(p => {
+    const href = `/property.html?id=${encodeURIComponent(p.id)}${shareSuffix}`;
+    return `<td><a href="${esc(href)}" style="display:inline-block;padding:7px 14px;border-radius:8px;background:#006aff;color:#fff;font-weight:700;font-size:12.5px;text-decoration:none">View Home</a></td>`;
+  }).join('')}</tr>`;
+  body.innerHTML = `<table class="cp-compare-table"><thead><tr><th>Home</th>${headerCells}</tr></thead><tbody>${bodyRows}${actionRow}</tbody></table>`;
+  modal.classList.add('open');
+}
+document.getElementById('openCompareBtn')?.addEventListener('click', openCompareModal);
+document.getElementById('clearCompareBtn')?.addEventListener('click', () => {
+  _compareIds.clear();
+  document.querySelectorAll('.cp-compare-card-btn').forEach(b => {
+    b.classList.remove('selected');
+    b.innerHTML = '<i class="fas fa-scale-balanced"></i> Compare';
+  });
+  syncCompareBar();
+});
+document.getElementById('closeCompareBtn')?.addEventListener('click', () => document.getElementById('compareModal')?.classList.remove('open'));
+document.getElementById('compareModal')?.addEventListener('click', e => { if (e.target.id === 'compareModal') e.currentTarget.classList.remove('open'); });
 
 /* ─── Filters ─── */
 function setupFilters() {

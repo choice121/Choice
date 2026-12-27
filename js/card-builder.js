@@ -45,7 +45,7 @@
     var stateSlug = _STATE_SLUG[String(state).toUpperCase()] || toSlug(state);
     var citySlug  = toSlug(city);
     if (!stateSlug || !citySlug) return null;
-    return '/listings/' + stateSlug + '/' + citySlug;
+    return '/listings.html?city=' + encodeURIComponent(city) + '&state=' + encodeURIComponent(String(state).toUpperCase());
   }
 
   // ── Rent formatter ──────────────────────────────────────────

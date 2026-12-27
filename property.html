@@ -1525,6 +1525,41 @@
 <script defer src="/js/cp-ui.js?v=1798328180955"></script>
 <script type="module" src="/js/cp-api.js?v=1798340258799_safe_cols"></script>
 <script defer src="/js/components.js?v=1798328180955"></script>
+  <style id="cpPropE2eCSS">
+    .cp-collection-pager {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 12px; margin: 0 0 12px; border-radius: 10px;
+      background: var(--m-surface, #f8fafc); border: 1px solid var(--m-border, #e2e8f0);
+      font-size: 12.5px; font-weight: 600; color: var(--m-ink, #0f172a);
+    }
+    .cp-collection-pager-btn {
+      display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px;
+      border-radius: 7px; border: 1px solid var(--m-border, #cbd5e1);
+      background: var(--m-bg, #fff); color: var(--m-ink, #0f172a);
+      text-decoration: none; font-size: 12px; font-weight: 700; white-space: nowrap;
+    }
+    .cp-collection-pager-btn:hover { border-color: #006aff; color: #006aff; }
+    .cp-collection-pager-btn.disabled { opacity: .4; pointer-events: none; }
+    .cp-inq-confirm {
+      padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;
+      background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46;
+      font-size: 13px; line-height: 1.5;
+    }
+    .cp-resume-notice {
+      display: flex; align-items: center; gap: 7px; margin-top: 8px;
+      padding: 7px 11px; border-radius: 8px;
+      background: rgba(16,185,129,.1); color: #047857; font-size: 12.5px; font-weight: 600;
+    }
+    .prop-cost-total-row td {
+      border-top: 2px solid var(--m-border, #cbd5e1) !important;
+      padding-top: 10px !important; font-weight: 800 !important;
+      color: var(--m-brand, #0f2b46) !important;
+    }
+    @media (max-width: 420px) {
+      .neighborhood-banner { padding: 12px !important; gap: 10px !important; }
+      .nb-icon-box { width: 34px !important; height: 34px !important; font-size: 14px !important; }
+    }
+  </style>
 </head>
 <body data-portal="public" data-page="property">
 
@@ -1552,7 +1587,7 @@
   </div>
   <div class="nav-drawer-body mv2-nav-drawer-body">
     <a href="/listings.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/listings.html"><i class="fas fa-home"></i> Browse Listings</a>
-    <a href="/listings/" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/listings/"><i class="fas fa-map-marker-alt"></i> Browse by City</a>
+    <a href="/index.html#city-spotlight" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/index.html#city-spotlight"><i class="fas fa-map-marker-alt"></i> Browse by City</a>
     <a href="/how-to-apply.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/how-to-apply.html"><i class="fas fa-question-circle"></i> How to Apply</a>
     <a href="/faq.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/faq.html"><i class="fas fa-life-ring"></i> FAQ</a>
     <a href="/tenant/portal.html" target="_blank" rel="noopener noreferrer" class="nav-drawer-link"><i class="fas fa-file-alt"></i> Track Application</a>    <a href="/landlord/register.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/landlord/register.html"><i class="fas fa-user-tie"></i> Landlord Portal</a>
@@ -1654,6 +1689,7 @@
       <i class="fas fa-chevron-right bc-sep" style="font-size:9px"></i>
       <span id="breadcrumbCity">Loading…</span>
     </div>
+    <nav class="cp-collection-pager" id="collectionPager" style="display:none" aria-label="Curated home switcher"></nav>
 
     <!-- ┌─ Price card wrapper ──────────────────────────────────────────────┐
          │ On desktop: display:contents → invisible wrapper, children flow   │
@@ -1777,6 +1813,7 @@
           <tr id="sidebarCleaningFeeRow" style="display:none"><td>Cleaning Fee</td><td id="sidebarCleaningFee">—</td></tr>
           <tr id="sidebarKeyDepositRow" style="display:none"><td>Key Deposit</td><td id="sidebarKeyDeposit">—</td></tr>
           <tr id="sidebarParkingFeeRow" style="display:none"><td>Monthly Parking Fee</td><td id="sidebarParkingFee">—</td></tr>
+          <tr id="sidebarMonthlyTotalRow" class="prop-cost-total-row" style="display:none"><td>Est. Monthly Total</td><td id="sidebarMonthlyTotal">—</td></tr>
           <tr id="sidebarMoveInSpecialRow" style="display:none"><td>Special Offer</td><td id="sidebarMoveInSpecial" style="color:#10b981">—</td></tr>
         </tbody>
       </table>
@@ -1851,6 +1888,7 @@
             <i class="fas fa-times"></i>
           </button>
         </div>
+        <div id="inqConfirmBanner" class="cp-inq-confirm" style="display:none" role="status" aria-live="polite"></div>
         <div class="contact-form-group">
           <label class="form-label">Your Name</label>
           <input type="text" class="form-input" id="inqName" placeholder="Full name">
@@ -1955,7 +1993,7 @@
         <div>
           <div class="footer-col-title mv2-footer-col-title">Renters</div>
           <a href="/listings.html" class="footer-link mv2-footer-link">Browse Listings</a>
-          <a href="/listings/" class="footer-link mv2-footer-link">Browse by City</a>
+          <a href="/index.html#city-spotlight" class="footer-link mv2-footer-link">Browse by City</a>
           <a href="/how-to-apply.html" class="footer-link mv2-footer-link">How to Apply</a>
           <a href="/faq.html" class="footer-link mv2-footer-link">FAQ</a>
           <a href="/tenant/portal.html" class="footer-link mv2-footer-link" target="_blank" rel="noopener noreferrer">Track Application</a>
@@ -1999,7 +2037,7 @@
 <div class="toast-container" id="toastContainer"></div>
 
 <!-- Leaflet loaded lazily -->
-<script type="module" src="/js/property.js?v=1798348542829_loc1"></script>
+<script type="module" src="/js/property.js?v=1798350000000_e2e1"></script>
 
 <!-- Contact drawer overlay (mobile) -->
 <div class="contact-drawer-overlay" id="contactDrawerOverlay" aria-hidden="true"></div>

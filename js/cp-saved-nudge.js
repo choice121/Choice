@@ -72,10 +72,10 @@
           '<i class="fas fa-heart"></i>' +
         '</span>' +
         '<div class="cp-saved-nudge__text">' +
-          '<strong>Save these to your account?</strong>' +
-          '<span>Sync your favorites across devices — takes 30 seconds.</span>' +
+          '<strong>Compare your saved homes?</strong>' +
+          '<span>View and compare all your shortlisted properties side by side.</span>' +
         '</div>' +
-        '<a class="cp-saved-nudge__cta" href="/signup.html?ref=saves">Sign up</a>' +
+        '<a class="cp-saved-nudge__cta" href="/listings.html?view=saved">View Saved</a>' +
         '<button type="button" class="cp-saved-nudge__close" aria-label="Dismiss">' +
           '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">' +
             '<path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' +

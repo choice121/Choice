@@ -443,17 +443,18 @@ function renderUnavailable(status, cityFromProp = null) {
 
   // Try to extract city from URL or use the property city if available
   const pathParts = window.location.pathname.split('/').filter(Boolean);
-  let citySuggestion = cityFromProp || 'Columbus';
+  let citySuggestion = cityFromProp || '';
   let searchUrl = '/listings.html';
-  
-  if (!cityFromProp && pathParts.length >= 3 && pathParts[0] === 'rent') {
-    // URL format: /rent/oh/columbus/...
+  let searchLabel = 'Browse Available Listings';
+
+  if (!citySuggestion && pathParts.length >= 3 && pathParts[0] === 'rent') {
     const rawCity = pathParts[2];
     citySuggestion = rawCity.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
   }
-  
-  searchUrl = `/listings.html?q=${encodeURIComponent(citySuggestion)}`;
-  let searchLabel = `View similar rentals in ${citySuggestion}`;
+  if (citySuggestion) {
+    searchUrl = `/listings.html?q=${encodeURIComponent(citySuggestion)}`;
+    searchLabel = `View similar rentals in ${citySuggestion}`;
+  }
   const _uShare = shareToken || window.__CP_ACTIVE_SHARE_TOKEN__ || '';
   if (_uShare) {
     searchUrl = `/listings.html#share=${encodeURIComponent(_uShare)}`;
@@ -1275,22 +1276,32 @@ function renderProperty(p) {
     if (_tbody) {
       _tbody.querySelectorAll('.prop-cost-addon-row').forEach(el => el.remove());
       const _addons = [
-        [_rp.resident_benefits_package_fee, 'Resident Benefits Package', 'monthly program'],
         [_rp.internet_service_fee_monthly, 'Internet Service Package', 'monthly fee'],
         [_rp.technology_fee_monthly, 'Technology Fee', 'monthly fee'],
         [_rp.pool_maintenance_fee_monthly, 'Pool Maintenance', 'monthly fee'],
         [_rp.septic_maintenance_fee_monthly, 'Septic Maintenance', 'monthly fee'],
       ];
+      let _monthlyExtra = Number(p.parking_fee) > 0 ? Number(p.parking_fee) : 0;
       for (const [val, label, note] of _addons) {
         const num = Number(val);
         if (!Number.isFinite(num) || num <= 0) continue;
+        _monthlyExtra += num;
         const amt = Number.isInteger(num) ? `$${num.toLocaleString()}/mo` : `$${num.toFixed(2)}/mo`;
         const tr = document.createElement('tr');
         tr.className = 'prop-cost-addon-row';
         tr.innerHTML = `<td>${esc(label)} <span class="prop-cost-addon-note">(${esc(note)})</span></td><td>${esc(amt)}</td>`;
-        const _spRow = document.getElementById('sidebarMoveInSpecialRow');
-        if (_spRow && _spRow.parentNode === _tbody) _tbody.insertBefore(tr, _spRow);
+        const _totRow = document.getElementById('sidebarMonthlyTotalRow') || document.getElementById('sidebarMoveInSpecialRow');
+        if (_totRow && _totRow.parentNode === _tbody) _tbody.insertBefore(tr, _totRow);
         else _tbody.appendChild(tr);
+      }
+      const _totRow = document.getElementById('sidebarMonthlyTotalRow');
+      const _totEl  = document.getElementById('sidebarMonthlyTotal');
+      if (_totRow && _totEl && Number(p.monthly_rent) > 0 && _monthlyExtra > 0) {
+        const _estMon = Number(p.monthly_rent) + _monthlyExtra;
+        _totRow.style.display = '';
+        _totEl.textContent = (Number.isInteger(_estMon) ? `$${_estMon.toLocaleString()}/mo` : `$${_estMon.toFixed(2)}/mo`);
+      } else if (_totRow) {
+        _totRow.style.display = 'none';
       }
     }
   } catch (e) { console.warn('[property] recurring add-ons error:', e); }
@@ -1312,6 +1323,31 @@ function renderProperty(p) {
   _wireApply('applyBtn');
   _wireApply('sidebarApplyBtn');
   _wireApply('csCardApply');
+  try {
+    const _draftRaw = localStorage.getItem('choicePropertiesRentalApp');
+    if (_draftRaw) {
+      const _draft = JSON.parse(_draftRaw);
+      const _draftFd = _draft?.formData || _draft || {};
+      const _draftAddr = String(_draftFd['Property Address'] || _draft?.propertyContext?.address || '').toLowerCase();
+      const _draftPid  = String(_draft?.propertyContext?.id || '').toLowerCase();
+      const _matchesThisProp = (_draftPid && _draftPid === String(p.id).toLowerCase()) ||
+        (p.address && _draftAddr && _draftAddr.includes(String(p.address).toLowerCase()));
+      if (_matchesThisProp && (p.status === 'active' || p.status === 'private_placement')) {
+        ['applyBtn', 'sidebarApplyBtn', 'csCardApply', 'mobApplyBtn'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.innerHTML = 'Resume Application <i class="fas fa-arrow-right" style="font-size:13px"></i>';
+        });
+        const strip = document.getElementById('applyStrip');
+        if (strip && !document.getElementById('resumeAppNotice')) {
+          const notice = document.createElement('div');
+          notice.id = 'resumeAppNotice';
+          notice.className = 'cp-resume-notice';
+          notice.innerHTML = '<i class="fas fa-circle-check"></i><span>Your saved application draft for this home is ready to continue.</span>';
+          strip.insertAdjacentElement('afterend', notice);
+        }
+      }
+    }
+  } catch (_) {}
 
   // Wire "Track your application" link directly to tenant portal
   const _trackLink = document.getElementById('trackAppLink');
@@ -1835,6 +1871,11 @@ function renderGallery(photos) {
     touchX = e.touches[0].clientX;
     touchT = Date.now();
   }, { passive: true });
+  mosaicMain.setAttribute('tabindex', '0');
+  mosaicMain.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); showPhoto((photoIndex - 1 + photos.length) % photos.length); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); showPhoto((photoIndex + 1) % photos.length); }
+  });
   mosaicMain.addEventListener('touchend', e => {
     const diff = touchX - e.changedTouches[0].clientX;
     const dt   = Date.now() - touchT;
@@ -2352,6 +2393,18 @@ document.getElementById('inqMessage').addEventListener('input', function() {
   document.getElementById('inqCharCount').textContent = this.value.length;
 });
 
+try {
+  const _savedInq = JSON.parse(localStorage.getItem('cp_inquiry_contact') || 'null');
+  const _savedApp = JSON.parse(localStorage.getItem('choicePropertiesRentalApp') || 'null');
+  const _appFd = _savedApp?.formData || _savedApp || {};
+  const _prefName  = _savedInq?.name  || [_appFd['First Name'], _appFd['Last Name']].filter(Boolean).join(' ') || '';
+  const _prefEmail = _savedInq?.email || _appFd['Email'] || '';
+  const _prefPhone = _savedInq?.phone || _appFd['Phone'] || '';
+  const nEl = document.getElementById('inqName'), eEl = document.getElementById('inqEmail'), pEl = document.getElementById('inqPhone');
+  if (nEl && !nEl.value && _prefName) nEl.value = _prefName;
+  if (eEl && !eEl.value && _prefEmail) eEl.value = _prefEmail;
+  if (pEl && !pEl.value && _prefPhone) pEl.value = _prefPhone;
+} catch (_) {}
 let inquiryCooldown = false;
 document.getElementById('sendInquiryBtn').addEventListener('click', async () => {
   if (inquiryCooldown) { showToast('Please wait before sending another message.', 'info'); return; }
@@ -2383,14 +2436,17 @@ document.getElementById('sendInquiryBtn').addEventListener('click', async () => 
     btn.disabled = false;
     btn.innerHTML = '<i class="fas fa-paper-plane"></i> Send Message';
   } else {
+    try { localStorage.setItem('cp_inquiry_contact', JSON.stringify({ name, email, phone })); } catch (_) {}
     showToast('Message sent! The landlord will be in touch soon.', 'success');
     btn.innerHTML = '<i class="fas fa-check"></i> Sent!';
-
-    // Clear form fields after successful send
-    document.getElementById('inqName').value    = '';
-    document.getElementById('inqEmail').value   = '';
-    document.getElementById('inqPhone').value   = '';
+    const confEl = document.getElementById('inqConfirmBanner');
+    if (confEl) {
+      confEl.style.display = '';
+      confEl.innerHTML = '<strong><i class="fas fa-circle-check" style="margin-right:6px"></i>Message sent!</strong> We sent your inquiry for this home to the leasing team. Expect a response at <strong>' + esc(email) + '</strong>.';
+    }
     document.getElementById('inqMessage').value = '';
+    const ccEl = document.getElementById('inqCharCount');
+    if (ccEl) ccEl.textContent = '0';
 
     // 60-second rate limit cooldown
     inquiryCooldown = true;
@@ -4423,6 +4479,12 @@ function renderMoveInEstimator(p) {
   const cleaningFee = Math.max(0, Number(p.cleaning_fee) || 0);
   const keyDeposit = Math.max(0, Number(p.key_deposit) || 0);
   const parkingFee = Math.max(0, Number(p.parking_fee) || 0);
+  const _rpEst = (p.maintenance_profile && typeof p.maintenance_profile === 'object' && p.maintenance_profile.recurring_programs) || {};
+  const extraMonthlyFees = parkingFee +
+    Math.max(0, Number(_rpEst.internet_service_fee_monthly) || 0) +
+    Math.max(0, Number(_rpEst.technology_fee_monthly) || 0) +
+    Math.max(0, Number(_rpEst.pool_maintenance_fee_monthly) || 0) +
+    Math.max(0, Number(_rpEst.septic_maintenance_fee_monthly) || 0);
 
   // Mirror supabase/functions/_shared/proration.ts
   const calcProration = (isoDate) => {
@@ -4495,7 +4557,7 @@ function renderMoveInEstimator(p) {
       </div>
       <div id="cpEstBody"></div>
       <div style="margin-top:10px;padding-top:9px;border-top:1px dashed var(--m-border,rgba(0,0,0,.12));font-size:11.5px;color:var(--m-muted);line-height:1.5">
-        <strong>Ongoing monthly estimate:</strong> ${fmt(monthlyRent + parkingFee)}/mo${parkingFee > 0 ? ` (includes ${fmt(parkingFee)} parking)` : ''} &mdash; ${esc(utilSummary)}<br>
+        <strong>Ongoing monthly estimate:</strong> ${fmt(monthlyRent + extraMonthlyFees)}/mo${extraMonthlyFees > 0 ? ` (includes ${fmt(extraMonthlyFees)} recurring property fees)` : ''} &mdash; ${esc(utilSummary)}<br>
         <em>Estimate only — exact totals and proration are confirmed in your written lease before signing. The $50/adult application fee is separate and not part of move-in costs.</em>
       </div>
     </div>`;
@@ -4704,7 +4766,7 @@ function renderPropFacts(p) {
     const cond = mp.condition_and_safety || {};
 
     const fmtParty = (party) => {
-      const map = { tenant: 'Tenant', landlord: 'Landlord', shared: 'Shared', hoa: 'HOA', program: 'Resident Benefits Program', mixed: 'Mixed' };
+      const map = { tenant: 'Tenant', landlord: 'Landlord', shared: 'Shared', hoa: 'HOA', program: 'Service Plan', mixed: 'Mixed' };
       return map[String(party || '').toLowerCase()] || null;
     };
     const maintBadge = (status) => status === 'unknown_confirm_in_lease'
@@ -4756,9 +4818,6 @@ function renderPropFacts(p) {
       (() => { const u = upkText(upk.pool_spa_care); return mRow('Pool / Spa Care', u.text, u.status); })(),
       (() => { const u = upkText(upk.gutter_cleaning); return mRow('Gutter Cleaning', u.text, u.status); })(),
       appTextParts.length ? mRow('Appliance Coverage', appTextParts.join(' · '), '') : '',
-      prog.resident_benefits_package_fee != null
-        ? mRow('Resident Benefits Package', `$${Number(prog.resident_benefits_package_fee).toLocaleString()}/mo${Array.isArray(prog.rbp_includes) && prog.rbp_includes.length ? ' — ' + prog.rbp_includes.join(', ') : ''}`, '')
-        : '',
       Array.isArray(prog.hoa_maintenance_coverage) && prog.hoa_maintenance_coverage.length
         ? mRow('HOA Maintenance Coverage', prog.hoa_maintenance_coverage.join('; '), '')
         : '',
@@ -5172,24 +5231,42 @@ async function loadSimilarListings(p) {
     const activeShareToken = shareToken || window.__CP_ACTIVE_SHARE_TOKEN__ || (propKey ? (function(){ try { return sessionStorage.getItem('cp_share_token_for_' + propKey) || ''; } catch(_){ return ''; } })() : '') || '';
     let similar = [];
 
-    // 1. If property is part of an active private placement share link, display the other properties in that collection
+    // 1. If property is part of an active private placement share link, show all remaining homes + collection pager
+    let collectionRows = null;
     if (window.__CP_SHARED_PROPERTIES__ && Array.isArray(window.__CP_SHARED_PROPERTIES__) && window.__CP_SHARED_PROPERTIES__.length > 1) {
-      similar = window.__CP_SHARED_PROPERTIES__
-        .filter(s => String(s.id).toLowerCase() !== String(p.id).toLowerCase())
-        .slice(0, 4);
+      collectionRows = window.__CP_SHARED_PROPERTIES__;
     } else if (activeShareToken) {
       try {
         const res = await Properties.resolveShare(activeShareToken);
         const rows = res?.ok && Array.isArray(res.data?.properties) ? res.data.properties : null;
         if (rows) {
           window.__CP_SHARED_PROPERTIES__ = rows;
-          similar = rows
-            .filter(s => String(s.id).toLowerCase() !== String(p.id).toLowerCase())
-            .slice(0, 4);
+          collectionRows = rows;
         }
       } catch (err) {
         console.warn('[property] share similar listings fetch error:', err);
       }
+    }
+    if (collectionRows && collectionRows.length > 1) {
+      const idxInCol = collectionRows.findIndex(s => String(s.id).toLowerCase() === String(p.id).toLowerCase());
+      const pagerEl = document.getElementById('collectionPager');
+      if (pagerEl && idxInCol !== -1) {
+        const prevItem = idxInCol > 0 ? collectionRows[idxInCol - 1] : null;
+        const nextItem = idxInCol < collectionRows.length - 1 ? collectionRows[idxInCol + 1] : null;
+        const sh = activeShareToken ? `#share=${encodeURIComponent(activeShareToken)}` : '';
+        pagerEl.style.display = 'flex';
+        pagerEl.innerHTML = `
+          <a href="${prevItem ? `/property.html?id=${encodeURIComponent(prevItem.id)}${sh}` : '#'}" class="cp-collection-pager-btn${prevItem ? '' : ' disabled'}">
+            <i class="fas fa-chevron-left"></i> Prev Home
+          </a>
+          <span>Selected Homes</span>
+          <a href="${nextItem ? `/property.html?id=${encodeURIComponent(nextItem.id)}${sh}` : '#'}" class="cp-collection-pager-btn${nextItem ? '' : ' disabled'}">
+            Next Home <i class="fas fa-chevron-right"></i>
+          </a>`;
+      }
+      similar = collectionRows
+        .filter(s => String(s.id).toLowerCase() !== String(p.id).toLowerCase())
+        .slice(0, 24);
     }
 
     // 2. Standard fallback: For active public listings, query active properties from database

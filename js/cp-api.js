@@ -839,7 +839,30 @@ const Properties = {
 
       rows = rows.map(_attachPhotoArrays);
 
+      if (filters.ids && Array.isArray(filters.ids) && filters.ids.length > 0) {
+        const idSet = new Set(filters.ids.map(x => String(x).toLowerCase()));
+        rows = rows.filter(r => idSet.has(String(r.id).toLowerCase()));
+      }
+      if (filters.share_token) {
+        if (filters.sort === "price_asc" || filters.sort === "rent-asc") {
+          rows.sort((a, b) => (Number(a.monthly_rent) || 0) - (Number(b.monthly_rent) || 0));
+        } else if (filters.sort === "price_desc" || filters.sort === "rent-desc") {
+          rows.sort((a, b) => (Number(b.monthly_rent) || 0) - (Number(a.monthly_rent) || 0));
+        } else if (filters.sort === "beds_desc" || filters.sort === "beds-desc") {
+          rows.sort((a, b) => (Number(b.bedrooms) || 0) - (Number(a.bedrooms) || 0));
+        } else if (filters.sort === "sqft_desc" || filters.sort === "sqft-desc") {
+          rows.sort((a, b) => (Number(b.square_footage) || 0) - (Number(a.square_footage) || 0));
+        }
+      }
       if (!filters.share_token) {
+        if (filters.city) {
+          const cLower = String(filters.city).toLowerCase().trim();
+          rows = rows.filter(r => String(r.city || "").toLowerCase() === cLower);
+        }
+        if (filters.state) {
+          const sLower = String(filters.state).toLowerCase().trim();
+          rows = rows.filter(r => String(r.state || "").toLowerCase() === sLower);
+        }
         // In-memory search & filter support for tailored selections
         if (filters.q) {
           const qLower = String(filters.q).toLowerCase().trim();
@@ -1073,6 +1096,14 @@ const Properties = {
 
     if (filters.status && filters.status !== 'all') q = q.eq('status', filters.status);
     if (filters.landlord) q = q.eq('landlord_id', filters.landlord);
+    if (filters.ids && Array.isArray(filters.ids)) {
+      if (filters.ids.length === 0) {
+        return { ok: true, error: null, data: { rows: [], total: 0, page: 1, per_page: PAGE_SIZE, total_pages: 1 } };
+      }
+      q = q.in('id', filters.ids);
+    }
+    if (filters.city) q = q.ilike('city', String(filters.city).trim());
+    if (filters.state) q = q.ilike('state', String(filters.state).trim());
 
     if (filters.q) {
       const term = filters.q.trim();

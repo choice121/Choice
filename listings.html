@@ -86,6 +86,147 @@
     }
   }
   </script>
+
+  <style id="cpListingsUxCSS">
+    .cp-curated-summary {
+      display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 12px 16px; margin-bottom: 16px; border-radius: 12px;
+      background: var(--surface, #f8fafc); border: 1px solid var(--border, #e2e8f0);
+      font-size: 13.5px; color: var(--ink-soft, #334155);
+    }
+    .cp-curated-summary.visible { display: flex; }
+    .cp-curated-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .cp-curated-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: rgba(0,106,255,.08); color: #0052cc;
+    }
+    .cp-return-share-bar {
+      display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 10px 16px; margin-bottom: 14px; border-radius: 10px;
+      background: rgba(0,106,255,.07); border: 1px solid rgba(0,106,255,.22);
+      font-size: 13px; color: var(--ink, #0f172a);
+    }
+    .cp-return-share-bar.visible { display: flex; }
+    .cp-return-share-btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+      border-radius: 8px; background: #006aff; color: #fff; font-size: 12.5px; font-weight: 700;
+      text-decoration: none; white-space: nowrap;
+    }
+    .cp-active-chips {
+      display: none; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 18px;
+    }
+    .cp-active-chips.visible { display: flex; }
+    .cp-filter-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+      border-radius: 999px; border: 1px solid var(--border, #cbd5e1);
+      background: var(--surface, #fff); color: var(--ink, #0f172a);
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .cp-filter-chip:hover { border-color: #006aff; color: #006aff; }
+    .cp-filter-chip-clear {
+      background: none; border: none; color: #006aff; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; padding: 4px 8px; text-decoration: underline;
+    }
+    .cp-saved-filter-btn {
+      display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 13px;
+      border-radius: 9px; border: 1.5px solid var(--border, #cbd5e1);
+      background: var(--surface, #fff); color: var(--ink, #0f172a);
+      font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s ease;
+      white-space: nowrap;
+    }
+    .cp-saved-filter-btn.active {
+      background: #fff1f2; border-color: #e11d48; color: #be123c;
+    }
+    .cp-split-only { display: none; }
+    @media (min-width: 1024px) {
+      .cp-split-only { display: inline-flex; }
+      .listings-workspace.is-split {
+        display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(360px, 0.82fr);
+        gap: 20px; align-items: start;
+      }
+      .listings-workspace.is-split #listPanel { display: block !important; min-width: 0; }
+      .listings-workspace.is-split #listPanel .property-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      }
+      .listings-workspace.is-split #mapPanel {
+        display: block !important; position: sticky; top: 82px; height: calc(100vh - 104px);
+        min-height: 520px; margin-top: 0;
+      }
+      .listings-workspace.is-split #listingsMap { height: 100% !important; min-height: 520px; border-radius: 14px; }
+    }
+    #mapPanel { position: relative; }
+    .cp-map-area-btn {
+      display: none; position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 600;
+      padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(15,23,42,.15);
+      background: #ffffff; color: #0f172a; font-size: 13px; font-weight: 700;
+      box-shadow: 0 6px 20px rgba(15,23,42,.18); cursor: pointer; align-items: center; gap: 7px;
+    }
+    .cp-map-area-btn.visible { display: inline-flex; }
+    .cp-map-area-btn:hover { background: #f8fafc; color: #006aff; }
+    .cp-map-error {
+      display: none; position: absolute; inset: 0; z-index: 650;
+      background: rgba(248,250,252,.96); align-items: center; justify-content: center;
+      flex-direction: column; gap: 10px; text-align: center; padding: 24px; border-radius: 14px;
+    }
+    .cp-map-error.visible { display: flex; }
+    .map-marker-hover {
+      background: #0f2b46 !important; color: #fff !important; transform: scale(1.12);
+      z-index: 900 !important; box-shadow: 0 6px 16px rgba(15,43,70,.4);
+    }
+    .cp-compare-card-btn {
+      display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px;
+      border-radius: 6px; border: 1px solid rgba(15,23,42,.14); background: rgba(255,255,255,.94);
+      color: #334155; font-size: 11.5px; font-weight: 700; cursor: pointer;
+      position: absolute; bottom: 10px; left: 10px; z-index: 5; backdrop-filter: blur(4px);
+    }
+    .cp-compare-card-btn.selected {
+      background: #0f2b46; color: #fff; border-color: #0f2b46;
+    }
+    .cp-compare-bar {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%) translateY(120%);
+      z-index: 1200; background: #0f172a; color: #fff; border-radius: 14px;
+      padding: 10px 14px; box-shadow: 0 14px 36px rgba(15,23,42,.35);
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap; max-width: calc(100vw - 28px);
+      transition: transform .22s ease;
+    }
+    .cp-compare-bar.visible { transform: translateX(-50%) translateY(0); }
+    .cp-compare-bar-btn {
+      background: #006aff; color: #fff; border: none; border-radius: 8px;
+      padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .cp-compare-bar-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .cp-compare-bar-clear {
+      background: transparent; color: #cbd5e1; border: 1px solid rgba(255,255,255,.22);
+      border-radius: 8px; padding: 7px 11px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .cp-compare-modal {
+      display: none; position: fixed; inset: 0; z-index: 9999;
+      background: rgba(15,23,42,.65); backdrop-filter: blur(4px);
+      align-items: center; justify-content: center; padding: 16px;
+    }
+    .cp-compare-modal.open { display: flex; }
+    .cp-compare-dialog {
+      background: #fff; color: #0f172a; border-radius: 16px; width: 100%; max-width: 960px;
+      max-height: 88vh; display: flex; flex-direction: column; overflow: hidden;
+      box-shadow: 0 24px 60px rgba(15,23,42,.35);
+    }
+    .cp-compare-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 20px; border-bottom: 1px solid #e2e8f0;
+    }
+    .cp-compare-body { overflow: auto; padding: 16px 20px; }
+    .cp-compare-table { width: 100%; border-collapse: collapse; min-width: 560px; font-size: 13.5px; }
+    .cp-compare-table th, .cp-compare-table td {
+      padding: 10px 12px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top;
+    }
+    .cp-compare-table th { width: 160px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
+    [data-theme="dark"] .cp-compare-dialog { background: #0f172a; color: #f8fafc; }
+    [data-theme="dark"] .cp-compare-head, [data-theme="dark"] .cp-compare-table th, [data-theme="dark"] .cp-compare-table td { border-color: #1e293b; }
+    [data-theme="dark"] .cp-curated-summary, [data-theme="dark"] .cp-saved-filter-btn, [data-theme="dark"] .cp-filter-chip {
+      background: #1e293b; color: #f8fafc; border-color: #334155;
+    }
+  </style>
 </head>
 <body data-portal="public" data-page="listings">
 
@@ -113,7 +254,7 @@
   </div>
   <div class="nav-drawer-body mv2-nav-drawer-body">
     <a href="/listings.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/listings.html"><i class="fas fa-home"></i> Browse Listings</a>
-    <a href="/listings/" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/listings/"><i class="fas fa-map-marker-alt"></i> Browse by City</a>
+    <a href="/index.html#city-spotlight" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/index.html#city-spotlight"><i class="fas fa-map-marker-alt"></i> Browse by City</a>
     <a href="/how-to-apply.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/how-to-apply.html"><i class="fas fa-question-circle"></i> How to Apply</a>
     <a href="/faq.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/faq.html"><i class="fas fa-life-ring"></i> FAQ</a>
     <a href="/tenant/portal.html" target="_blank" rel="noopener noreferrer" class="nav-drawer-link"><i class="fas fa-file-alt"></i> Track Application</a>    <a href="/landlord/register.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/landlord/register.html"><i class="fas fa-user-tie"></i> Landlord Portal</a>
@@ -208,11 +349,15 @@
             <option value="">Any price</option>
             <option value="800">Under $800</option>
             <option value="1000">Under $1,000</option>
+            <option value="1400">Under $1,400</option>
             <option value="1500">Under $1,500</option>
+            <option value="1700">Under $1,700</option>
             <option value="2000">Under $2,000</option>
+            <option value="2200">Under $2,200</option>
             <option value="2500">Under $2,500</option>
             <option value="3000">Under $3,000</option>
             <option value="4000">Under $4,000</option>
+            <option value="5000">Under $5,000</option>
           </select>
         </div>
         <button class="listings-search-btn mv2-search-btn" id="searchBtn" aria-label="Search">
@@ -241,7 +386,6 @@
     <button class="filter-pill" data-filter="townhouse"><i class="fas fa-house-user"></i> Townhomes</button>
     <button class="filter-pill" data-filter="duplex"><i class="fas fa-building"></i> Duplexes</button>
     <div class="filter-divider"></div>
-    <button class="filter-pill" data-filter="pets"><i class="fas fa-paw"></i> Pet Friendly</button>
     <button class="filter-pill" data-filter="parking"><i class="fas fa-car"></i> Parking</button>
 
     <div class="filter-dropdown-wrap" id="moreFiltersWrap">
@@ -331,17 +475,6 @@
             <option value="boiler">Boiler</option>
           </select>
         </div>
-        <div class="filter-dropdown-row" id="advPetTypeRow">
-          <label>Pet Type</label>
-          <select id="advPetTypeFilter" autocomplete="off">
-            <option value="">Any</option>
-            <option value="Dogs">Dogs</option>
-            <option value="Cats">Cats</option>
-            <option value="Birds">Birds</option>
-            <option value="Small Animals">Small Animals</option>
-            <option value="Reptiles">Reptiles</option>
-          </select>
-        </div>
         <div class="filter-dropdown-actions">
           <button class="filter-btn-clear" id="clearAdvFilters">Clear</button>
           <button class="filter-btn-apply" id="applyAdvFilters">Apply Filters</button>
@@ -356,14 +489,27 @@
 <!-- ── Listings (Phase 9.8 mv2 polish) ── -->
 <section class="listings-section mv2-listings-section" id="listings">
   <div class="container">
+    <div class="cp-return-share-bar" id="returnToShareBar">
+      <span><i class="fas fa-bookmark" style="color:#006aff;margin-right:6px"></i>You were viewing a curated property selection.</span>
+      <a href="#" id="returnToShareBtn" class="cp-return-share-btn"><i class="fas fa-arrow-left"></i> Return to your curated selection</a>
+    </div>
+    <div class="cp-curated-summary" id="curatedSummaryBar" aria-live="polite">
+      <div class="cp-curated-meta" id="curatedSummaryMeta"></div>
+    </div>
     <div class="listings-header">
       <div class="listings-header-left">
         <h2 class="listings-heading mv2-listings-heading" id="listingsHeading">Results</h2>
       </div>
       <div class="listings-controls">
+        <button type="button" class="cp-saved-filter-btn" id="savedFilterBtn" aria-pressed="false" title="Show your saved homes">
+          <i class="far fa-heart"></i> <span>Saved</span>
+        </button>
         <div class="view-toggle">
           <button class="view-toggle-btn active" id="btnListView" aria-label="Grid view">
             <i class="fas fa-th-large"></i> Grid
+          </button>
+          <button class="view-toggle-btn cp-split-only" id="btnSplitView" aria-label="Split grid and map view">
+            <i class="fas fa-columns"></i> Split
           </button>
           <button class="view-toggle-btn" id="btnMapView" aria-label="Map view">
             <i class="fas fa-map"></i> Map
@@ -380,6 +526,8 @@
         </div>
       </div>
     </div>
+    <div class="cp-active-chips" id="activeFilterChips" aria-label="Active filters"></div>
+    <div class="listings-workspace" id="listingsWorkspace">
 
     <!-- Grid View -->
     <div id="listPanel">
@@ -444,10 +592,36 @@
 
     <!-- Map View -->
     <div id="mapPanel">
+      <button type="button" class="cp-map-area-btn" id="mapSearchAreaBtn">
+        <i class="fas fa-magnifying-glass-location"></i> Search this area
+      </button>
       <div id="listingsMap"></div>
       <div id="mapLoadingSpinner" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10; align-items: center; justify-content: center; flex-direction: column; gap: 12px;">
         <div class="spinner" style="width: 40px; height: 40px;"></div>
         <p style="color: var(--color-text-muted); font-size: 13px; margin: 0;">Loading map...</p>
+      </div>
+      <div class="cp-map-error" id="mapErrorOverlay">
+        <i class="fas fa-map-location-dot" style="font-size:30px;color:#0284c7"></i>
+        <div style="font-weight:700;font-size:15px">Could not load interactive map</div>
+        <div style="font-size:13px;color:#64748b;max-width:300px">Check your connection and retry, or switch back to Grid view.</div>
+        <button type="button" id="mapRetryBtn" style="padding:8px 18px;border-radius:8px;border:none;background:#006aff;color:#fff;font-weight:700;cursor:pointer">Retry Map</button>
+      </div>
+    </div>
+    </div><!-- /.listings-workspace -->
+
+    <!-- Side-by-Side Compare Bar & Modal -->
+    <div class="cp-compare-bar" id="compareBar" role="region" aria-label="Compare selected properties">
+      <span id="compareBarLabel" style="font-size:13px;font-weight:600">Select 2–3 homes to compare</span>
+      <button type="button" class="cp-compare-bar-btn" id="openCompareBtn" disabled>Compare Homes</button>
+      <button type="button" class="cp-compare-bar-clear" id="clearCompareBtn">Clear</button>
+    </div>
+    <div class="cp-compare-modal" id="compareModal" role="dialog" aria-modal="true" aria-labelledby="compareModalTitle">
+      <div class="cp-compare-dialog">
+        <div class="cp-compare-head">
+          <h3 id="compareModalTitle" style="margin:0;font-size:17px;font-weight:700">Compare Properties</h3>
+          <button type="button" id="closeCompareBtn" aria-label="Close comparison" style="background:none;border:none;font-size:18px;cursor:pointer;color:inherit"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="cp-compare-body" id="compareModalBody"></div>
       </div>
     </div>
 
@@ -476,7 +650,7 @@
         <div>
           <div class="footer-col-title mv2-footer-col-title">Renters</div>
           <a href="/listings.html" class="footer-link mv2-footer-link">Browse Listings</a>
-          <a href="/listings/" class="footer-link mv2-footer-link">Browse by City</a>
+          <a href="/index.html#city-spotlight" class="footer-link mv2-footer-link">Browse by City</a>
           <a href="/how-to-apply.html" class="footer-link mv2-footer-link">How to Apply</a>
           <a href="/faq.html" class="footer-link mv2-footer-link">FAQ</a>
           <a href="/tenant/portal.html" class="footer-link mv2-footer-link" target="_blank" rel="noopener noreferrer">Track Application</a>

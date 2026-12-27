@@ -128,6 +128,29 @@
   }
   </script>
   <link rel="preload" as="image" href="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=2000&q=80" fetchpriority="high">
+  <style>
+    .mv2-hero__quickchips {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      margin: 12px 0 18px;
+    }
+    .mv2-hero__quickchips-label {
+      font-size: 12px; font-weight: 600; color: rgba(255,255,255,.72);
+      letter-spacing: .03em; margin-right: 2px;
+    }
+    .mv2-hero__quickchip {
+      display: inline-flex; align-items: center; padding: 5px 12px;
+      border-radius: 999px; font-size: 12.5px; font-weight: 600;
+      color: rgba(255,255,255,.94); text-decoration: none;
+      background: rgba(255,255,255,.12);
+      border: 1px solid rgba(255,255,255,.22);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      transition: background .16s ease, border-color .16s ease, transform .16s ease;
+    }
+    .mv2-hero__quickchip:hover {
+      background: rgba(255,255,255,.24); border-color: rgba(255,255,255,.45);
+      transform: translateY(-1px); color: #fff;
+    }
+  </style>
 </head>
 <body data-portal="public" data-page="home">
 
@@ -155,7 +178,7 @@
   </div>
   <div class="nav-drawer-body mv2-nav-drawer-body">
     <a href="/listings.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/listings.html"><i class="fas fa-home"></i> Browse Listings</a>
-    <a href="/listings/" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/listings/"><i class="fas fa-map-marker-alt"></i> Browse by City</a>
+    <a href="/index.html#city-spotlight" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/index.html#city-spotlight"><i class="fas fa-map-marker-alt"></i> Browse by City</a>
     <a href="/how-to-apply.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/how-to-apply.html"><i class="fas fa-question-circle"></i> How to Apply</a>
     <a href="/faq.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/faq.html"><i class="fas fa-life-ring"></i> FAQ</a>
     <a href="/tenant/portal.html" target="_blank" rel="noopener noreferrer" class="nav-drawer-link"><i class="fas fa-file-alt"></i> Track Application</a>    <a href="/landlord/register.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/landlord/register.html"><i class="fas fa-user-tie"></i> Landlord Portal</a>
@@ -272,15 +295,15 @@
             <i class="fas fa-dollar-sign" aria-hidden="true"></i>
             <select id="maxRentFilter" aria-label="Max rent">
               <option value="">Any price</option>
-              <option value="700">Up to $700</option>
-              <option value="900">Up to $900</option>
-              <option value="1100">Up to $1,100</option>
+              <option value="800">Up to $800</option>
+              <option value="1000">Up to $1,000</option>
               <option value="1400">Up to $1,400</option>
+              <option value="1500">Up to $1,500</option>
               <option value="1700">Up to $1,700</option>
+              <option value="2000">Up to $2,000</option>
               <option value="2200">Up to $2,200</option>
               <option value="2500">Up to $2,500</option>
               <option value="3000">Up to $3,000</option>
-              <option value="3500">Up to $3,500</option>
               <option value="4000">Up to $4,000</option>
               <option value="5000">Up to $5,000</option>
             </select>
@@ -292,6 +315,17 @@
           </button>
         </div>
       </form>
+      <!-- Quick one-tap search shortcuts -->
+      <div class="mv2-hero__quickchips" aria-label="Quick rental searches">
+        <span class="mv2-hero__quickchips-label">Popular:</span>
+        <a href="/listings.html?maxrent=1500" class="mv2-hero__quickchip">Under </form>
+
+      <!-- Micro-trust signals,500</a>
+        <a href="/listings.html?minbeds=3" class="mv2-hero__quickchip">3+ Beds</a>
+        <a href="/listings.html?type=house" class="mv2-hero__quickchip">Single Family</a>
+        <a href="/listings.html?city=Fort%20Worth&amp;state=TX" class="mv2-hero__quickchip">Fort Worth, TX</a>
+        <a href="/listings.html?city=Saint%20Louis&amp;state=MO" class="mv2-hero__quickchip">St. Louis, MO</a>
+      </div>
 
       <!-- Micro-trust signals (replaces the old .hero-stats two-stat block) -->
       <ul class="mv2-hero__trust" aria-label="Why renters choose Choice Properties">
@@ -306,9 +340,9 @@
       <div class="mv2-hero__live" role="status" aria-live="polite" aria-label="Live marketplace activity">
         <span class="mv2-hero__live-label">
           <span class="mv2-hero__live-dot" aria-hidden="true"></span>
-          Live
+          Verified
         </span>
-        <span class="mv2-hero__live-text">Loading live activity…</span>
+        <span class="mv2-hero__live-text">Every landlord & listing photo verified before publishing</span>
       </div>
     </div>
   </div>
@@ -367,17 +401,17 @@
       <i class="fas fa-dollar-sign" aria-hidden="true"></i>
       <select id="m-maxRentFilter" aria-label="Max rent">
         <option value="">Any price</option>
-        <option value="700">Up to $700</option>
-        <option value="900">Up to $900</option>
-        <option value="1100">Up to $1,100</option>
-        <option value="1400">Up to $1,400</option>
-        <option value="1700">Up to $1,700</option>
-        <option value="2200">Up to $2,200</option>
-        <option value="2500">Up to $2,500</option>
-        <option value="3000">Up to $3,000</option>
-        <option value="3500">Up to $3,500</option>
-        <option value="4000">Up to $4,000</option>
-        <option value="5000">Up to $5,000</option>
+              <option value="800">Up to $800</option>
+              <option value="1000">Up to $1,000</option>
+              <option value="1400">Up to $1,400</option>
+              <option value="1500">Up to $1,500</option>
+              <option value="1700">Up to $1,700</option>
+              <option value="2000">Up to $2,000</option>
+              <option value="2200">Up to $2,200</option>
+              <option value="2500">Up to $2,500</option>
+              <option value="3000">Up to $3,000</option>
+              <option value="4000">Up to $4,000</option>
+              <option value="5000">Up to $5,000</option>
       </select>
     </label>
     <button type="submit" class="mv2-btn mv2-btn--primary mv2-msearch-sheet__submit">
@@ -407,65 +441,65 @@
         Browse by <em>city</em>.
       </h2>
       <p class="mv2-cities__subtitle">
-        Active listings in growing markets across the Sunbelt — and expanding.
+        Verified rental homes across key U.S. markets — and expanding.
       </p>
     </header>
 
     <ul class="mv2-cities__row" role="list">
         <li class="mv2-cities__item">
-          <a class="mv2-cities__pill" href="/listings.html?city=Atlanta">
-            <i class="fas fa-tree mv2-cities__pill-icon" aria-hidden="true"></i>
-            <span class="mv2-cities__pill-name">Atlanta</span>
-            <span class="mv2-cities__pill-state">GA</span>
+          <a class="mv2-cities__pill" href="/listings.html?city=Fort%20Worth&amp;state=TX">
+            <i class="fas fa-building mv2-cities__pill-icon" aria-hidden="true"></i>
+            <span class="mv2-cities__pill-name">Fort Worth</span>
+            <span class="mv2-cities__pill-state">TX</span>
           </a>
         </li>
         <li class="mv2-cities__item">
-          <a class="mv2-cities__pill" href="/listings.html?city=Dallas">
-            <i class="fas fa-building mv2-cities__pill-icon" aria-hidden="true"></i>
+          <a class="mv2-cities__pill" href="/listings.html?city=Dallas&amp;state=TX">
+            <i class="fas fa-city mv2-cities__pill-icon" aria-hidden="true"></i>
             <span class="mv2-cities__pill-name">Dallas</span>
             <span class="mv2-cities__pill-state">TX</span>
           </a>
         </li>
         <li class="mv2-cities__item">
-          <a class="mv2-cities__pill" href="/listings.html?city=Houston">
-            <i class="fas fa-oil-well mv2-cities__pill-icon" aria-hidden="true"></i>
-            <span class="mv2-cities__pill-name">Houston</span>
+          <a class="mv2-cities__pill" href="/listings.html?city=Dallas&amp;state=GA">
+            <i class="fas fa-tree mv2-cities__pill-icon" aria-hidden="true"></i>
+            <span class="mv2-cities__pill-name">Dallas</span>
+            <span class="mv2-cities__pill-state">GA</span>
+          </a>
+        </li>
+        <li class="mv2-cities__item">
+          <a class="mv2-cities__pill" href="/listings.html?city=Saint%20Louis&amp;state=MO">
+            <i class="fas fa-archway mv2-cities__pill-icon" aria-hidden="true"></i>
+            <span class="mv2-cities__pill-name">St. Louis</span>
+            <span class="mv2-cities__pill-state">MO</span>
+          </a>
+        </li>
+        <li class="mv2-cities__item">
+          <a class="mv2-cities__pill" href="/listings.html?city=Arlington&amp;state=TX">
+            <i class="fas fa-home mv2-cities__pill-icon" aria-hidden="true"></i>
+            <span class="mv2-cities__pill-name">Arlington</span>
             <span class="mv2-cities__pill-state">TX</span>
           </a>
         </li>
         <li class="mv2-cities__item">
-          <a class="mv2-cities__pill" href="/listings.html?city=Phoenix">
-            <i class="fas fa-sun mv2-cities__pill-icon" aria-hidden="true"></i>
-            <span class="mv2-cities__pill-name">Phoenix</span>
-            <span class="mv2-cities__pill-state">AZ</span>
-          </a>
-        </li>
-        <li class="mv2-cities__item">
-          <a class="mv2-cities__pill" href="/listings.html?city=Austin">
-            <i class="fas fa-music mv2-cities__pill-icon" aria-hidden="true"></i>
-            <span class="mv2-cities__pill-name">Austin</span>
+          <a class="mv2-cities__pill" href="/listings.html?city=Irving&amp;state=TX">
+            <i class="fas fa-landmark mv2-cities__pill-icon" aria-hidden="true"></i>
+            <span class="mv2-cities__pill-name">Irving</span>
             <span class="mv2-cities__pill-state">TX</span>
           </a>
         </li>
         <li class="mv2-cities__item">
-          <a class="mv2-cities__pill" href="/listings.html?city=Charlotte">
+          <a class="mv2-cities__pill" href="/listings.html?city=Concord&amp;state=NC">
             <i class="fas fa-leaf mv2-cities__pill-icon" aria-hidden="true"></i>
-            <span class="mv2-cities__pill-name">Charlotte</span>
+            <span class="mv2-cities__pill-name">Concord</span>
             <span class="mv2-cities__pill-state">NC</span>
           </a>
         </li>
         <li class="mv2-cities__item">
-          <a class="mv2-cities__pill" href="/listings.html?city=Tampa">
-            <i class="fas fa-umbrella-beach mv2-cities__pill-icon" aria-hidden="true"></i>
-            <span class="mv2-cities__pill-name">Tampa</span>
-            <span class="mv2-cities__pill-state">FL</span>
-          </a>
-        </li>
-        <li class="mv2-cities__item">
-          <a class="mv2-cities__pill" href="/listings.html?city=Nashville">
-            <i class="fas fa-guitar mv2-cities__pill-icon" aria-hidden="true"></i>
-            <span class="mv2-cities__pill-name">Nashville</span>
-            <span class="mv2-cities__pill-state">TN</span>
+          <a class="mv2-cities__pill" href="/listings.html?city=Powder%20Springs&amp;state=GA">
+            <i class="fas fa-sun mv2-cities__pill-icon" aria-hidden="true"></i>
+            <span class="mv2-cities__pill-name">Powder Springs</span>
+            <span class="mv2-cities__pill-state">GA</span>
           </a>
         </li>
     </ul>
@@ -616,7 +650,7 @@
           <h3 class="mv2-hiw__step-title">Find your home</h3>
           <p class="mv2-hiw__step-desc">
             Browse verified rentals across our active markets. Filter by
-            bedrooms, price, pet policy, and more to find your perfect fit.
+            bedrooms, price, location, and home features to find your perfect fit.
           </p>
         </div>
       </li>
@@ -880,7 +914,7 @@
         <div>
           <div class="footer-col-title mv2-footer-col-title">Renters</div>
           <a href="/listings.html" class="footer-link mv2-footer-link">Browse Listings</a>
-          <a href="/listings/" class="footer-link mv2-footer-link">Browse by City</a>
+          <a href="/index.html#city-spotlight" class="footer-link mv2-footer-link">Browse by City</a>
           <a href="/how-to-apply.html" class="footer-link mv2-footer-link">How to Apply</a>
           <a href="/faq.html" class="footer-link mv2-footer-link">FAQ</a>
           <a href="/tenant/portal.html" class="footer-link mv2-footer-link" target="_blank" rel="noopener noreferrer">Track Application</a>
