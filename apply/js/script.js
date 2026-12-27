@@ -375,16 +375,11 @@ class RentalApplication {
             const _hEl = document.getElementById('housingStatus');
             if (_hEl) this._syncHousingStatusUi(_hEl.value);
         }
-        if (this._syncPriorHousingStatusUi) {
-            const _phEl = document.getElementById('previousHousingStatus');
-            if (_phEl) this._syncPriorHousingStatusUi(_phEl.value);
-        }
         if (this._toggleEmployerSection) {
             const _empEl = document.getElementById('employmentStatus');
             if (_empEl) this._toggleEmployerSection(_empEl.value);
         }
         if (this._syncTotalOccupantsUi) this._syncTotalOccupantsUi();
-        if (this._syncPriorResidenceVisibility) this._syncPriorResidenceVisibility();
         if (this._syncDisclosureExplanations) this._syncDisclosureExplanations();
         this._syncPrimarySsnModeUi();
         this.setupGeoapify();
@@ -867,7 +862,7 @@ class RentalApplication {
               console.warn('[CP] GEOAPIFY_API_KEY not configured — address autocomplete disabled');
               return;
           }
-        const fields = ['propertyAddress', 'currentAddress', 'previousAddress', 'employerAddress'];
+        const fields = ['propertyAddress', 'currentAddress', 'employerAddress'];
         fields.forEach(id => {
             const input = document.getElementById(id);
             if (!input) return;
@@ -958,7 +953,7 @@ class RentalApplication {
             });
         };
         this._formatPhoneEl = formatPhoneEl;
-        ['phone', 'secondaryPhone', 'landlordPhone', 'previousLandlordPhone', 'supervisorPhone', 'ref1Phone', 'ref2Phone', 'emergencyPhone'].forEach(id => {
+        ['phone', 'secondaryPhone', 'landlordPhone', 'supervisorPhone', 'ref1Phone', 'ref2Phone', 'emergencyPhone'].forEach(id => {
             formatPhoneEl(document.getElementById(id));
         });
 
@@ -1782,30 +1777,6 @@ class RentalApplication {
             vehicleNo.addEventListener('change', toggleVehicle);
         }
 
-        // ── Prior residence (< 24 months) detection + manual toggle ──
-        const resDurEl = document.getElementById('residencyStart');
-        const less24Cb = document.getElementById('lessThan2YearsToggle');
-        const priorSection = document.getElementById('priorResidenceSection');
-        const prevHousingEl = document.getElementById('previousHousingStatus');
-
-        const parseDurationUnder24Months = (rawText) => {
-            const val = String(rawText || '').trim().toLowerCase();
-            if (!val) return false;
-            let totalMonths = 0;
-            let matched = false;
-            const yrMatch = val.match(/(\d+(?:\.\d+)?)\s*(?:y|yr|yrs|year|years|año|años)/i);
-            const moMatch = val.match(/(\d+(?:\.\d+)?)\s*(?:m|mo|mos|month|months|mes|meses)/i);
-            const wkMatch = val.match(/(\d+(?:\.\d+)?)\s*(?:w|wk|wks|week|weeks|semana|semanas)/i);
-            if (yrMatch) { totalMonths += parseFloat(yrMatch[1]) * 12; matched = true; }
-            if (moMatch) { totalMonths += parseFloat(moMatch[1]); matched = true; }
-            if (wkMatch) { totalMonths += parseFloat(wkMatch[1]) / 4.3; matched = true; }
-            if (!matched && /^\d+$/.test(val)) {
-                totalMonths = parseInt(val, 10);
-                matched = true;
-            }
-            return matched ? totalMonths < 24 : false;
-        };
-
         const setFieldState = (id, { visible = true, required = false, labelEn = null, labelEs = null, placeholderEn = null, placeholderEs = null, hintEl = null, hintEn = '', hintEs = '', clearWhenHidden = true, containerEl = null } = {}) => {
             const lang = this.state.language || 'en';
             const el = document.getElementById(id);
@@ -1841,126 +1812,6 @@ class RentalApplication {
             this.clearError(el);
         };
 
-        // ── Step 2: Previous Housing Status dynamic sync ──
-        const noPriorCb = document.getElementById('noPriorRentalToggle');
-        const priorFieldsWrap = document.getElementById('priorResidenceFieldsWrap');
-        const syncPriorHousingStatusUi = (rawStatus) => {
-            const showPrior = priorSection && priorSection.style.display !== 'none';
-            const skipPrior = Boolean(showPrior && noPriorCb && noPriorCb.checked);
-            if (priorFieldsWrap) {
-                priorFieldsWrap.style.display = skipPrior ? 'none' : '';
-            }
-            if (!showPrior || skipPrior) {
-                ['previousHousingStatus', 'previousAddress', 'previousResidencyDuration', 'previousLandlordName', 'previousLandlordPhone'].forEach(id => {
-                    const el = document.getElementById(id);
-                    if (!el) return;
-                    el.removeAttribute('required');
-                    el.classList.remove('is-invalid');
-                    this.clearError(el);
-                    if (skipPrior) el.value = '';
-                });
-                const pExt = document.getElementById('previousLandlordPhoneExt');
-                if (skipPrior && pExt) pExt.value = '';
-                return;
-            }
-            const status = String(rawStatus || (prevHousingEl ? prevHousingEl.value : '') || '').trim();
-            const priorRow = document.getElementById('priorLandlordRow');
-            setFieldState('previousHousingStatus', { visible: true, required: true, labelEn: 'Previous Housing Status', labelEs: 'Situación de Vivienda Anterior' });
-            setFieldState('previousAddress', { visible: true, required: true, labelEn: 'Previous Street Address', labelEs: 'Dirección Anterior' });
-            setFieldState('previousResidencyDuration', { visible: true, required: true, labelEn: 'Duration at Previous Address', labelEs: 'Duración en la Dirección Anterior' });
-
-            if (status === 'Own' || status === 'Mortgage' || status === 'First-Time Renter') {
-                if (priorRow) priorRow.style.display = 'none';
-                setFieldState('previousLandlordName', { visible: false, containerEl: document.getElementById('previousLandlordNameCol') });
-                setFieldState('previousLandlordPhone', { visible: false, containerEl: document.getElementById('previousLandlordPhoneCol') });
-                const pExt = document.getElementById('previousLandlordPhoneExt');
-                if (pExt) pExt.value = '';
-            } else if (status === 'Living with Family' || status === 'Other') {
-                if (priorRow) priorRow.style.display = '';
-                setFieldState('previousLandlordName', {
-                    visible: true,
-                    required: false,
-                    labelEn: status === 'Living with Family' ? 'Previous Host / Family Member Name (Optional)' : 'Previous Property Contact Name (Optional)',
-                    labelEs: status === 'Living with Family' ? 'Nombre del Anfitrión / Familiar Anterior (Opcional)' : 'Contacto de Vivienda Anterior (Opcional)',
-                    containerEl: document.getElementById('previousLandlordNameCol'),
-                });
-                setFieldState('previousLandlordPhone', {
-                    visible: true,
-                    required: false,
-                    labelEn: status === 'Living with Family' ? 'Previous Host Phone (Optional)' : 'Previous Contact Phone (Optional)',
-                    labelEs: status === 'Living with Family' ? 'Teléfono del Anfitrión Anterior (Opcional)' : 'Teléfono del Contacto Anterior (Opcional)',
-                    containerEl: document.getElementById('previousLandlordPhoneCol'),
-                });
-            } else {
-                if (priorRow) priorRow.style.display = '';
-                setFieldState('previousLandlordName', {
-                    visible: true,
-                    required: true,
-                    labelEn: 'Previous Landlord / Manager Name',
-                    labelEs: 'Propietario / Administrador Anterior',
-                    containerEl: document.getElementById('previousLandlordNameCol'),
-                });
-                setFieldState('previousLandlordPhone', {
-                    visible: true,
-                    required: true,
-                    labelEn: 'Previous Landlord Phone',
-                    labelEs: 'Teléfono del Propietario Anterior',
-                    containerEl: document.getElementById('previousLandlordPhoneCol'),
-                });
-            }
-        };
-        this._syncPriorHousingStatusUi = syncPriorHousingStatusUi;
-        if (prevHousingEl) {
-            prevHousingEl.addEventListener('change', () => {
-                syncPriorHousingStatusUi(prevHousingEl.value);
-                this.updateFieldsRemainingHint(2);
-            });
-        }
-        if (noPriorCb) {
-            noPriorCb.addEventListener('change', () => {
-                noPriorCb.dataset.manualUnchecked = noPriorCb.checked ? '' : '1';
-                noPriorCb.dataset.manualChecked = noPriorCb.checked ? '1' : '';
-                noPriorCb.dataset.autoChecked = '';
-                syncPriorHousingStatusUi(prevHousingEl ? prevHousingEl.value : '');
-                this.updateFieldsRemainingHint(2);
-                this.saveProgress();
-            });
-        }
-
-        const syncPriorResidenceVisibility = () => {
-            if (!priorSection) return;
-            const under24 = resDurEl ? parseDurationUnder24Months(resDurEl.value) : false;
-            if (less24Cb && under24 && !less24Cb.dataset.manualUnchecked) {
-                less24Cb.checked = true;
-            }
-            const showPrior = Boolean((less24Cb && less24Cb.checked) || under24);
-            priorSection.style.display = showPrior ? 'block' : 'none';
-            const curH = document.getElementById('housingStatus')?.value || '';
-            if (showPrior && noPriorCb) {
-                if (curH === 'First-Time Renter' && !noPriorCb.dataset.manualUnchecked && !noPriorCb.checked) {
-                    noPriorCb.checked = true;
-                    noPriorCb.dataset.autoChecked = '1';
-                } else if (curH !== 'First-Time Renter' && noPriorCb.dataset.autoChecked === '1' && !noPriorCb.dataset.manualChecked) {
-                    noPriorCb.checked = false;
-                    noPriorCb.dataset.autoChecked = '';
-                }
-            }
-            syncPriorHousingStatusUi(prevHousingEl ? prevHousingEl.value : '');
-            this.updateFieldsRemainingHint(2);
-        };
-        this._syncPriorResidenceVisibility = syncPriorResidenceVisibility;
-        if (resDurEl) {
-            resDurEl.addEventListener('input', syncPriorResidenceVisibility);
-            resDurEl.addEventListener('blur', syncPriorResidenceVisibility);
-        }
-        if (less24Cb) {
-            less24Cb.addEventListener('change', () => {
-                less24Cb.dataset.manualUnchecked = less24Cb.checked ? '' : '1';
-                syncPriorResidenceVisibility();
-            });
-        }
-        syncPriorResidenceVisibility();
-
         // ── Step 2: Current Housing Status dynamic sync ──
         const housingStatusEl = document.getElementById('housingStatus');
         const firstTimeBanner = document.getElementById('firstTimeRenterBanner');
@@ -1982,22 +1833,22 @@ class RentalApplication {
                 if (status === 'First-Time Renter') {
                     firstTimeBanner.style.display = 'flex';
                     if (firstTimeBannerTitle) {
-                        firstTimeBannerTitle.textContent = lang === 'es' ? 'Apto para Primeros Inquilinos' : 'First-Time Renter Friendly';
+                        firstTimeBannerTitle.textContent = lang === 'es' ? 'Aviso para Primeros Inquilinos' : 'First-Time Renter Notice';
                     }
                     if (firstTimeBannerDesc) {
                         firstTimeBannerDesc.textContent = lang === 'es'
-                            ? '¿Sin historial previo de alquiler? No hay problema: no se requieren contactos de propietarios. Solo ingrese su dirección actual arriba y continúe cuando esté listo.'
-                            : 'No prior landlord? No problem — landlord contacts are not required. Just enter your current living address above and continue when you are ready.';
+                            ? 'No se requieren referencias de arrendadores anteriores para solicitantes primerizos. Por favor, ingrese su dirección residencial actual arriba para continuar.'
+                            : 'Prior landlord references are not required for first-time applicants. Please provide your current residential address above to proceed.';
                     }
                 } else if (status === 'Living with Family') {
                     firstTimeBanner.style.display = 'flex';
                     if (firstTimeBannerTitle) {
-                        firstTimeBannerTitle.textContent = lang === 'es' ? '¿Vive con Familia o Amigos?' : 'Living with Family or Friends?';
+                        firstTimeBannerTitle.textContent = lang === 'es' ? 'Residencia con Familiares o Amigos' : 'Residing with Family or Friends';
                     }
                     if (firstTimeBannerDesc) {
                         firstTimeBannerDesc.textContent = lang === 'es'
-                            ? 'Los datos de contacto del anfitrión o familiar son opcionales. Solo ingrese su dirección actual arriba y continúe cuando esté listo.'
-                            : 'Host or family contact details are optional. Just enter your current living address above and continue when you are ready.';
+                            ? 'Los datos de contacto del anfitrión o familiar son opcionales. Por favor, ingrese su dirección residencial actual arriba para continuar.'
+                            : 'Host or family member contact details are optional. Please provide your current residential address above to proceed.';
                     }
                 } else {
                     firstTimeBanner.style.display = 'none';
@@ -3274,10 +3125,7 @@ class RentalApplication {
         if (typeof this._syncHousingStatusUi === 'function') {
             this._syncHousingStatusUi(document.getElementById('housingStatus')?.value || '');
         }
-        if (typeof this._syncPriorResidenceVisibility === 'function') this._syncPriorResidenceVisibility();
-        if (typeof this._syncPriorHousingStatusUi === 'function') {
-            this._syncPriorHousingStatusUi(document.getElementById('previousHousingStatus')?.value || '');
-        }
+
         if (typeof this._toggleEmployerSection === 'function') {
             this._toggleEmployerSection(document.getElementById('employmentStatus')?.value || '');
         }
@@ -3646,7 +3494,6 @@ class RentalApplication {
                 smokerLabel: 'Tobacco / Smoking Use',
                 paymentHeader: 'Contact & Availability',
                 housingStatusLabel: 'Current Housing Status',
-                previousHousingStatusLabel: 'Previous Housing Status',
                 selectHousingStatus: 'Select status...',
                 housingRent: 'Rent',
                 housingOwn: 'Own (No Mortgage)',
@@ -3654,15 +3501,8 @@ class RentalApplication {
                 housingFamily: 'Living with Family / Friends',
                 housingFirstTime: 'First-Time Renter (No Prior Rental History)',
                 housingOther: 'Other',
-                firstTimeBannerTitle: 'First-Time Renter Friendly',
-                firstTimeBannerDesc: 'No prior landlord? No problem — landlord contacts are not required. Just enter your current living address above and continue when you are ready.',
-                lessThan2YearsLabel: 'Lived here less than 24 months (add prior address)',
-                noPriorRentalLabel: 'No prior independent residence to report (first-time renter / lived with family / student housing)',
-                priorResidenceTitle: 'Previous Residence (Required when less than 24 months at current address)',
-                previousAddressLabel: 'Previous Street Address',
-                previousDurationLabel: 'Duration at Previous Address',
-                previousLandlordLabel: 'Previous Landlord / Manager Name',
-                previousLandlordPhoneLabel: 'Previous Landlord Phone',
+                firstTimeBannerTitle: 'First-Time Renter Notice',
+                firstTimeBannerDesc: 'Prior landlord references are not required for first-time applicants. Please provide your current residential address above to proceed.',
                 employerAddressLabel: 'Employer / Business Address (Optional)',
                 employerAddressPlaceholder: 'Street, City, State, Zip',
                 employmentStartDateLabel: 'Start Date (Optional)',
@@ -3956,7 +3796,6 @@ class RentalApplication {
                 smokerLabel: 'Uso de Tabaco / Cigarrillos',
                 paymentHeader: 'Contacto y Disponibilidad',
                 housingStatusLabel: 'Situación de Vivienda Actual',
-                previousHousingStatusLabel: 'Situación de Vivienda Anterior',
                 selectHousingStatus: 'Seleccionar estado...',
                 housingRent: 'Renta',
                 housingOwn: 'Propietario (Sin Hipoteca)',
@@ -3964,15 +3803,8 @@ class RentalApplication {
                 housingFamily: 'Vive con Familia / Amigos',
                 housingFirstTime: 'Primer Inquilino (Sin Historial de Renta Previo)',
                 housingOther: 'Otro',
-                firstTimeBannerTitle: 'Apto para Primeros Inquilinos',
-                firstTimeBannerDesc: '¿Sin historial previo de alquiler? No hay problema: no se requieren contactos de propietarios. Solo ingrese su dirección actual arriba y continúe cuando esté listo.',
-                lessThan2YearsLabel: 'Menos de 24 meses aquí (agregar dirección anterior)',
-                noPriorRentalLabel: 'Sin residencia independiente previa que reportar (primer inquilino / vivía con familia / vivienda estudiantil)',
-                priorResidenceTitle: 'Residencia Anterior (Obligatoria si tiene menos de 24 meses en la actual)',
-                previousAddressLabel: 'Dirección Anterior',
-                previousDurationLabel: 'Duración en la Dirección Anterior',
-                previousLandlordLabel: 'Propietario / Administrador Anterior',
-                previousLandlordPhoneLabel: 'Teléfono del Propietario Anterior',
+                firstTimeBannerTitle: 'Aviso para Primeros Inquilinos',
+                firstTimeBannerDesc: 'No se requieren referencias de arrendadores anteriores para solicitantes primerizos. Por favor, ingrese su dirección residencial actual arriba para continuar.',
                 employerAddressLabel: 'Dirección del Empleador / Negocio (Opcional)',
                 employerAddressPlaceholder: 'Calle, Ciudad, Estado, Código Postal',
                 employmentStartDateLabel: 'Fecha de Inicio (Opcional)',
@@ -4100,8 +3932,6 @@ class RentalApplication {
             try {
                 const hEl = document.getElementById('housingStatus');
                 if (hEl && this._syncHousingStatusUi) this._syncHousingStatusUi(hEl.value);
-                const phEl = document.getElementById('previousHousingStatus');
-                if (phEl && this._syncPriorHousingStatusUi) this._syncPriorHousingStatusUi(phEl.value);
                 if (this._syncTotalOccupantsUi) this._syncTotalOccupantsUi();
                 const empEl = document.getElementById('employmentStatus');
                 if (empEl && this._toggleEmployerSection) {

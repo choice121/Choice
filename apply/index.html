@@ -422,10 +422,10 @@
                 </div>
 
                 <div id="firstTimeRenterBanner" class="first-time-renter-banner" style="display: none;" role="status" aria-live="polite">
-                    <i class="fas fa-seedling" aria-hidden="true"></i>
+                    <i class="fas fa-info-circle" aria-hidden="true"></i>
                     <div class="first-time-renter-banner__body">
-                        <strong id="firstTimeBannerTitle" data-i18n="firstTimeBannerTitle">First-Time Renter Friendly</strong>
-                        <p id="firstTimeBannerDesc" data-i18n="firstTimeBannerDesc">No prior landlord? No problem — landlord contacts are not required. Just enter your current living address above and continue when you are ready.</p>
+                        <strong id="firstTimeBannerTitle" data-i18n="firstTimeBannerTitle">First-Time Renter Notice</strong>
+                        <p id="firstTimeBannerDesc" data-i18n="firstTimeBannerDesc">Prior landlord references are not required for first-time applicants. Please provide your current residential address above to proceed.</p>
                     </div>
                 </div>
 
@@ -434,10 +434,6 @@
                         <div class="form-group">
                             <label class="required" for="residencyStart" data-i18n="residencyStartLabel">How long at this address?</label>
                             <input type="text" id="residencyStart" name="Residency Duration" required placeholder="e.g., 2 years 3 months" data-i18n="residencyStartPlaceholder">
-                            <label class="inline-sub-check" for="lessThan2YearsToggle">
-                                <input type="checkbox" id="lessThan2YearsToggle">
-                                <span data-i18n="lessThan2YearsLabel">Lived here less than 24 months (add prior address)</span>
-                            </label>
                             <div class="error-message" data-i18n="errRequired">Required</div>
                         </div>
                     </div>
@@ -474,65 +470,6 @@
                                 <input type="text" id="landlordPhoneExt" name="Landlord Phone Ext" class="phone-ext-input" placeholder="Ext." maxlength="10" inputmode="numeric" aria-label="Landlord phone extension (optional)">
                             </div>
                             <div class="error-message" data-i18n="errRequired">Required</div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Conditional Prior Residence (< 24 months) -->
-                <div id="priorResidenceSection" class="prior-residence-card" style="display: none;">
-                    <h4><i class="fas fa-history"></i> <span data-i18n="priorResidenceTitle">Previous Residence (Required when less than 24 months at current address)</span></h4>
-                    <label class="inline-sub-check prior-no-history-toggle" for="noPriorRentalToggle">
-                        <input type="checkbox" id="noPriorRentalToggle" name="No Prior Rental History" value="Yes">
-                        <span data-i18n="noPriorRentalLabel">No prior independent residence to report (first-time renter / lived with family / student housing)</span>
-                    </label>
-                    <div id="priorResidenceFieldsWrap">
-                        <div class="form-group">
-                            <label class="required" for="previousHousingStatus" data-i18n="previousHousingStatusLabel">Previous Housing Status</label>
-                            <select id="previousHousingStatus" name="Previous Housing Status">
-                                <option value="" data-i18n="selectHousingStatus">Select status...</option>
-                                <option value="Rent" data-i18n="housingRent">Rent</option>
-                                <option value="Own" data-i18n="housingOwn">Own (No Mortgage)</option>
-                                <option value="Mortgage" data-i18n="housingMortgage">Own (With Mortgage)</option>
-                                <option value="Living with Family" data-i18n="housingFamily">Living with Family / Friends</option>
-                                <option value="First-Time Renter" data-i18n="housingFirstTime">First-Time Renter (No Prior Rental History)</option>
-                                <option value="Other" data-i18n="housingOther">Other</option>
-                            </select>
-                            <div class="error-message" data-i18n="errRequired">Required</div>
-                        </div>
-                        <div class="form-row">
-                            <div class="form-col">
-                                <div class="form-group">
-                                    <label class="required" for="previousAddress" data-i18n="previousAddressLabel">Previous Street Address</label>
-                                    <input type="text" id="previousAddress" name="Previous Address" placeholder="Street, Unit #, City, State, Zip">
-                                    <div class="error-message" data-i18n="errRequired">Required</div>
-                                </div>
-                            </div>
-                            <div class="form-col">
-                                <div class="form-group">
-                                    <label class="required" for="previousResidencyDuration" data-i18n="previousDurationLabel">Duration at Previous Address</label>
-                                    <input type="text" id="previousResidencyDuration" name="Previous Residency Duration" placeholder="e.g., 3 years">
-                                    <div class="error-message" data-i18n="errRequired">Required</div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="form-row" id="priorLandlordRow">
-                            <div class="form-col" id="previousLandlordNameCol">
-                                <div class="form-group">
-                                    <label class="required" for="previousLandlordName" data-i18n="previousLandlordLabel">Previous Landlord / Manager Name</label>
-                                    <input type="text" id="previousLandlordName" name="Previous Landlord Name">
-                                    <div class="error-message" data-i18n="errRequired">Required</div>
-                                </div>
-                            </div>
-                            <div class="form-col" id="previousLandlordPhoneCol">
-                                <div class="form-group">
-                                    <label class="required" for="previousLandlordPhone" data-i18n="previousLandlordPhoneLabel">Previous Landlord Phone</label>
-                                    <div class="phone-ext-row">
-                                        <input type="tel" id="previousLandlordPhone" name="Previous Landlord Phone" inputmode="tel" placeholder="(555) 000-0000">
-                                        <input type="text" id="previousLandlordPhoneExt" name="Previous Landlord Phone Ext" class="phone-ext-input" placeholder="Ext." maxlength="10" inputmode="numeric" aria-label="Previous landlord phone extension (optional)">
-                                    </div>
-                                    <div class="error-message" data-i18n="errRequired">Required</div>
-                                </div>
-                            </div>
                         </div>
                     </div>
                 </div>
