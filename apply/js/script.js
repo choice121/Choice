@@ -1986,8 +1986,8 @@ class RentalApplication {
                     }
                     if (firstTimeBannerDesc) {
                         firstTimeBannerDesc.textContent = lang === 'es'
-                            ? '¿Sin historial previo de alquiler? No hay problema: no se requieren contactos de propietarios. Ingrese su dirección actual abajo y, si lo desea, suba talones de pago o estados de cuenta en el Paso 6 para respaldar su solicitud.'
-                            : 'No prior landlord? No problem — landlord contacts are not required. Enter your current living address below, and optionally upload pay stubs or bank statements in Step 6 to support your application.';
+                            ? '¿Sin historial previo de alquiler? No hay problema: no se requieren contactos de propietarios. Solo ingrese su dirección actual arriba y continúe cuando esté listo.'
+                            : 'No prior landlord? No problem — landlord contacts are not required. Just enter your current living address above and continue when you are ready.';
                     }
                 } else if (status === 'Living with Family') {
                     firstTimeBanner.style.display = 'flex';
@@ -1996,8 +1996,8 @@ class RentalApplication {
                     }
                     if (firstTimeBannerDesc) {
                         firstTimeBannerDesc.textContent = lang === 'es'
-                            ? 'Los datos de contacto del anfitrión o familiar son opcionales. Si lo desea, puede subir comprobantes de ingresos o estados de cuenta en el Paso 6 para respaldar su solicitud.'
-                            : 'Host or family contact details are optional. You can optionally upload pay stubs or bank statements in Step 6 to support your application.';
+                            ? 'Los datos de contacto del anfitrión o familiar son opcionales. Solo ingrese su dirección actual arriba y continúe cuando esté listo.'
+                            : 'Host or family contact details are optional. Just enter your current living address above and continue when you are ready.';
                     }
                 } else {
                     firstTimeBanner.style.display = 'none';
@@ -3514,8 +3514,8 @@ class RentalApplication {
                 secondaryPhoneHint: 'Optional backup number (work or alternate mobile).',
                 errPhone: 'Invalid format',
                 dobLabel: 'Date of Birth (18+)',
-                householdStepHeader: 'Household Co-Applicants',
-                 householdStepIntro: 'Every adult (18+) who will reside at the property must be listed here ($50 per adult applicant or co-applicant). If you are applying alone, simply continue below.',
+                householdStepHeader: 'Household Members & Financial Supporters',
+                 householdStepIntro: 'Every adult (18+) who will reside at the property or act as a guarantor/co-signer must be listed here ($50 per adult applicant, co-applicant, guarantor, or co-signer). If you are applying alone, simply confirm below and continue.',
                 identityDisclosuresHeader: 'Identity, Disclosures & Contacts',
                 identityVerificationHeading: 'Identity Verification',
                 ssnModeLabel: 'Select Verification Method',
@@ -3528,10 +3528,10 @@ class RentalApplication {
                 ssnPlaceholder: '1234',
                 govIdTypeLabel: 'Government ID Type (Optional)',
                 govIdNumberLabel: 'Government ID Number (Optional)',
-                coApplicantCheckbox: 'Include additional adult co-applicant(s) (18+ residing in the home)',
-                coApplicantSectionHint: 'Add any additional adults (18+) who will reside in the home ($50 application fee per person). For each person, choose whether you enter their details & authorize screening on their behalf now or send them a private email link to finish their own details & consent.',
-                addAnotherApplicant: 'Add Another Co-Applicant',
-                coApplicantInfo: 'Additional Co-Applicant',
+                coApplicantCheckbox: 'Include additional adult applicant(s), guarantor(s), or co-signer(s)',
+                coApplicantSectionHint: 'Add all adults (18+) who will reside in the home or provide financial support ($50 application fee per person). For each person, choose whether you enter their details & authorize screening on their behalf now or send them a private email link to finish their own details & consent.',
+                addAnotherApplicant: 'Add Another Co-Applicant / Guarantor / Co-Signer',
+                coApplicantInfo: 'Additional Household Member / Supporter',
                 coRoleLabel: 'Role Classification',
                 roleCoApplicant: 'Co-Applicant (Occupying Adult)',
                 roleGuarantor: 'Guarantor (Non-Occupying Financial Support)',
@@ -3655,7 +3655,7 @@ class RentalApplication {
                 housingFirstTime: 'First-Time Renter (No Prior Rental History)',
                 housingOther: 'Other',
                 firstTimeBannerTitle: 'First-Time Renter Friendly',
-                firstTimeBannerDesc: 'No prior landlord? No problem — landlord contacts are not required. Enter your current living address below, and optionally upload pay stubs or bank statements in Step 6 to support your application.',
+                firstTimeBannerDesc: 'No prior landlord? No problem — landlord contacts are not required. Just enter your current living address above and continue when you are ready.',
                 lessThan2YearsLabel: 'Lived here less than 24 months (add prior address)',
                 noPriorRentalLabel: 'No prior independent residence to report (first-time renter / lived with family / student housing)',
                 priorResidenceTitle: 'Previous Residence (Required when less than 24 months at current address)',
@@ -3824,8 +3824,8 @@ class RentalApplication {
                 secondaryPhoneHint: 'Número de respaldo opcional (trabajo o móvil alterno).',
                 errPhone: 'Formato inválido',
                 dobLabel: 'Fecha de Nacimiento (18+)',
-                householdStepHeader: 'Co-Solicitantes del Hogar',
-                householdStepIntro: 'Todo adulto (18+) que resida en la vivienda debe incluirse aquí ($50 por cada solicitante adulto o co-solicitante). Si aplica solo, continúe.',
+                householdStepHeader: 'Miembros del Hogar y Respaldos Financieros',
+                householdStepIntro: 'Todo adulto (18+) que resida en la vivienda o actúe como garante/co-firmante debe incluirse aquí ($50 por cada solicitante adulto, co-solicitante, garante o co-firmante). Si aplica solo, continúe.',
                 identityDisclosuresHeader: 'Identidad, Divulgaciones y Contactos',
                 identityVerificationHeading: 'Verificación de Identidad',
                 ssnModeLabel: 'Seleccione Método de Verificación',
@@ -3838,10 +3838,10 @@ class RentalApplication {
                 ssnPlaceholder: '1234',
                 govIdTypeLabel: 'Tipo de Identificación Oficial (Opcional)',
                 govIdNumberLabel: 'Número de Identificación Oficial (Opcional)',
-                coApplicantCheckbox: 'Incluir co-solicitante(s) adultos adicionales (18+ que residirán en la vivienda)',
-                coApplicantSectionHint: 'Agregue a cualquier adulto adicional (18+) que residirá en la vivienda ($50 por persona). Para cada persona, elija si ingresa sus datos y autoriza la evaluación en su nombre ahora o si le envía un enlace privado por correo para completar sus propios datos y consentimiento.',
-                addAnotherApplicant: 'Agregar Otro Co-Solicitante',
-                coApplicantInfo: 'Co-Solicitante Adicional',
+                coApplicantCheckbox: 'Incluir co-solicitante(s), garante(s) o co-firmante(s) adultos adicionales',
+                coApplicantSectionHint: 'Agregue a todos los adultos (18+) que residirán en la vivienda o brindarán respaldo financiero ($50 por persona). Para cada persona, elija si ingresa sus datos y autoriza la evaluación en su nombre ahora o si le envía un enlace privado por correo para completar sus propios datos y consentimiento.',
+                addAnotherApplicant: 'Agregar Otro Co-Solicitante / Garante / Co-Firmante',
+                coApplicantInfo: 'Miembro Adicional / Respaldo Financiero',
                 coRoleLabel: 'Clasificación de Rol',
                 roleCoApplicant: 'Co-Solicitante (Adulto Ocupante)',
                 roleGuarantor: 'Garante (Apoyo Financiero No Ocupante)',
@@ -3965,7 +3965,7 @@ class RentalApplication {
                 housingFirstTime: 'Primer Inquilino (Sin Historial de Renta Previo)',
                 housingOther: 'Otro',
                 firstTimeBannerTitle: 'Apto para Primeros Inquilinos',
-                firstTimeBannerDesc: '¿Sin historial previo de alquiler? No hay problema: no se requieren contactos de propietarios. Ingrese su dirección actual abajo y, si lo desea, suba talones de pago o estados de cuenta en el Paso 6 para respaldar su solicitud.',
+                firstTimeBannerDesc: '¿Sin historial previo de alquiler? No hay problema: no se requieren contactos de propietarios. Solo ingrese su dirección actual arriba y continúe cuando esté listo.',
                 lessThan2YearsLabel: 'Menos de 24 meses aquí (agregar dirección anterior)',
                 noPriorRentalLabel: 'Sin residencia independiente previa que reportar (primer inquilino / vivía con familia / vivienda estudiantil)',
                 priorResidenceTitle: 'Residencia Anterior (Obligatoria si tiene menos de 24 meses en la actual)',
@@ -5197,8 +5197,10 @@ class RentalApplication {
         const lang = this.state.language || 'en';
         const t = this.getTranslations();
         const roleSelect = card.querySelector('.co-role-select');
-        if (roleSelect && roleSelect.options.length >= 1) {
+        if (roleSelect && roleSelect.options.length >= 3) {
             roleSelect.options[0].textContent = t.roleCoApplicant || 'Co-Applicant (Occupying Adult)';
+            roleSelect.options[1].textContent = t.roleGuarantor || 'Guarantor (Non-Occupying Financial Support)';
+            roleSelect.options[2].textContent = t.roleCoSigner || 'Co-Signer (Financial Support)';
         }
         const setTxt = (sel, txt) => { const el = card.querySelector(sel); if (el && txt) el.textContent = txt; };
         setTxt('.co-lbl-role', t.coRoleLabel);
@@ -5287,7 +5289,7 @@ class RentalApplication {
             <div class="co-card-top">
                 <div class="co-card-title">
                     <i class="fas fa-user-check"></i>
-                    <span class="co-card-heading">${lang === 'es' ? `Co-Solicitante #${num}` : `Co-Applicant #${num}`}</span>
+                    <span class="co-card-heading">${lang === 'es' ? `Miembro Adicional #${num}` : `Household Member #${num}`}</span>
                     <div class="co-badges-row">
                         <span class="co-card-badge">${this._getShortRoleLabel(applicantType, lang)}</span>
                         <span class="co-badge-method"></span>
@@ -5296,10 +5298,12 @@ class RentalApplication {
                 <button type="button" class="btn-remove-co"><i class="fas fa-trash-alt"></i> ${lang === 'es' ? 'Eliminar' : 'Remove'}</button>
             </div>
 
-            <div class="form-group" style="display:none">
+            <div class="form-group">
                 <label class="required co-lbl-role">${t.coRoleLabel || 'Role Classification'}</label>
                 <select class="co-role-select" required>
-                    <option value="Co-Applicant" selected>${t.roleCoApplicant || 'Co-Applicant (Occupying Adult)'}</option>
+                    <option value="Co-Applicant" ${roleVal === 'Co-Applicant' ? 'selected' : ''}>${t.roleCoApplicant || 'Co-Applicant (Occupying Adult)'}</option>
+                    <option value="Guarantor" ${roleVal === 'Guarantor' ? 'selected' : ''}>${t.roleGuarantor || 'Guarantor (Non-Occupying Financial Support)'}</option>
+                    <option value="Co-Signer" ${roleVal === 'Co-Signer' ? 'selected' : ''}>${t.roleCoSigner || 'Co-Signer (Financial Support)'}</option>
                 </select>
                 <div class="role-helper-banner co-role-helper"></div>
             </div>
