@@ -409,7 +409,7 @@ class RentalApplication {
             try { savedSummary = JSON.parse(sessionStorage.getItem('lastSuccessSummary') || 'null'); } catch (_) {}
             const shareTok = (savedSummary && savedSummary.shareToken)
                 || (this.state.propertyContext && this.state.propertyContext.shareToken)
-                || (function () { try { return sessionStorage.getItem('cp_active_share_token') || ''; } catch (_) { return ''; } })();
+                || (function () { try { return (sessionStorage.getItem('cp_active_share_token') || sessionStorage.getItem('cp_last_share_token') || ''); } catch (_) { return ''; } })();
             const langParam = this.state.language === 'es' ? '&lang=es' : '';
             const shareHash = shareTok ? '#share=' + encodeURIComponent(shareTok) : '';
             window.location.replace('/apply/success.html?app_id=' + encodeURIComponent(savedAppId) + langParam + shareHash);
@@ -535,7 +535,7 @@ class RentalApplication {
             try { storedPropCtx = JSON.parse(sessionStorage.getItem('cp_property_context') || 'null'); } catch (_) {}
             const shareToken = rawShareToken
                 || (storedPropCtx && storedPropCtx.share_token)
-                || (function(){ try { return sessionStorage.getItem('cp_active_share_token') || ''; } catch(_){ return ''; } })()
+                || (function(){ try { return (sessionStorage.getItem('cp_active_share_token') || sessionStorage.getItem('cp_last_share_token') || ''); } catch(_){ return ''; } })()
                 || '';
 
             if (shareToken) {
@@ -589,85 +589,8 @@ class RentalApplication {
               setHidden('hiddenBedrooms',        beds);
               setHidden('hiddenBathrooms',       baths);
               setHidden('hiddenAvailableDate',   avail);
-              // Enforce available date as minimum move-in date so users can't
-              // select a date before the property is actually available
-              if (avail) {
-                  const moveInField = document.getElementById('requestedMoveIn');
-                  if (moveInField) moveInField.min = avail;
-              }
               setHidden('hiddenLeaseTerms',      terms);
               setHidden('hiddenMinLeaseMonths',  minMonths);
-              // Populate "Desired Lease Term" dropdown with allowed options from URL params,
-              // and enforce min_months by filtering out terms shorter than the minimum.
-                if (terms) {
-                    const termsList = terms.split('|').map(t => t.trim()).filter(Boolean);
-                    const leaseSelect = document.getElementById('desiredLeaseTerm');
-                    if (leaseSelect && termsList.length) {
-                        // Parse minimum months constraint
-                        const minMonthsNum = minMonths ? parseInt(minMonths, 10) : 0;
-                        // Helper: extract numeric month count from a term string like "6 months", "12 months"
-                        const termToMonths = (term) => {
-                            const mtm = /month.to.month/i.test(term);
-                            if (mtm) return 1; // month-to-month is shortest
-                            const m = term.match(/(\d+)/);
-                            return m ? parseInt(m[1], 10) : 999;
-                        };
-                        // Filter out terms below the minimum if min_months is specified
-                        const allowedTerms = minMonthsNum > 0
-                            ? termsList.filter(t => termToMonths(t) >= minMonthsNum)
-                            : termsList;
-                        // If min_months filters out ALL terms, show a warning and use the full list as fallback
-                        // rather than silently showing options that violate the property's requirements.
-                        let finalTerms = allowedTerms;
-                        if (allowedTerms.length === 0) {
-                            finalTerms = termsList; // show all — operator data inconsistency
-                            console.warn('[CP] All lease terms filtered by min_months=' + minMonthsNum + '. Showing full list as fallback. Check property data.');
-                            // Add a visible hint to the lease term field
-                            const _leaseHint = leaseSelect.closest('.form-group');
-                            if (_leaseHint && !_leaseHint.querySelector('.lease-min-hint')) {
-                                const _lh = document.createElement('div');
-                                _lh.className = 'lease-min-hint field-hint';
-                                _lh.style.color = '#e65100';
-                                const _tLease = this.getTranslations();
-                                const pre = document.createElement('span');
-                                pre.setAttribute('data-i18n', 'minLeaseHintPre');
-                                pre.textContent = _tLease.minLeaseHintPre || 'Minimum lease term:';
-                                const post = document.createElement('span');
-                                post.setAttribute('data-i18n', 'minLeaseHintPost');
-                                post.textContent = _tLease.minLeaseHintPost || 'months. Please select a qualifying term.';
-                                _lh.replaceChildren(this._icon('fas fa-info-circle'), document.createTextNode(' '), pre, document.createTextNode(' ' + minMonthsNum + ' '), post);
-                                _leaseHint.appendChild(_lh);
-                            }
-                        }
-                        // Remove all options except the placeholder
-                        while (leaseSelect.options.length > 1) leaseSelect.remove(1);
-                        finalTerms.forEach(term => {
-                            const opt = document.createElement('option');
-                            opt.value = term;
-                            opt.textContent = term;
-                            leaseSelect.appendChild(opt);
-                        });
-                        // Auto-select when only one term is available (no manual choice needed)
-                        if (finalTerms.length === 1) {
-                            leaseSelect.value = finalTerms[0];
-                            leaseSelect.dispatchEvent(new Event('change', { bubbles: true }));
-                        }
-                    }
-                } else if (minMonths) {
-                    // No explicit terms list but min_months is set — filter the default dropdown options
-                    const minMonthsNum = parseInt(minMonths, 10);
-                    const leaseSelect = document.getElementById('desiredLeaseTerm');
-                    if (leaseSelect && minMonthsNum > 0) {
-                        Array.from(leaseSelect.options).forEach(opt => {
-                            if (!opt.value) return; // keep placeholder
-                            const mtm = /month.to.month/i.test(opt.value);
-                            if (mtm) { opt.style.display = 'none'; opt.disabled = true; return; }
-                            const m = opt.value.match(/(\d+)/);
-                            const optMonths = m ? parseInt(m[1], 10) : 999;
-                            if (optMonths < minMonthsNum) { opt.style.display = 'none'; opt.disabled = true; }
-                        });
-                    }
-                }
               // 9C-2: store source URL so success screen can link back to the original listing
               // SECURITY: only accept same-origin absolute URLs or root-relative paths.
               // Rejects javascript:, data:, vbscript:, protocol-relative (//evil.com), and cross-origin.
@@ -731,9 +654,6 @@ class RentalApplication {
 
             // Show the property context banner (with extended listing details)
             this._showPropertyBanner({ id, name, addr, city, state, rent, beds, baths, deposit, avail, terms, lastMonthsRent, adminFee, moveInSpecial, laundryType, heatingType, coolingType, garageSpaces, evCharging, parkingFee });
-
-            // Pre-populate the pet policy hint so it is ready when the user selects "Yes" for pets
-            this._applyPetPolicyHint();
             this._updateTotalFeeDisplay();
 
         } catch (err) {
@@ -905,25 +825,6 @@ class RentalApplication {
             errEl.style.display = 'block';
             petField.classList.add('is-invalid');
             return false;
-        }
-        // Check weight limit if param present
-        const p = new URLSearchParams(window.location.search);
-        const petWeight = p.get('pet_weight');
-        if (petWeight) {
-            const limit = parseFloat(petWeight);
-            if (!isNaN(limit)) {
-                // Look for any number in the description that could be a weight
-                const nums = val.match(/\d+(\.\d+)?/g);
-                if (nums) {
-                    const maxInDesc = Math.max(...nums.map(Number));
-                    if (maxInDesc > limit) {
-                        errEl.textContent = 'This property has a ' + limit + ' lb pet weight limit. Please confirm your pet meets this requirement.';
-                        errEl.style.display = 'block';
-                        petField.classList.add('is-invalid');
-                        return false;
-                    }
-                }
-            }
         }
         errEl.style.display = 'none';
         petField.classList.remove('is-invalid');
@@ -4907,7 +4808,7 @@ class RentalApplication {
         } : null;
 
         const shareToken = (ctx && ctx.shareToken)
-            || (function(){ try { return sessionStorage.getItem('cp_active_share_token') || ''; } catch(_){ return ''; } })();
+            || (function(){ try { return (sessionStorage.getItem('cp_active_share_token') || sessionStorage.getItem('cp_last_share_token') || ''); } catch(_){ return ''; } })();
         const fallbackSourceUrl = (ctx && ctx.id)
             ? ('/property.html?id=' + encodeURIComponent(ctx.id) + (shareToken ? '#share=' + encodeURIComponent(shareToken) : ''))
             : '';

@@ -471,7 +471,6 @@ function renderMaintenanceScheduleCard(schedule, prop){
     if (schedule.hoa_maintenance_clause && !String(schedule.hoa_maintenance_clause).startsWith('No HOA maintenance')) {
       rows.push(['HOA Obligations', schedule.hoa_maintenance_clause]);
     }
-    if (schedule.rbp_program_clause) rows.push(['Resident Benefits', schedule.rbp_program_clause]);
     if (schedule.safety_features_note) rows.push(['Safety & Equipment', schedule.safety_features_note]);
   } else if (prop && typeof prop === 'object') {
     const mp = prop.maintenance_profile && typeof prop.maintenance_profile === 'object' && !Array.isArray(prop.maintenance_profile)
@@ -480,7 +479,6 @@ function renderMaintenanceScheduleCard(schedule, prop){
       ['systems', 'Home Systems'],
       ['exterior_envelope', 'Exterior & Grounds'],
       ['upkeep_responsibilities', 'Upkeep Responsibilities'],
-      ['recurring_programs', 'Recurring Programs'],
       ['condition_notes', 'Property Care Notes'],
     ];
     if (mp) {
@@ -489,6 +487,7 @@ function renderMaintenanceScheduleCard(schedule, prop){
         if (!sec || typeof sec !== 'object' || Array.isArray(sec)) return;
         const parts = [];
         Object.entries(sec).forEach(([sk, sv]) => {
+          if (/benefit|rbp|program/i.test(sk)) return;
           if (sk === 'notes' && Array.isArray(sv)) {
             sv.forEach(n => { const t = _extractMaintValue(n); if (t) parts.push(t); });
             return;
@@ -2420,7 +2419,8 @@ function renderInstantAccessLookup(prefillValue, noticeMsg){
     </div>
     <div id="instant-portal-msg" style="margin-top:8px;font-size:.8rem;color:#b91c1c;display:none;text-align:left"></div>
     <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center">
-      <a href="/listings.html" style="display:inline-flex;align-items:center;gap:6px;padding:9px 16px;background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;border-radius:8px;font-size:.82rem;font-weight:600;text-decoration:none">Browse Available Listings &rarr;</a>
+      <a href="/listings.html" style="display:inline-flex;align-items:center;gap:6px;padding:9px 16px;background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;border-radius:8px;font-size:.82rem;font-weight:600;text-decoration:none">Browse Homes &rarr;</a>
+      <a href="/apply/start.html" style="display:inline-flex;align-items:center;gap:6px;padding:9px 16px;background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:8px;font-size:.82rem;font-weight:600;text-decoration:none">Start Application</a>
       <a href="sms:+17077063137" style="font-size:.8rem;color:var(--muted);text-decoration:none"><strong style="color:var(--text)">Text Us Now</strong></a>
     </div>
   </div>`;

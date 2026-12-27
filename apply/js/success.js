@@ -114,7 +114,7 @@
       hashParams.get('share') ||
       params.get('share') ||
       (summary && summary.shareToken) ||
-      (function () { try { return sessionStorage.getItem('cp_active_share_token') || ''; } catch (_) { return ''; } })() ||
+      (function () { try { return sessionStorage.getItem('cp_active_share_token') || sessionStorage.getItem('cp_last_share_token') || ''; } catch (_) { return ''; } })() ||
       ''
     ).trim();
 

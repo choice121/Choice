@@ -462,6 +462,9 @@ function renderAdminShareSniperBanner() {
         <div class="cp-admin-share-sub">Visible only while signed in as admin. Clients never see this bar or private badges.</div>
       </div>
       <div class="cp-admin-share-actions">
+        <button type="button" id="adminCopyShareUrlBtn" class="cp-admin-trash-cta" style="cursor:pointer">
+          <i class="fas fa-link"></i> Copy Magic Link
+        </button>
         <a href="/admin/watermark-sniper.html#share=${safeTok}" class="cp-admin-sniper-cta">
           <i class="fas fa-crosshairs"></i> Open Watermark Sniper for This List
         </a>
@@ -470,6 +473,15 @@ function renderAdminShareSniperBanner() {
         </a>
       </div>
     </div>`;
+  banner.querySelector('#adminCopyShareUrlBtn')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    const shareUrl = window.location.origin + '/listings.html#share=' + safeTok;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      btn.innerHTML = '<i class="fas fa-check"></i> Copied';
+      setTimeout(() => { btn.innerHTML = '<i class="fas fa-link"></i> Copy Magic Link'; }, 1800);
+    } catch (_) {}
+  });
 }
 
 let _privateBatchesCache = null;
@@ -510,7 +522,7 @@ async function renderAdminPrivateBatchesBar() {
     }),
     ...shares.filter(s => !s.pub_batch_id).map(s => {
       const lbl = s.share_alias || s.sample_market || `Client Link ${String(s.share_id).slice(0, 8)}`;
-      return `<option value="share_id:${esc(s.share_id)}">${esc(lbl)} (${s.property_count} props · ${s.photo_count || 0} photos)</option>`;
+      return `<option value="share_id:${esc(s.share_id)}" data-magic="${esc(s.magic_link_url || '')}">${esc(lbl)} (${s.property_count} props · ${s.photo_count || 0} photos)</option>`;
     })
   ].join('');
 
@@ -525,11 +537,41 @@ async function renderAdminPrivateBatchesBar() {
           <option value="scope:private_placement">All Private Placements (Latest 200)</option>
           ${optionsHtml}
         </select>
+        <button type="button" id="adminCopySelectedMagicBtn" class="cp-admin-trash-cta" style="cursor:pointer;display:none">
+          <i class="fas fa-link"></i> Copy Magic Link
+        </button>
+        <a id="adminOpenSelectedMagicBtn" href="#" target="_blank" rel="noopener" class="cp-admin-trash-cta" style="display:none;text-decoration:none">
+          <i class="fas fa-arrow-up-right-from-square"></i> Client View
+        </a>
         <button type="button" id="adminLaunchSelectedBatchSniperBtn" class="cp-admin-sniper-cta">
           <i class="fas fa-crosshairs"></i> Open in Sniper
         </button>
       </div>
     </div>`;
+
+  const selEl = panel.querySelector('#adminBatchLauncherSel');
+  const copyBatchBtn = panel.querySelector('#adminCopySelectedMagicBtn');
+  const openBatchBtn = panel.querySelector('#adminOpenSelectedMagicBtn');
+  function syncBatchMagicButtons() {
+    const opt = selEl?.selectedOptions?.[0];
+    const magic = opt?.dataset?.magic || '';
+    if (copyBatchBtn) copyBatchBtn.style.display = magic ? 'inline-flex' : 'none';
+    if (openBatchBtn) {
+      openBatchBtn.style.display = magic ? 'inline-flex' : 'none';
+      if (magic) openBatchBtn.href = magic;
+    }
+  }
+  selEl?.addEventListener('change', syncBatchMagicButtons);
+  syncBatchMagicButtons();
+  copyBatchBtn?.addEventListener('click', async () => {
+    const magic = selEl?.selectedOptions?.[0]?.dataset?.magic || '';
+    if (!magic) return;
+    try {
+      await navigator.clipboard.writeText(magic);
+      copyBatchBtn.innerHTML = '<i class="fas fa-check"></i> Copied';
+      setTimeout(() => { copyBatchBtn.innerHTML = '<i class="fas fa-link"></i> Copy Magic Link'; }, 1800);
+    } catch (_) {}
+  });
 
   panel.querySelector('#adminLaunchSelectedBatchSniperBtn')?.addEventListener('click', () => {
     const val = panel.querySelector('#adminBatchLauncherSel')?.value || 'scope:private_placement';

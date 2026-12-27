@@ -49,7 +49,7 @@
       'atag_net_movein':     'Est. Net Move-In Balance: {amt}',
       'atag_notice':         'Written notice required to end the tenancy \u2014 check the lease for the exact number of days.',
       'atag_late':           'A late fee may apply if rent is not received by the due date \u2014 see the full lease for details.',
-      'atag_pets':           'All pets must be pre-approved in writing \u2014 check the addenda for the pet policy.',
+      'atag_pets':           'Occupancy and household terms are detailed in your lease addenda.',
       'card_subhead':        'Application ID:',
       'card_review':         'Please review carefully before signing.',
       'signer_primary':      'You are signing as the <strong>primary applicant</strong>',
@@ -141,7 +141,7 @@
       'atag_net_movein':     'Saldo Neto Est. de Mudanza: {amt}',
       'atag_notice':         'Se requiere aviso por escrito para terminar el arrendamiento \u2014 consulte el contrato para el n\u00famero exacto de d\u00edas.',
       'atag_late':           'Puede aplicarse un cargo por mora si la renta no se recibe en la fecha de vencimiento \u2014 consulte el contrato completo.',
-      'atag_pets':           'Toda mascota debe ser pre-aprobada por escrito \u2014 consulte los adendos para la pol\u00edtica de mascotas.',
+      'atag_pets':           'Las condiciones de ocupaci\u00f3n se detallan en los adendos del contrato.',
       'card_subhead':        'ID de Solicitud:',
       'card_review':         'Por favor revise cuidadosamente antes de firmar.',
       'signer_primary':      'Usted est\u00e1 firmando como <strong>solicitante principal</strong>',
@@ -381,10 +381,6 @@
             <div class="atag-notice" role="listitem">
               <span class="atag-notice-icon" aria-hidden="true">i</span>
               <span>${esc(T('atag_late'))}</span>
-            </div>
-            <div class="atag-notice" role="listitem">
-              <span class="atag-notice-icon" aria-hidden="true">i</span>
-              <span>${esc(T('atag_pets'))}</span>
             </div>
           </div>
         </div>

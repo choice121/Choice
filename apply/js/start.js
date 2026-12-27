@@ -13,7 +13,7 @@
       backToProperty: 'Back to Property Listing',
       trackApp: 'Already Applied? Track Status',
       noPropTitle: 'No specific property selected yet',
-      noPropDesc: 'We recommend choosing a listing first so your rent, lease terms, and property address carry over automatically — or you can enter the property address directly on Step 1.',
+      noPropDesc: 'We recommend choosing a listing first so your rent, application fee, and property address carry over automatically — or you can enter the property address directly on Step 1.',
       roadmapTitle: 'How the Application Process Works',
       step1Title: 'Complete Your Application',
       step1Body: 'Estimated time: 15–20 minutes across 6 organized sections. Your answers save automatically in your browser while you complete the form.',
@@ -51,7 +51,7 @@
       backToProperty: 'Volver a la Propiedad',
       trackApp: '¿Ya Solicitó? Ver Estado',
       noPropTitle: 'Aún no hay una propiedad seleccionada',
-      noPropDesc: 'Recomendamos elegir una propiedad primero para que la renta, el plazo y la dirección se completen automáticamente — o puede ingresar la dirección en el Paso 1.',
+      noPropDesc: 'Recomendamos elegir una propiedad primero para que la renta, la tarifa de solicitud y la dirección se completen automáticamente — o puede ingresar la dirección en el Paso 1.',
       roadmapTitle: 'Cómo Funciona el Proceso de Solicitud',
       step1Title: 'Complete Su Solicitud',
       step1Body: 'Tiempo estimado: 15–20 minutos en 6 secciones organizadas. Sus respuestas se guardan automáticamente en su navegador.',
@@ -103,7 +103,7 @@
       || (stored && stored.share_token)
       || '';
     var shareToken = (rawShareToken
-      || (function () { try { return sessionStorage.getItem('cp_active_share_token') || ''; } catch (_) { return ''; } })()
+      || (function () { try { return sessionStorage.getItem('cp_active_share_token') || sessionStorage.getItem('cp_last_share_token') || ''; } catch (_) { return ''; } })()
     ).trim();
 
     if (shareToken) {
@@ -281,6 +281,19 @@
       window.CPTracker.track('guide_viewed', { step: 0, meta: { has_property: Boolean(ctx.id) } });
     }
 
+    try {
+      var rawDraft = localStorage.getItem('choicePropertiesRentalApp');
+      if (rawDraft) {
+        var parsedDraft = JSON.parse(rawDraft);
+        var hasData = parsedDraft && (parsedDraft.formData || parsedDraft.currentStep > 1);
+        var rb = document.getElementById('resumeDraftBanner');
+        var rBtn = document.getElementById('resumeDraftBtn');
+        if (rb && hasData) {
+          rb.style.display = 'flex';
+          if (rBtn) rBtn.href = buildTargetUrl(ctx, currentLang);
+        }
+      }
+    } catch (_) {}
     var continueBtnTrack = document.getElementById('continueApplyBtn');
     if (continueBtnTrack) {
       continueBtnTrack.addEventListener('click', function () {
