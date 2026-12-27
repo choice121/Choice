@@ -119,7 +119,7 @@ test('Phase 3 lossless extractor populates all 4 JSONB domains, preserves 100% o
   assert.equal(rec.tax_annual_amount, null);
   assert.equal(rec.tax_value, null);
   assert.equal(rec.hoa_fee, 45);
-  assert.equal(rec.hoa_fee_frequency, 'Monthly');
+  assert.equal(rec.hoa_fee_frequency, 'monthly');
   assert.equal(rec.ev_charging, 'Level 2 EV Charger');
 
   // 1. structural_details
@@ -153,7 +153,7 @@ test('Phase 3 lossless extractor populates all 4 JSONB domains, preserves 100% o
   assert.equal(fd.asking_rent, 1695);
   assert.equal(fd.application_fee, 50);
   assert.equal(fd.hoa_fee, 45);
-  assert.equal(fd.hoa_fee_frequency, 'Monthly');
+  assert.equal(fd.hoa_fee_frequency, 'monthly');
   assert.equal(fd.zestimate, undefined);
   assert.equal(fd.rent_zestimate, undefined);
   assert.equal(fd.tax_annual_amount, undefined);

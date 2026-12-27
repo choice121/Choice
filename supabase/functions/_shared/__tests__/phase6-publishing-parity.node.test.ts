@@ -273,7 +273,7 @@ test('CLIENT_SAFE property column lists stay synchronized across backend project
   );
 
   const backendFields = [...CLIENT_SAFE_PROPERTY_FIELDS];
-  const propertyJsFields = extractStringArrayFromSource(propertyJs, 'CLIENT_SAFE_PROPERTY_FIELDS');
+  const propertyJsFields = extractStringArrayFromSource(propertyJs, 'CLIENT_SAFE_PROPERTY_SELECT');
   const cpApiFields = extractStringArrayFromSource(cpApiJs, 'CLIENT_SAFE_PROPERTY_COLUMNS');
 
   assert.deepEqual(propertyJsFields, backendFields, 'js/property.js must match CLIENT_SAFE_PROPERTY_FIELDS');

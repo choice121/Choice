@@ -6,6 +6,8 @@ import {
 } from '../_shared/application-rules.ts';
 import { createPortalUploadToken } from '../_shared/upload-token.ts';
 import { mintReceiptAccessToken } from '../_shared/payment-receipts.ts';
+import { sanitizeMaintenanceProfileForClient } from '../_shared/maintenance-profile.ts';
+import { buildLeaseRenderContext } from '../_shared/lease-context.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -99,15 +101,55 @@ Deno.serve(async (req: Request) => {
 
   const appId = String(app.app_id || rawAppId);
 
-  // Pull property details & photos if available
+  // Pull property details & photos (plus sanitized maintenance profile) if available
   let property: Record<string, unknown> | null = null;
+  let maintenanceSchedule: Record<string, unknown> | null = null;
   if (app.property_id) {
-    const { data: propData } = await supabase
+    const PROP_FULL_SELECT =
+      'id,address,city,state,zip,bedrooms,bathrooms,property_type,year_built,' +
+      'utilities_included,utility_details,structural_details,appliances,' +
+      'hoa_fee,hoa_fee_frequency,maintenance_profile,property_photos(url,display_order)';
+    let { data: propData, error: propErr } = await supabase
       .from('properties')
-      .select('id,address,city,state,zip,bedrooms,bathrooms,property_type,property_photos(url,display_order)')
+      .select(PROP_FULL_SELECT)
       .eq('id', app.property_id)
       .maybeSingle();
-    property = propData;
+    if (propErr && (propErr.code === 'PGRST204' || propErr.code === '42703' || /column/i.test(propErr.message || ''))) {
+      const fbProp = await supabase
+        .from('properties')
+        .select('id,address,city,state,zip,bedrooms,bathrooms,property_type,property_photos(url,display_order)')
+        .eq('id', app.property_id)
+        .maybeSingle();
+      propData = fbProp.data;
+    }
+    if (propData && typeof propData === 'object') {
+      const rawMp = (propData as Record<string, unknown>).maintenance_profile;
+      const safeMp = sanitizeMaintenanceProfileForClient(rawMp);
+      property = {
+        ...(propData as Record<string, unknown>),
+        maintenance_profile: safeMp,
+      };
+      try {
+        const ctx = buildLeaseRenderContext({
+          ...app,
+          linked_property: property,
+        });
+        if (ctx.has_maintenance_details) {
+          maintenanceSchedule = {
+            has_maintenance_details: true,
+            home_systems_summary: ctx.home_systems_summary || '',
+            maintenance_schedule_text: ctx.maintenance_schedule_text || '',
+            maintenance_schedule_html: ctx.maintenance_schedule_html || '',
+            hvac_filter_clause: ctx.hvac_filter_clause || '',
+            yard_snow_pest_clause: ctx.yard_snow_pest_clause || '',
+            appliances_inventory_text: ctx.appliances_inventory_text || '',
+            hoa_maintenance_clause: ctx.hoa_maintenance_clause || '',
+            rbp_program_clause: ctx.rbp_program_clause || '',
+            safety_features_note: ctx.safety_features_note || '',
+          };
+        }
+      } catch (_) {}
+    }
   }
 
   // Pull safe applicant rows (strictly excluding ssn_encrypted / ssn_hash)
@@ -272,6 +314,7 @@ Deno.serve(async (req: Request) => {
     success: true,
     app: enrichedApp,
     property,
+    maintenance_schedule: maintenanceSchedule,
     applicants: applicantsRaw || [],
     docs,
     issued_documents: issuedDocuments,

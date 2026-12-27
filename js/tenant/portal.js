@@ -403,7 +403,7 @@ async function fetchProperty(propertyId){
     const sb = getSB();
     const { data, error } = await sb
       .from('properties')
-      .select('id,address,city,state,zip,bedrooms,bathrooms,property_type,property_photos(url,display_order)')
+      .select('id,address,city,state,zip,bedrooms,bathrooms,property_type,year_built,appliances,structural_details,utility_details,hoa_fee,hoa_fee_frequency,maintenance_profile,property_photos(url,display_order)')
       .eq('id', propertyId)
       .maybeSingle();
     if(error || !data) return null;
@@ -444,6 +444,85 @@ function renderPropertyHero(app, prop){
         stats +
       '</div>' +
     '</div>';
+}
+
+// ── Home Systems & Maintenance Schedule card ─────────────────────────────────
+function _formatMaintLabel(k){
+  return String(k || '')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, ch => ch.toUpperCase());
+}
+function _extractMaintValue(v){
+  if (v == null || v === '') return '';
+  if (typeof v === 'string' || typeof v === 'number') return String(v).trim();
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (Array.isArray(v)) return v.map(_extractMaintValue).filter(Boolean).join(', ');
+  if (typeof v === 'object' && v.value != null) return _extractMaintValue(v.value);
+  return '';
+}
+function renderMaintenanceScheduleCard(schedule, prop){
+  const rows = [];
+  if (schedule && schedule.has_maintenance_details) {
+    if (schedule.home_systems_summary) rows.push(['Home Systems', schedule.home_systems_summary]);
+    if (schedule.maintenance_schedule_text) rows.push(['Upkeep & Responsibilities', schedule.maintenance_schedule_text]);
+    if (schedule.hvac_filter_clause) rows.push(['HVAC Filter Care', schedule.hvac_filter_clause]);
+    if (schedule.yard_snow_pest_clause) rows.push(['Exterior Upkeep', schedule.yard_snow_pest_clause]);
+    if (schedule.appliances_inventory_text) rows.push(['Appliances', schedule.appliances_inventory_text]);
+    if (schedule.hoa_maintenance_clause && !String(schedule.hoa_maintenance_clause).startsWith('No HOA maintenance')) {
+      rows.push(['HOA Obligations', schedule.hoa_maintenance_clause]);
+    }
+    if (schedule.rbp_program_clause) rows.push(['Resident Benefits', schedule.rbp_program_clause]);
+    if (schedule.safety_features_note) rows.push(['Safety & Equipment', schedule.safety_features_note]);
+  } else if (prop && typeof prop === 'object') {
+    const mp = prop.maintenance_profile && typeof prop.maintenance_profile === 'object' && !Array.isArray(prop.maintenance_profile)
+      ? prop.maintenance_profile : null;
+    const sectionLabels = [
+      ['systems', 'Home Systems'],
+      ['exterior_envelope', 'Exterior & Grounds'],
+      ['upkeep_responsibilities', 'Upkeep Responsibilities'],
+      ['recurring_programs', 'Recurring Programs'],
+      ['condition_notes', 'Property Care Notes'],
+    ];
+    if (mp) {
+      sectionLabels.forEach(([key, label]) => {
+        const sec = mp[key];
+        if (!sec || typeof sec !== 'object' || Array.isArray(sec)) return;
+        const parts = [];
+        Object.entries(sec).forEach(([sk, sv]) => {
+          if (sk === 'notes' && Array.isArray(sv)) {
+            sv.forEach(n => { const t = _extractMaintValue(n); if (t) parts.push(t); });
+            return;
+          }
+          const val = _extractMaintValue(sv);
+          if (val) parts.push(_formatMaintLabel(sk) + ': ' + val);
+        });
+        if (parts.length) rows.push([label, parts.join(' · ')]);
+      });
+    }
+    if (Array.isArray(prop.appliances) && prop.appliances.length) {
+      rows.push(['Appliances', prop.appliances.map(String).filter(Boolean).join(', ')]);
+    }
+    if (prop.hoa_fee != null && Number(prop.hoa_fee) > 0) {
+      rows.push(['HOA', '$' + Number(prop.hoa_fee).toFixed(0) + (prop.hoa_fee_frequency ? ' / ' + String(prop.hoa_fee_frequency) : '')]);
+    }
+  }
+  if (!rows.length) return '';
+  const body = rows.map(([lbl, txt]) =>
+    '<div class="receipt-row" style="align-items:flex-start;flex-direction:column;gap:2px">' +
+      '<div style="font-size:.76rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#64748b)">' + esc(lbl) + '</div>' +
+      '<div style="font-size:.86rem;color:var(--text);line-height:1.45;white-space:pre-line">' + esc(txt) + '</div>' +
+    '</div>'
+  ).join('');
+  return '<div class="card" style="margin-top:16px">' +
+    '<div class="card-hd"><div class="card-title">Home Systems &amp; Maintenance Schedule</div></div>' +
+    '<div class="card-bd">' + body + '</div>' +
+  '</div>';
+}
+
+function hydrateMaintenanceSlot(schedule, prop){
+  const slot = document.getElementById('maintenance-schedule-slot');
+  if (!slot) return;
+  slot.innerHTML = renderMaintenanceScheduleCard(schedule || null, prop || null);
 }
 
 // ── Activity feed builder (synthesized from app date fields) ────────────────
@@ -2084,6 +2163,7 @@ function renderPortal(app){
     ${moveInHtml}
     ${renderPaymentStatus(app)}
     ${renderOfficialDocumentsVault(app)}
+    <div id="maintenance-schedule-slot"></div>
     ${renderHouseholdSection(app, _portalApplicants)}
     ${renderCreditsSection(_portalCredits)}
     ${renderSubmittedDocs(app)}
@@ -2308,6 +2388,9 @@ async function loadGuestApplication(appId){
         const prop=Object.assign({},d.property,{_photo:d.property.property_photos?.[0]?.url||null});
         const slot=document.getElementById('prop-hero-slot');
         if(slot)slot.innerHTML=renderPropertyHero(fullApp,prop);
+        hydrateMaintenanceSlot(d.maintenance_schedule || null, prop);
+      } else if(d.maintenance_schedule){
+        hydrateMaintenanceSlot(d.maintenance_schedule, null);
       }
     }
     return true;
@@ -2887,10 +2970,16 @@ document.addEventListener('DOMContentLoaded',async()=>{
       const prop = Object.assign({}, prefetchedProperty, { _photo: prefetchedCoverPhoto?.url || null });
       const slot = document.getElementById('prop-hero-slot');
       if(slot) slot.innerHTML = renderPropertyHero(fullApp, prop);
+      if (prop.maintenance_profile || (Array.isArray(prop.appliances) && prop.appliances.length) || prop.hoa_fee) {
+        hydrateMaintenanceSlot(null, prop);
+      } else if (fullApp.property_id) {
+        fetchProperty(fullApp.property_id).then(fullProp => hydrateMaintenanceSlot(null, fullProp)).catch(() => {});
+      }
     } else if(fullApp.property_id){
       fetchProperty(fullApp.property_id).then(prop => {
         const slot = document.getElementById('prop-hero-slot');
         if(slot) slot.innerHTML = renderPropertyHero(fullApp, prop);
+        hydrateMaintenanceSlot(null, prop);
       }).catch(() => {
         const slot = document.getElementById('prop-hero-slot');
         if(slot) slot.innerHTML = renderPropertyHero(fullApp, null);
