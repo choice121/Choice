@@ -4642,7 +4642,7 @@ function renderRenterRequirements(p) {
           <ul style="margin:0;padding-left:16px">
             ${docs.map(d => `<li style="margin-bottom:2px">${esc(String(d))}</li>`).join('')}
           </ul>
-          <div style="margin-top:6px;font-size:11.5px">Co-signers, guarantors, and housing assistance are welcome.</div>
+          <div style="margin-top:6px;font-size:11.5px">Housing assistance is welcome.</div>
         </div>
         <div>
           <div style="font-weight:700;color:var(--m-text,#0f2b46);margin-bottom:5px"><i class="fas fa-route" style="color:var(--m-gold,#b8924a);margin-right:6px"></i>How the Process Works</div>
