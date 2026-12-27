@@ -646,6 +646,7 @@
       <button class="btn btn-ghost btn-sm" id="pd-btn-import-photos" title="Pull photos from the original Zillow/Realtor listing into ImageKit">${ico('dnload')} Import source photos</button>
       <button class="btn btn-ghost btn-sm" id="pd-btn-verify" title="Confirm this listing is still active and available">${ico('check')} Mark as verified</button>
       <a class="btn btn-ghost btn-sm" id="pd-btn-view-listing" href="${esc(getPropertyPreviewHref(p))}" target="_blank" rel="noopener">${ico('ext')} ${isPrivateContext(p) ? 'Private listing' : 'Public listing'}</a>
+      <button class="btn btn-ghost btn-sm" id="pd-btn-share-link" title="Generate a client-specific share link with optional preset terms">${ico('ext')} Create Client Share Link</button>
       <button class="btn btn-ghost btn-sm" id="pd-btn-duplicate" title="Clone this listing as a new draft">${ico('copy')} Duplicate</button>
       <button class="btn btn-danger btn-sm" id="pd-btn-delete-property" title="Permanently delete this property and all its photos" style="margin-left:auto">${ico('trash')} Delete property</button>
     </div>
@@ -655,8 +656,8 @@
     // ── Key fields grid ──
     const fields = [
       { label:'Monthly rent',   value: fmtMoney(p.monthly_rent) },
-      { label:'Security deposit', value: p.security_deposit ? fmtMoney(p.security_deposit) : '—' },
-      { label:'Application fee', value: p.application_fee != null ? fmtMoney(p.application_fee) : '—' },
+      { label:'Security deposit', value: p.security_deposit != null ? (Number(p.security_deposit) === 0 ? '$0 (None required)' : fmtMoney(p.security_deposit)) : '—' },
+      { label:'Application fee', value: p.application_fee_display === 'waived' ? 'Waived' : (p.application_fee != null ? fmtMoney(p.application_fee) + (p.application_fee_display === 'hidden' ? ' (hidden)' : (p.application_fee_display === 'coordinator_disclosed' ? ' (coordinator)' : '')) : '—') },
       { label:'Last month rent', value: p.last_months_rent ? fmtMoney(p.last_months_rent) : '—' },
       { label:'Admin fee',      value: p.admin_fee ? fmtMoney(p.admin_fee) : '—' },
       { label:'HOA fee',        value: p.hoa_fee ? `${fmtMoney(p.hoa_fee)}${p.hoa_fee_frequency ? ' / ' + p.hoa_fee_frequency : ''}` : '—' },
@@ -735,7 +736,7 @@
     const leaseItems = [];
     if (leaseTerms.length) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}${leaseTerms.map(esc).join(', ')}</div>`);
     if (p.minimum_lease_months) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Min. Lease: ${p.minimum_lease_months} month${p.minimum_lease_months !== 1 ? 's' : ''}</div>`);
-    if (p.security_deposit) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Security Deposit: $${Number(p.security_deposit).toLocaleString()}</div>`);
+    if (p.security_deposit != null) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Security Deposit: ${Number(p.security_deposit) === 0 ? '$0 — None required' : '$' + Number(p.security_deposit).toLocaleString()}</div>`);
     if (p.last_months_rent) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Last Month's Rent: $${Number(p.last_months_rent).toLocaleString()}</div>`);
     if (p.admin_fee) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Admin/Move-in Fee: $${Number(p.admin_fee).toLocaleString()}</div>`);
     if (p.pet_deposit) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Pet Deposit: $${Number(p.pet_deposit).toLocaleString()}</div>`);
@@ -745,6 +746,7 @@
     if (p.minimum_income_multiplier) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Min. Income: ${p.minimum_income_multiplier}× rent/mo</div>`);
     if (p.minimum_credit_score) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Min. Credit Score: ${p.minimum_credit_score}</div>`);
     if (p.move_in_special) leaseItems.push(`<div class="pd-amenity-item" style="grid-column:1/-1">${ico('dot')}<strong>Move-in Special:</strong> ${esc(p.move_in_special)}</div>`);
+    if (p.benefit_summary) leaseItems.push(`<div class="pd-amenity-item" style="grid-column:1/-1">${ico('dot')}<strong>Card Highlight:</strong> ${esc(p.benefit_summary)}</div>`);
     if (p.showing_instructions) leaseItems.push(`<div class="pd-amenity-item" style="grid-column:1/-1">${ico('dot')}<strong>Showings:</strong> ${esc(p.showing_instructions)}</div>`);
 
     const hasAmen  = amenItems.length > 0;
@@ -1082,6 +1084,149 @@
       noPhotoZone.addEventListener('click', () => openPhotoManager(true));
       noPhotoZone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPhotoManager(true); } });
     }
+
+    // Create Client Share Link modal
+    document.getElementById('pd-btn-share-link')?.addEventListener('click', () => {
+      const existing = document.getElementById('pd-share-modal');
+      if (existing) existing.remove();
+      const SHARE_PRESETS = {
+        canonical: { label: 'Use Property Terms As-Is', overrides: null },
+        standard_qualified: {
+          label: 'Standard Qualified (1× deposit, 620+, 2.5× income)',
+          overrides: {
+            deposit_policy: { mode: 'one_month_rent', refundable: true },
+            security_deposit: p.monthly_rent != null ? Number(p.monthly_rent) : undefined,
+            screening_policy: { tier: 'standard_qualified', credit_policy: 'standard_score', minimum_credit_score: 620, eviction_policy: 'none_recent_5yr', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true },
+            lease_term_options: ['12 months', '15 months', '18 months'],
+            minimum_lease_months: 12,
+            benefit_summary: '30-day reusable application protection included with every review.',
+          },
+        },
+        flexible_credit: {
+          label: 'Flexible Credit ($500 deposit, no min score)',
+          overrides: {
+            deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
+            security_deposit: 500,
+            screening_policy: { tier: 'flexible_credit', credit_policy: 'no_minimum_score', minimum_credit_score: null, eviction_policy: 'older_than_2yr', broken_lease_policy: 'paid_or_payment_plan', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true },
+            lease_term_options: ['12 months', 'Flexible renewal options'],
+            minimum_lease_months: 12,
+            benefit_summary: 'Reduced $500 refundable deposit and no minimum credit score required.',
+          },
+        },
+        second_chance_eviction: {
+          label: 'Second-Chance ($1,000 split deposit, case-by-case)',
+          overrides: {
+            deposit_policy: { mode: 'fixed_amount', amount: 1000, refundable: true, installments: 2 },
+            security_deposit: 1000,
+            screening_policy: { tier: 'second_chance_eviction', credit_policy: 'no_minimum_score', minimum_credit_score: null, eviction_policy: 'case_by_case', broken_lease_policy: 'case_by_case', income_policy: 'reduced_2x', minimum_income_multiplier: 2.0, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true },
+            lease_term_options: ['6 months', '12 months', 'Flexible — confirmed in lease'],
+            minimum_lease_months: 6,
+            benefit_summary: 'Holistic second-chance review with split-deposit flexibility available.',
+          },
+        },
+        low_move_in: {
+          label: 'Low Move-In ($0 deposit + $500 off first month)',
+          overrides: {
+            deposit_policy: { mode: 'zero_deposit', amount: 0, refundable: true, note: 'No upfront security deposit required on this placement.' },
+            security_deposit: 0,
+            move_in_special_config: { type: 'first_month_discount_flat', amount: 500, label: "$500 off first month's rent" },
+            move_in_special: "$500 off first month's rent",
+            screening_policy: { tier: 'low_move_in', credit_policy: 'flexible_score', minimum_credit_score: null, eviction_policy: 'case_by_case', broken_lease_policy: 'case_by_case', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true },
+            lease_term_options: ['12 months', '18 months'],
+            minimum_lease_months: 12,
+            benefit_summary: "$0 security deposit and $500 off first month's rent.",
+          },
+        },
+        all_inclusive_simple: {
+          label: 'Simplified Utility & Upkeep ($500 deposit)',
+          overrides: {
+            deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
+            security_deposit: 500,
+            screening_policy: { tier: 'flexible_credit', credit_policy: 'flexible_score', minimum_credit_score: null, eviction_policy: 'older_than_2yr', broken_lease_policy: 'paid_or_payment_plan', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true },
+            lease_term_options: ['12 months', 'Month-to-month renewal option'],
+            minimum_lease_months: 12,
+            benefit_summary: 'Reduced $500 refundable deposit with simplified upkeep where available.',
+          },
+        },
+      };
+      const modal = document.createElement('div');
+      modal.id = 'pd-share-modal';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+      modal.innerHTML = `<div style="background:var(--surface,#fff);color:var(--text,#0f172a);border-radius:12px;max-width:480px;width:100%;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.28)">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+          <strong style="font-size:1.05rem">Create Client Share Link</strong>
+          <button type="button" id="pd-share-close" class="btn btn-ghost btn-sm" style="padding:2px 8px">✕</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <label class="pd-edit-label">Placement Terms Preset
+            <select class="pd-edit-input" id="pd-share-preset">
+              ${Object.entries(SHARE_PRESETS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}
+            </select>
+          </label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <label class="pd-edit-label">Expires in (days)
+              <input class="pd-edit-input" id="pd-share-ttl" type="number" min="1" max="365" value="90">
+            </label>
+            <label class="pd-edit-label">Alias (optional)
+              <input class="pd-edit-input" id="pd-share-alias" type="text" maxlength="80" placeholder="Client name / ref">
+            </label>
+          </div>
+          <div id="pd-share-result" style="display:none;padding:10px;border:1px solid var(--border,#cbd5e1);border-radius:8px;background:var(--surface-2,#f8fafc)">
+            <div style="font-size:.75rem;color:var(--text-muted,#64748b);margin-bottom:6px">Magic Share Link</div>
+            <div style="display:flex;gap:6px">
+              <input class="pd-edit-input" id="pd-share-url" type="text" readonly style="font-size:.8rem">
+              <button type="button" class="btn btn-primary btn-sm" id="pd-share-copy">Copy</button>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+            <button type="button" class="btn btn-ghost btn-sm" id="pd-share-cancel">Close</button>
+            <button type="button" class="btn btn-primary btn-sm" id="pd-share-generate">Generate Link</button>
+          </div>
+        </div>
+      </div>`;
+      document.body.appendChild(modal);
+      const close = () => modal.remove();
+      modal.querySelector('#pd-share-close')?.addEventListener('click', close);
+      modal.querySelector('#pd-share-cancel')?.addEventListener('click', close);
+      modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+      modal.querySelector('#pd-share-copy')?.addEventListener('click', async () => {
+        const inp = modal.querySelector('#pd-share-url');
+        if (!inp || !inp.value) return;
+        try { await navigator.clipboard.writeText(inp.value); S.toast('Share link copied', 'success'); }
+        catch (_) { inp.select(); document.execCommand('copy'); S.toast('Share link copied', 'success'); }
+      });
+      modal.querySelector('#pd-share-generate')?.addEventListener('click', async () => {
+        const btn = modal.querySelector('#pd-share-generate');
+        const presetKey = modal.querySelector('#pd-share-preset')?.value || 'canonical';
+        const ttlDays = Math.min(Math.max(Math.round(Number(modal.querySelector('#pd-share-ttl')?.value) || 90), 1), 365);
+        const shareAlias = (modal.querySelector('#pd-share-alias')?.value || '').trim();
+        const preset = SHARE_PRESETS[presetKey];
+        const reqBody = {
+          action: 'create',
+          property_ids: [p.id],
+          ttl_days: ttlDays,
+          ...(shareAlias ? { share_alias: shareAlias } : {}),
+          ...(preset && preset.overrides ? { overrides_by_property_id: { [p.id]: preset.overrides } } : {}),
+        };
+        if (btn) { btn.disabled = true; btn.textContent = 'Generating…'; }
+        try {
+          const { data, error } = await CP.sb().functions.invoke('property-share', { body: reqBody });
+          if (error) throw new Error(error.message || 'Share link request failed');
+          if (!data || !data.token) throw new Error(data?.error || 'No share token returned');
+          const baseOrigin = window.location.origin.replace(/\/+$/, '');
+          const link = `${baseOrigin}/listings.html#share=${data.token}`;
+          const resBox = modal.querySelector('#pd-share-result');
+          const urlInp = modal.querySelector('#pd-share-url');
+          if (urlInp) urlInp.value = link;
+          if (resBox) resBox.style.display = 'block';
+          S.toast('Client share link created', 'success');
+        } catch (err) {
+          S.toast('Share link failed: ' + (err?.message || err), 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Generate Link'; }
+        }
+      });
+    });
 
     // Duplicate property button
     document.getElementById('pd-btn-duplicate')?.addEventListener('click', async () => {
@@ -1485,16 +1630,29 @@
                   <input class="pd-edit-input" name="monthly_rent" type="number" value="${esc(String(p.monthly_rent || ''))}" placeholder="1500" min="0">
                 </label>
                 <label class="pd-edit-label">Security deposit ($)
-                  <input class="pd-edit-input" name="security_deposit" type="number" value="${esc(String(p.security_deposit || ''))}" placeholder="1500" min="0">
+                  <input class="pd-edit-input" name="security_deposit" type="number" value="${esc(String(p.security_deposit != null ? p.security_deposit : ''))}" placeholder="0 or 1500" min="0">
                 </label>
               </div>
               <div class="pd-edit-row">
                 <label class="pd-edit-label">Application fee ($)
                   <input class="pd-edit-input" name="application_fee" type="number" value="${esc(String(p.application_fee != null ? p.application_fee : ''))}" placeholder="50" min="0">
                 </label>
-                <label class="pd-edit-label">Admin/move-in fee ($)
-                  <input class="pd-edit-input" name="admin_fee" type="number" value="${esc(String(p.admin_fee || ''))}" placeholder="0" min="0">
+                <label class="pd-edit-label">Application fee display
+                  <select class="pd-edit-input" name="application_fee_display">
+                    <option value="structured_only" ${(!p.application_fee_display || p.application_fee_display === 'structured_only') ? 'selected' : ''}>Structured UI only</option>
+                    <option value="coordinator_disclosed" ${p.application_fee_display === 'coordinator_disclosed' ? 'selected' : ''}>Disclosed by coordinator</option>
+                    <option value="hidden" ${p.application_fee_display === 'hidden' ? 'selected' : ''}>Hidden</option>
+                    <option value="waived" ${p.application_fee_display === 'waived' ? 'selected' : ''}>Waived ($0)</option>
+                  </select>
                 </label>
+                <label class="pd-edit-label">Admin/move-in fee ($)
+                  <input class="pd-edit-input" name="admin_fee" type="number" value="${esc(String(p.admin_fee ?? ''))}" placeholder="0" min="0">
+                </label>
+              </div>
+              <label class="pd-edit-label">Card benefit highlight (optional)
+                <input class="pd-edit-input" name="benefit_summary" type="text" maxlength="280" value="${esc(p.benefit_summary || '')}" placeholder="e.g., $0 deposit and $500 off first month's rent">
+              </label>
+              <div class="pd-edit-row">
                 <label class="pd-edit-label">Last month rent ($)
                   <input class="pd-edit-input" name="last_months_rent" type="number" value="${esc(String(p.last_months_rent || ''))}" placeholder="0" min="0">
                 </label>
@@ -2164,6 +2322,7 @@
       monthly_rent:       getNum('monthly_rent'),
       security_deposit:   getNum('security_deposit'),
       application_fee:    getNum('application_fee'),
+      application_fee_display: get('application_fee_display') || 'structured_only',
       admin_fee:          getNum('admin_fee'),
       cleaning_fee:       getNum('cleaning_fee'),
       cleaning_fee_refundable: getBool('cleaning_fee_refundable'),
@@ -2182,6 +2341,7 @@
       minimum_income_multiplier:   getNum('minimum_income_multiplier'),
       minimum_credit_score:        getNum('minimum_credit_score'),
       move_in_special:             get('move_in_special') || null,
+      benefit_summary:             get('benefit_summary') || null,
       amenities:          _readTags(form, 'amenities', AMENITY_OPTIONS),
       appliances:         _readTags(form, 'appliances', APPLIANCE_OPTIONS),
       flooring:           _readTags(form, 'flooring', FLOORING_OPTIONS),

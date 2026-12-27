@@ -17,6 +17,7 @@ import {
 import { computeFirstMonthProration, type ProrationMethod } from '../_shared/proration.ts';
 import { normalizeUtilityMatrix } from '../_shared/utility-matrix.ts';
 import { ensureLeaseForApp } from '../_shared/lease-mirror.ts';
+import { computeMoveInCredit, type MoveInSpecialConfig } from '../_shared/terms-policy.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -61,6 +62,9 @@ interface LinkedPropertyLeaseMeta {
   appliances: string[] | null;
   hoa_fee: number | null;
   hoa_fee_frequency: string | null;
+  deposit_policy: Record<string, unknown> | null;
+  move_in_special_config: MoveInSpecialConfig | null;
+  lease_term_options: string[] | null;
 }
 
 const EMPTY_PROP_META: LinkedPropertyLeaseMeta = {
@@ -72,6 +76,7 @@ const EMPTY_PROP_META: LinkedPropertyLeaseMeta = {
   default_late_fee_daily: null, utilities_included: null, utility_details: null,
   maintenance_profile: null, structural_details: null, appliances: null,
   hoa_fee: null, hoa_fee_frequency: null,
+  deposit_policy: null, move_in_special_config: null, lease_term_options: null,
 };
 
 const PROP_LEASE_SELECT = [
@@ -80,6 +85,7 @@ const PROP_LEASE_SELECT = [
   'key_deposit', 'default_rent_due_day', 'default_proration_method', 'default_late_fee_flat',
   'default_late_fee_daily', 'utilities_included', 'utility_details',
   'maintenance_profile', 'structural_details', 'appliances', 'hoa_fee', 'hoa_fee_frequency',
+  'deposit_policy', 'move_in_special_config', 'lease_term_options',
 ].join(', ');
 
 /**
@@ -350,7 +356,7 @@ Deno.serve(async (req: Request) => {
   }
   const n0 = (v: unknown) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : 0; };
   const firstCharge = n0(leaseFields.prorated_first_month) || n0(leaseFields.first_month_rent) || monthlyRent;
-  const computedMoveInTotal = Math.round((
+  const rawMoveInTotal = Math.round((
     firstCharge +
     n0(leaseFields.last_month_rent) +
     n0(leaseFields.security_deposit) +
@@ -360,7 +366,13 @@ Deno.serve(async (req: Request) => {
     n0(leaseFields.parking_fee) +
     n0(leaseFields.cleaning_fee)
   ) * 100) / 100;
-  if (computedMoveInTotal > 0 && (lease_data.move_in_costs == null)) {
+  const moveInCredit = computeMoveInCredit(
+    monthlyRent,
+    n0(leaseFields.admin_fee),
+    (lease_data.move_in_special_config ?? propMeta.move_in_special_config) as MoveInSpecialConfig | null,
+  );
+  const computedMoveInTotal = Math.max(0, Math.round((rawMoveInTotal - moveInCredit) * 100) / 100);
+  if (rawMoveInTotal > 0 && (lease_data.move_in_costs == null)) {
     leaseFields.move_in_costs = computedMoveInTotal;
   }
   if (app.holding_fee_paid === true) {

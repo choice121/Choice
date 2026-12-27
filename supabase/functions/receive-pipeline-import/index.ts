@@ -54,6 +54,7 @@ import {
 } from '../_shared/apify-key-pool.ts';
 import {
   CLIENT_TERMS_PRESETS,
+  DESCRIPTION_ARCHETYPES,
   checkTermsConflicts,
   computeEffectiveDeposit,
   extractSourceCommercialFacts,
@@ -1083,7 +1084,7 @@ Deno.serve(async (req) => {
     let q = adminClient
       .schema('pipeline')
       .from('pipeline_properties')
-      .select('id, batch_id, source, source_listing_id, source_url, status, title, address, city, state, zip, property_type, bedrooms, bathrooms, half_bathrooms, square_footage, year_built, monthly_rent, original_monthly_rent, hoa_fee, hoa_fee_frequency, heating_type, cooling_type, laundry_type, parking, garage_spaces, ev_charging, appliances, utilities_included, structural_details, utility_details, financial_details, original_description, description, maintenance_profile, maintenance_facts_raw, missing_detail_stage, is_dual_listed, rental_eligibility_status, field_provenance, verification_conflicts, completeness_score, data_quality_score, missing_fields, source_raw_payload');
+      .select('id, batch_id, source, source_listing_id, source_url, status, title, address, city, state, zip, property_type, bedrooms, bathrooms, half_bathrooms, square_footage, year_built, monthly_rent, original_monthly_rent, hoa_fee, hoa_fee_frequency, heating_type, cooling_type, laundry_type, parking, garage_spaces, ev_charging, appliances, utilities_included, structural_details, utility_details, financial_details, location_details, original_description, description, maintenance_profile, maintenance_facts_raw, missing_detail_stage, is_dual_listed, rental_eligibility_status, field_provenance, verification_conflicts, completeness_score, data_quality_score, missing_fields, source_raw_payload');
 
     q = pipelineId ? q.eq('id', pipelineId).limit(1) : q.eq('batch_id', batchId!).order('folder_serial', { ascending: true }).limit(limitParam);
 
@@ -1093,7 +1094,7 @@ Deno.serve(async (req) => {
       return permissiveJsonErr(404, 'No matching pipeline properties found', req);
     }
 
-    const briefs = rows.map((row: Record<string, unknown>) => {
+    const briefs = rows.map((row: Record<string, unknown>, idx: number) => {
       const maint = (row.maintenance_profile && typeof row.maintenance_profile === 'object' && !Array.isArray(row.maintenance_profile))
         ? (row.maintenance_profile as Record<string, unknown>)
         : extractMaintenanceProfile(row).profile as unknown as Record<string, unknown>;
@@ -1116,6 +1117,25 @@ Deno.serve(async (req) => {
       const fieldVerStatus = (fp.field_verification_status && typeof fp.field_verification_status === 'object')
         ? (fp.field_verification_status as Record<string, unknown>)
         : {};
+      const locDet = (row.location_details && typeof row.location_details === 'object' && !Array.isArray(row.location_details))
+        ? (row.location_details as Record<string, unknown>)
+        : {};
+      const nearbyRaw = Array.isArray(locDet.nearby_places) ? locDet.nearby_places : [];
+      const localAnchors: Array<{ name: string; category: string; distance_miles?: number }> = [];
+      for (const np of nearbyRaw.slice(0, 8)) {
+        if (!np || typeof np !== 'object') continue;
+        const item = np as Record<string, unknown>;
+        const name = safeStr(item.name);
+        if (!name) continue;
+        const cat = safeStr(item.category) || 'nearby';
+        const distRaw = Number(item.distance_miles ?? item.distance);
+        localAnchors.push({
+          name,
+          category: cat,
+          ...(Number.isFinite(distRaw) && distRaw >= 0 ? { distance_miles: Math.round(distRaw * 100) / 100 } : {}),
+        });
+      }
+      const archetype = DESCRIPTION_ARCHETYPES[idx % DESCRIPTION_ARCHETYPES.length];
 
       return {
         pipeline_id: row.id,
@@ -1150,6 +1170,9 @@ Deno.serve(async (req) => {
         verified_count: Number(verSummary.verified_fields || 0),
         unverified_count: Number(verSummary.unverified_fields || 0),
         conflicts: Array.isArray(row.verification_conflicts) ? row.verification_conflicts : [],
+        local_anchors: localAnchors,
+        suggested_archetype: archetype.id,
+        archetype_guidance: `${archetype.label}: ${archetype.guidance}`,
         source_raw_summary: {
           atAGlanceFacts: rf.atAGlanceFacts ?? rawPayload.atAGlanceFacts ?? null,
           otherFacts: rf.otherFacts ?? null,

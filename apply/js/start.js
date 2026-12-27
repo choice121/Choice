@@ -94,7 +94,8 @@
     var state = params.get('state') || (stored && stored.state) || '';
     var zip = params.get('zip') || (stored && stored.zip) || '';
     var rent = params.get('rent') || (stored && stored.monthly_rent) || '';
-    var fee = params.get('fee') || (stored && stored.application_fee != null ? String(stored.application_fee) : '50');
+    var feeDisplay = (stored && stored.application_fee_display) ? String(stored.application_fee_display).toLowerCase() : 'structured_only';
+    var fee = params.get('fee') || (feeDisplay === 'waived' ? '0' : (stored && stored.application_fee != null ? String(stored.application_fee) : '50'));
     var beds = params.get('beds') || (stored && stored.bedrooms) || '';
     var baths = params.get('baths') || (stored && stored.bathrooms) || '';
     var source = params.get('source') || '';
@@ -116,7 +117,8 @@
       source += '#share=' + encodeURIComponent(shareToken);
     }
 
-    var deposit = params.get('deposit') || (stored && stored.security_deposit) || '';
+    var hasStoredDep = stored && stored.security_deposit !== null && stored.security_deposit !== undefined && stored.security_deposit !== '';
+    var deposit = params.get('deposit') !== null ? params.get('deposit') : (hasStoredDep ? String(stored.security_deposit) : '');
     var adminFee = params.get('admin_fee') || (stored && stored.admin_fee) || '';
     var cleaningFee = (stored && stored.cleaning_fee) || '';
     var keyDeposit = (stored && stored.key_deposit) || '';
