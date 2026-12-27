@@ -3,7 +3,7 @@
 // without reducing image quality or serving stale runtime config/auth data.
 
 const CACHE_STATIC = 'cp-static-v4';
-const CACHE_PAGES = 'cp-pages-v4';
+const CACHE_PAGES = 'cp-pages-v5';
 const CACHE_FONTS = 'cp-fonts-v1';
 
 const PRECACHE_URLS = [
@@ -61,7 +61,9 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('supabase.in') ||
     url.hostname.includes('ik.imagekit.io') ||
     url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/functions/')
+    url.pathname.startsWith('/functions/') ||
+    /\.(?:zip|crx|xpi|dmg|pkg|exe|msi|xml)$/i.test(url.pathname) ||
+    url.pathname === '/extension-meta.json'
   ) {
     return;
   }

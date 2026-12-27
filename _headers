@@ -20,12 +20,14 @@
 
 /choice-properties-extension.zip
   Access-Control-Allow-Origin: *
+  Content-Disposition: attachment; filename="choice-properties-extension.zip"
   Cache-Control: no-cache, no-store, must-revalidate, max-age=0
   Pragma: no-cache
   Expires: 0
 
 /choice-properties-orion-extension.zip
   Access-Control-Allow-Origin: *
+  Content-Disposition: attachment; filename="choice-properties-orion-extension.zip"
   Cache-Control: no-cache, no-store, must-revalidate, max-age=0
   Pragma: no-cache
   Expires: 0
