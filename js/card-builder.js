@@ -263,6 +263,13 @@
           // 3. Specs — beds + baths + sqft + subtle system cues
           (specsHtml ? '<div class="property-card-specs">' + specsHtml + '</div>' : '') +
           cuesHtml +
+          (function () {
+            var hl = p.benefit_summary || (p.move_in_special_config && p.move_in_special_config.label) || '';
+            hl = String(hl || '').trim();
+            if (!hl) return '';
+            if (hl.length > 68) hl = hl.slice(0, 65).trim() + '…';
+            return '<div style="margin-top:5px;font-size:.76rem;font-weight:600;color:#047857;line-height:1.3;display:flex;align-items:center;gap:5px"><i class="fas fa-check-circle" style="font-size:.7rem;flex-shrink:0"></i><span>' + esc(hl) + '</span></div>';
+          })() +
           // 4. Footer — price pinned to bottom + property type or city badge
           '<div class="property-card-footer">' +
             '<div class="property-card-price">' + rentHtml + rentUnit + '</div>' +

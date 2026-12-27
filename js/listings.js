@@ -2408,8 +2408,8 @@ function openCompareModal() {
   const shareSuffix = activeShareToken ? `#share=${encodeURIComponent(activeShareToken)}` : '';
   const rows = [
     ['Monthly Rent', p => p.monthly_rent ? `<strong>$${Number(p.monthly_rent).toLocaleString()}/mo</strong>` : 'TBD'],
-    ['Security Deposit', p => { const d = p.security_deposit || p.monthly_rent; return d ? `$${Number(d).toLocaleString()}` : 'Confirmed in lease'; }],
-    ['Application Fee', p => `$${Number(p.application_fee || 50).toLocaleString()} / adult`],
+    ['Security Deposit', p => { const hasDep = p.security_deposit !== null && p.security_deposit !== undefined && p.security_deposit !== '' && Number(p.security_deposit) >= 0; const d = hasDep ? Number(p.security_deposit) : p.monthly_rent; return d === 0 ? '$0 (none required)' : (d != null ? `$${Number(d).toLocaleString()}` : 'Confirmed in lease'); }],
+    ['Application Fee', p => p.application_fee_display === 'waived' ? 'Waived ($0)' : (p.application_fee_display === 'hidden' || p.application_fee_display === 'coordinator_disclosed' ? 'Per coordinator' : `$${Number(p.application_fee ?? 50).toLocaleString()} / adult`)],
     ['Bedrooms / Baths', p => `${p.bedrooms === 0 ? 'Studio' : (p.bedrooms ?? '—') + ' bd'} · ${p.bathrooms ?? '—'} ba`],
     ['Approx. Size', p => p.square_footage ? `~${(Math.round(Number(p.square_footage)/25)*25).toLocaleString()} sqft` : '—'],
     ['Neighborhood', p => esc(p.neighborhood || p.city || '—')],

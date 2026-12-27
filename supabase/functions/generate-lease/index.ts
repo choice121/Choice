@@ -120,26 +120,49 @@ function buildPropertyUtilitySeed(prop: LinkedPropertyLeaseMeta): Record<string,
     : ((rawUd.matrix && typeof rawUd.matrix === 'object' && !Array.isArray(rawUd.matrix))
         ? (rawUd.matrix as Record<string, unknown>)
         : {});
-  const seeded: Record<string, unknown> = { ...rawMatrix };
+  const seeded: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rawMatrix)) {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const o = v as Record<string, unknown>;
+      seeded[k] = {
+        responsibility: o.responsibility,
+        ...(o.notes ? { notes: o.notes } : {}),
+        ...(o.billing_method ? { billing_method: o.billing_method } : {}),
+        ...(o.monthly_amount != null ? { monthly_amount: o.monthly_amount } : {}),
+        ...(o.verification_tier ? { verification_tier: o.verification_tier } : {}),
+      };
+    } else {
+      seeded[k] = v;
+    }
+  }
   const included = Array.isArray(prop.utilities_included) ? prop.utilities_included : [];
   for (const item of included) {
     const t = String(item || '').toLowerCase();
     let key: string | null = null;
     if (/electric/.test(t)) key = 'electric';
     else if (/\bgas\b/.test(t)) key = 'gas';
+    else if (/propane|heating\s*oil|fuel\s*oil/.test(t)) key = 'heating_fuel';
+    else if (/well\s*water|private\s*well/.test(t)) key = 'well_water';
     else if (/water/.test(t)) key = 'water';
-    else if (/sewer|septic/.test(t)) key = 'sewer';
+    else if (/septic/.test(t)) key = 'septic_service';
+    else if (/sewer/.test(t)) key = 'sewer';
+    else if (/valet\s*trash/.test(t)) key = 'valet_trash';
     else if (/trash|garbage|refuse/.test(t)) key = 'trash';
     else if (/recycl/.test(t)) key = 'recycling';
-    else if (/internet|wi-?fi/.test(t)) key = 'internet';
-    else if (/cable|\btv\b/.test(t)) key = 'cable';
+    else if (/storm\s*water|drainage/.test(t)) key = 'stormwater_drainage';
+    else if (/internet|wi-?fi|fiber|broadband/.test(t)) key = 'internet';
+    else if (/cable|\btv\b|satellite/.test(t)) key = 'cable';
+    else if (/resident\s*benefit|rbp|tech\s*package/.test(t)) key = 'rbp_tech_package';
     else if (/\bhoa\b/.test(t)) key = 'hoa';
     else if (/lawn|yard|landscap/.test(t)) key = 'lawn_care';
     else if (/snow/.test(t)) key = 'snow_removal';
     else if (/pest/.test(t)) key = 'pest_control';
     else if (/pool/.test(t)) key = 'pool_maintenance';
+    else if (/gutter/.test(t)) key = 'gutter_cleaning';
+    else if (/hvac\s*filter|air\s*filter/.test(t)) key = 'hvac_filter_service';
+    else if (/renters?\s*insurance/.test(t)) key = 'renters_insurance';
     if (key && !(key in seeded)) {
-      seeded[key] = { responsibility: 'landlord', notes: 'Included in rent' };
+      seeded[key] = { responsibility: 'landlord', notes: 'Included in rent', billing_method: 'included', verification_tier: 'confirmed' };
     }
   }
   const mp = (prop.maintenance_profile && typeof prop.maintenance_profile === 'object')
@@ -154,6 +177,7 @@ function buildPropertyUtilitySeed(prop: LinkedPropertyLeaseMeta): Record<string,
       ['snow_removal', 'snow_removal'],
       ['pest_control', 'pest_control'],
       ['pool_spa_care', 'pool_maintenance'],
+      ['gutter_cleaning', 'gutter_cleaning'],
     ];
     for (const [mpKey, matKey] of upkMap) {
       const u = upk[mpKey];
@@ -165,7 +189,7 @@ function buildPropertyUtilitySeed(prop: LinkedPropertyLeaseMeta): Record<string,
           notes: typeof u.notes === 'string' && u.notes.trim() ? u.notes.trim() : undefined,
         };
       } else if (party === 'hoa') {
-        seeded[matKey] = { responsibility: 'landlord', notes: 'Covered via HOA' };
+        seeded[matKey] = { responsibility: 'landlord', billing_method: 'hoa_covered', notes: 'Covered via HOA' };
       }
     }
   }

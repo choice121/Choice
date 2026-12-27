@@ -34,10 +34,10 @@
 ## 1. Non-Negotiable Platform Invariants & Content Cleanup
 Every property across the database, pipeline, and public site must adhere to these absolute rules:
 
-- **Application Fee**: Always exactly $50. Structured DB field must be `application_fee: 50`. In listing descriptions, state strictly "$50 application fee" or "Application Fee: $50." Descriptions must NEVER state "$0 fee", "free application", or "fee is waived".
+- **Application Fee ($50 — Structured UI Only)**: Keep the standard `$50` application fee (`application_fee: 50`, or `0` only when `application_fee_display: 'waived'`), and **NEVER mention the application fee inside listing descriptions**. Display it cleanly only in the structured Pricing / Move-In box (separate from Move-In Total), Requirements card, and Apply note, respecting `application_fee_display` (`structured_only` | `hidden` | `coordinator_disclosed` | `waived`).
 - **No Pet Information Display**: Pet information, pet policies, and pet deposits are completely removed from property details pages, overview cards, and descriptions (`pets_allowed: null`, `pet_types_allowed: null`, `pet_deposit: null`). Never display pet policies on property pages.
-- **Security Deposit**: Always exactly 1x monthly rent in the structured DB field (`security_deposit: monthly_rent`), but **STRICTLY ZERO MENTIONS IN DESCRIPTIONS**. All deposit amounts, clauses, and quotes must be stripped from listing descriptions during enrichment (`strip_security_deposit_from_description`).
-- **No Lease Term / Lease Duration Display**: Lease terms, lease lengths, and minimum lease duration are completely removed from all property details pages, overview cards, and descriptions (`lease_terms: null`, `minimum_lease_months: null`). Never display lease terms anywhere.
+- **Flexible Security Deposits & Move-In Incentives**: Respect structured `deposit_policy` (`one_month_rent`, `fixed_amount` such as `$500` or `$1,000`, `half_month_rent`, `zero_deposit` / `$0`, `installment_split`, `deposit_alternative`) and `move_in_special_config` (e.g., `$500 off first month's rent`). Never overwrite an explicit `$0` or custom deposit back to `monthly_rent`. Keep listings believable by pairing at most **1 primary financial benefit + 1 flexibility benefit**.
+- **Structured Lease Terms & Screening Policies**: Use `lease_terms`, `minimum_lease_months`, `lease_term_options`, and `screening_policy` (credit, eviction, broken lease, income multiplier/flexibility, co-signers, guarantors, housing vouchers, alternative ID) consistently via `client_terms_profiles`, batch `terms_policy`, and per-share `client_overrides`.
 - **No Available Date / Move-In Display or Tables**: Available dates, availability tables ("Available From"), move-in dates, and move-in status are completely removed from all property pages, overview cards, sidebar tables, and descriptions (`strip_availability_from_description`). Never display available dates or move-in timelines.
 - **No Smoking Policy**: Smoking policies and smoking tabs are removed from property details pages. Never display smoking policies on property pages.
 - **Third-Party Sanitization**: Strip all broker contacts, agent phone numbers, MLS cross-links, portal URLs, external showing links, and tour/showing language. Replace management references with Choice Properties.
@@ -64,14 +64,13 @@ Physical structural reality takes precedence over MLS portal defaults:
 
 ---
 
-## 3. Authentic Source Description Preservation Protocol (No Rewriting)
-- **Zero Synthetic Rewriting**: Descriptions must NEVER be rewritten, lengthened, or transformed into fabricated multi-paragraph AI walkthroughs. All synthetic description generation is decommissioned.
-- **Preserve Authentic Source Text**: Use the authentic human-written source description directly as provided by the property manager or MLS listing.
-- **Basic Privacy Scrubbing (Strictly Minimal)**:
-  - Strip external MLS broker/agent direct phone numbers and personal emails so prospective tenants contact Choice Properties.
-  - Strip external third-party portal URLs (Zillow, Apartments.com, TurboTenant, etc.) and showing links.
-  - Strip mentions of security deposits, lease terms/durations, and available/move-in dates per platform invariants.
-- **Standard Choice Application Note**: Ensure the description concludes with the standard application fee note: *"Application Fee: $50. Submit your rental application today at Choice Properties."*
+## 3. Manual AI-Written Unique Description Protocol & Non-Contradiction Guard
+- **Preserve `original_description` Untouched**: Always keep the authentic scraped source text stored in `original_description` as the permanent source-of-truth snapshot.
+- **Write Unique Manual Prose (No Auto-Rewriter / No Templates)**: For `description_mode: 'manual_rewrite'`, the publishing AI writes a fresh, natural, property-specific description grounded in the real listing facts and neighborhood details — never an inbuilt template or repetitive batch copy.
+- **Zero Application Fee in Descriptions**: Never put `$50` / `$59` / `"Application Fee: ..."` inside listing descriptions.
+- **Leak & Contradiction Scrubbing**:
+  - Strip external broker/agent phone numbers, personal emails, portal URLs (Zillow, Apartments.com, TurboTenant, etc.), MLS tags, `"private placement"` labels, and payment-scam keywords.
+  - Validate with `receive-pipeline-import` `action: "validate_manual_description"` and `action: "check_terms_conflicts"` before publishing so descriptions never contradict deposit policy (`$0` vs 1-month), W/D hookups vs included machines, HOA 12-month minimums, or screening policy.
 
 ---
 
@@ -126,8 +125,8 @@ Any future AI agent making changes to backend API routes (`serve.js`, `lib/assis
 Every property follows this complete lifecycle:
 **Scrape → Census Verify → Deduplicate → Basic Privacy Clean → Process Images → Synchronize Data → Validate → Publish**
 
-- **Source of Truth**: Preserve authentic source descriptions and facts; never synthesize room sizes or rewrite listing text.
-- **Final Pre-Publishing Audit**: Verify $50 application fee, 1x deposit in DB / 0 in description, no lease terms, no available dates, strict original photo order, decimal bath accuracy, verified Census GPS coordinates, and **`virtual_tour_url: null` / `videos: null`** while `DISABLE_TOUR_AND_VIDEO_LINKS_ON_PUBLISH` is enabled.
+- **Source of Truth**: Keep `original_description` and `source_commercial_facts` intact; apply the **4-Level Utility Truth Rule** (`confirmed`, `standard_default`, `batch_override`, `confirm_in_lease`) and **never invent** `gas`, `heating_fuel`, `septic_service`, `well_water`, `valet_trash`, `stormwater_drainage`, `rbp_tech_package`, `hoa`, or `pool_maintenance`.
+- **Final Pre-Publishing Audit**: Verify clean `$50` fee positioning (structured UI only, absent from description), aligned `deposit_policy` / `move_in_special_config` / `screening_policy` / `lease_term_options`, no available dates, zero description/source contradictions, strict original photo order, decimal bath accuracy, verified Census GPS coordinates, and **`virtual_tour_url: null` / `videos: null`** while `DISABLE_TOUR_AND_VIDEO_LINKS_ON_PUBLISH` is enabled.
 
 ---
 
@@ -153,7 +152,7 @@ Every property follows this complete lifecycle:
    - Call `receive-pipeline-import` with `action: "apply_verified_enrichment"` to supply verified values into `verified_fields`.
    - **Evidence Requirement**: Every `ai_inferred` or `operator_verified` value supplied by AI/automation MUST cite an exact `evidence_quote` (min 4 chars) from `original_description` or `source_raw_summary`. If the source genuinely omits a maintenance slot (e.g., HVAC filter party, lawn care, pest control, water supply), set `status: "unknown_confirm_in_lease"` (or `"confirmed_absent"` when explicitly absent) — NEVER invent facts, and NEVER hard-block publishing because the source lacked text.
    - Do NOT overwrite slots already locked as `operator_verified` unless explicitly authorized by an admin (`force_overwrite_operator: true`).
-   - Run `action: "publish_readiness_check"` before calling `publish-batch` and respect all platform invariants (`$50` application fee, `1x` monthly rent deposit in DB / `0` in description, preserved authentic `original_description`).
+   - Run `action: "check_terms_conflicts"`, `action: "validate_manual_description"`, and `action: "publish_readiness_check"` before calling `publish-batch`. Respect `deposit_policy`, `move_in_special_config`, `screening_policy`, `application_fee_display` (fee outside descriptions), `utility_matrix` truth tiers, and preserved `original_description`.
 
 2. **Publish-Time Verified Nearby Places (Strict 4-Category Scope)**:
    - `publish-batch` automatically triggers non-blocking `property-location` enrichment (`mode: "publish_enrich"`) on BOTH public (`active`) and private (`private_placement`) publishes, cached by ~0.5-mile `geo_cell`.

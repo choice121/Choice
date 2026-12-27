@@ -788,6 +788,23 @@
           ${fi('location_context','Location context', l.location_context,'text',false,true)}
           ${fi('virtual_tour_url','Virtual tour URL', l.virtual_tour_url,'url',false,true)}
         </div>
+        <div style="margin-top:10px;padding:10px 12px;border:1px solid var(--border,rgba(0,0,0,.1));border-radius:8px;background:rgba(15,43,70,.025)">
+          <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted,#64748b);margin-bottom:6px">Placement Terms &amp; Quality Checks</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+            <select id="pl-terms-preset-select" style="flex:1;min-width:180px;padding:5px 8px;border:1px solid var(--border,rgba(0,0,0,.18));border-radius:6px;font-size:.78rem;background:#fff">
+              <option value="">— Apply placement preset —</option>
+              <option value="standard_qualified">Standard Qualified (1× dep, 620+, 2.5×)</option>
+              <option value="flexible_credit">Flexible Credit ($500 dep, no min score)</option>
+              <option value="second_chance_eviction">Second-Chance / Eviction Review ($1,000 split ×2, 2×)</option>
+              <option value="low_move_in">Low Move-In ($0 dep + $500 off 1st mo)</option>
+              <option value="all_inclusive_simple">Simplified Utility &amp; Upkeep ($500 dep)</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-outline" id="pl-apply-preset-btn" style="font-size:.74rem">Apply Preset</button>
+            <button type="button" class="btn btn-sm btn-outline" id="pl-check-conflicts-btn" style="font-size:.74rem">Check Conflicts</button>
+            <button type="button" class="btn btn-sm btn-outline" id="pl-check-desc-btn" style="font-size:.74rem">Check Description</button>
+          </div>
+          <div id="pl-terms-check-out" style="margin-top:8px;font-size:.76rem;line-height:1.45;display:none"></div>
+        </div>
       </div>
 
       <!-- Policies -->
@@ -957,6 +974,156 @@
 
       const compareBtn = panel.querySelector('#pl-compare-desc-btn');
       if(compareBtn) compareBtn.addEventListener('click', () => openDescCompareModal(l));
+
+      const _PRESET_MAP = {
+        standard_qualified: {
+          deposit_policy: { mode: 'one_month_rent', refundable: true },
+          move_in_special_config: null,
+          screening_policy: { tier: 'standard_qualified', credit_policy: 'standard_score', minimum_credit_score: 620, eviction_policy: 'none_recent_5yr', broken_lease_policy: 'not_accepted', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
+          application_fee_display: 'structured_only',
+          minimum_lease_months: 12,
+          benefit_summary: '30-day reusable application protection included with every review.',
+        },
+        flexible_credit: {
+          deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
+          move_in_special_config: null,
+          screening_policy: { tier: 'flexible_credit', credit_policy: 'no_minimum_score', minimum_credit_score: null, eviction_policy: 'older_than_2yr', broken_lease_policy: 'paid_or_payment_plan', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
+          application_fee_display: 'structured_only',
+          minimum_lease_months: 12,
+          benefit_summary: 'Reduced $500 refundable deposit and no minimum credit score required.',
+        },
+        second_chance_eviction: {
+          deposit_policy: { mode: 'fixed_amount', amount: 1000, refundable: true, installments: 2 },
+          move_in_special_config: null,
+          screening_policy: { tier: 'second_chance_eviction', credit_policy: 'no_minimum_score', minimum_credit_score: null, eviction_policy: 'case_by_case', broken_lease_policy: 'case_by_case', income_policy: 'reduced_2x', minimum_income_multiplier: 2.0, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
+          application_fee_display: 'structured_only',
+          minimum_lease_months: 6,
+          benefit_summary: 'Holistic second-chance review with split-deposit flexibility available.',
+        },
+        low_move_in: {
+          deposit_policy: { mode: 'zero_deposit', amount: 0, refundable: true },
+          move_in_special_config: { type: 'first_month_discount_flat', amount: 500, label: "$500 off first month's rent" },
+          screening_policy: { tier: 'low_move_in', credit_policy: 'flexible_score', minimum_credit_score: null, eviction_policy: 'case_by_case', broken_lease_policy: 'case_by_case', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
+          application_fee_display: 'structured_only',
+          minimum_lease_months: 12,
+          benefit_summary: "$0 security deposit and $500 off first month's rent.",
+        },
+        all_inclusive_simple: {
+          deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
+          move_in_special_config: null,
+          screening_policy: { tier: 'flexible_credit', credit_policy: 'flexible_score', minimum_credit_score: null, eviction_policy: 'older_than_2yr', broken_lease_policy: 'paid_or_payment_plan', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
+          application_fee_display: 'structured_only',
+          minimum_lease_months: 12,
+          benefit_summary: 'Reduced $500 refundable deposit with simplified upkeep where available.',
+        },
+      };
+
+      const checkOut = panel.querySelector('#pl-terms-check-out');
+      const showCheckHtml = (html) => {
+        if (!checkOut) return;
+        checkOut.style.display = 'block';
+        checkOut.innerHTML = html;
+      };
+
+      const applyPresetBtn = panel.querySelector('#pl-apply-preset-btn');
+      if (applyPresetBtn) applyPresetBtn.addEventListener('click', async () => {
+        const sel = panel.querySelector('#pl-terms-preset-select');
+        const slug = sel ? sel.value : '';
+        const preset = _PRESET_MAP[slug];
+        if (!preset) { S.toast('Choose a placement preset first', 'info'); return; }
+        applyPresetBtn.disabled = true;
+        applyPresetBtn.textContent = 'Applying…';
+        try {
+          const { data, error } = await CP.sb().functions.invoke('receive-pipeline-import', {
+            body: {
+              action: 'apply_verified_enrichment',
+              pipeline_id: l.id,
+              verified_fields: {},
+              operator_manual_edit: true,
+              allow_without_quote: true,
+              deposit_policy: preset.deposit_policy,
+              move_in_special_config: preset.move_in_special_config,
+              screening_policy: preset.screening_policy,
+              application_fee_display: preset.application_fee_display,
+              benefit_summary: preset.benefit_summary,
+              minimum_lease_months: preset.minimum_lease_months,
+            },
+          });
+          if (error) throw error;
+          const res = typeof data === 'string' ? JSON.parse(data) : data;
+          if (!res?.ok) throw new Error(res?.error || 'Could not apply preset');
+          l.deposit_policy = preset.deposit_policy;
+          l.move_in_special_config = preset.move_in_special_config;
+          l.screening_policy = preset.screening_policy;
+          l.application_fee_display = preset.application_fee_display;
+          l.benefit_summary = preset.benefit_summary;
+          l.minimum_lease_months = preset.minimum_lease_months;
+          const depEl = panel.querySelector('#pf-security_deposit');
+          if (depEl) {
+            depEl.value = preset.deposit_policy.mode === 'zero_deposit'
+              ? '0'
+              : (preset.deposit_policy.amount != null ? String(preset.deposit_policy.amount) : (l.monthly_rent != null ? String(l.monthly_rent) : ''));
+          }
+          const minLeaseEl = panel.querySelector('#pf-minimum_lease_months');
+          if (minLeaseEl && preset.minimum_lease_months) minLeaseEl.value = String(preset.minimum_lease_months);
+          const spEl = panel.querySelector('#pf-move_in_special');
+          if (spEl) spEl.value = preset.move_in_special_config ? preset.move_in_special_config.label : '';
+          showCheckHtml(`<span style="color:#047857;font-weight:600">Applied "${S.esc(slug)}" preset. Click "Check Conflicts" to verify against source facts.</span>`);
+          S.toast('Placement preset applied', 'success');
+        } catch (err) {
+          showCheckHtml(`<span style="color:#b91c1c">Preset failed: ${S.esc(err.message || 'unknown error')}</span>`);
+        } finally {
+          applyPresetBtn.disabled = false;
+          applyPresetBtn.textContent = 'Apply Preset';
+        }
+      });
+
+      const conflictBtn = panel.querySelector('#pl-check-conflicts-btn');
+      if (conflictBtn) conflictBtn.addEventListener('click', async () => {
+        conflictBtn.disabled = true;
+        try {
+          const { data, error } = await CP.sb().functions.invoke('receive-pipeline-import', {
+            body: { action: 'check_terms_conflicts', pipeline_id: l.id },
+          });
+          if (error) throw error;
+          const res = typeof data === 'string' ? JSON.parse(data) : data;
+          const conflicts = Array.isArray(res?.conflicts) ? res.conflicts : [];
+          if (!conflicts.length) {
+            showCheckHtml('<span style="color:#047857;font-weight:600">✓ No contradictions detected against source listing facts.</span>');
+          } else {
+            showCheckHtml(conflicts.map(c => `<div style="margin-bottom:3px;color:${c.severity === 'block' ? '#b91c1c' : '#92400e'}"><strong>${c.severity === 'block' ? 'BLOCK' : 'WARN'}:</strong> ${S.esc(c.message)}</div>`).join(''));
+          }
+        } catch (err) {
+          showCheckHtml(`<span style="color:#b91c1c">Conflict check failed: ${S.esc(err.message || 'unknown error')}</span>`);
+        } finally {
+          conflictBtn.disabled = false;
+        }
+      });
+
+      const checkDescBtn = panel.querySelector('#pl-check-desc-btn');
+      if (checkDescBtn) checkDescBtn.addEventListener('click', async () => {
+        const ta = panel.querySelector('#pf-description');
+        const desc = ta ? ta.value.trim() : '';
+        if (!desc) { showCheckHtml('<span style="color:#b91c1c">Enter a description first.</span>'); return; }
+        checkDescBtn.disabled = true;
+        try {
+          const { data, error } = await CP.sb().functions.invoke('receive-pipeline-import', {
+            body: { action: 'validate_manual_description', pipeline_id: l.id, description: desc },
+          });
+          if (error) throw error;
+          const res = typeof data === 'string' ? JSON.parse(data) : data;
+          const lines = [];
+          if (res?.ok) lines.push(`<div style="color:#047857;font-weight:600">✓ Description passed quality gate (src overlap: ${res.metrics?.source_similarity_pct ?? 0}%, peer overlap: ${res.metrics?.max_peer_similarity_pct ?? 0}%).</div>`);
+          (res?.blockers || []).forEach(b => lines.push(`<div style="color:#b91c1c"><strong>BLOCK:</strong> ${S.esc(b)}</div>`));
+          (res?.warnings || []).forEach(w => lines.push(`<div style="color:#92400e"><strong>WARN:</strong> ${S.esc(w)}</div>`));
+          if (res?.suggested_archetype) lines.push(`<div style="color:#475569;margin-top:3px">Suggested style for next listing: <em>${S.esc(res.suggested_archetype)}</em></div>`);
+          showCheckHtml(lines.join(''));
+        } catch (err) {
+          showCheckHtml(`<span style="color:#b91c1c">Description check failed: ${S.esc(err.message || 'unknown error')}</span>`);
+        } finally {
+          checkDescBtn.disabled = false;
+        }
+      });
 
       const revalBtn = panel.querySelector('#pl-revalidate-one-btn');
       if(revalBtn) revalBtn.addEventListener('click', async () => {

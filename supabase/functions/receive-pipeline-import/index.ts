@@ -52,6 +52,18 @@ import {
   resolveUnifiedKeyPool,
   toMaskedKey,
 } from '../_shared/apify-key-pool.ts';
+import {
+  CLIENT_TERMS_PRESETS,
+  checkTermsConflicts,
+  computeEffectiveDeposit,
+  extractSourceCommercialFacts,
+  sanitizeApplicationFeeDisplay,
+  sanitizeDepositPolicy,
+  sanitizeMoveInSpecialConfig,
+  sanitizeScreeningPolicy,
+  validateManualDescription,
+} from '../_shared/terms-policy.ts';
+import { applyHonestUtilityDefaults } from '../_shared/utility-matrix.ts';
 
 function constantTimeEqual(a: string, b: string): boolean {
   if (!a || !b || a.length !== b.length) return false;
@@ -66,6 +78,8 @@ const ADMIN_JWT_ALLOWED_ACTIONS = new Set([
   'get_enrichment_brief',
   'apply_verified_enrichment',
   'publish_readiness_check',
+  'check_terms_conflicts',
+  'validate_manual_description',
   'sync_apify_pool_limits',
   'upsert_apify_key',
   'get_import_intelligence',
@@ -1153,10 +1167,24 @@ Deno.serve(async (req) => {
           customAmenities: ba.customPropertyAmenities ?? ba.customUnitAmenities ?? ba.customAmenities ?? null,
           specialOffers: rawPayload.specialOffers ?? null,
         },
+        source_commercial_facts: row.source_commercial_facts || extractSourceCommercialFacts(row),
+        deposit_policy: row.deposit_policy || null,
+        move_in_special_config: row.move_in_special_config || null,
+        screening_policy: row.screening_policy || null,
+        lease_terms: row.lease_terms || null,
+        minimum_lease_months: row.minimum_lease_months ?? null,
+        lease_term_options: row.lease_term_options || null,
+        application_fee_display: row.application_fee_display || 'structured_only',
+        benefit_summary: row.benefit_summary || null,
+        description_mode: row.description_mode || 'manual_rewrite',
+        client_terms_presets: CLIENT_TERMS_PRESETS.map((p) => ({ slug: p.slug, name: p.name, description: p.description })),
+        utility_truth_rule: 'Never invent gas, heating_fuel, septic_service, well_water, valet_trash, stormwater_drainage, rbp_tech_package, hoa, or pool_maintenance. Use verification_tier: "confirmed" | "standard_default" | "batch_override" | "confirm_in_lease".',
         invariants_note: {
           application_fee: 50,
-          security_deposit_policy: '1x monthly_rent',
+          application_fee_in_description: false,
+          security_deposit_policy: 'Respect deposit_policy (e.g., $0, $500, $1,000, 0.5x, 1x monthly_rent, split). Default 1x when unset.',
           preserve_original_description: true,
+          description_standard: 'Write a unique manual AI description grounded in authentic facts with zero $50/$59 fee mentions and zero contradictions.',
           unknown_fallback_status: 'unknown_confirm_in_lease',
         },
       };
@@ -1321,7 +1349,13 @@ Deno.serve(async (req) => {
             const nextRent = safeInt(val);
             if (nextRent && nextRent > 0) {
               r.monthly_rent = nextRent;
-              r.security_deposit = nextRent; // invariant: 1x monthly rent
+              const hasCustomDepPolicy = Boolean(r.deposit_policy && typeof r.deposit_policy === 'object');
+              if (!hasCustomDepPolicy && (r.security_deposit == null || Number(r.security_deposit) < 0)) {
+                r.security_deposit = nextRent;
+              } else if (hasCustomDepPolicy) {
+                const effDep = computeEffectiveDeposit(nextRent, sanitizeDepositPolicy(r.deposit_policy), r.security_deposit as number | null);
+                if (effDep !== null) r.security_deposit = effDep;
+              }
               if ((r.original_monthly_rent == null || r.is_dual_listed === true) && body.live_rental_verified === true) {
                 r.original_monthly_rent = nextRent;
               }
@@ -1378,8 +1412,28 @@ Deno.serve(async (req) => {
 
     r.structural_details = sd;
     r.utility_details = ud;
-    r.application_fee = 50; // invariant
-    if (r.monthly_rent) r.security_deposit = r.monthly_rent; // invariant
+    const feeDisplay = sanitizeApplicationFeeDisplay(body.application_fee_display ?? r.application_fee_display);
+    r.application_fee_display = feeDisplay;
+    r.application_fee = feeDisplay === 'waived' ? 0 : 50;
+    const depPolicy = body.deposit_policy !== undefined ? sanitizeDepositPolicy(body.deposit_policy) : sanitizeDepositPolicy(r.deposit_policy);
+    if (body.deposit_policy !== undefined) r.deposit_policy = depPolicy;
+    if (body.move_in_special_config !== undefined) r.move_in_special_config = sanitizeMoveInSpecialConfig(body.move_in_special_config);
+    if (body.screening_policy !== undefined) r.screening_policy = sanitizeScreeningPolicy(body.screening_policy);
+    if (body.benefit_summary !== undefined) r.benefit_summary = safeStr(body.benefit_summary) ? safeStr(body.benefit_summary)!.slice(0, 200) : null;
+    if (body.minimum_lease_months !== undefined) r.minimum_lease_months = safeInt(body.minimum_lease_months);
+    const hasExplicitDep = r.security_deposit !== null && r.security_deposit !== undefined && Number.isFinite(Number(r.security_deposit)) && Number(r.security_deposit) >= 0;
+    if (depPolicy) {
+      const effDep = computeEffectiveDeposit(
+        r.monthly_rent ? Number(r.monthly_rent) : null,
+        depPolicy,
+        hasExplicitDep ? Number(r.security_deposit) : null,
+      );
+      if (effDep !== null) r.security_deposit = effDep;
+    } else if (!hasExplicitDep && r.monthly_rent) {
+      r.security_deposit = r.monthly_rent;
+    }
+    const sourceFacts = extractSourceCommercialFacts(r);
+    r.source_commercial_facts = sourceFacts;
 
     // Rebuild deterministic profile, then overlay locked verified slots
     const extracted = extractMaintenanceProfile(r);
@@ -1512,7 +1566,14 @@ Deno.serve(async (req) => {
       monthly_rent: r.monthly_rent,
       original_monthly_rent: r.original_monthly_rent,
       security_deposit: r.security_deposit,
-      application_fee: 50,
+      application_fee: r.application_fee,
+      application_fee_display: r.application_fee_display,
+      deposit_policy: r.deposit_policy ?? null,
+      move_in_special_config: r.move_in_special_config ?? null,
+      screening_policy: r.screening_policy ?? null,
+      benefit_summary: r.benefit_summary ?? null,
+      minimum_lease_months: r.minimum_lease_months ?? null,
+      source_commercial_facts: r.source_commercial_facts ?? null,
       appliances: r.appliances,
       utilities_included: r.utilities_included,
       structural_details: sd,
@@ -1614,6 +1675,131 @@ Deno.serve(async (req) => {
       all_ready: reports.every((r) => r.ready),
       reports,
       report: pipelineId ? reports[0] : undefined,
+    }, req);
+  }
+
+  // ── 0J2. CHECK TERMS CONFLICTS (Non-Contradiction Guard) ──────────────────
+  if (action === 'check_terms_conflicts') {
+    const pipelineId = safeStr(body.pipeline_id) || safeStr(url.searchParams.get('pipeline_id'));
+    if (!pipelineId) return permissiveJsonErr(400, 'pipeline_id is required', req);
+    const { data: row, error: rowErr } = await adminClient
+      .schema('pipeline')
+      .from('pipeline_properties')
+      .select('*')
+      .eq('id', pipelineId)
+      .maybeSingle();
+    if (rowErr) return permissiveJsonErr(500, rowErr.message, req);
+    if (!row) return permissiveJsonErr(404, 'Pipeline listing not found', req);
+
+    const sourceFacts = (row as Record<string, unknown>).source_commercial_facts
+      ? ((row as Record<string, unknown>).source_commercial_facts as ReturnType<typeof extractSourceCommercialFacts>)
+      : extractSourceCommercialFacts(row as Record<string, unknown>);
+    const depPolicy = body.deposit_policy !== undefined
+      ? sanitizeDepositPolicy(body.deposit_policy)
+      : sanitizeDepositPolicy((row as Record<string, unknown>).deposit_policy);
+    const scrPolicy = body.screening_policy !== undefined
+      ? sanitizeScreeningPolicy(body.screening_policy)
+      : sanitizeScreeningPolicy((row as Record<string, unknown>).screening_policy);
+    const specialCfg = body.move_in_special_config !== undefined
+      ? sanitizeMoveInSpecialConfig(body.move_in_special_config)
+      : sanitizeMoveInSpecialConfig((row as Record<string, unknown>).move_in_special_config);
+    const rawUtil = body.utility_matrix !== undefined
+      ? body.utility_matrix
+      : (((row as Record<string, unknown>).utility_details as Record<string, unknown> | null)?.utility_matrix ?? {});
+    const honestDefaults = applyHonestUtilityDefaults(
+      (rawUtil && typeof rawUtil === 'object' && !Array.isArray(rawUtil)) ? (rawUtil as Record<string, any>) : {},
+      {
+        mentionsGas: sourceFacts.mentions_gas,
+        mentionsSeptic: sourceFacts.mentions_septic,
+        mentionsWellWater: sourceFacts.mentions_well_water,
+        mentionsPropaneOrOil: sourceFacts.mentions_propane_or_oil,
+        mentionsHoa: sourceFacts.mentions_hoa,
+        mentionsPool: sourceFacts.mentions_pool,
+        mentionsValetTrash: sourceFacts.mentions_valet_trash,
+      },
+    );
+    const conflicts = checkTermsConflicts({
+      sourceFacts,
+      utilityMatrix: honestDefaults as Record<string, { responsibility?: string; billing_method?: string; monthly_amount?: number | null }>,
+      depositPolicy: depPolicy,
+      screeningPolicy: scrPolicy,
+      minimumLeaseMonths: body.minimum_lease_months !== undefined
+        ? safeInt(body.minimum_lease_months)
+        : safeInt((row as Record<string, unknown>).minimum_lease_months),
+      moveInSpecial: specialCfg,
+      hasExplicitDeposit: body.security_deposit !== undefined
+        ? (body.security_deposit === null ? null : Number(body.security_deposit))
+        : ((row as Record<string, unknown>).security_deposit != null ? Number((row as Record<string, unknown>).security_deposit) : null),
+    });
+    return permissiveJsonOk({
+      ok: true,
+      pipeline_id: pipelineId,
+      has_blockers: conflicts.some((c) => c.severity === 'block'),
+      conflicts,
+      source_commercial_facts: sourceFacts,
+      suggested_utility_matrix: honestDefaults,
+    }, req);
+  }
+
+  // ── 0J3. VALIDATE MANUAL AI DESCRIPTION (Pre-Publish Quality Gate) ────────
+  if (action === 'validate_manual_description') {
+    if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
+    const pipelineId = safeStr(body.pipeline_id);
+    const candidate = safeStr(body.description);
+    if (!pipelineId || !candidate) return permissiveJsonErr(400, 'pipeline_id and description are required', req);
+
+    const { data: row, error: rowErr } = await adminClient
+      .schema('pipeline')
+      .from('pipeline_properties')
+      .select('id, batch_id, description, original_description, source_raw_payload, hoa_fee, security_deposit, deposit_policy, screening_policy, application_fee_display, source_commercial_facts, monthly_rent')
+      .eq('id', pipelineId)
+      .maybeSingle();
+    if (rowErr) return permissiveJsonErr(500, rowErr.message, req);
+    if (!row) return permissiveJsonErr(404, 'Pipeline listing not found', req);
+
+    let peerDescriptions: string[] = Array.isArray(body.peer_descriptions)
+      ? body.peer_descriptions.map((x) => String(x || '')).filter(Boolean)
+      : [];
+    if (!peerDescriptions.length && (row as Record<string, unknown>).batch_id) {
+      const { data: peers } = await adminClient
+        .schema('pipeline')
+        .from('pipeline_properties')
+        .select('id, description')
+        .eq('batch_id', String((row as Record<string, unknown>).batch_id))
+        .neq('id', pipelineId)
+        .limit(50);
+      peerDescriptions = (peers || []).map((p: any) => String(p.description || '')).filter(Boolean);
+    }
+
+    const r = row as Record<string, unknown>;
+    const sourceFacts = r.source_commercial_facts
+      ? (r.source_commercial_facts as ReturnType<typeof extractSourceCommercialFacts>)
+      : extractSourceCommercialFacts(r);
+    const depPolicy = body.deposit_policy !== undefined
+      ? sanitizeDepositPolicy(body.deposit_policy)
+      : sanitizeDepositPolicy(r.deposit_policy);
+    const scrPolicy = body.screening_policy !== undefined
+      ? sanitizeScreeningPolicy(body.screening_policy)
+      : sanitizeScreeningPolicy(r.screening_policy);
+    const effDep = computeEffectiveDeposit(
+      r.monthly_rent ? Number(r.monthly_rent) : null,
+      depPolicy,
+      r.security_deposit != null ? Number(r.security_deposit) : null,
+    );
+
+    const validation = validateManualDescription({
+      description: candidate,
+      originalDescription: String(r.original_description || r.description || ''),
+      peerDescriptions,
+      effectiveDeposit: effDep,
+      screeningPolicy: scrPolicy,
+      sourceFacts,
+      applicationFeeDisplay: sanitizeApplicationFeeDisplay(body.application_fee_display ?? r.application_fee_display),
+    });
+
+    return permissiveJsonOk({
+      pipeline_id: pipelineId,
+      ...validation,
     }, req);
   }
 

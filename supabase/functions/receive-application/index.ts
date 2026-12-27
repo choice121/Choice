@@ -565,7 +565,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: prop, error: propErr } = await supabase
     .from('properties')
-    .select('id, address, state, landlord_id, application_fee, monthly_rent, security_deposit, pets_allowed, smoking_allowed, status')
+    .select('id, address, state, landlord_id, application_fee, application_fee_display, monthly_rent, security_deposit, deposit_policy, lease_terms, minimum_lease_months, pets_allowed, smoking_allowed, status')
     .eq('id', submittedPropertyId)
     .maybeSingle();
 
@@ -594,7 +594,6 @@ Deno.serve(async (req: Request) => {
   }
 
   const locale: 'en' | 'es' = fv(fields['Preferred Language']).toLowerCase().startsWith('es') ? 'es' : 'en';
-  const perAdultFee     = typeof prop.application_fee === 'number' && prop.application_fee > 0 ? prop.application_fee : 50;
 
   // Optional per-client share overrides: resolve server-side from active, unrevoked, unexpired share token
   let shareOverrides: ClientOverridesSnapshot = {};
@@ -627,12 +626,18 @@ Deno.serve(async (req: Request) => {
     }
   }
 
+  const effectiveFeeDisplay = shareOverrides.application_fee_display ?? (prop as Record<string, unknown>).application_fee_display ?? 'structured_only';
+  const perAdultFee = effectiveFeeDisplay === 'waived'
+    ? 0
+    : (typeof prop.application_fee === 'number' && prop.application_fee >= 0 ? prop.application_fee : 50);
   const baseRent        = typeof prop.monthly_rent === 'number' ? prop.monthly_rent : null;
-  const baseDeposit     = typeof prop.security_deposit === 'number' ? prop.security_deposit : null;
+  const baseDeposit     = typeof prop.security_deposit === 'number' && prop.security_deposit >= 0 ? prop.security_deposit : null;
   const enforcedRent    = shareOverrides.monthly_rent !== undefined ? shareOverrides.monthly_rent : baseRent;
-  const enforcedDeposit = shareOverrides.security_deposit !== undefined
+  const enforcedDeposit = shareOverrides.security_deposit !== undefined && shareOverrides.security_deposit !== null
     ? shareOverrides.security_deposit
-    : (shareOverrides.monthly_rent !== undefined ? shareOverrides.monthly_rent : baseDeposit);
+    : (shareOverrides.deposit_policy?.mode === 'zero_deposit' || shareOverrides.deposit_policy?.mode === 'deposit_alternative'
+        ? 0
+        : ((shareOverrides.monthly_rent !== undefined && baseDeposit === baseRent) ? shareOverrides.monthly_rent : baseDeposit));
   const enforcedAddress = prop.address || fv(fields['Property Address']) || null;
   const stateCode       = String(prop.state || fv(fields['Property State']) || '').trim().toUpperCase().slice(0, 2);
 
@@ -919,6 +924,8 @@ Deno.serve(async (req: Request) => {
     ...(shareOverrides.default_late_fee_flat !== undefined ? { lease_late_fee_flat: shareOverrides.default_late_fee_flat } : {}),
     ...(shareOverrides.default_late_fee_daily !== undefined ? { lease_late_fee_daily: shareOverrides.default_late_fee_daily } : {}),
     ...(shareOverrides.utility_matrix !== undefined ? { utility_responsibilities: shareOverrides.utility_matrix } : {}),
+    ...(shareOverrides.lease_terms !== undefined ? { lease_terms: shareOverrides.lease_terms } : ((prop as Record<string, unknown>).lease_terms ? { lease_terms: (prop as Record<string, unknown>).lease_terms } : {})),
+    ...(shareOverrides.minimum_lease_months !== undefined ? { minimum_lease_months: shareOverrides.minimum_lease_months } : ((prop as Record<string, unknown>).minimum_lease_months != null ? { minimum_lease_months: (prop as Record<string, unknown>).minimum_lease_months } : {})),
     lease_status: 'none',
     move_in_status: 'pending',
     payment_status: initialPaymentStatus,
@@ -959,6 +966,8 @@ Deno.serve(async (req: Request) => {
     'lease_late_fee_flat',
     'lease_late_fee_daily',
     'utility_responsibilities',
+    'lease_terms',
+    'minimum_lease_months',
   ]);
   for (let attempt = 0; attempt < 6; attempt++) {
     const res = await supabase

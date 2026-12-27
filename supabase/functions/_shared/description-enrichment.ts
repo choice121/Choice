@@ -16,8 +16,39 @@ export type DescriptionMode = 'sanitize_only' | 'baseline_rewrite' | 'manual_rew
 export type EnrichmentStatus = 'enriched' | 'needs_review' | 'failed';
 export type EnrichmentMethod = 'deterministic_sanitize_only' | 'manual_ai_rewrite';
 
-export const STANDARD_APPLICATION_FEE_FOOTER =
-  'Application Fee: $50. Submit your rental application today at Choice Properties.';
+export const STANDARD_APPLICATION_FEE_FOOTER = '';
+
+/** Minimal leak-only scrubber used for manually AI-written descriptions. */
+export function scrubManualDescriptionLeaksOnly(raw: string): string {
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  const text = raw
+    .replace(/\r\n/g, '\n')
+    .replace(/Application\s+Fee:\s*\$\d+\.\s*Submit\s+your\s+rental\s+application\s+today\s+at\s+Choice\s+Properties\.?/gi, '')
+    .trim();
+
+  const leakOnlyCategories = PROHIBITED_CATEGORIES.filter((c) =>
+    ['phone_or_email', 'portal_or_url', 'illustrative_photos_disclaimer'].includes(c.key),
+  );
+
+  const paragraphs = text.split(/\n{2,}/);
+  const cleanedParagraphs: string[] = [];
+  for (const para of paragraphs) {
+    const sentences = para.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+    const kept = sentences.filter((s) => {
+      if (/\bprivate\s+placement\b/i.test(s)) return false;
+      if (/\b(?:cash\s*app|zelle|venmo|western\s+union|wire\s+transfer)\b/i.test(s)) return false;
+      if (/\bMLS\s*#?\s*\d+|\blisted\s+by\b|\bcourtesy\s+of\b/i.test(s)) return false;
+      return !leakOnlyCategories.some((cat) => cat.pattern.test(s));
+    });
+    if (kept.length > 0) cleanedParagraphs.push(kept.join(' '));
+  }
+
+  return cleanedParagraphs
+    .join('\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([.,;!?])/g, '$1')
+    .trim();
+}
 
 const PHONE_OR_EMAIL_RE =
   /(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/i;
@@ -322,19 +353,19 @@ export async function enrichPropertyDescription(
   const rawMode = String(
     manualInputRaw
       ? 'manual_rewrite'
-      : policyCfg.mode ?? rulesMap.description_mode ?? 'sanitize_only',
+      : policyCfg.mode ?? rulesMap.description_mode ?? 'manual_rewrite',
   ).trim();
   const mode: DescriptionMode =
-    rawMode === 'manual_rewrite'
-      ? 'manual_rewrite'
+    rawMode === 'sanitize_only'
+      ? 'sanitize_only'
       : rawMode === 'baseline_rewrite'
       ? 'baseline_rewrite'
-      : 'sanitize_only';
+      : 'manual_rewrite';
 
   const rulesetVersion =
     policyCfg.policyVersion ??
     options.policySet?.version_label ??
-    (options.policySet?.version_number ? `v${options.policySet.version_number}` : 'v1');
+    (options.policySet?.version_number ? `v${options.policySet.version_number}` : 'v2');
 
   const rawOriginal =
     (typeof prop.original_description === 'string' && prop.original_description.trim()
@@ -347,11 +378,9 @@ export async function enrichPropertyDescription(
   const originalHash = await sha256Hex(rawOriginal);
   const { sanitized, strippedCategories, removedSegmentCount } = sanitizeBaselineDescription(rawOriginal);
 
-  // Optional explicit manual override if submitted via save_manual_enrichment
-  if (mode === 'manual_rewrite' && manualInputRaw) {
-    const cleanedManual = sanitizeBaselineDescription(manualInputRaw).sanitized || manualInputRaw.trim();
-    const normalizedManual = /[.!?]$/.test(cleanedManual) ? cleanedManual : `${cleanedManual}.`;
-    const finalApproved = `${normalizedManual} ${STANDARD_APPLICATION_FEE_FOOTER}`;
+  if (manualInputRaw) {
+    const cleanedManual = scrubManualDescriptionLeaksOnly(manualInputRaw) || manualInputRaw.trim();
+    const finalApproved = /[.!?]$/.test(cleanedManual) ? cleanedManual : `${cleanedManual}.`;
     return {
       status: 'enriched',
       needs_review: false,
@@ -363,11 +392,11 @@ export async function enrichPropertyDescription(
       mode: 'manual_rewrite',
       enrichment_method: 'manual_ai_rewrite',
       manual_enrichment_required: false,
-      model: 'manual-override',
+      model: 'manual-ai-rewrite',
       original_hash: originalHash,
       cleaned_hash: await sha256Hex(finalApproved),
       confidence: 0.99,
-      reasons: ['manual_override_applied'],
+      reasons: ['manual_ai_rewrite_applied'],
       changes: {
         stripped_categories: strippedCategories,
         removed_segment_count: removedSegmentCount,
@@ -376,7 +405,7 @@ export async function enrichPropertyDescription(
         final_length: finalApproved.length,
         variance_pct: 0,
         max_variance_pct: 100,
-        ai_used: false,
+        ai_used: true,
         ai_rejected_reason: null,
       },
       ruleset_version: rulesetVersion,
@@ -384,26 +413,23 @@ export async function enrichPropertyDescription(
     };
   }
 
-  // Deterministic authentic source preservation (Nov 20 PB-20261120-E00D behavior):
-  // Keep original sanitized copy verbatim; only fall back to factual spec line if < 20 chars survive scrubbing.
   const wordCount = sanitized ? sanitized.split(/\s+/).filter(Boolean).length : 0;
   const usedFallback = !sanitized || sanitized.length < 20 || wordCount < 4;
   const bodyText = usedFallback ? buildMinimalStructuredFallback(prop) : sanitized;
-  const normalizedBody = /[.!?]$/.test(bodyText) ? bodyText : `${bodyText}.`;
-  const finalApproved = `${normalizedBody} ${STANDARD_APPLICATION_FEE_FOOTER}`;
+  const finalApproved = /[.!?]$/.test(bodyText) ? bodyText : `${bodyText}.`;
   const cleanedHash = await sha256Hex(finalApproved);
 
   return {
     status: 'enriched',
-    needs_review: false,
-    review_reason: null,
+    needs_review: mode === 'manual_rewrite',
+    review_reason: mode === 'manual_rewrite' ? 'manual_ai_rewrite_pending' : null,
     original_description: rawOriginal,
     sanitized_baseline: sanitized,
     ai_description_draft: finalApproved,
     approved_description: finalApproved,
-    mode: 'sanitize_only',
+    mode,
     enrichment_method: 'deterministic_sanitize_only',
-    manual_enrichment_required: false,
+    manual_enrichment_required: mode === 'manual_rewrite',
     model: 'sanitize-only',
     original_hash: originalHash,
     cleaned_hash: cleanedHash,

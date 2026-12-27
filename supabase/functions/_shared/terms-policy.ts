@@ -1,0 +1,882 @@
+// ============================================================================
+// Choice Properties — Shared Dynamic Terms Policy, Non-Contradiction Guard &
+// Manual AI Description Quality Gate
+// ============================================================================
+// Implements:
+//   1. Structured Deposit Policy ($0, $500, $1,000, 0.5x/1x rent, split, alt)
+//   2. Structured Move-In Special / Concession config (-$500, % off, waived fee)
+//   3. Structured Screening Policy (credit, eviction, broken lease, income, alt paths)
+//   4. Structured Lease Term Options (6/12/15/18 mo, MTM, flexible, hold deposit note)
+//   5. Application Fee Display positioning (kept OUT of descriptions!)
+//   6. Source Commercial Facts Extractor (Tier 2 truth snapshot)
+//   7. Non-Contradiction Conflict Guard (overlays vs source facts & prose)
+//   8. Manual AI Description Quality Gate (uniqueness, leaks, parity, alignment)
+// ============================================================================
+
+export type DepositMode =
+  | 'one_month_rent'
+  | 'fixed_amount'
+  | 'half_month_rent'
+  | 'zero_deposit'
+  | 'deposit_alternative'
+  | 'installment_split'
+  | 'risk_tier_range';
+
+export interface DepositPolicy {
+  mode: DepositMode;
+  amount?: number | null;
+  min_amount?: number | null;
+  max_amount?: number | null;
+  installments?: number | null;
+  refundable?: boolean;
+  note?: string | null;
+}
+
+export type MoveInSpecialType =
+  | 'first_month_discount_flat'
+  | 'first_month_discount_pct'
+  | 'free_weeks'
+  | 'waived_admin_fee'
+  | 'deposit_reduction'
+  | 'utility_credit'
+  | 'custom';
+
+export interface MoveInSpecialConfig {
+  type: MoveInSpecialType;
+  amount?: number | null;
+  percent?: number | null;
+  weeks?: number | null;
+  label: string;
+  conditions?: string | null;
+}
+
+export type CreditPolicy =
+  | 'standard_score'
+  | 'flexible_score'
+  | 'no_minimum_score'
+  | 'no_credit_check'
+  | 'alternative_credit';
+
+export type EvictionPolicy =
+  | 'none_recent_5yr'
+  | 'older_than_2yr'
+  | 'older_than_12mo'
+  | 'case_by_case'
+  | 'eviction_friendly';
+
+export type BrokenLeasePolicy =
+  | 'not_accepted'
+  | 'paid_or_payment_plan'
+  | 'older_than_2yr'
+  | 'case_by_case';
+
+export type IncomePolicy =
+  | 'standard_3x'
+  | 'standard_2_5x'
+  | 'reduced_2x'
+  | 'net_verified'
+  | 'voucher_friendly'
+  | 'flexible';
+
+export interface ScreeningPolicy {
+  tier?: string | null;
+  credit_policy?: CreditPolicy;
+  minimum_credit_score?: number | null;
+  eviction_policy?: EvictionPolicy;
+  broken_lease_policy?: BrokenLeasePolicy;
+  income_policy?: IncomePolicy;
+  minimum_income_multiplier?: number | null;
+  co_signers_accepted?: boolean;
+  guarantors_accepted?: boolean;
+  housing_vouchers_accepted?: boolean;
+  alternative_id_accepted?: boolean;
+  self_employed_income_accepted?: boolean;
+  supplemental_options?: string[];
+  required_documents?: string[];
+  background_check_note?: string | null;
+}
+
+export type ApplicationFeeDisplay =
+  | 'structured_only'
+  | 'hidden'
+  | 'coordinator_disclosed'
+  | 'waived';
+
+export interface SourceCommercialFacts {
+  extracted_at: string;
+  tenant_pays_utilities: string[];
+  landlord_pays_utilities: string[];
+  mentions_gas: boolean;
+  mentions_septic: boolean;
+  mentions_well_water: boolean;
+  mentions_propane_or_oil: boolean;
+  mentions_hoa: boolean;
+  source_hoa_fee: number | null;
+  washer_dryer_hookups_only: boolean;
+  washer_dryer_included: boolean;
+  mentions_pool: boolean;
+  mentions_valet_trash: boolean;
+  mentions_min_12mo_hoa_lease: boolean;
+  mentions_deposit_amount: number | null;
+  mentions_no_evictions: boolean;
+  mentions_all_utilities_included: boolean;
+  source_notes: string[];
+}
+
+export interface TermsConflict {
+  code: string;
+  severity: 'warn' | 'block';
+  field: string;
+  message: string;
+  source_evidence?: string;
+}
+
+export interface ManualDescriptionValidationResult {
+  ok: boolean;
+  blockers: string[];
+  warnings: string[];
+  suggested_archetype?: string;
+  metrics: {
+    length: number;
+    word_count: number;
+    paragraph_count: number;
+    source_similarity_pct: number;
+    max_peer_similarity_pct: number;
+    opening_phrase: string;
+    duplicate_opener_with_peer: boolean;
+    duplicate_closer_with_peer: boolean;
+    dropped_key_features: string[];
+    repeated_cliche_phrases: string[];
+  };
+}
+
+export const DESCRIPTION_ARCHETYPES = [
+  { id: 'everyday_living', label: 'Everyday-Living Narrative', guidance: 'Open with how daily life flows in the home, then weave specs naturally.' },
+  { id: 'feature_first', label: 'Feature-First Highlight', guidance: 'Lead with the single standout physical feature unique to this house.' },
+  { id: 'layout_flow', label: 'Layout & Practical Flow', guidance: 'Walk cleanly through main living area, kitchen, bedrooms, and storage.' },
+  { id: 'neighborhood_anchor', label: 'Neighborhood & Commute Anchor', guidance: 'Open with verified nearby parks, groceries, schools, or corridor access.' },
+  { id: 'editorial_bullets', label: 'Brief Intro + Highlight Trio', guidance: 'One concise intro paragraph followed by 3–4 home-specific highlights.' },
+  { id: 'calm_snapshot', label: 'Direct Calm Snapshot', guidance: 'Short, understated 2-paragraph summary with zero hype.' },
+] as const;
+
+export interface ClientTermsPreset {
+  slug: string;
+  name: string;
+  description: string;
+  deposit_policy: DepositPolicy;
+  move_in_special_config: MoveInSpecialConfig | null;
+  screening_policy: ScreeningPolicy;
+  lease_term_options: string[];
+  minimum_lease_months: number | null;
+  application_fee_display: ApplicationFeeDisplay;
+  benefit_summary: string;
+}
+
+export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
+  {
+    slug: 'standard_qualified',
+    name: 'Standard Qualified',
+    description: '1x rent refundable deposit, 620+ credit guideline, 2.5x income, 12-month lease options.',
+    deposit_policy: { mode: 'one_month_rent', refundable: true },
+    move_in_special_config: null,
+    screening_policy: {
+      tier: 'standard_qualified',
+      credit_policy: 'standard_score',
+      minimum_credit_score: 620,
+      eviction_policy: 'none_recent_5yr',
+      broken_lease_policy: 'not_accepted',
+      income_policy: 'standard_2_5x',
+      minimum_income_multiplier: 2.5,
+      co_signers_accepted: true,
+      guarantors_accepted: true,
+      housing_vouchers_accepted: true,
+      alternative_id_accepted: true,
+      self_employed_income_accepted: true,
+      background_check_note: 'Standard uniform review; individualized assessment applies.',
+    },
+    lease_term_options: ['12 months', '15 months', '18 months'],
+    minimum_lease_months: 12,
+    application_fee_display: 'structured_only',
+    benefit_summary: '30-day reusable application protection included with every review.',
+  },
+  {
+    slug: 'flexible_credit',
+    name: 'Flexible Credit',
+    description: '$500 refundable deposit, no minimum credit score, co-signers and alternative income proof welcome.',
+    deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
+    move_in_special_config: null,
+    screening_policy: {
+      tier: 'flexible_credit',
+      credit_policy: 'no_minimum_score',
+      minimum_credit_score: null,
+      eviction_policy: 'older_than_2yr',
+      broken_lease_policy: 'paid_or_payment_plan',
+      income_policy: 'standard_2_5x',
+      minimum_income_multiplier: 2.5,
+      co_signers_accepted: true,
+      guarantors_accepted: true,
+      housing_vouchers_accepted: true,
+      alternative_id_accepted: true,
+      self_employed_income_accepted: true,
+      supplemental_options: [
+        'Pay stubs, offer letter, or 3 months bank statements accepted',
+        'Co-signers and guarantors welcome',
+      ],
+      background_check_note: 'Holistic credit review — income stability and rental history prioritized.',
+    },
+    lease_term_options: ['12 months', 'Flexible renewal options'],
+    minimum_lease_months: 12,
+    application_fee_display: 'structured_only',
+    benefit_summary: 'Reduced $500 refundable deposit and no minimum credit score required.',
+  },
+  {
+    slug: 'second_chance_eviction',
+    name: 'Second-Chance / Eviction-Friendly Review',
+    description: 'Case-by-case review for past evictions & credit challenges, 2x income, split-deposit option.',
+    deposit_policy: { mode: 'fixed_amount', amount: 1000, refundable: true, installments: 2 },
+    move_in_special_config: null,
+    screening_policy: {
+      tier: 'second_chance_eviction',
+      credit_policy: 'no_minimum_score',
+      minimum_credit_score: null,
+      eviction_policy: 'case_by_case',
+      broken_lease_policy: 'case_by_case',
+      income_policy: 'reduced_2x',
+      minimum_income_multiplier: 2.0,
+      co_signers_accepted: true,
+      guarantors_accepted: true,
+      housing_vouchers_accepted: true,
+      alternative_id_accepted: true,
+      self_employed_income_accepted: true,
+      supplemental_options: [
+        'Past evictions and broken leases reviewed individually with current income proof',
+        'Current/prior landlord reference or rent ledger welcome',
+        'Co-signer or split-deposit options available',
+      ],
+      background_check_note: 'Individualized, case-by-case assessment applied uniformly to all applicants.',
+    },
+    lease_term_options: ['6 months', '12 months', 'Flexible — confirmed in lease'],
+    minimum_lease_months: 6,
+    application_fee_display: 'structured_only',
+    benefit_summary: 'Holistic second-chance review with split-deposit flexibility available.',
+  },
+  {
+    slug: 'low_move_in',
+    name: 'Low Move-In ($0 Deposit + $500 Off)',
+    description: '$0 upfront security deposit plus $500 off the first full month of rent.',
+    deposit_policy: {
+      mode: 'zero_deposit',
+      amount: 0,
+      refundable: true,
+      note: 'No upfront security deposit required on this placement.',
+    },
+    move_in_special_config: {
+      type: 'first_month_discount_flat',
+      amount: 500,
+      label: "$500 off first month's rent",
+    },
+    screening_policy: {
+      tier: 'low_move_in',
+      credit_policy: 'flexible_score',
+      minimum_credit_score: null,
+      eviction_policy: 'case_by_case',
+      broken_lease_policy: 'case_by_case',
+      income_policy: 'standard_2_5x',
+      minimum_income_multiplier: 2.5,
+      co_signers_accepted: true,
+      guarantors_accepted: true,
+      housing_vouchers_accepted: true,
+      alternative_id_accepted: true,
+      self_employed_income_accepted: true,
+      background_check_note: 'Uniform holistic review focused on verified income stability.',
+    },
+    lease_term_options: ['12 months', '18 months'],
+    minimum_lease_months: 12,
+    application_fee_display: 'structured_only',
+    benefit_summary: "$0 security deposit and $500 off first month's rent.",
+  },
+  {
+    slug: 'all_inclusive_simple',
+    name: 'Simplified Utility & Upkeep',
+    description: 'Reduced $500 deposit with covered trash and routine lawn care where compatible with source facts.',
+    deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
+    move_in_special_config: null,
+    screening_policy: {
+      tier: 'flexible_credit',
+      credit_policy: 'flexible_score',
+      minimum_credit_score: null,
+      eviction_policy: 'older_than_2yr',
+      broken_lease_policy: 'paid_or_payment_plan',
+      income_policy: 'standard_2_5x',
+      minimum_income_multiplier: 2.5,
+      co_signers_accepted: true,
+      guarantors_accepted: true,
+      housing_vouchers_accepted: true,
+      alternative_id_accepted: true,
+      self_employed_income_accepted: true,
+      background_check_note: 'Standard uniform review with flexible documentation options.',
+    },
+    lease_term_options: ['12 months', 'Month-to-month renewal option'],
+    minimum_lease_months: 12,
+    application_fee_display: 'structured_only',
+    benefit_summary: 'Reduced $500 refundable deposit with simplified upkeep where available.',
+  },
+];
+
+const VALID_DEPOSIT_MODES = new Set<DepositMode>([
+  'one_month_rent', 'fixed_amount', 'half_month_rent', 'zero_deposit',
+  'deposit_alternative', 'installment_split', 'risk_tier_range',
+]);
+
+const VALID_SPECIAL_TYPES = new Set<MoveInSpecialType>([
+  'first_month_discount_flat', 'first_month_discount_pct', 'free_weeks',
+  'waived_admin_fee', 'deposit_reduction', 'utility_credit', 'custom',
+]);
+
+const VALID_CREDIT_POLICIES = new Set<CreditPolicy>([
+  'standard_score', 'flexible_score', 'no_minimum_score', 'no_credit_check', 'alternative_credit',
+]);
+
+const VALID_EVICTION_POLICIES = new Set<EvictionPolicy>([
+  'none_recent_5yr', 'older_than_2yr', 'older_than_12mo', 'case_by_case', 'eviction_friendly',
+]);
+
+const VALID_BROKEN_LEASE_POLICIES = new Set<BrokenLeasePolicy>([
+  'not_accepted', 'paid_or_payment_plan', 'older_than_2yr', 'case_by_case',
+]);
+
+const VALID_INCOME_POLICIES = new Set<IncomePolicy>([
+  'standard_3x', 'standard_2_5x', 'reduced_2x', 'net_verified', 'voucher_friendly', 'flexible',
+]);
+
+const VALID_FEE_DISPLAY = new Set<ApplicationFeeDisplay>([
+  'structured_only', 'hidden', 'coordinator_disclosed', 'waived',
+]);
+
+function toMoney(v: unknown, max = 200000): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > max) return null;
+  return Math.round(n * 100) / 100;
+}
+
+export function sanitizeDepositPolicy(raw: unknown): DepositPolicy | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const mode = String(o.mode || '').trim().toLowerCase() as DepositMode;
+  if (!VALID_DEPOSIT_MODES.has(mode)) return null;
+  const out: DepositPolicy = {
+    mode,
+    refundable: o.refundable !== false,
+  };
+  const amt = toMoney(o.amount, 200000);
+  if (amt !== null) out.amount = amt;
+  const minAmt = toMoney(o.min_amount, 200000);
+  if (minAmt !== null) out.min_amount = minAmt;
+  const maxAmt = toMoney(o.max_amount, 200000);
+  if (maxAmt !== null) out.max_amount = maxAmt;
+  if (o.installments != null) {
+    const inst = Math.round(Number(o.installments));
+    if (Number.isInteger(inst) && inst >= 1 && inst <= 6) out.installments = inst;
+  }
+  if (typeof o.note === 'string' && o.note.trim()) out.note = o.note.trim().slice(0, 240);
+  return out;
+}
+
+export function sanitizeMoveInSpecialConfig(raw: unknown): MoveInSpecialConfig | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const type = String(o.type || '').trim().toLowerCase() as MoveInSpecialType;
+  if (!VALID_SPECIAL_TYPES.has(type)) return null;
+  const label = typeof o.label === 'string' ? o.label.trim().slice(0, 180) : '';
+  if (!label) return null;
+  const out: MoveInSpecialConfig = { type, label };
+  const amt = toMoney(o.amount, 50000);
+  if (amt !== null) out.amount = amt;
+  if (o.percent != null) {
+    const pct = Number(o.percent);
+    if (Number.isFinite(pct) && pct > 0 && pct <= 100) out.percent = Math.round(pct * 100) / 100;
+  }
+  if (o.weeks != null) {
+    const w = Number(o.weeks);
+    if (Number.isFinite(w) && w > 0 && w <= 12) out.weeks = Math.round(w * 10) / 10;
+  }
+  if (typeof o.conditions === 'string' && o.conditions.trim()) {
+    out.conditions = o.conditions.trim().slice(0, 240);
+  }
+  return out;
+}
+
+export function sanitizeScreeningPolicy(raw: unknown): ScreeningPolicy | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const out: ScreeningPolicy = {};
+  if (typeof o.tier === 'string' && o.tier.trim()) out.tier = o.tier.trim().slice(0, 60);
+  if (typeof o.credit_policy === 'string' && VALID_CREDIT_POLICIES.has(o.credit_policy as CreditPolicy)) {
+    out.credit_policy = o.credit_policy as CreditPolicy;
+  }
+  if (o.minimum_credit_score === null) {
+    out.minimum_credit_score = null;
+  } else if (o.minimum_credit_score != null && o.minimum_credit_score !== '') {
+    const score = Math.round(Number(o.minimum_credit_score));
+    if (Number.isInteger(score) && score >= 300 && score <= 850) out.minimum_credit_score = score;
+  }
+  if (typeof o.eviction_policy === 'string' && VALID_EVICTION_POLICIES.has(o.eviction_policy as EvictionPolicy)) {
+    out.eviction_policy = o.eviction_policy as EvictionPolicy;
+  }
+  if (typeof o.broken_lease_policy === 'string' && VALID_BROKEN_LEASE_POLICIES.has(o.broken_lease_policy as BrokenLeasePolicy)) {
+    out.broken_lease_policy = o.broken_lease_policy as BrokenLeasePolicy;
+  }
+  if (typeof o.income_policy === 'string' && VALID_INCOME_POLICIES.has(o.income_policy as IncomePolicy)) {
+    out.income_policy = o.income_policy as IncomePolicy;
+  }
+  if (o.minimum_income_multiplier === null) {
+    out.minimum_income_multiplier = null;
+  } else if (o.minimum_income_multiplier != null && o.minimum_income_multiplier !== '') {
+    const mult = Number(o.minimum_income_multiplier);
+    if (Number.isFinite(mult) && mult > 0 && mult <= 10) {
+      out.minimum_income_multiplier = Math.round(mult * 100) / 100;
+    }
+  }
+  for (const bk of [
+    'co_signers_accepted',
+    'guarantors_accepted',
+    'housing_vouchers_accepted',
+    'alternative_id_accepted',
+    'self_employed_income_accepted',
+  ] as const) {
+    if (typeof o[bk] === 'boolean') out[bk] = o[bk] as boolean;
+  }
+  if (Array.isArray(o.supplemental_options)) {
+    out.supplemental_options = o.supplemental_options
+      .map((s) => String(s || '').trim().slice(0, 180))
+      .filter(Boolean)
+      .slice(0, 10);
+  }
+  if (Array.isArray(o.required_documents)) {
+    out.required_documents = o.required_documents
+      .map((s) => String(s || '').trim().slice(0, 140))
+      .filter(Boolean)
+      .slice(0, 20);
+  }
+  if (typeof o.background_check_note === 'string' && o.background_check_note.trim()) {
+    out.background_check_note = o.background_check_note.trim().slice(0, 300);
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+export function sanitizeApplicationFeeDisplay(raw: unknown): ApplicationFeeDisplay {
+  const s = String(raw || '').trim().toLowerCase() as ApplicationFeeDisplay;
+  return VALID_FEE_DISPLAY.has(s) ? s : 'structured_only';
+}
+
+export function computeEffectiveDeposit(
+  monthlyRent: number | null,
+  policy: DepositPolicy | null | undefined,
+  explicitDeposit: number | null | undefined,
+): number | null {
+  if (policy) {
+    if (policy.mode === 'zero_deposit' || policy.mode === 'deposit_alternative') return 0;
+    if (policy.mode === 'fixed_amount' && policy.amount != null && policy.amount >= 0) {
+      return Math.round(policy.amount * 100) / 100;
+    }
+    if (policy.mode === 'half_month_rent' && monthlyRent && monthlyRent > 0) {
+      return Math.round(monthlyRent * 0.5);
+    }
+    if (policy.mode === 'one_month_rent' && monthlyRent && monthlyRent > 0) {
+      return monthlyRent;
+    }
+    if (policy.mode === 'installment_split' && policy.amount != null && policy.amount >= 0) {
+      return Math.round(policy.amount * 100) / 100;
+    }
+  }
+  if (explicitDeposit !== null && explicitDeposit !== undefined && Number.isFinite(Number(explicitDeposit)) && Number(explicitDeposit) >= 0) {
+    return Number(explicitDeposit);
+  }
+  return monthlyRent && monthlyRent > 0 ? monthlyRent : null;
+}
+
+export function computeMoveInCredit(
+  monthlyRent: number,
+  adminFee: number,
+  special: MoveInSpecialConfig | null | undefined,
+): number {
+  if (!special) return 0;
+  if (special.type === 'first_month_discount_flat' && special.amount && special.amount > 0) {
+    return Math.min(monthlyRent, special.amount);
+  }
+  if (special.type === 'first_month_discount_pct' && special.percent && special.percent > 0 && monthlyRent > 0) {
+    return Math.round((monthlyRent * (special.percent / 100)) * 100) / 100;
+  }
+  if (special.type === 'free_weeks' && special.weeks && special.weeks > 0 && monthlyRent > 0) {
+    return Math.round(((monthlyRent * 12) / 52) * special.weeks * 100) / 100;
+  }
+  if (special.type === 'waived_admin_fee' && adminFee > 0) {
+    return adminFee;
+  }
+  if (special.type === 'utility_credit' && special.amount && special.amount > 0) {
+    return special.amount;
+  }
+  return 0;
+}
+
+/**
+ * Tier 2: Extracts explicit commercial facts from original source description/payload
+ * so dynamic batch overrides never accidentally contradict the real listing.
+ */
+export function extractSourceCommercialFacts(record: Record<string, unknown>): SourceCommercialFacts {
+  const desc = String(record.original_description ?? record.description ?? '');
+  const raw = (record.source_raw_payload && typeof record.source_raw_payload === 'object')
+    ? (record.source_raw_payload as Record<string, unknown>)
+    : {};
+  const rf = (raw.resoFacts && typeof raw.resoFacts === 'object')
+    ? (raw.resoFacts as Record<string, unknown>)
+    : {};
+  const combined = `${desc}\n${JSON.stringify(rf.appliances || [])}\n${JSON.stringify(rf.laundryFeatures || [])}\n${JSON.stringify(rf.waterSource || '')}\n${JSON.stringify(rf.sewer || '')}`;
+
+  const utilPatterns: Array<[string, RegExp]> = [
+    ['electric', /\belectric(?:ity)?\b/i],
+    ['gas', /\b(?:natural\s+)?gas\b/i],
+    ['water', /\bwater\b/i],
+    ['sewer', /\bsewer\b/i],
+    ['trash', /\b(?:trash|garbage|refuse)\b/i],
+    ['internet', /\b(?:internet|wi-?fi)\b/i],
+    ['lawn_care', /\b(?:lawn(?:\s+care)?|mowing|yard\s+(?:care|maintenance))\b/i],
+    ['snow_removal', /\bsnow(?:\s+removal)?\b/i],
+    ['pest_control', /\bpest\s+control\b/i],
+  ];
+
+  const tenantPays = new Set<string>();
+  const landlordPays = new Set<string>();
+  const notes: string[] = [];
+
+  const sentences = desc.split(/(?<=[.!?\n])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  for (const s of sentences) {
+    const isTenantPay = /\b(?:tenant|renter|resident)(?:s)?\s+(?:pays?|is\s+responsible|are\s+responsible|covers?|handles?|maintains?)\b/i.test(s);
+    const isLandlordPay = /\b(?:included(?:\s+in\s+rent)?|owner\s+(?:pays?|covers?|handles?)|landlord\s+(?:pays?|covers?|handles?)|hoa\s+(?:covers?|includes?))\b/i.test(s);
+    if (isTenantPay) {
+      for (const [k, re] of utilPatterns) if (re.test(s)) tenantPays.add(k);
+      notes.push(s.slice(0, 200));
+    }
+    if (isLandlordPay) {
+      for (const [k, re] of utilPatterns) if (re.test(s)) landlordPays.add(k);
+      notes.push(s.slice(0, 200));
+    }
+  }
+
+  const depMatch = desc.match(/security\s+deposit(?:\s+(?:is|of|:))?\s*\$\s?([\d,]+(?:\.\d{2})?)/i);
+  const depAmt = depMatch ? Number(depMatch[1].replace(/,/g, '')) : null;
+  const hoaFeeRaw = Number(record.hoa_fee);
+
+  return {
+    extracted_at: new Date().toISOString(),
+    tenant_pays_utilities: Array.from(tenantPays),
+    landlord_pays_utilities: Array.from(landlordPays),
+    mentions_gas: /\b(?:natural\s+)?gas\b|\bgas\s+(?:stove|range|furnace|heat|water\s+heater|fireplace)\b/i.test(combined),
+    mentions_septic: /\bseptic\b/i.test(combined),
+    mentions_well_water: /\bwell\s+water\b|\bprivate\s+well\b/i.test(combined),
+    mentions_propane_or_oil: /\b(?:propane|heating\s+oil|oil\s+heat)\b/i.test(combined),
+    mentions_hoa: /\b(?:hoa|homeowners?\s+association)\b/i.test(combined) || (Number.isFinite(hoaFeeRaw) && hoaFeeRaw > 0),
+    source_hoa_fee: Number.isFinite(hoaFeeRaw) && hoaFeeRaw > 0 ? hoaFeeRaw : null,
+    washer_dryer_hookups_only: /\b(?:washer\s*\/?\s*dryer|w\s*\/?\s*d|laundry)\s+hook[- ]?ups?(?:\s+only)?\b/i.test(combined)
+      && !/\b(?:washer\s+(?:and|&)\s+dryer\s+included|in[- ]unit\s+washer\s+(?:and|&)\s+dryer)\b/i.test(combined),
+    washer_dryer_included: /\b(?:washer\s+(?:and|&)\s+dryer\s+included|includes?\s+washer\s+(?:and|&)\s+dryer|in[- ]unit\s+washer\s+(?:and|&)\s+dryer)\b/i.test(combined),
+    mentions_pool: /\b(?:swimming\s+pool|in[- ]?ground\s+pool|community\s+pool)\b/i.test(combined),
+    mentions_valet_trash: /\bvalet\s+trash\b/i.test(combined),
+    mentions_min_12mo_hoa_lease: /\bhoa\b.*\b(?:12[- ]?month|one[- ]?year|annual)\s+minimum\b/i.test(desc),
+    mentions_deposit_amount: depAmt && Number.isFinite(depAmt) ? depAmt : null,
+    mentions_no_evictions: /\bno\s+(?:prior\s+|recent\s+)?evictions?\b/i.test(desc),
+    mentions_all_utilities_included: /\ball\s+utilities?\s+included\b/i.test(desc),
+    source_notes: Array.from(new Set(notes)).slice(0, 12),
+  };
+}
+
+/**
+ * Checks dynamic batch/property terms against Tier 2 source commercial facts
+ * so overrides never silently contradict the real listing.
+ */
+export function checkTermsConflicts(input: {
+  sourceFacts: SourceCommercialFacts | null | undefined;
+  utilityMatrix?: Record<string, { responsibility?: string; billing_method?: string; monthly_amount?: number | null }> | null;
+  depositPolicy?: DepositPolicy | null;
+  screeningPolicy?: ScreeningPolicy | null;
+  minimumLeaseMonths?: number | null;
+  moveInSpecial?: MoveInSpecialConfig | null;
+  hasExplicitDeposit?: number | null;
+}): TermsConflict[] {
+  const conflicts: TermsConflict[] = [];
+  const sf = input.sourceFacts;
+  const mx = input.utilityMatrix || {};
+
+  if (sf) {
+    for (const key of sf.tenant_pays_utilities) {
+      const entry = mx[key];
+      if (entry && entry.responsibility === 'landlord') {
+        conflicts.push({
+          code: `utility_override_contradicts_source:${key}`,
+          severity: 'warn',
+          field: `utility_matrix.${key}`,
+          message: `Source listing indicates tenant pays "${key}", but batch marks it landlord-covered. Confirm intentional batch override.`,
+        });
+      }
+    }
+    if (mx.gas && mx.gas.responsibility !== 'n/a' && mx.gas.billing_method !== 'not_applicable' && !sf.mentions_gas) {
+      conflicts.push({
+        code: 'gas_unconfirmed_on_listing',
+        severity: 'warn',
+        field: 'utility_matrix.gas',
+        message: 'Gas is not mentioned in the source listing. Mark as "not_applicable" or "confirm_in_lease" unless confirmed.',
+      });
+    }
+    if (mx.septic_service && mx.septic_service.responsibility !== 'n/a' && !sf.mentions_septic) {
+      conflicts.push({
+        code: 'septic_unconfirmed_on_listing',
+        severity: 'warn',
+        field: 'utility_matrix.septic_service',
+        message: 'Septic system is not mentioned in the source listing. Avoid inventing septic rules.',
+      });
+    }
+    if (sf.mentions_min_12mo_hoa_lease && input.minimumLeaseMonths != null && input.minimumLeaseMonths < 12) {
+      conflicts.push({
+        code: 'hoa_lease_minimum_conflict',
+        severity: 'block',
+        field: 'minimum_lease_months',
+        message: `Source HOA notes a 12-month minimum lease, conflicting with ${input.minimumLeaseMonths}-month minimum.`,
+      });
+    }
+    if (sf.mentions_no_evictions && (input.screeningPolicy?.eviction_policy === 'eviction_friendly' || input.screeningPolicy?.eviction_policy === 'case_by_case')) {
+      conflicts.push({
+        code: 'eviction_policy_differs_from_source',
+        severity: 'warn',
+        field: 'screening_policy.eviction_policy',
+        message: 'Source description states no evictions; ensure this batch uses an authorized flexible-review placement.',
+      });
+    }
+  }
+
+  // Anti-scam credibility check: warn if too many large freebies stack on one property
+  let majorPerks = 0;
+  if (input.depositPolicy?.mode === 'zero_deposit' || input.hasExplicitDeposit === 0) majorPerks++;
+  if (input.moveInSpecial?.type === 'first_month_discount_flat' || input.moveInSpecial?.type === 'first_month_discount_pct' || input.moveInSpecial?.type === 'free_weeks') majorPerks++;
+  if (input.screeningPolicy?.credit_policy === 'no_credit_check') majorPerks++;
+  const landlordUtilities = Object.entries(mx).filter(([k, v]) => v?.responsibility === 'landlord' && ['electric', 'gas', 'water', 'sewer'].includes(k)).length;
+  if (landlordUtilities >= 4) majorPerks++;
+
+  if (majorPerks >= 3) {
+    conflicts.push({
+      code: 'too_many_stacked_incentives',
+      severity: 'warn',
+      field: 'benefit_summary',
+      message: `${majorPerks} major incentives are stacked on this single listing. Keep it to 1 primary financial incentive + 1 flexibility benefit so it stays realistic.`,
+    });
+  }
+
+  return conflicts;
+}
+
+function wordShingles(text: string, n = 4): Set<string> {
+  const words = String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 1);
+  const out = new Set<string>();
+  if (words.length < n) {
+    if (words.length > 0) out.add(words.join(' '));
+    return out;
+  }
+  for (let i = 0; i <= words.length - n; i++) {
+    out.add(words.slice(i, i + n).join(' '));
+  }
+  return out;
+}
+
+function jaccardPct(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let inter = 0;
+  for (const x of a) if (b.has(x)) inter++;
+  return Math.round((inter / (a.size + b.size - inter)) * 100);
+}
+
+const LEAK_PATTERNS: Array<[string, RegExp]> = [
+  ['phone_number', /(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}/i],
+  ['email_address', /[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/i],
+  ['external_url_or_portal', /https?:\/\/\S+|\b(?:zillow|realtor\.com|apartments\.com|turbotenant|rentspree|appfolio|redfin|trulia|hotpads|craigslist)\b/i],
+  ['mls_or_broker_tag', /\bMLS\s*#?\s*\d+|\blisted\s+by\b|\bcourtesy\s+of\b/i],
+  ['private_placement_label', /\bprivate\s+placement\b/i],
+  ['payment_scam_keyword', /\b(?:cash\s*app|zelle|venmo|western\s+union|wire\s+transfer)\b/i],
+];
+
+/**
+ * Hard pre-publish quality gate for manually AI-written descriptions.
+ * Enforces:
+ *   - Unique wording (not copy-pasted from source or cloned across batch peers)
+ *   - Zero contact/portal/MLS/"private placement" leaks
+ *   - Zero application fee mentions in the prose ($50 / $59)
+ *   - Zero direct contradictions with deposit, W/D hookups, or eviction policy
+ */
+export function validateManualDescription(input: {
+  description: string;
+  originalDescription?: string | null;
+  peerDescriptions?: string[];
+  effectiveDeposit?: number | null;
+  screeningPolicy?: ScreeningPolicy | null;
+  sourceFacts?: SourceCommercialFacts | null;
+  applicationFeeDisplay?: ApplicationFeeDisplay;
+}): ManualDescriptionValidationResult {
+  const text = String(input.description || '').trim();
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  const words = text ? text.split(/\s+/).filter(Boolean) : [];
+  const paragraphs = text ? text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean) : [];
+
+  if (text.length < 120) blockers.push('description_too_short: Write a complete, natural listing description (at least 120 characters).');
+  if (words.length < 25) blockers.push('description_too_few_words: Include authentic interior, exterior, and location details.');
+
+  for (const [key, re] of LEAK_PATTERNS) {
+    if (re.test(text)) blockers.push(`leaked_forbidden_content:${key}`);
+  }
+
+  // Application fee belongs ONLY in structured UI — never inside descriptions!
+  if (/\$\s*(?:50|59)\b[^.]{0,25}\b(?:application|app)\s+fee\b|\bapplication\s+fee\s*:\s*\$?\d+/i.test(text)) {
+    blockers.push('application_fee_in_description: Remove the application fee sentence from the description; it displays cleanly in the Pricing & Requirements sections.');
+  }
+
+  // Contradiction checks
+  if (input.effectiveDeposit === 0 && /\b(?:one|1)\s+month(?:'s|s)?\s+(?:rent\s+)?(?:security\s+)?deposit\b/i.test(text)) {
+    blockers.push('deposit_contradiction: Deposit is $0, so description must not mention a 1-month security deposit.');
+  }
+  if (input.sourceFacts?.washer_dryer_hookups_only && /\bwasher\s+(?:and|&)\s+dryer\s+included\b/i.test(text)) {
+    blockers.push('appliance_contradiction: Source notes washer/dryer hookups only, not included machines.');
+  }
+  if (
+    (input.screeningPolicy?.eviction_policy === 'eviction_friendly' || input.screeningPolicy?.eviction_policy === 'case_by_case') &&
+    /\bno\s+(?:prior\s+|recent\s+)?evictions?\b|\bno\s+broken\s+leases?\b/i.test(text)
+  ) {
+    blockers.push('screening_contradiction: Screening policy is flexible/eviction-friendly, so description must not state "no evictions".');
+  }
+  if (/\ball\s+utilities?\s+included\b/i.test(text) && !input.sourceFacts?.mentions_all_utilities_included) {
+    warnings.push('verify_all_utilities_claim: Confirm every major utility (electric, gas if present, water, sewer, trash) is genuinely covered.');
+  }
+
+  const candShingles = wordShingles(text, 4);
+  const srcSim = input.originalDescription ? jaccardPct(candShingles, wordShingles(input.originalDescription, 4)) : 0;
+  if (srcSim >= 55) {
+    blockers.push(`too_close_to_original:${srcSim}%_overlap — Rewrite uniquely in fresh natural prose while preserving real facts.`);
+  } else if (srcSim >= 35) {
+    warnings.push(`moderate_source_overlap:${srcSim}%`);
+  }
+
+  let maxPeerSim = 0;
+  for (const peer of input.peerDescriptions || []) {
+    if (!peer || peer.trim() === text) continue;
+    const sim = jaccardPct(candShingles, wordShingles(peer, 4));
+    if (sim > maxPeerSim) maxPeerSim = sim;
+  }
+  if (maxPeerSim >= 35) {
+    blockers.push(`template_similarity_with_batch_peer:${maxPeerSim}%_overlap — Avoid cookie-cutter wording across properties in the same batch.`);
+  } else if (maxPeerSim >= 20) {
+    warnings.push(`moderate_peer_overlap:${maxPeerSim}%`);
+  }
+
+  const openerWords = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 3).join(' ');
+  const closerWords = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean).slice(-5).join(' ');
+  const openingPhrase = openerWords(text);
+  const closingPhrase = closerWords(text);
+
+  if (/^(welcome to|step inside|discover (?:your|this)|nestled in|don t miss|dont miss)/i.test(text)) {
+    warnings.push(`generic_opening_phrase: Avoid formulaic opener ("${openingPhrase}"). Lead with a real, property-specific detail.`);
+  }
+
+  let duplicateOpener = false;
+  let duplicateCloser = false;
+  let sameParagraphCountPeers = 0;
+  for (const peer of input.peerDescriptions || []) {
+    if (!peer || peer.trim() === text) continue;
+    if (openingPhrase && openerWords(peer) === openingPhrase) duplicateOpener = true;
+    if (closingPhrase && closingPhrase.split(' ').length >= 4 && closerWords(peer) === closingPhrase) duplicateCloser = true;
+    const peerParas = peer.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean).length;
+    if (peerParas === paragraphs.length) sameParagraphCountPeers++;
+  }
+  if (duplicateOpener) {
+    blockers.push(`duplicate_opening_phrase:"${openingPhrase}" — Another property in this batch starts the same way. Vary your lead sentence.`);
+  }
+  if (duplicateCloser) {
+    warnings.push('duplicate_closing_phrase: Ending closely mirrors another listing in this batch. Vary your closing line.');
+  }
+  if ((input.peerDescriptions || []).length >= 2 && sameParagraphCountPeers >= 2) {
+    warnings.push(`uniform_paragraph_skeleton: ${sameParagraphCountPeers + 1} properties share the same ${paragraphs.length}-paragraph shape. Rotate writing archetypes across the batch.`);
+  }
+
+  const CLICHE_PHRASES: Array<[string, RegExp]> = [
+    ['nestled', /\bnestled\b/i],
+    ['tapestry', /\btapestry\b/i],
+    ['symphony', /\bsymphony\b/i],
+    ['boasts', /\bboasts\b/i],
+    ['oasis', /\boasis\b/i],
+    ['modern convenience', /\bmodern convenience\b/i],
+    ['thoughtfully designed', /\bthoughtfully designed\b/i],
+    ['effortless living', /\beffortless living\b/i],
+    ['generous natural light', /\bgenerous natural light\b/i],
+    ['move-in ready gem', /\bmove[- ]in ready gem\b/i],
+  ];
+  const repeatedClichePhrases: string[] = [];
+  for (const [label, re] of CLICHE_PHRASES) {
+    if (!re.test(text)) continue;
+    const peerHits = (input.peerDescriptions || []).filter((p) => p && p.trim() !== text && re.test(p)).length;
+    if (peerHits > 0) {
+      repeatedClichePhrases.push(label);
+      warnings.push(`repeated_batch_phrase:"${label}" — Already used on ${peerHits} other listing(s) in this batch.`);
+    } else if (['nestled', 'tapestry', 'symphony', 'boasts', 'oasis'].includes(label)) {
+      warnings.push('cliche_wording_detected: Prefer plain, authentic property language.');
+    }
+  }
+
+  // Fact-parity check: warn when standout physical features in original_description vanish from rewrite
+  const FEATURE_PARITY: Array<[string, RegExp]> = [
+    ['fireplace', /\bfireplace\b/i],
+    ['fenced yard', /\bfenced(?:\s+in)?\s+(?:back)?yard\b|\bprivacy\s+fence\b/i],
+    ['finished basement', /\bfinished\s+basement\b/i],
+    ['covered patio/porch', /\bcovered\s+(?:patio|porch|deck)\b/i],
+    ['pool', /\b(?:swimming|in[- ]?ground|community)\s+pool\b/i],
+    ['granite/quartz counters', /\b(?:granite|quartz)\s+(?:counter|island)/i],
+    ['stainless appliances', /\bstainless(?:\s+steel)?\s+appliances?\b/i],
+    ['garage', /\b(?:\d+[- ]?car\s+|attached\s+|detached\s+)?garage\b/i],
+  ];
+  const origText = String(input.originalDescription || '');
+  const droppedKeyFeatures: string[] = [];
+  if (origText.length >= 60) {
+    for (const [featLabel, re] of FEATURE_PARITY) {
+      if (re.test(origText) && !re.test(text)) droppedKeyFeatures.push(featLabel);
+    }
+    if (droppedKeyFeatures.length > 0) {
+      warnings.push(`dropped_key_features: Consider keeping authentic feature(s) from original listing: ${droppedKeyFeatures.join(', ')}.`);
+    }
+  }
+
+  if ((text.match(/!/g) || []).length > 3) {
+    warnings.push('too_many_exclamation_marks: Keep tone calm and professional.');
+  }
+
+  const nextArchIdx = (input.peerDescriptions || []).length % DESCRIPTION_ARCHETYPES.length;
+  const suggestedArchetype = DESCRIPTION_ARCHETYPES[nextArchIdx].id;
+
+  return {
+    ok: blockers.length === 0,
+    blockers,
+    warnings,
+    suggested_archetype: suggestedArchetype,
+    metrics: {
+      length: text.length,
+      word_count: words.length,
+      paragraph_count: paragraphs.length,
+      source_similarity_pct: srcSim,
+      max_peer_similarity_pct: maxPeerSim,
+      opening_phrase: openingPhrase,
+      duplicate_opener_with_peer: duplicateOpener,
+      duplicate_closer_with_peer: duplicateCloser,
+      dropped_key_features: droppedKeyFeatures,
+      repeated_cliche_phrases: repeatedClichePhrases,
+    },
+  };
+}

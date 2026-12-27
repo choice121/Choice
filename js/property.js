@@ -246,7 +246,9 @@ async function loadProperty(id) {
       'laundry_type', 'has_basement', 'has_central_air', 'floor_plans', 'minimum_income_multiplier',
       'minimum_credit_score', 'required_documents', 'default_rent_due_day', 'default_proration_method',
       'default_late_fee_flat', 'default_late_fee_daily', 'maintenance_profile', 'maintenance_facts_raw',
-      'public_context', 'featured', 'created_at', 'updated_at',
+      'deposit_policy', 'move_in_special_config', 'screening_policy', 'lease_terms',
+      'minimum_lease_months', 'lease_term_options', 'application_fee_display', 'benefit_summary',
+      'description_mode', 'public_context', 'featured', 'created_at', 'updated_at',
     ].join(', ');
 
     if (!prop) {
@@ -985,19 +987,28 @@ function renderProperty(p) {
   }
 
   const _CP_UTILITY_LABELS = [
-    ['electric',         'Electric'],
-    ['gas',              'Gas'],
-    ['water',            'Water'],
-    ['sewer',            'Sewer'],
-    ['trash',            'Trash / Garbage'],
-    ['recycling',        'Recycling'],
-    ['internet',         'Internet'],
-    ['cable',            'Cable / Satellite TV'],
-    ['hoa',              'HOA Dues'],
-    ['lawn_care',        'Lawn Care'],
-    ['snow_removal',     'Snow Removal'],
-    ['pest_control',     'Pest Control'],
-    ['pool_maintenance', 'Pool Maintenance'],
+    ['electric',            'Electric'],
+    ['gas',                 'Gas'],
+    ['heating_fuel',        'Heating Fuel (Propane / Oil)'],
+    ['water',               'Water'],
+    ['well_water',          'Well Water'],
+    ['sewer',               'Sewer'],
+    ['septic_service',      'Septic Service'],
+    ['trash',               'Trash / Garbage'],
+    ['valet_trash',         'Valet Trash'],
+    ['recycling',           'Recycling'],
+    ['stormwater_drainage', 'Stormwater / Drainage'],
+    ['internet',            'Internet'],
+    ['cable',               'Cable / Satellite TV'],
+    ['rbp_tech_package',    'Resident Benefits / Tech Pkg'],
+    ['hoa',                 'HOA Dues'],
+    ['lawn_care',           'Lawn Care'],
+    ['snow_removal',        'Snow Removal'],
+    ['pest_control',        'Pest Control'],
+    ['pool_maintenance',    'Pool Maintenance'],
+    ['gutter_cleaning',     'Gutter Cleaning'],
+    ['hvac_filter_service', 'HVAC Filter Service'],
+    ['renters_insurance',   'Renters Insurance'],
   ];
   const utilDetails = (p.utility_details && typeof p.utility_details === 'object') ? p.utility_details : {};
   const normalizedMatrix = {};
@@ -1010,17 +1021,26 @@ function renderProperty(p) {
     const t = String(raw || '').toLowerCase();
     if (/electric/.test(t)) return 'electric';
     if (/\bgas\b|natural gas/.test(t)) return 'gas';
+    if (/propane|heating\s*oil|fuel\s*oil/.test(t)) return 'heating_fuel';
+    if (/well\s*water|private\s*well/.test(t)) return 'well_water';
     if (/water/.test(t)) return 'water';
-    if (/sewer|septic/.test(t)) return 'sewer';
+    if (/septic/.test(t)) return 'septic_service';
+    if (/sewer/.test(t)) return 'sewer';
+    if (/valet\s*trash/.test(t)) return 'valet_trash';
     if (/trash|garbage|refuse/.test(t)) return 'trash';
     if (/recycl/.test(t)) return 'recycling';
-    if (/internet|wi-?fi|broadband/.test(t)) return 'internet';
+    if (/storm\s*water|drainage/.test(t)) return 'stormwater_drainage';
+    if (/internet|wi-?fi|broadband|fiber/.test(t)) return 'internet';
     if (/cable|satellite|\btv\b/.test(t)) return 'cable';
+    if (/resident\s*benefit|rbp|tech\s*package/.test(t)) return 'rbp_tech_package';
     if (/\bhoa\b|homeowner/.test(t)) return 'hoa';
     if (/lawn|yard|landscap/.test(t)) return 'lawn_care';
     if (/snow/.test(t)) return 'snow_removal';
     if (/pest|extermin/.test(t)) return 'pest_control';
     if (/pool/.test(t)) return 'pool_maintenance';
+    if (/gutter/.test(t)) return 'gutter_cleaning';
+    if (/hvac\s*filter|air\s*filter/.test(t)) return 'hvac_filter_service';
+    if (/renters?\s*insurance/.test(t)) return 'renters_insurance';
     return null;
   };
   const _normResp = (v) => {
@@ -1032,37 +1052,65 @@ function renderProperty(p) {
   Object.keys(rawMatrix).forEach(k => {
     const val = rawMatrix[k];
     const resp = _normResp(val);
-    const notes = (val && typeof val === 'object' && typeof val.notes === 'string') ? val.notes.trim() : '';
-    if (resp !== 'n/a' || notes) normalizedMatrix[k] = { responsibility: resp, notes };
+    const obj = (val && typeof val === 'object') ? val : {};
+    const notes = typeof obj.notes === 'string' ? obj.notes.trim() : '';
+    const billing = typeof obj.billing_method === 'string' ? obj.billing_method.trim().toLowerCase() : '';
+    const amount = (obj.monthly_amount != null && Number.isFinite(Number(obj.monthly_amount))) ? Number(obj.monthly_amount) : null;
+    const tier = typeof obj.verification_tier === 'string' ? obj.verification_tier.trim().toLowerCase() : '';
+    if (billing === 'not_applicable') return;
+    if (resp !== 'n/a' || notes || billing || amount != null) {
+      normalizedMatrix[k] = { responsibility: resp, notes, billing_method: billing, monthly_amount: amount, verification_tier: tier };
+    }
   });
   const markIncluded = (val) => {
     const clean = String(val || '').trim();
     if (!clean || /^(yes|no|true|false|none)$/i.test(clean) || /smok/i.test(clean)) return;
     const key = _mapUtilKey(clean);
     if (key && !normalizedMatrix[key]) {
-      normalizedMatrix[key] = { responsibility: 'landlord', notes: 'Included in rent' };
+      normalizedMatrix[key] = { responsibility: 'landlord', notes: 'Included in rent', billing_method: 'included', verification_tier: 'confirmed' };
     }
   };
   (p.utilities_included || []).forEach(markIncluded);
   safeArr(utilDetails.utilities_included_confirmed).forEach(markIncluded);
 
   const matrixRowsHtml = [];
-  const respBadge = (r) => {
+  const respBadge = (r, billing) => {
+    if (billing === 'hoa_covered') return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(16,185,129,.14);color:#047857">Covered via HOA</span>';
+    if (billing === 'confirm_in_lease') return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;color:var(--m-muted)">Confirm in lease</span>';
     if (r === 'landlord') return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(16,185,129,.14);color:#047857">Included (Landlord)</span>';
     if (r === 'tenant')   return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(59,130,246,.14);color:#1d4ed8">Tenant</span>';
     if (r === 'shared')   return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(245,158,11,.16);color:#b45309">Shared</span>';
     return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;color:var(--m-muted)">Confirm in lease</span>';
+  };
+  const billingLabelMap = {
+    flat_monthly_fee: 'Flat monthly fee',
+    rubs_shared: 'RUBS / allocated share',
+    owner_account_billback: 'Owner account bill-back',
+    direct_provider: 'Direct provider account',
+    hoa_covered: 'Included via HOA',
+    included: 'Included in rent',
   };
   const hasAnyMatrix = Object.keys(normalizedMatrix).length > 0;
   if (hasAnyMatrix) {
     _CP_UTILITY_LABELS.forEach(([key, label]) => {
       const entry = normalizedMatrix[key];
       if (!entry) return;
+      const noteParts = [];
+      if (entry.monthly_amount != null && entry.monthly_amount > 0) {
+        noteParts.push(`$${Number(entry.monthly_amount).toLocaleString()}/mo`);
+      }
+      if (entry.billing_method && billingLabelMap[entry.billing_method]) {
+        noteParts.push(billingLabelMap[entry.billing_method]);
+      }
+      if (entry.notes) noteParts.push(entry.notes);
+      const tierTag = entry.verification_tier === 'standard_default'
+        ? ' <span style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:3px;font-size:10px;background:rgba(15,43,70,.06);color:var(--m-muted)">Typical · confirm in lease</span>'
+        : '';
       matrixRowsHtml.push(
         `<tr>` +
           `<td style="padding:8px 10px;border-bottom:1px solid var(--m-border,rgba(0,0,0,.08));font-weight:600;font-size:13px">${esc(label)}</td>` +
-          `<td style="padding:8px 10px;border-bottom:1px solid var(--m-border,rgba(0,0,0,.08))">${respBadge(entry.responsibility)}</td>` +
-          `<td style="padding:8px 10px;border-bottom:1px solid var(--m-border,rgba(0,0,0,.08));font-size:12px;color:var(--m-muted)">${esc(entry.notes || '—')}</td>` +
+          `<td style="padding:8px 10px;border-bottom:1px solid var(--m-border,rgba(0,0,0,.08))">${respBadge(entry.responsibility, entry.billing_method)}</td>` +
+          `<td style="padding:8px 10px;border-bottom:1px solid var(--m-border,rgba(0,0,0,.08));font-size:12px;color:var(--m-muted)">${esc(noteParts.join(' · ') || '—')}${tierTag}</td>` +
         `</tr>`
       );
     });
@@ -1107,18 +1155,34 @@ function renderProperty(p) {
             `<thead><tr style="background:rgba(15,43,70,.05)">` +
               `<th style="padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--m-muted)">Utility / Service</th>` +
               `<th style="padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--m-muted)">Paid By</th>` +
-              `<th style="padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--m-muted)">Notes</th>` +
+              `<th style="padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--m-muted)">Billing / Notes</th>` +
             `</tr></thead><tbody>${matrixRowsHtml.join('')}</tbody>` +
           `</table>` +
         `</div>` +
-        `<div style="grid-column:1/-1;font-size:12px;color:var(--m-muted);line-height:1.5">Services not listed above are paid by the tenant unless specified otherwise in your written lease agreement. Heating, cooling, laundry, and parking details appear below under Property Details.</div>`
+        `<div style="grid-column:1/-1;font-size:12px;color:var(--m-muted);line-height:1.5">Final utility responsibilities and any provider accounts are confirmed in your written lease agreement before signing. Heating, cooling, laundry, and parking details appear below under Property Details.</div>`
       : '';
     gridEl.innerHTML = matrixBlock + utilRows.join('');
   }
 
   const leaseItems = [];
-  const leaseAppFee = (p.application_fee != null && Number(p.application_fee) > 0) ? Number(p.application_fee) : 50;
-  leaseItems.push(`<div class="amenity-item"><i class="fas fa-receipt"></i>Application Fee: $${leaseAppFee.toLocaleString()} / adult</div>`);
+  const feeDisplay = String(p.application_fee_display || 'structured_only').toLowerCase();
+  const leaseAppFee = feeDisplay === 'waived' ? 0 : ((p.application_fee != null && Number(p.application_fee) >= 0) ? Number(p.application_fee) : 50);
+  if (feeDisplay === 'waived') {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-receipt icon-green"></i>Application Fee: Waived ($0)</div>`);
+  } else if (feeDisplay === 'coordinator_disclosed') {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-receipt"></i>Application Fee: Confirmed by leasing coordinator</div>`);
+  } else if (feeDisplay !== 'hidden') {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-receipt"></i>Application Fee: $${leaseAppFee.toLocaleString()} / adult</div>`);
+  }
+  const scrPol = (p.screening_policy && typeof p.screening_policy === 'object') ? p.screening_policy : {};
+  const leaseOpts = Array.isArray(p.lease_term_options) ? p.lease_term_options.filter(Boolean) : [];
+  if (leaseOpts.length) {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-calendar-check"></i>Lease Term Options: ${esc(leaseOpts.join(', '))}</div>`);
+  } else if (p.lease_terms) {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-calendar-check"></i>Lease Terms: ${esc(String(p.lease_terms))}</div>`);
+  } else if (p.minimum_lease_months) {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-calendar-check"></i>Min. Lease Term: ${Number(p.minimum_lease_months)} months</div>`);
+  }
   if (p.last_months_rent) leaseItems.push(`<div class="amenity-item"><i class="fas fa-calendar-alt"></i>Last Month's Rent: $${Number(p.last_months_rent).toLocaleString()}</div>`);
   if (p.admin_fee) leaseItems.push(`<div class="amenity-item"><i class="fas fa-receipt"></i>Admin / Move-in Fee: $${Number(p.admin_fee).toLocaleString()}</div>`);
   if (p.cleaning_fee) leaseItems.push(`<div class="amenity-item"><i class="fas fa-broom"></i>Cleaning Fee: $${Number(p.cleaning_fee).toLocaleString()}${p.cleaning_fee_refundable === true ? ' (refundable)' : (p.cleaning_fee_refundable === false ? ' (non-refundable)' : '')}</div>`);
@@ -1127,11 +1191,27 @@ function renderProperty(p) {
     const hoaFreq = p.hoa_fee_frequency ? ` / ${esc(p.hoa_fee_frequency)}` : '';
     leaseItems.push(`<div class="amenity-item"><i class="fas fa-building"></i>HOA Fee: $${Number(p.hoa_fee).toLocaleString()}${hoaFreq}</div>`);
   }
-  if (p.move_in_special) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-tag icon-green"></i><span><strong>Move-in Special:</strong> ${esc(p.move_in_special)}</span></div>`);
+  const specialLabel = (p.move_in_special_config && p.move_in_special_config.label) ? p.move_in_special_config.label : p.move_in_special;
+  if (specialLabel) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-tag icon-green"></i><span><strong>Move-in Special:</strong> ${esc(specialLabel)}</span></div>`);
+  if (p.benefit_summary) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-star icon-green"></i><span><strong>Placement Highlight:</strong> ${esc(p.benefit_summary)}</span></div>`);
   if (p.showing_instructions && !isPrivateView) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-key"></i><span><strong>Showings:</strong> ${esc(p.showing_instructions)}</span></div>`);
-  const effIncomeMult = p.minimum_income_multiplier ? Number(p.minimum_income_multiplier) : 2.5;
-  leaseItems.push(`<div class="amenity-item"><i class="fas fa-coins icon-amber"></i>Min. Income: ${effIncomeMult}× rent/mo${p.monthly_rent ? ' ($' + Math.round(Number(p.monthly_rent) * effIncomeMult).toLocaleString() + '/mo)' : ''}</div>`);
-  if (p.minimum_credit_score) leaseItems.push(`<div class="amenity-item"><i class="fas fa-chart-line icon-sky"></i>Min. Credit Score: ${p.minimum_credit_score}+</div>`);
+  const incomeFlex = scrPol.income_policy === 'flexible';
+  const effIncomeMult = scrPol.minimum_income_multiplier != null
+    ? Number(scrPol.minimum_income_multiplier)
+    : (p.minimum_income_multiplier != null ? Number(p.minimum_income_multiplier) : (incomeFlex ? null : 2.5));
+  if (effIncomeMult && effIncomeMult > 0) {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-coins icon-amber"></i>Min. Income: ${effIncomeMult}× rent/mo${p.monthly_rent ? ' ($' + Math.round(Number(p.monthly_rent) * effIncomeMult).toLocaleString() + '/mo)' : ''}</div>`);
+  } else if (incomeFlex) {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-coins icon-amber"></i>Income: Flexible verified income review</div>`);
+  }
+  const creditScoreVal = scrPol.minimum_credit_score ?? p.minimum_credit_score;
+  if (scrPol.credit_policy === 'no_credit_check') {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-chart-line icon-sky"></i>Credit: No credit check required</div>`);
+  } else if (scrPol.credit_policy === 'no_minimum_score') {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-chart-line icon-sky"></i>Credit: No minimum score required</div>`);
+  } else if (creditScoreVal) {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-chart-line icon-sky"></i>Min. Credit Score: ${creditScoreVal}+</div>`);
+  }
   if (leaseItems.length) {
     hasLease = true;
     document.getElementById('leaseGrid').innerHTML = leaseItems.join('');
@@ -1206,22 +1286,47 @@ function renderProperty(p) {
   document.getElementById('sidebarRent').textContent = rentStr;
   const _depEl = document.getElementById('sidebarDeposit');
   if (_depEl) {
-    const _depAmt = (p.security_deposit != null && Number(p.security_deposit) > 0)
-      ? Number(p.security_deposit)
-      : (p.monthly_rent != null && Number(p.monthly_rent) > 0 ? Number(p.monthly_rent) : null);
-    _depEl.textContent = _depAmt != null ? `$${_depAmt.toLocaleString()}` : 'Confirmed in lease';
+    const _depPol = (p.deposit_policy && typeof p.deposit_policy === 'object') ? p.deposit_policy : null;
+    const _hasExplicitDep = p.security_deposit !== null && p.security_deposit !== undefined && p.security_deposit !== '' && Number.isFinite(Number(p.security_deposit)) && Number(p.security_deposit) >= 0;
+    const _depAmt = _depPol && (_depPol.mode === 'zero_deposit' || _depPol.mode === 'deposit_alternative')
+      ? 0
+      : (_hasExplicitDep
+          ? Number(p.security_deposit)
+          : (p.monthly_rent != null && Number(p.monthly_rent) > 0 ? Number(p.monthly_rent) : null));
+    if (_depAmt === 0) {
+      _depEl.textContent = _depPol && _depPol.mode === 'deposit_alternative' ? '$0 (deposit alternative)' : '$0 — None required';
+    } else if (_depAmt != null) {
+      const _splitTxt = (_depPol && Number(_depPol.installments) > 1) ? ` (split ×${Number(_depPol.installments)})` : '';
+      _depEl.textContent = `$${_depAmt.toLocaleString()}${_splitTxt}`;
+    } else {
+      _depEl.textContent = 'Confirmed in lease';
+    }
   }
-  // Flat $50 application fee is the platform standard. If a property has no
-  // explicit fee, default to $50 rather than showing "Free" (which contradicts
-  // the marketing promise and the scraper normalization rules).
-  const _appFee = (p.application_fee != null && p.application_fee > 0)
-    ? Number(p.application_fee)
-    : 50;
-  document.getElementById('sidebarFee').textContent = `$${_appFee.toLocaleString()}`;
-  // Update apply disclaimer fee amount dynamically
+  const _feeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
+  const _appFee = _feeDisp === 'waived'
+    ? 0
+    : ((p.application_fee != null && Number(p.application_fee) >= 0) ? Number(p.application_fee) : 50);
+  const _sidebarFeeEl = document.getElementById('sidebarFee');
+  if (_sidebarFeeEl) {
+    const _feeRow = _sidebarFeeEl.closest('tr');
+    if (_feeDisp === 'hidden') {
+      if (_feeRow) _feeRow.style.display = 'none';
+    } else if (_feeDisp === 'waived') {
+      if (_feeRow) _feeRow.style.display = '';
+      _sidebarFeeEl.textContent = 'Waived ($0)';
+    } else if (_feeDisp === 'coordinator_disclosed') {
+      if (_feeRow) _feeRow.style.display = '';
+      _sidebarFeeEl.textContent = 'Per coordinator';
+    } else {
+      if (_feeRow) _feeRow.style.display = '';
+      _sidebarFeeEl.textContent = `$${_appFee.toLocaleString()}`;
+    }
+  }
   const _feeAmtEl = document.getElementById('applyFeeAmt');
   if (_feeAmtEl) {
-    _feeAmtEl.textContent = `$${_appFee.toLocaleString()} application fee`;
+    if (_feeDisp === 'waived') _feeAmtEl.textContent = 'no application fee';
+    else if (_feeDisp === 'hidden' || _feeDisp === 'coordinator_disclosed') _feeAmtEl.textContent = 'next steps';
+    else _feeAmtEl.textContent = `$${_appFee.toLocaleString()} application fee`;
   }
   if (p.last_months_rent) {
     document.getElementById('sidebarLastMonthRow').style.display = '';
@@ -1256,9 +1361,10 @@ function renderProperty(p) {
       pe.textContent = `$${Number(p.parking_fee).toLocaleString()}/mo`;
     }
   }
-  if (p.move_in_special) {
+  const _sidebarSpecialLabel = (p.move_in_special_config && p.move_in_special_config.label) ? p.move_in_special_config.label : p.move_in_special;
+  if (_sidebarSpecialLabel) {
     document.getElementById('sidebarMoveInSpecialRow').style.display = '';
-    document.getElementById('sidebarMoveInSpecial').textContent = p.move_in_special;
+    document.getElementById('sidebarMoveInSpecial').textContent = _sidebarSpecialLabel;
   }
   // Surface structured recurring monthly programs/fees cleanly in the cost table
   try {
@@ -4462,14 +4568,37 @@ function renderMoveInEstimator(p) {
   const method = ['daily', '30day', 'none'].includes(String(p.default_proration_method || '').toLowerCase())
     ? String(p.default_proration_method).toLowerCase()
     : 'daily';
-  const securityDeposit = (p.security_deposit != null && Number(p.security_deposit) > 0)
-    ? Number(p.security_deposit)
-    : monthlyRent;
+  const depPolicy = (p.deposit_policy && typeof p.deposit_policy === 'object') ? p.deposit_policy : null;
+  const hasExplicitDep = p.security_deposit !== null && p.security_deposit !== undefined && p.security_deposit !== '' && Number.isFinite(Number(p.security_deposit)) && Number(p.security_deposit) >= 0;
+  const securityDeposit = depPolicy && (depPolicy.mode === 'zero_deposit' || depPolicy.mode === 'deposit_alternative')
+    ? 0
+    : (depPolicy && depPolicy.mode === 'fixed_amount' && depPolicy.amount != null
+        ? Math.max(0, Number(depPolicy.amount))
+        : (depPolicy && depPolicy.mode === 'half_month_rent'
+            ? Math.round(monthlyRent * 0.5)
+            : (hasExplicitDep ? Number(p.security_deposit) : monthlyRent)));
   const adminFee = Math.max(0, Number(p.admin_fee) || 0);
   const lastMonthRent = Math.max(0, Number(p.last_months_rent) || 0);
   const cleaningFee = Math.max(0, Number(p.cleaning_fee) || 0);
   const keyDeposit = Math.max(0, Number(p.key_deposit) || 0);
   const parkingFee = Math.max(0, Number(p.parking_fee) || 0);
+  const specialCfg = (p.move_in_special_config && typeof p.move_in_special_config === 'object') ? p.move_in_special_config : null;
+  let moveInCredit = 0;
+  if (specialCfg) {
+    if (specialCfg.type === 'first_month_discount_flat' && Number(specialCfg.amount) > 0) {
+      moveInCredit = Math.min(monthlyRent, Number(specialCfg.amount));
+    } else if (specialCfg.type === 'first_month_discount_pct' && Number(specialCfg.percent) > 0) {
+      moveInCredit = Math.round(monthlyRent * (Number(specialCfg.percent) / 100) * 100) / 100;
+    } else if (specialCfg.type === 'free_weeks' && Number(specialCfg.weeks) > 0) {
+      moveInCredit = Math.round(((monthlyRent * 12) / 52) * Number(specialCfg.weeks) * 100) / 100;
+    } else if (specialCfg.type === 'waived_admin_fee' && adminFee > 0) {
+      moveInCredit = adminFee;
+    } else if (specialCfg.type === 'utility_credit' && Number(specialCfg.amount) > 0) {
+      moveInCredit = Number(specialCfg.amount);
+    }
+  }
+  const estFeeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
+  const estAppFee = estFeeDisp === 'waived' ? 0 : ((p.application_fee != null && Number(p.application_fee) >= 0) ? Number(p.application_fee) : 50);
   const _rpEst = (p.maintenance_profile && typeof p.maintenance_profile === 'object' && p.maintenance_profile.recurring_programs) || {};
   const extraMonthlyFees = parkingFee +
     Math.max(0, Number(_rpEst.internet_service_fee_monthly) || 0) +
@@ -4515,6 +4644,8 @@ function renderMoveInEstimator(p) {
   const tenantList = [];
   Object.entries(mx).forEach(([k, v]) => {
     const resp = v && typeof v === 'object' ? String(v.responsibility || '').toLowerCase() : String(v || '').toLowerCase();
+    const billing = v && typeof v === 'object' ? String(v.billing_method || '').toLowerCase() : '';
+    if (billing === 'not_applicable' || billing === 'confirm_in_lease') return;
     const label = k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
     if (resp === 'landlord') includedList.push(label);
     if (resp === 'tenant') tenantList.push(label);
@@ -4533,6 +4664,11 @@ function renderMoveInEstimator(p) {
   const def = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   const defIso = `${def.getFullYear()}-${String(def.getMonth() + 1).padStart(2, '0')}-${String(def.getDate()).padStart(2, '0')}`;
   const fmt = (n) => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const feeFooterNote = estFeeDisp === 'waived'
+    ? 'Application fee is waived on this placement.'
+    : (estFeeDisp === 'hidden' || estFeeDisp === 'coordinator_disclosed'
+        ? 'Any separate application fee is confirmed by your leasing coordinator.'
+        : `The $${estAppFee}/adult application fee is separate and not part of move-in costs.`);
 
   mount.innerHTML = `
     <div style="border:1px solid var(--m-border,rgba(15,43,70,.14));border-radius:12px;padding:14px 16px;background:var(--m-surface,rgba(15,43,70,.025))">
@@ -4548,8 +4684,9 @@ function renderMoveInEstimator(p) {
       </div>
       <div id="cpEstBody"></div>
       <div style="margin-top:10px;padding-top:9px;border-top:1px dashed var(--m-border,rgba(0,0,0,.12));font-size:11.5px;color:var(--m-muted);line-height:1.5">
-        <strong>Ongoing monthly estimate:</strong> ${fmt(monthlyRent + extraMonthlyFees)}/mo${extraMonthlyFees > 0 ? ` (includes ${fmt(extraMonthlyFees)} recurring property fees)` : ''} &mdash; ${esc(utilSummary)}<br>
-        <em>Estimate only — exact totals and proration are confirmed in your written lease before signing. The $50/adult application fee is separate and not part of move-in costs.</em>
+        <strong>Ongoing monthly total:</strong> ${fmt(monthlyRent + extraMonthlyFees)}/mo${extraMonthlyFees > 0 ? ` (includes ${fmt(extraMonthlyFees)} recurring property fees)` : ''}<br>
+        <strong>Utilities &amp; separate items:</strong> ${esc(utilSummary)}<br>
+        <em>Estimate only — exact totals and proration are confirmed in your written lease before signing. ${esc(feeFooterNote)}</em>
       </div>
     </div>`;
 
@@ -4557,19 +4694,25 @@ function renderMoveInEstimator(p) {
     const body = document.getElementById('cpEstBody');
     if (!body) return;
     const pr = calcProration(iso);
+    const depLabel = securityDeposit === 0
+      ? (depPolicy && depPolicy.mode === 'deposit_alternative' ? 'Security Deposit (deposit alternative)' : 'Security Deposit (none required)')
+      : (depPolicy && Number(depPolicy.installments) > 1 ? `Security Deposit (refundable · split ×${Number(depPolicy.installments)})` : 'Security Deposit (refundable)');
     const rows = [
-      ['First Cycle Rent', fmt(pr.amount)],
-      ['Security Deposit (refundable)', fmt(securityDeposit)],
+      ['First Cycle Rent', fmt(pr.amount), false],
+      [depLabel, fmt(securityDeposit), false],
     ];
-    if (lastMonthRent > 0) rows.push(["Last Month's Rent", fmt(lastMonthRent)]);
-    if (adminFee > 0) rows.push(['Admin / Move-In Fee', fmt(adminFee)]);
-    if (cleaningFee > 0) rows.push([`Cleaning Fee${p.cleaning_fee_refundable === true ? ' (refundable)' : (p.cleaning_fee_refundable === false ? ' (non-refundable)' : '')}`, fmt(cleaningFee)]);
-    if (keyDeposit > 0) rows.push(['Key Deposit', fmt(keyDeposit)]);
-    const total = pr.amount + securityDeposit + lastMonthRent + adminFee + cleaningFee + keyDeposit;
+    if (lastMonthRent > 0) rows.push(["Last Month's Rent", fmt(lastMonthRent), false]);
+    if (adminFee > 0) rows.push(['Admin / Move-In Fee', fmt(adminFee), false]);
+    if (cleaningFee > 0) rows.push([`Cleaning Fee${p.cleaning_fee_refundable === true ? ' (refundable)' : (p.cleaning_fee_refundable === false ? ' (non-refundable)' : '')}`, fmt(cleaningFee), false]);
+    if (keyDeposit > 0) rows.push(['Key Deposit', fmt(keyDeposit), false]);
+    if (moveInCredit > 0 && specialCfg) {
+      rows.push([`Move-In Credit (${specialCfg.label})`, `-${fmt(moveInCredit)}`, true]);
+    }
+    const total = Math.max(0, pr.amount + securityDeposit + lastMonthRent + adminFee + cleaningFee + keyDeposit - moveInCredit);
 
     body.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr auto;gap:5px 12px;font-size:13px;color:var(--m-text,#18212b)">
-        ${rows.map(([lbl, val]) => `<div style="color:var(--m-muted)">${esc(lbl)}</div><div style="font-weight:600;text-align:right">${val}</div>`).join('')}
+        ${rows.map(([lbl, val, isCredit]) => `<div style="color:${isCredit ? '#047857' : 'var(--m-muted)'}">${esc(lbl)}</div><div style="font-weight:600;text-align:right;color:${isCredit ? '#047857' : 'inherit'}">${val}</div>`).join('')}
         <div style="padding-top:7px;margin-top:4px;border-top:1px solid var(--m-border,rgba(0,0,0,.14));font-weight:700">Estimated Move-In Total</div>
         <div style="padding-top:7px;margin-top:4px;border-top:1px solid var(--m-border,rgba(0,0,0,.14));font-weight:800;font-size:15px;color:var(--m-brand,#0f2b46);text-align:right">${fmt(total)}</div>
       </div>
@@ -4586,21 +4729,71 @@ function renderRenterRequirements(p) {
   if (!section) return;
   injectEnrichmentStyles();
 
+  const scrPol = (p.screening_policy && typeof p.screening_policy === 'object') ? p.screening_policy : {};
   const monthlyRent = Number(p.monthly_rent) || 0;
-  const incomeMult = p.minimum_income_multiplier ? Number(p.minimum_income_multiplier) : 2.5;
-  const incomeTarget = monthlyRent > 0 ? Math.round(monthlyRent * incomeMult).toLocaleString() : null;
-  const creditVal = p.minimum_credit_score
-    ? `${Number(p.minimum_credit_score).toLocaleString()}+`
-    : 'Holistic review (income & rental history considered)';
-  const docs = (Array.isArray(p.required_documents) && p.required_documents.length)
-    ? p.required_documents
-    : [
-        'Valid government-issued photo ID (front/back)',
-        'Last 4 digits of SSN (or accepted alternative ID / ITIN / passport)',
-        'Recent income proof (pay stubs, offer letter, or bank statements)',
-        'Current & prior landlord contact info (last 24 months)',
-      ];
-  const appFee = (p.application_fee != null && Number(p.application_fee) > 0) ? Number(p.application_fee) : 50;
+  const incomeFlex = scrPol.income_policy === 'flexible';
+  const incomeMult = scrPol.minimum_income_multiplier != null
+    ? Number(scrPol.minimum_income_multiplier)
+    : (p.minimum_income_multiplier != null ? Number(p.minimum_income_multiplier) : (incomeFlex ? null : 2.5));
+  const incomeTarget = (monthlyRent > 0 && incomeMult) ? Math.round(monthlyRent * incomeMult).toLocaleString() : null;
+  const incomeHeadline = incomeMult ? `${incomeMult}× rent` : 'Flexible income';
+
+  const creditScore = scrPol.minimum_credit_score ?? p.minimum_credit_score;
+  let creditLabel = creditScore ? 'Min. credit score' : 'Credit screening';
+  let creditVal = creditScore ? `${Number(creditScore).toLocaleString()}+` : 'Holistic review (income & rental history considered)';
+  if (scrPol.credit_policy === 'no_credit_check') {
+    creditLabel = 'Credit policy';
+    creditVal = 'No credit check required';
+  } else if (scrPol.credit_policy === 'no_minimum_score') {
+    creditLabel = 'Credit policy';
+    creditVal = 'No minimum score required';
+  } else if (scrPol.credit_policy === 'alternative_credit') {
+    creditLabel = 'Credit policy';
+    creditVal = 'Alternative credit history welcome';
+  } else if (scrPol.credit_policy === 'flexible_score' && !creditScore) {
+    creditVal = 'Flexible credit review';
+  }
+
+  const evictionMap = {
+    eviction_friendly: 'Eviction-friendly review',
+    case_by_case: 'Past evictions reviewed case by case',
+    older_than_12mo: 'Evictions older than 12 months considered',
+    older_than_2yr: 'Evictions older than 2 years considered',
+    none_recent_5yr: 'No recent evictions (last 5 years)',
+  };
+  const evictionText = scrPol.eviction_policy ? (evictionMap[scrPol.eviction_policy] || '') : '';
+
+  const docs = (Array.isArray(scrPol.required_documents) && scrPol.required_documents.length)
+    ? scrPol.required_documents
+    : ((Array.isArray(p.required_documents) && p.required_documents.length)
+        ? p.required_documents
+        : [
+            'Valid government-issued photo ID (front/back)',
+            'Last 4 digits of SSN (or accepted alternative ID / ITIN / passport)',
+            'Recent income proof (pay stubs, offer letter, or bank statements)',
+            'Current & prior landlord contact info (last 24 months)',
+          ]);
+  const feeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
+  const appFee = feeDisp === 'waived' ? 0 : ((p.application_fee != null && Number(p.application_fee) >= 0) ? Number(p.application_fee) : 50);
+  const feeChipHtml = feeDisp === 'hidden'
+    ? ''
+    : `<div class="req-chip" style="border-color:rgba(16,185,129,.35)">
+          <i class="fas fa-receipt" style="color:#059669"></i>
+          <div>
+            <div class="req-chip-label">Application fee</div>
+            <div class="req-chip-value">${feeDisp === 'waived' ? 'Waived ($0)' : (feeDisp === 'coordinator_disclosed' ? 'Confirmed by coordinator' : `$${appFee}/adult · 30-day credit protection`)}</div>
+          </div>
+        </div>`;
+
+  const flexBadges = [];
+  if (scrPol.co_signers_accepted !== false) flexBadges.push('Co-signers');
+  if (scrPol.guarantors_accepted !== false) flexBadges.push('Guarantors');
+  if (scrPol.housing_vouchers_accepted !== false) flexBadges.push('Housing vouchers');
+  if (scrPol.alternative_id_accepted !== false) flexBadges.push('Alternative ID');
+  if (scrPol.self_employed_income_accepted !== false) flexBadges.push('Self-employed income');
+
+  const suppOpts = Array.isArray(scrPol.supplemental_options) ? scrPol.supplemental_options.filter(Boolean) : [];
+  const leaseOpts = Array.isArray(p.lease_term_options) ? p.lease_term_options.filter(Boolean) : [];
 
   section.style.display = '';
   section.innerHTML = `
@@ -4608,52 +4801,51 @@ function renderRenterRequirements(p) {
       <summary>
         <div>
           <div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--m-gold,#b8924a);margin-bottom:2px">Requirements &amp; How to Qualify</div>
-          <div style="font-size:15.5px;font-weight:700;color:var(--m-text,#0f2b46)">Income (${incomeMult}× rent), credit &amp; checklist</div>
+          <div style="font-size:15.5px;font-weight:700;color:var(--m-text,#0f2b46)">${esc(incomeHeadline)}, credit &amp; checklist</div>
         </div>
         <i class="fas fa-chevron-down reqs-chevron" aria-hidden="true"></i>
       </summary>
       <div class="cp-reqs-body">
+      ${p.benefit_summary ? `<div style="margin-bottom:12px;padding:9px 12px;border-radius:8px;background:rgba(16,185,129,.09);border:1px solid rgba(16,185,129,.25);font-size:13px;color:#065f46;font-weight:600"><i class="fas fa-check-circle" style="margin-right:6px"></i>${esc(String(p.benefit_summary))}</div>` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px">
         <div class="req-chip req-amber">
           <i class="fas fa-coins"></i>
           <div>
-            <div class="req-chip-label">${p.minimum_income_multiplier ? 'Min. household income' : 'Standard income guideline'}</div>
-            <div class="req-chip-value">${incomeMult}× rent${incomeTarget ? ` ($${incomeTarget}/mo)` : ''}</div>
+            <div class="req-chip-label">${incomeMult ? 'Income guideline' : 'Income review'}</div>
+            <div class="req-chip-value">${incomeMult ? `${incomeMult}× rent${incomeTarget ? ` ($${incomeTarget}/mo)` : ''}` : 'Flexible verified income'}</div>
           </div>
         </div>
         <div class="req-chip req-blue">
           <i class="fas fa-chart-line"></i>
           <div>
-            <div class="req-chip-label">${p.minimum_credit_score ? 'Min. credit score' : 'Credit screening'}</div>
+            <div class="req-chip-label">${esc(creditLabel)}</div>
             <div class="req-chip-value">${esc(creditVal)}</div>
           </div>
         </div>
-        <div class="req-chip" style="border-color:rgba(16,185,129,.35)">
-          <i class="fas fa-receipt" style="color:#059669"></i>
-          <div>
-            <div class="req-chip-label">Application fee</div>
-            <div class="req-chip-value">$${appFee}/adult · 30-day credit protection</div>
-          </div>
-        </div>
+        ${evictionText ? `<div class="req-chip" style="border-color:rgba(99,102,241,.3)"><i class="fas fa-shield-heart" style="color:#4f46e5"></i><div><div class="req-chip-label">Rental history</div><div class="req-chip-value">${esc(evictionText)}</div></div></div>` : ''}
+        ${feeChipHtml}
       </div>
+      ${leaseOpts.length ? `<div style="margin-bottom:12px;font-size:12.5px;color:var(--m-text,#0f2b46)"><strong>Lease term options:</strong> ${esc(leaseOpts.join(' · '))}</div>` : ''}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;font-size:12.5px;color:var(--m-muted);line-height:1.55">
         <div>
           <div style="font-weight:700;color:var(--m-text,#0f2b46);margin-bottom:5px"><i class="fas fa-file-lines" style="color:var(--m-gold,#b8924a);margin-right:6px"></i>Helpful Documents</div>
           <ul style="margin:0;padding-left:16px">
             ${docs.map(d => `<li style="margin-bottom:2px">${esc(String(d))}</li>`).join('')}
           </ul>
-          <div style="margin-top:6px;font-size:11.5px">Co-signers, guarantors, and housing assistance are welcome.</div>
+          ${flexBadges.length ? `<div style="margin-top:6px;font-size:11.5px">Accepted: ${esc(flexBadges.join(', '))}.</div>` : ''}
+          ${suppOpts.length ? `<ul style="margin:6px 0 0;padding-left:16px;font-size:11.5px;color:#065f46">${suppOpts.map(s => `<li>${esc(String(s))}</li>`).join('')}</ul>` : ''}
         </div>
         <div>
           <div style="font-weight:700;color:var(--m-text,#0f2b46);margin-bottom:5px"><i class="fas fa-route" style="color:var(--m-gold,#b8924a);margin-right:6px"></i>How the Process Works</div>
           <ol style="margin:0;padding-left:16px">
             <li style="margin-bottom:2px"><strong>Apply online</strong> (no payment collected in the form)</li>
-            <li style="margin-bottom:2px"><strong>Fee coordination &amp; receipt</strong> ($${appFee}/adult via your preferred method)</li>
+            <li style="margin-bottom:2px"><strong>${feeDisp === 'waived' ? 'Application review (fee waived)' : (feeDisp === 'hidden' || feeDisp === 'coordinator_disclosed' ? 'Coordinator follow-up &amp; review' : `Fee coordination &amp; receipt ($${appFee}/adult via your preferred method)`)}</strong></li>
             <li style="margin-bottom:2px"><strong>Review &amp; decision</strong> (typically 24–48 hours after receipt)</li>
             <li><strong>Written lease &amp; move-in</strong> (review exact total before signing)</li>
           </ol>
         </div>
       </div>
+      ${scrPol.background_check_note ? `<div style="margin-top:10px;font-size:11.5px;color:var(--m-muted)">${esc(String(scrPol.background_check_note))}</div>` : ''}
       ${p.client_note ? `<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(184,146,74,.08);border:1px solid rgba(184,146,74,.25);font-size:12.5px;color:var(--m-text,#0f2b46);line-height:1.5"><strong>Additional note:</strong> ${esc(String(p.client_note))}</div>` : ''}
     </div>
     </details>`;

@@ -5,6 +5,18 @@
 // ============================================================
 
 import { sanitizeMaintenanceProfileForClient } from './maintenance-profile.ts';
+import {
+  type ApplicationFeeDisplay,
+  type DepositPolicy,
+  type MoveInSpecialConfig,
+  type ScreeningPolicy,
+  computeEffectiveDeposit,
+  sanitizeApplicationFeeDisplay,
+  sanitizeDepositPolicy,
+  sanitizeMoveInSpecialConfig,
+  sanitizeScreeningPolicy,
+} from './terms-policy.ts';
+import { STANDARD_UTILITY_KEYS } from './utility-matrix.ts';
 
 export interface BatchOverlaySnapshot {
   property_id?: string | null;
@@ -29,8 +41,23 @@ export interface ClientOverridesSnapshot {
   default_proration_method?: 'daily' | '30day' | 'none';
   default_late_fee_flat?: number;
   default_late_fee_daily?: number;
-  utility_matrix?: Record<string, { responsibility: 'tenant' | 'landlord' | 'shared' | 'n/a'; notes: string }>;
+  utility_matrix?: Record<string, {
+    responsibility: 'tenant' | 'landlord' | 'shared' | 'n/a';
+    notes: string;
+    billing_method?: string;
+    monthly_amount?: number | null;
+    verification_tier?: string;
+  }>;
   move_in_special?: string;
+  move_in_special_config?: MoveInSpecialConfig;
+  deposit_policy?: DepositPolicy;
+  screening_policy?: ScreeningPolicy;
+  lease_terms?: string;
+  minimum_lease_months?: number | null;
+  lease_term_options?: string[];
+  application_fee_display?: ApplicationFeeDisplay;
+  benefit_summary?: string;
+  description_mode?: 'manual_rewrite' | 'sanitize_only';
   client_note?: string;
   published_description?: string;
 }
@@ -111,6 +138,15 @@ export const CLIENT_SAFE_PROPERTY_FIELDS = [
   'maintenance_profile',
   'maintenance_facts_raw',
   'public_context',
+  'deposit_policy',
+  'move_in_special_config',
+  'screening_policy',
+  'lease_terms',
+  'minimum_lease_months',
+  'lease_term_options',
+  'application_fee_display',
+  'benefit_summary',
+  'description_mode',
   'featured',
   'created_at',
   'updated_at',
@@ -191,14 +227,13 @@ export const FORBIDDEN_INTERNAL_FIELDS = new Set<string>([
   'virtual_tour_url',
   'videos',
   'available_date',
-  'lease_terms',
-  'minimum_lease_months',
   'pets_allowed',
   'pet_types_allowed',
   'pet_weight_limit',
   'pet_details',
   'pet_deposit',
   'smoking_allowed',
+  'source_commercial_facts',
 ]);
 
 const EXTERNAL_PORTAL_RE =
@@ -414,14 +449,19 @@ export function sanitizeClientPhotos(photos: unknown): ClientPhotoRow[] {
     .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
 }
 
-const VALID_OVERRIDE_UTILITY_KEYS = new Set<string>([
-  'electric', 'gas', 'water', 'sewer', 'trash', 'recycling',
-  'internet', 'cable', 'hoa', 'lawn_care', 'snow_removal',
-  'pest_control', 'pool_maintenance',
-]);
+const VALID_OVERRIDE_UTILITY_KEYS = new Set<string>(STANDARD_UTILITY_KEYS as readonly string[]);
 
 const VALID_OVERRIDE_RESPONSIBILITIES = new Set<string>([
   'tenant', 'landlord', 'shared', 'n/a',
+]);
+
+const VALID_OVERRIDE_BILLING_METHODS = new Set<string>([
+  'direct_account', 'included_in_rent', 'flat_monthly_fee', 'rubs_shared',
+  'hoa_covered', 'owner_account_billback', 'not_applicable', 'confirm_in_lease',
+]);
+
+const VALID_OVERRIDE_VER_TIERS = new Set<string>([
+  'confirmed', 'standard_default', 'batch_override', 'confirm_in_lease',
 ]);
 
 function coerceNonNegativeMoney(v: unknown, max = 100000): number | undefined {
@@ -520,7 +560,7 @@ export function sanitizeClientOverrides(raw: unknown): ClientOverridesSnapshot {
 
   const rawMatrix = parseMaybeJsonObject(src.utility_matrix);
   if (rawMatrix) {
-    const matrixOut: Record<string, { responsibility: 'tenant' | 'landlord' | 'shared' | 'n/a'; notes: string }> = {};
+    const matrixOut: NonNullable<ClientOverridesSnapshot['utility_matrix']> = {};
     for (const [key, val] of Object.entries(rawMatrix)) {
       if (!VALID_OVERRIDE_UTILITY_KEYS.has(key) || val == null) continue;
       if (typeof val === 'string') {
@@ -536,9 +576,19 @@ export function sanitizeClientOverrides(raw: unknown): ClientOverridesSnapshot {
           ? 'n/a'
           : (VALID_OVERRIDE_RESPONSIBILITIES.has(lower) ? lower : 'n/a');
         const notes = typeof entry.notes === 'string' ? entry.notes.trim().slice(0, 500) : '';
+        const bm = typeof entry.billing_method === 'string' && VALID_OVERRIDE_BILLING_METHODS.has(entry.billing_method.trim().toLowerCase())
+          ? entry.billing_method.trim().toLowerCase()
+          : undefined;
+        const vt = typeof entry.verification_tier === 'string' && VALID_OVERRIDE_VER_TIERS.has(entry.verification_tier.trim().toLowerCase())
+          ? entry.verification_tier.trim().toLowerCase()
+          : undefined;
+        const monthlyAmount = coerceNonNegativeMoney(entry.monthly_amount, 10000);
         matrixOut[key] = {
           responsibility: resp as 'tenant' | 'landlord' | 'shared' | 'n/a',
           notes: EXTERNAL_PORTAL_RE.test(notes) || PRIVATE_LABEL_RE.test(notes) ? '' : notes,
+          ...(bm ? { billing_method: bm } : {}),
+          ...(vt ? { verification_tier: vt } : {}),
+          ...(monthlyAmount !== undefined ? { monthly_amount: monthlyAmount } : {}),
         };
       }
     }
@@ -547,6 +597,47 @@ export function sanitizeClientOverrides(raw: unknown): ClientOverridesSnapshot {
 
   const special = sanitizeOverrideText(src.move_in_special, 200);
   if (special) out.move_in_special = special;
+
+  const specialCfg = sanitizeMoveInSpecialConfig(src.move_in_special_config);
+  if (specialCfg) {
+    out.move_in_special_config = specialCfg;
+    if (!out.move_in_special) out.move_in_special = specialCfg.label;
+  }
+
+  const depPolicy = sanitizeDepositPolicy(src.deposit_policy);
+  if (depPolicy) out.deposit_policy = depPolicy;
+
+  const scrPolicy = sanitizeScreeningPolicy(src.screening_policy);
+  if (scrPolicy) out.screening_policy = scrPolicy;
+
+  const leaseTerms = sanitizeOverrideText(src.lease_terms, 240);
+  if (leaseTerms) out.lease_terms = leaseTerms;
+
+  if (src.minimum_lease_months === null) {
+    out.minimum_lease_months = null;
+  } else if (src.minimum_lease_months !== undefined && src.minimum_lease_months !== '') {
+    const ml = Math.round(Number(src.minimum_lease_months));
+    if (Number.isInteger(ml) && ml >= 1 && ml <= 60) out.minimum_lease_months = ml;
+  }
+
+  if (Array.isArray(src.lease_term_options)) {
+    const opts = src.lease_term_options
+      .map((x) => sanitizeOverrideText(x, 80))
+      .filter((x): x is string => Boolean(x))
+      .slice(0, 8);
+    if (opts.length > 0) out.lease_term_options = opts;
+  }
+
+  if (src.application_fee_display !== undefined) {
+    out.application_fee_display = sanitizeApplicationFeeDisplay(src.application_fee_display);
+  }
+
+  const benefitSummary = sanitizeOverrideText(src.benefit_summary, 280);
+  if (benefitSummary) out.benefit_summary = benefitSummary;
+
+  if (src.description_mode === 'manual_rewrite' || src.description_mode === 'sanitize_only') {
+    out.description_mode = src.description_mode;
+  }
 
   const clientNote = sanitizeOverrideText(src.client_note, 1000);
   if (clientNote) out.client_note = clientNote;
@@ -595,7 +686,6 @@ export function projectClientSafeProperty(
           : null;
     if (overlayRent !== null && Number.isFinite(overlayRent)) {
       safe.monthly_rent = overlayRent;
-      safe.security_deposit = overlayRent;
     }
 
     if (typeof overlay.published_description === 'string' && overlay.published_description.trim().length > 0) {
@@ -609,7 +699,18 @@ export function projectClientSafeProperty(
   if (co && Object.keys(co).length > 0) {
     if (co.monthly_rent !== undefined) {
       safe.monthly_rent = co.monthly_rent;
-      safe.security_deposit = co.monthly_rent;
+    }
+    if (co.deposit_policy !== undefined) {
+      safe.deposit_policy = co.deposit_policy;
+      const computed = computeEffectiveDeposit(
+        safe.monthly_rent != null ? Number(safe.monthly_rent) : null,
+        co.deposit_policy,
+        co.security_deposit,
+      );
+      if (computed !== null) {
+        safe.security_deposit = computed;
+        hasExplicitDepositOverride = true;
+      }
     }
     if (co.security_deposit !== undefined) {
       safe.security_deposit = co.security_deposit;
@@ -629,6 +730,14 @@ export function projectClientSafeProperty(
     if (co.default_late_fee_flat !== undefined) safe.default_late_fee_flat = co.default_late_fee_flat;
     if (co.default_late_fee_daily !== undefined) safe.default_late_fee_daily = co.default_late_fee_daily;
     if (co.move_in_special !== undefined) safe.move_in_special = co.move_in_special;
+    if (co.move_in_special_config !== undefined) safe.move_in_special_config = co.move_in_special_config;
+    if (co.screening_policy !== undefined) safe.screening_policy = co.screening_policy;
+    if (co.lease_terms !== undefined) safe.lease_terms = co.lease_terms;
+    if (co.minimum_lease_months !== undefined) safe.minimum_lease_months = co.minimum_lease_months;
+    if (co.lease_term_options !== undefined) safe.lease_term_options = co.lease_term_options;
+    if (co.application_fee_display !== undefined) safe.application_fee_display = co.application_fee_display;
+    if (co.benefit_summary !== undefined) safe.benefit_summary = co.benefit_summary;
+    if (co.description_mode !== undefined) safe.description_mode = co.description_mode;
     if (co.client_note !== undefined) safe.client_note = co.client_note;
     if (co.published_description !== undefined) safe.description = co.published_description;
     if (co.utility_matrix !== undefined) {
@@ -644,11 +753,24 @@ export function projectClientSafeProperty(
     }
   }
 
-  // Enforce Choice non-negotiable client invariants
-  safe.application_fee = 50;
-  if (!hasExplicitDepositOverride && safe.monthly_rent != null && Number(safe.monthly_rent) > 0) {
-    safe.security_deposit = Number(safe.monthly_rent);
+  // Respect explicit deposit policies and $0 deposits; default to 1x rent only if unset
+  if (!hasExplicitDepositOverride) {
+    const baseDeposit =
+      safe.security_deposit !== null && safe.security_deposit !== undefined && Number.isFinite(Number(safe.security_deposit))
+        ? Number(safe.security_deposit)
+        : null;
+    const computed = computeEffectiveDeposit(
+      safe.monthly_rent != null ? Number(safe.monthly_rent) : null,
+      safe.deposit_policy as DepositPolicy | null | undefined,
+      baseDeposit,
+    );
+    if (computed !== null) safe.security_deposit = computed;
   }
+
+  // Respect waived fee display; otherwise keep $50 platform default in structured field
+  const feeDisplay = sanitizeApplicationFeeDisplay(safe.application_fee_display);
+  safe.application_fee_display = feeDisplay;
+  safe.application_fee = feeDisplay === 'waived' ? 0 : (Number(safe.application_fee) >= 0 ? Number(safe.application_fee) || 50 : 50);
 
   if (photos !== undefined) {
     safe.property_photos = sanitizeClientPhotos(photos);
