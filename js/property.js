@@ -770,11 +770,10 @@ function renderProperty(p) {
     if (!_existingBanner) {
       const _banner = document.createElement('div');
       _banner.id = 'moveInSpecialBanner';
-      _banner.style.cssText = 'background:linear-gradient(90deg,#065f46,#059669);color:#fff;padding:10px 20px;display:flex;align-items:center;gap:10px;font-size:.875rem;font-weight:600;margin:0;';
-      _banner.innerHTML = `<i class="fas fa-tag" style="font-size:1rem;opacity:.9"></i><span>Move-in Special: ${esc(p.move_in_special)}</span>`;
-      // Insert move-in banner before the About section in the content column
-      const _aboutSection = document.getElementById('aboutSection');
-      if (_aboutSection) _aboutSection.insertAdjacentElement('beforebegin', _banner);
+      _banner.className = 'prop-special-inline';
+      _banner.innerHTML = `<i class="fas fa-tag" style="font-size:.8rem"></i><span>${esc(p.move_in_special)}</span>`;
+      const _priceEl = document.getElementById('detailPrice');
+      if (_priceEl) _priceEl.insertAdjacentElement('afterend', _banner);
       else document.getElementById('propSplitContent')?.insertAdjacentElement('afterbegin', _banner);
     }
   }
@@ -784,9 +783,15 @@ function renderProperty(p) {
   if (existingPpBadge) existingPpBadge.remove();
 
   document.getElementById('detailPrice').innerHTML = `${p.monthly_rent != null ? '$' + Number(p.monthly_rent).toLocaleString() : 'TBD'}<span>/month</span>`;
-  document.getElementById('detailTitle').textContent = p.title;
-  const _addrUnit = p.unit_number ? ` ${esc(p.unit_number)}` : '';
-  document.getElementById('detailAddress').innerHTML = `<i class="fas fa-map-marker-alt"></i> ${esc(p.address)}${_addrUnit}, ${esc(p.city)}, ${esc(p.state)} ${esc(p.zip || '')}`;
+  const _addrUnitRaw = p.unit_number ? ` ${String(p.unit_number).trim()}` : '';
+  const _streetLine = `${String(p.address || '').trim()}${_addrUnitRaw}`;
+  const _cityLine = [p.city, [p.state, p.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const _normCmp = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const _titleDupesAddr = !p.title || (_streetLine && _normCmp(p.title).startsWith(_normCmp(_streetLine)) && _normCmp(p.title).includes(_normCmp(p.city)));
+  document.getElementById('detailTitle').textContent = _titleDupesAddr ? (_streetLine || p.title || '') : p.title;
+  document.getElementById('detailAddress').innerHTML = _titleDupesAddr
+    ? `<i class="fas fa-map-marker-alt"></i> ${esc(_cityLine)}`
+    : `<i class="fas fa-map-marker-alt"></i> ${esc(_streetLine)}${_cityLine ? ', ' + esc(_cityLine) : ''}`;
 
   const existingChipRow = document.getElementById('detailHeaderChips');
   if (existingChipRow) existingChipRow.remove();
@@ -1263,7 +1268,34 @@ function renderProperty(p) {
     document.getElementById('sidebarMoveInSpecialRow').style.display = '';
     document.getElementById('sidebarMoveInSpecial').textContent = p.move_in_special;
   }
+  // Surface structured recurring monthly programs/fees cleanly in the cost table
+  try {
+    const _rp = (p.maintenance_profile && typeof p.maintenance_profile === 'object' && p.maintenance_profile.recurring_programs) || {};
+    const _tbody = document.querySelector('#costsSection .prop-cost-table tbody');
+    if (_tbody) {
+      _tbody.querySelectorAll('.prop-cost-addon-row').forEach(el => el.remove());
+      const _addons = [
+        [_rp.resident_benefits_package_fee, 'Resident Benefits Package', 'monthly program'],
+        [_rp.internet_service_fee_monthly, 'Internet Service Package', 'monthly fee'],
+        [_rp.technology_fee_monthly, 'Technology Fee', 'monthly fee'],
+        [_rp.pool_maintenance_fee_monthly, 'Pool Maintenance', 'monthly fee'],
+        [_rp.septic_maintenance_fee_monthly, 'Septic Maintenance', 'monthly fee'],
+      ];
+      for (const [val, label, note] of _addons) {
+        const num = Number(val);
+        if (!Number.isFinite(num) || num <= 0) continue;
+        const amt = Number.isInteger(num) ? `$${num.toLocaleString()}/mo` : `$${num.toFixed(2)}/mo`;
+        const tr = document.createElement('tr');
+        tr.className = 'prop-cost-addon-row';
+        tr.innerHTML = `<td>${esc(label)} <span class="prop-cost-addon-note">(${esc(note)})</span></td><td>${esc(amt)}</td>`;
+        const _spRow = document.getElementById('sidebarMoveInSpecialRow');
+        if (_spRow && _spRow.parentNode === _tbody) _tbody.insertBefore(tr, _spRow);
+        else _tbody.appendChild(tr);
+      }
+    }
+  } catch (e) { console.warn('[property] recurring add-ons error:', e); }
   try { renderMoveInEstimator(p); } catch (e) { console.warn('[property] renderMoveInEstimator error:', e); }
+  try { wirePropertyJumpNav(); } catch (e) { console.warn('[property] wirePropertyJumpNav error:', e); }
 
 
 
@@ -4504,11 +4536,18 @@ function renderRenterRequirements(p) {
       ];
   const appFee = (p.application_fee != null && Number(p.application_fee) > 0) ? Number(p.application_fee) : 50;
 
+  const _reqsOpen = (typeof window !== 'undefined' && window.innerWidth > 900) ? ' open' : '';
   section.style.display = '';
   section.innerHTML = `
-    <div style="border:1px solid var(--m-border,rgba(15,43,70,.12));border-radius:14px;padding:16px 18px;background:var(--m-surface,rgba(15,43,70,.02))">
-      <div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--m-gold,#b8924a);margin-bottom:4px">Requirements &amp; How to Qualify</div>
-      <div style="font-size:17px;font-weight:700;color:var(--m-text,#0f2b46);margin-bottom:12px">Clear criteria before you apply.</div>
+    <details class="cp-reqs-accordion"${_reqsOpen}>
+      <summary>
+        <div>
+          <div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--m-gold,#b8924a);margin-bottom:2px">Requirements &amp; How to Qualify</div>
+          <div style="font-size:15.5px;font-weight:700;color:var(--m-text,#0f2b46)">Income (${incomeMult}× rent), credit &amp; checklist</div>
+        </div>
+        <i class="fas fa-chevron-down reqs-chevron" aria-hidden="true"></i>
+      </summary>
+      <div class="cp-reqs-body">
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px">
         <div class="req-chip req-amber">
           <i class="fas fa-coins"></i>
@@ -4551,7 +4590,8 @@ function renderRenterRequirements(p) {
         </div>
       </div>
       ${p.client_note ? `<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(184,146,74,.08);border:1px solid rgba(184,146,74,.25);font-size:12.5px;color:var(--m-text,#0f2b46);line-height:1.5"><strong>Additional note:</strong> ${esc(String(p.client_note))}</div>` : ''}
-    </div>`;
+    </div>
+    </details>`;
 }
 
 /* ── Expanded Property Facts ─────────────────────────────────────────────── */
@@ -4570,18 +4610,24 @@ function renderPropFacts(p) {
     </div>`;
   };
 
+  let _pfCardIdx = 0;
   const card = (heading, icon, rawRows) => {
     const rows = rawRows.filter(Boolean);
     if (!rows.length) return '';
+    const isOpen = (_pfCardIdx === 0) || (typeof window !== 'undefined' && window.innerWidth > 900);
+    _pfCardIdx++;
     rows[rows.length - 1] = rows[rows.length - 1].replace('class="pf-row"', 'class="pf-row pf-row-last"');
     return `
-      <div class="pf-card">
-        <div class="pf-card-head">
-          <i class="fas ${icon}" style="color:#c9a55c;font-size:10px"></i>
-          <span class="pf-card-head-text">${heading}</span>
-        </div>
+      <details class="pf-card pf-card-details"${isOpen ? ' open' : ''}>
+        <summary class="pf-card-head">
+          <span style="display:inline-flex;align-items:center;gap:7px">
+            <i class="fas ${icon}" style="color:#c9a55c;font-size:10px"></i>
+            <span class="pf-card-head-text">${heading}</span>
+          </span>
+          <i class="fas fa-chevron-down pf-chevron" aria-hidden="true"></i>
+        </summary>
         <div class="pf-card-body">${rows.join('')}</div>
-      </div>`;
+      </details>`;
   };
 
   // ── Cards — unhidden structural, interior, systems & maintenance facts ─────
@@ -4764,6 +4810,7 @@ function renderPropFacts(p) {
       ${parkingCard}
       ${financialCard}
     </div>`;
+  try { wirePropertyJumpNav(); } catch (_) {}
 }
 
 /* ── Neighborhood Intelligence & Scores ───────────────────────────────────── */
@@ -5086,7 +5133,7 @@ async function loadSimilarListings(p) {
       <div class="prop-section">
         <div class="prop-section-eyebrow">Also available</div>
         <div class="prop-section-head">More in <em>${esc(p.city)}</em>.</div>
-        <div style="display:flex;flex-direction:column;gap:10px">${cards}</div>
+        <div class="similar-scroll-row">${cards}</div>
         <a href="${collectionLink}" style="display:inline-flex;align-items:center;gap:6px;
           margin-top:16px;font-size:13px;font-weight:600;color:var(--m-brand);text-decoration:none">
           ${linkText}
@@ -5098,6 +5145,55 @@ async function loadSimilarListings(p) {
     });
   } catch(e) {
     console.warn('[similar listings] failed:', e);
+  }
+}
+
+/* ── Mobile Sticky Section Jump Bar ─────────────────────────────────────── */
+function wirePropertyJumpNav() {
+  const nav = document.getElementById('propJumpNav');
+  if (!nav) return;
+  const links = Array.from(nav.querySelectorAll('.prop-jump-link'));
+  const targets = [];
+  for (const link of links) {
+    const id = link.dataset.target;
+    let el = document.getElementById(id);
+    if (id === 'detailTabsSection' && el && el.style.display === 'none') {
+      const facts = document.getElementById('propFactsSection');
+      if (facts && facts.style.display !== 'none') el = facts;
+    }
+    const visible = Boolean(el && el.style.display !== 'none');
+    link.style.display = visible ? '' : 'none';
+    if (visible && el) {
+      link.setAttribute('href', `#${el.id}`);
+      targets.push({ link, el });
+    }
+  }
+  if (!targets.length) return;
+  if (!nav.dataset.wired) {
+    nav.dataset.wired = '1';
+    nav.addEventListener('click', (e) => {
+      const a = e.target.closest('.prop-jump-link');
+      if (!a) return;
+      const href = a.getAttribute('href') || '';
+      if (!href.startsWith('#')) return;
+      const t = document.getElementById(href.slice(1));
+      if (!t) return;
+      e.preventDefault();
+      links.forEach(l => l.classList.remove('active'));
+      a.classList.add('active');
+      t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        const vis = entries.filter(en => en.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (!vis.length) return;
+        const activeId = vis[0].target.id;
+        links.forEach(l => {
+          l.classList.toggle('active', l.getAttribute('href') === `#${activeId}`);
+        });
+      }, { rootMargin: '-120px 0px -55% 0px', threshold: [0, 0.2] });
+      targets.forEach(({ el }) => io.observe(el));
+    }
   }
 }
 

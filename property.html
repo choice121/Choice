@@ -1231,14 +1231,175 @@
         gap: 6px !important;
         box-shadow: var(--m-shadow-blue) !important;
       }
-      #mobile-apply-bar .mob-msg-btn { display: none !important; }
-      #mobile-apply-bar .mob-actions { gap: 0 !important; }
+      /* Single sticky bottom bar on mobile: hide duplicate inline Apply CTAs & restore Message btn */
+      .cs-card-apply-btn { display: none !important; }
+      .prop-apply-strip { display: none !important; }
+      #mobile-apply-bar .mob-msg-btn {
+        display: inline-flex !important;
+        width: 44px !important;
+        height: 44px !important;
+        border-radius: 10px !important;
+        border: 1.5px solid var(--m-border) !important;
+        background: var(--m-surface-2) !important;
+        color: var(--m-ink) !important;
+        font-size: 17px !important;
+        align-items: center !important;
+        justify-content: center !important;
+      }
+      #mobile-apply-bar .mob-actions { gap: 8px !important; }
+
+      /* Compact mobile header: inline Save/Share row, tight breadcrumb */
+      .detail-breadcrumb { padding: 10px 16px 6px !important; font-size: 12.5px !important; }
+      .detail-breadcrumb .bc-sep, .detail-breadcrumb #breadcrumbCity { display: none !important; }
+      .detail-breadcrumb #backToResults::before { content: "← "; font-weight: 700; }
+      .prop-avail-row { margin-bottom: 6px !important; min-height: 0 !important; }
+      .prop-share-btn { padding: 6px 10px !important; font-size: 12px !important; }
+
+      /* Mobile horizontal swipe row for Similar Listings */
+      #similarSection .similar-scroll-row {
+        flex-direction: row !important;
+        overflow-x: auto !important;
+        scroll-snap-type: x mandatory !important;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 6px !important;
+        gap: 12px !important;
+      }
+      #similarSection .similar-scroll-row > a,
+      #similarSection .similar-scroll-row > div {
+        flex: 0 0 82% !important;
+        min-width: 250px !important;
+        scroll-snap-align: start !important;
+      }
+
+      /* Mobile section jump bar */
+      .prop-jump-nav {
+        display: flex !important;
+        position: sticky;
+        top: 56px;
+        z-index: 30;
+        background: var(--m-surface);
+        border-top: 1px solid var(--m-border);
+        border-bottom: 1px solid var(--m-border);
+        padding: 0 12px;
+        margin: 12px 0 0;
+        gap: 4px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+      }
+      .prop-jump-nav::-webkit-scrollbar { display: none; }
+      .prop-jump-link {
+        flex: 0 0 auto;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--m-muted);
+        text-decoration: none;
+        padding: 11px 10px;
+        border-bottom: 2px solid transparent;
+        white-space: nowrap;
+        transition: color .15s, border-color .15s;
+      }
+      .prop-jump-link.active {
+        color: var(--m-brand);
+        border-bottom-color: var(--m-brand);
+      }
+
+      /* Compact spacing for paired sections */
+      #propFactsSection .prop-section,
+      #scoresSection .prop-section {
+        margin-top: 0 !important;
+        border-top: 0 !important;
+        border-top-left-radius: 0 !important;
+        border-top-right-radius: 0 !important;
+        padding-top: 14px !important;
+      }
+      #detailTabsSection.prop-section,
+      #mapSection.prop-section {
+        border-bottom-left-radius: 0 !important;
+        border-bottom-right-radius: 0 !important;
+        padding-bottom: 14px !important;
+      }
+      #renterReqsSection { margin: 12px 16px 0 !important; padding: 0 !important; }
+      .cp-reqs-accordion > summary { padding: 14px 16px !important; }
+      .cp-reqs-body { padding: 0 16px 16px !important; }
+      .prop-section-head { font-size: 19px !important; margin-bottom: 12px !important; }
     }
+
+    /* Shared UX enhancements (desktop + mobile) */
+    .prop-jump-nav { display: none; }
+    #aboutSection, #detailTabsSection, #costsSection, #mapSection, #contactSection {
+      scroll-margin-top: 110px;
+    }
+    .prop-special-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-top: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: rgba(16, 185, 129, 0.12);
+      color: #047857;
+      font-size: 12.5px;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    html[data-theme="dark"] .prop-special-inline {
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+    }
+    .prop-cost-addon-row td:first-child { color: var(--m-muted); }
+    .prop-cost-addon-note { font-size: 11px; opacity: .75; }
+
+    details.pf-card-details > summary.pf-card-head {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      user-select: none;
+    }
+    details.pf-card-details > summary.pf-card-head::-webkit-details-marker { display: none; }
+    details.pf-card-details .pf-chevron {
+      font-size: 10px;
+      color: var(--m-muted);
+      transition: transform .18s ease;
+      margin-left: auto;
+    }
+    details.pf-card-details[open] .pf-chevron { transform: rotate(180deg); }
+
+    details.cp-reqs-accordion {
+      border: 1px solid var(--m-border, rgba(15,43,70,.12));
+      border-radius: 14px;
+      background: var(--m-surface, rgba(15,43,70,.02));
+      overflow: hidden;
+    }
+    details.cp-reqs-accordion > summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 15px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      user-select: none;
+    }
+    details.cp-reqs-accordion > summary::-webkit-details-marker { display: none; }
+    details.cp-reqs-accordion .reqs-chevron {
+      font-size: 12px;
+      color: var(--m-muted);
+      transition: transform .18s ease;
+      flex-shrink: 0;
+    }
+    details.cp-reqs-accordion[open] .reqs-chevron { transform: rotate(180deg); }
+    .cp-reqs-body { padding: 0 18px 18px; }
+    #similarSection .similar-scroll-row { display: flex; flex-direction: column; gap: 10px; }
 
     /* Desktop: price-card wrapper is transparent (display:contents) */
     @media (min-width: 901px) {
-      .cs-price-card    { display: contents; }
+      .cs-price-card     { display: contents; }
       .cs-card-apply-btn { display: none !important; }
+      #renterReqsSection { margin-top: 16px; }
     }
 
     /* ── Anti-Google Lens Shield & Image Protection ────────────────────────── */
@@ -1396,7 +1557,7 @@
     <!-- Breadcrumb -->
     <div class="detail-breadcrumb">
       <a href="/listings.html" id="backToResults">Listings</a>
-      <i class="fas fa-chevron-right" style="font-size:9px"></i>
+      <i class="fas fa-chevron-right bc-sep" style="font-size:9px"></i>
       <span id="breadcrumbCity">Loading…</span>
     </div>
 
@@ -1446,62 +1607,19 @@
 
     </div><!-- /.cs-price-card -->
 
-    <!-- Renter requirements & how to qualify -->
-    <div id="renterReqsSection" style="display:none;margin-top:16px"></div>
+    <!-- Mobile quick-jump navigation (hidden on desktop) -->
+    <nav class="prop-jump-nav" id="propJumpNav" aria-label="Property sections">
+      <a class="prop-jump-link active" href="#aboutSection" data-target="aboutSection">About</a>
+      <a class="prop-jump-link" href="#detailTabsSection" data-target="detailTabsSection">Features</a>
+      <a class="prop-jump-link" href="#costsSection" data-target="costsSection">Costs</a>
+      <a class="prop-jump-link" href="#mapSection" data-target="mapSection">Location</a>
+      <a class="prop-jump-link" href="#contactSection" data-target="contactSection">Ask</a>
+    </nav>
 
-    <!-- Costs — shown early so price/apply are near the top on mobile -->
-    <div class="prop-section" id="costsSection">
-      <div class="prop-section-eyebrow">Costs &amp; estimator</div>
-      <div class="prop-section-head">What you'll <em>pay</em>.</div>
-      <table class="prop-cost-table">
-        <tbody>
-          <tr><td>Monthly Rent</td><td id="sidebarRent"><span class="skeleton" style="height:14px;width:60px;border-radius:3px;display:inline-block"></span></td></tr>
-          <tr><td>Security Deposit <span style="font-size:11px;opacity:.75">(refundable)</span></td><td id="sidebarDeposit">—</td></tr>
-          <tr><td>Application Fee <span style="font-size:11px;opacity:.75">(per adult)</span></td><td id="sidebarFee">$50</td></tr>
-          <tr id="sidebarLastMonthRow" style="display:none"><td>Last Month's Rent</td><td id="sidebarLastMonth">—</td></tr>
-          <tr id="sidebarAdminFeeRow" style="display:none"><td>Admin / Move-In Fee</td><td id="sidebarAdminFee">—</td></tr>
-          <tr id="sidebarCleaningFeeRow" style="display:none"><td>Cleaning Fee</td><td id="sidebarCleaningFee">—</td></tr>
-          <tr id="sidebarKeyDepositRow" style="display:none"><td>Key Deposit</td><td id="sidebarKeyDeposit">—</td></tr>
-          <tr id="sidebarParkingFeeRow" style="display:none"><td>Monthly Parking Fee</td><td id="sidebarParkingFee">—</td></tr>
-          <tr id="sidebarMoveInSpecialRow" style="display:none"><td>Special Offer</td><td id="sidebarMoveInSpecial" style="color:#10b981">—</td></tr>
-        </tbody>
-      </table>
-      <!-- Interactive Move-In & Monthly Cost Estimator (JS-populated) -->
-      <div id="moveInEstimatorMount" style="margin-top:16px"></div>
-
-      <!-- Apply strip -->
-      <div class="prop-apply-strip" id="applyStrip">
-        <div class="prop-apply-strip-text">
-          <div class="prop-apply-strip-price" id="sidebarPrice">
-            <div class="skeleton" style="height:26px;width:130px;border-radius:6px;display:inline-block"></div>
-          </div>
-          <div class="prop-apply-strip-sub">
-            <i class="fas fa-lock" style="color:var(--m-gold);font-size:10px"></i>
-            No payment due while applying — <span id="applyFeeAmt">$50 application fee</span> coordinated after submission.
-          </div>
-        </div>
-        <a href="#" class="prop-apply-btn" id="applyBtn" type="button">
-          Apply Now <i class="fas fa-paper-plane" style="font-size:13px"></i>
-        </a>
-      </div>
-      <div class="prop-protection-grid" aria-label="Application protections">
-        <div class="prop-protection-card">
-          <i class="fas fa-rotate-left" aria-hidden="true"></i>
-          <span style="min-width:0"><strong>30-Day Reapplication Guarantee</strong><small>2 reusable application credits if not approved</small></span>
-        </div>
-        <div class="prop-protection-card">
-          <i class="fas fa-clipboard-check" aria-hidden="true"></i>
-          <span style="min-width:0"><strong>7-Day Move-In Inspection Window</strong><small>Document initial property condition in your portal</small></span>
-        </div>
-      </div>
-    </div>
-
-    <div class="prop-divider"></div>
-
-    <!-- About -->
+    <!-- 1. About this home (right under summary card) -->
     <div class="prop-section detail-section" id="aboutSection">
-      <div class="prop-section-eyebrow">About this home</div>
-      <div class="prop-section-head">A place to <em>call home</em>.</div>
+      <div class="prop-section-eyebrow">Overview</div>
+      <div class="prop-section-head">About this <em>home</em></div>
       <div class="prop-desc" id="detailDesc">
         <div class="skeleton skeleton-line" style="width:100%;height:15px;margin-bottom:10px"></div>
         <div class="skeleton skeleton-line" style="width:96%;height:15px;margin-bottom:10px"></div>
@@ -1510,9 +1628,11 @@
       </div>
     </div>
 
-    <!-- Amenities / Utilities / Lease (tabbed) -->
+    <div class="prop-divider"></div>
+
+    <!-- 2. Unified Features, Appliances, Systems & Property Details -->
     <div class="prop-section detail-tabs-wrap" id="detailTabsSection" style="display:none">
-      <div class="prop-section-eyebrow">Features &amp; details</div>
+      <div class="prop-section-eyebrow">Features &amp; appliances</div>
       <div class="detail-tabs" id="detailTabs" role="tablist">
         <button class="detail-tab active" data-panel="panelAmenities" id="tabAmenities" role="tab" aria-selected="true" aria-controls="panelAmenities">
           <i class="fas fa-list-check"></i> Amenities
@@ -1545,16 +1665,66 @@
 
     <div class="prop-divider" id="dividerAfterFeatures" style="display:none"></div>
 
-    <!-- Property facts — Zillow-style expanded facts grid (JS-populated) -->
+    <!-- Expanded property facts & home systems (collapsible accordions) -->
     <div id="propFactsSection" style="display:none"></div>
     <div class="prop-divider" id="dividerAfterFacts" style="display:none"></div>
 
+    <!-- 3. Costs, Recurring Programs, Estimator & Requirements -->
+    <div class="prop-section" id="costsSection">
+      <div class="prop-section-eyebrow">Costs &amp; estimator</div>
+      <div class="prop-section-head">What you'll <em>pay</em></div>
+      <table class="prop-cost-table">
+        <tbody>
+          <tr><td>Monthly Rent</td><td id="sidebarRent"><span class="skeleton" style="height:14px;width:60px;border-radius:3px;display:inline-block"></span></td></tr>
+          <tr><td>Security Deposit <span style="font-size:11px;opacity:.75">(refundable)</span></td><td id="sidebarDeposit">—</td></tr>
+          <tr><td>Application Fee <span style="font-size:11px;opacity:.75">(per adult)</span></td><td id="sidebarFee">$50</td></tr>
+          <tr id="sidebarLastMonthRow" style="display:none"><td>Last Month's Rent</td><td id="sidebarLastMonth">—</td></tr>
+          <tr id="sidebarAdminFeeRow" style="display:none"><td>Admin / Move-In Fee</td><td id="sidebarAdminFee">—</td></tr>
+          <tr id="sidebarCleaningFeeRow" style="display:none"><td>Cleaning Fee</td><td id="sidebarCleaningFee">—</td></tr>
+          <tr id="sidebarKeyDepositRow" style="display:none"><td>Key Deposit</td><td id="sidebarKeyDeposit">—</td></tr>
+          <tr id="sidebarParkingFeeRow" style="display:none"><td>Monthly Parking Fee</td><td id="sidebarParkingFee">—</td></tr>
+          <tr id="sidebarMoveInSpecialRow" style="display:none"><td>Special Offer</td><td id="sidebarMoveInSpecial" style="color:#10b981">—</td></tr>
+        </tbody>
+      </table>
+      <!-- Interactive Move-In & Monthly Cost Estimator (JS-populated) -->
+      <div id="moveInEstimatorMount" style="margin-top:16px"></div>
+
+      <!-- Apply strip (desktop only; mobile uses single sticky bottom bar) -->
+      <div class="prop-apply-strip" id="applyStrip">
+        <div class="prop-apply-strip-text">
+          <div class="prop-apply-strip-price" id="sidebarPrice">
+            <div class="skeleton" style="height:26px;width:130px;border-radius:6px;display:inline-block"></div>
+          </div>
+          <div class="prop-apply-strip-sub">
+            <i class="fas fa-lock" style="color:var(--m-gold);font-size:10px"></i>
+            No payment due while applying — <span id="applyFeeAmt">$50 application fee</span> coordinated after submission.
+          </div>
+        </div>
+        <a href="#" class="prop-apply-btn" id="applyBtn" type="button">
+          Apply Now <i class="fas fa-paper-plane" style="font-size:13px"></i>
+        </a>
+      </div>
+      <div class="prop-protection-grid" aria-label="Application protections">
+        <div class="prop-protection-card">
+          <i class="fas fa-rotate-left" aria-hidden="true"></i>
+          <span style="min-width:0"><strong>30-Day Reapplication Guarantee</strong><small>2 reusable application credits if not approved</small></span>
+        </div>
+        <div class="prop-protection-card">
+          <i class="fas fa-clipboard-check" aria-hidden="true"></i>
+          <span style="min-width:0"><strong>7-Day Move-In Inspection Window</strong><small>Document initial property condition in your portal</small></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Renter requirements & how to qualify (collapsible card below costs) -->
+    <div id="renterReqsSection" style="display:none"></div>
+
     <div class="prop-divider" id="dividerBeforeMap"></div>
 
-    <!-- Map -->
-    <div class="prop-section">
-      <div class="prop-section-eyebrow">Location</div>
-      <div class="prop-section-head">Where it <em>sits</em>.</div>
+    <!-- 4. Unified Location & Nearby Intelligence -->
+    <div class="prop-section" id="mapSection">
+      <div class="prop-section-eyebrow">Location &amp; nearby</div>
+      <div class="prop-section-head">Map &amp; <em>neighborhood</em></div>
       <div class="map-container" id="mapContainer">
         <div id="mapFallback" style="height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:var(--m-muted)">
           <i class="fas fa-map-marker-alt" style="font-size:32px;color:var(--m-brand)"></i>
@@ -1570,22 +1740,14 @@
       </a>
     </div>
 
-    <div class="prop-divider"></div>
-
-    <!-- Neighborhood scores and sourced nearby places (JS-populated) -->
+    <!-- Neighborhood scores and sourced nearby places (paired directly under map) -->
     <div id="scoresSection" style="display:none"></div>
     <div class="prop-divider" id="dividerAfterScores" style="display:none"></div>
 
-    <!-- Similar listings in same city (JS-populated, async) -->
-    <div id="similarSection" style="display:none"></div>
-    <div class="prop-divider" id="dividerAfterSimilar" style="display:none"></div>
-
-
-
-    <!-- Contact / message landlord -->
-    <div class="prop-section">
-      <div class="prop-section-eyebrow">Questions?</div>
-      <div class="prop-section-head">Message the <em>landlord</em>.</div>
+    <!-- 5. Contact / message landlord (above similar listings for better conversion) -->
+    <div class="prop-section" id="contactSection">
+      <div class="prop-section-eyebrow">Ask a question</div>
+      <div class="prop-section-head">Message the <em>landlord</em></div>
       <!-- Contact card (inline on desktop, drawer on mobile) -->
       <div class="contact-card mv2-contact-card" id="contactCard">
         <div class="contact-drawer-handle-bar"></div>
@@ -1619,6 +1781,11 @@
         <p style="font-size:12px;color:var(--m-muted);margin:10px 0 0;line-height:1.5;text-align:center">Submitting an inquiry does not reserve this property or start an application.</p>
       </div>
     </div>
+
+    <div class="prop-divider" id="dividerAfterSimilar" style="display:none"></div>
+
+    <!-- 6. Similar listings last (horizontal swipe row on mobile) -->
+    <div id="similarSection" style="display:none"></div>
 
   </div><!-- /.prop-split-content -->
 </div><!-- /.prop-split -->
@@ -1738,7 +1905,7 @@
 <div class="toast-container" id="toastContainer"></div>
 
 <!-- Leaflet loaded lazily -->
-<script type="module" src="/js/property.js?v=1798328180955"></script>
+<script type="module" src="/js/property.js?v=1798347703133_ux1"></script>
 
 <!-- Contact drawer overlay (mobile) -->
 <div class="contact-drawer-overlay" id="contactDrawerOverlay" aria-hidden="true"></div>
