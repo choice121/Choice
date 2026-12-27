@@ -5,6 +5,7 @@ import {
   normalizeApifyGooglePlaces,
   normalizeNearbyPlaces,
   recalculatePlaceDistances,
+  deduplicateNearbyPlaces,
   toGeoCell,
   type NearbyPlace,
 } from "../_shared/location-intelligence.ts";
@@ -16,8 +17,8 @@ if (!SUPABASE_URL || !SERVICE_ROLE) throw new Error("Supabase service configurat
 
 const GEOAPIFY_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const APIFY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const PARTIAL_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const GEOAPIFY_TIMEOUT_MS = 8000;
+const PARTIAL_CACHE_TTL_MS = 15 * 60 * 1000;
+const GEOAPIFY_TIMEOUT_MS = 12000;
 const GEOAPIFY_CATEGORIES = [
   "education.school",
   "education.college",
@@ -119,10 +120,14 @@ async function buildGeoapifySnapshot(lat: number, lng: number, apiKey: string): 
   reverseUrl.searchParams.set("lang", "en");
   reverseUrl.searchParams.set("apiKey", apiKey);
 
-  const [placesResult, reverseResult] = await Promise.all([
+  let [placesResult, reverseResult] = await Promise.all([
     fetchGeoapify(placesUrl),
     fetchGeoapify(reverseUrl),
   ]);
+  // Retry Places once on transient timeout/error so valid metro homes do not cache empty lists
+  if (!placesResult.ok) {
+    placesResult = await fetchGeoapify(placesUrl);
+  }
 
   if (!placesResult.ok && !reverseResult.ok) {
     return {
@@ -251,11 +256,14 @@ async function resolveAndPersistForProperty(
     .maybeSingle();
 
   const propProvider = String(propCached?.place_provider || propCached?.source || "");
-  if (propCached && Date.parse(propCached.expires_at) > Date.now()) {
+  const propCachedSnap = propCached?.data as LocationSnapshot | undefined;
+  const propHasPlaces = Array.isArray(propCachedSnap?.places) && propCachedSnap.places.length > 0;
+  if (propCached && Date.parse(propCached.expires_at) > Date.now() && propHasPlaces) {
     if (!opts.publishEnrich || propProvider === "apify_google_maps") {
+      const dedupedPlaces = deduplicateNearbyPlaces(propCachedSnap!.places || []);
       return {
         ok: true,
-        snapshot: { ...(propCached.data as LocationSnapshot), fetched_at: propCached.fetched_at },
+        snapshot: { ...propCachedSnap!, places: dedupedPlaces, fetched_at: propCached.fetched_at },
         provider: propProvider || "geoapify",
         fromCache: true,
       };
@@ -271,15 +279,19 @@ async function resolveAndPersistForProperty(
     .order("expires_at", { ascending: false })
     .limit(5);
 
-  const cellHit = (cellRows || []).find((r) => String(r.place_provider || r.source || "") === "apify_google_maps")
-    || (!opts.publishEnrich ? (cellRows || [])[0] : null);
+  const validCellRows = (cellRows || []).filter((r) => {
+    const d = r.data as LocationSnapshot | undefined;
+    return Array.isArray(d?.places) && d.places.length > 0;
+  });
+  const cellHit = validCellRows.find((r) => String(r.place_provider || r.source || "") === "apify_google_maps")
+    || (!opts.publishEnrich ? validCellRows[0] : null);
 
   if (cellHit && cellHit.data) {
     const provider = String(cellHit.place_provider || cellHit.source || "geoapify");
     const rawSnap = cellHit.data as LocationSnapshot;
     const adjusted: LocationSnapshot = {
       ...rawSnap,
-      places: recalculatePlaceDistances(rawSnap.places || [], property.lat, property.lng),
+      places: deduplicateNearbyPlaces(recalculatePlaceDistances(rawSnap.places || [], property.lat, property.lng)),
       fetched_at: cellHit.fetched_at || nowIso,
     };
     await admin.from("property_location_intelligence").upsert({

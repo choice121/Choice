@@ -15,6 +15,8 @@ import {
   recalculatePlaceDistances,
   normalizeApifyGooglePlaces,
   mergeApifyAndGeoapifyPlaces,
+  deduplicateNearbyPlaces,
+  normalizeNearbyPlaces,
 } from '../supabase/functions/_shared/location-intelligence.ts';
 import {
   applyMaintenanceScheduleFallback,
@@ -331,6 +333,25 @@ await test('Charlotte v42 real-world description & exterior cleanup regressions'
 
   const mis = extractMoveInSpecialFromNarrative('LEASING SPECIAL!! $500 OFF 1ST MONTH\'S FULL RENT!! With a signed lease and move-in by 1/15!');
   assert.ok(mis && /\$500 off 1st month/i.test(mis));
+});
+
+
+await test('location-intelligence deduplicates repeated transit streets and same-campus schools cleanly', () => {
+  const deduped = normalizeNearbyPlaces([
+    { properties: { place_id: 't1', name: 'The Plaza', categories: ['public_transport'] }, geometry: { coordinates: [0.002, 0] } },
+    { properties: { place_id: 't2', name: 'The Plaza', categories: ['public_transport'] }, geometry: { coordinates: [0.004, 0] } },
+    { properties: { place_id: 't3', name: 'Eastway Dr', categories: ['public_transport'] }, geometry: { coordinates: [0.006, 0] } },
+    { properties: { place_id: 's1', name: 'Newell Elementary School', categories: ['education.school'] }, geometry: { coordinates: [0.003, 0] } },
+    { properties: { place_id: 's2', name: 'Newell Elementary School', categories: ['education.school'] }, geometry: { coordinates: [0.005, 0] } },
+    { properties: { place_id: 'g1', name: 'Food Lion', categories: ['commercial.supermarket'] }, geometry: { coordinates: [0.007, 0] } },
+    { properties: { place_id: 'g2', name: 'Food Lion', categories: ['commercial.supermarket'] }, geometry: { coordinates: [0.0075, 0] } },
+    { properties: { place_id: 'g3', name: 'Food Lion', categories: ['commercial.supermarket'] }, geometry: { coordinates: [0.025, 0] } },
+  ], 0, 0);
+  assert.deepEqual(
+    deduped.map((x) => `${x.category}:${x.name}`),
+    ['transit:The Plaza', 'school:Newell Elementary School', 'transit:Eastway Dr', 'shopping:Food Lion', 'shopping:Food Lion'],
+  );
+  assert.equal(typeof deduplicateNearbyPlaces, 'function');
 });
 
 console.log(`\nAll ${passed} upgrade phase verification tests passed!`);

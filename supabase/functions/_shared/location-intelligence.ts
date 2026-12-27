@@ -22,6 +22,44 @@ export function toGeoCell(lat: number, lng: number): string {
   return `${Math.round(lat / 0.0072)}:${Math.round(lng / 0.0072)}`;
 }
 
+function normalizePlaceNameKey(name: string): string {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/&amp;/g, 'and')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function deduplicateNearbyPlaces(places: NearbyPlace[]): NearbyPlace[] {
+  if (!Array.isArray(places) || places.length === 0) return [];
+  const sorted = [...places].sort((a, b) => a.distance_m - b.distance_m);
+  const kept: NearbyPlace[] = [];
+  const seenKeys = new Map<string, NearbyPlace[]>();
+
+  for (const place of sorted) {
+    const nameKey = normalizePlaceNameKey(place.name);
+    if (!nameKey) continue;
+    const catKey = `${place.category}|${nameKey}`;
+    const existing = seenKeys.get(catKey);
+    if (!existing) {
+      seenKeys.set(catKey, [place]);
+      kept.push(place);
+      continue;
+    }
+    // Same transit street or school campus name -> keep strictly the nearest stop/campus
+    if (place.category === 'transit' || place.category === 'school') {
+      continue;
+    }
+    // Same retail/park/healthcare chain within 500m -> collapse duplicate OSM building/entrance nodes
+    const isSameSite = existing.some((prev) => haversineMeters(prev.lat, prev.lng, place.lat, place.lng) < 500);
+    if (isSameSite) continue;
+    existing.push(place);
+    kept.push(place);
+  }
+  return kept;
+}
+
 export function recalculatePlaceDistances(
   places: NearbyPlace[],
   propertyLat: number,
@@ -111,8 +149,10 @@ export function normalizeNearbyPlaces(
     bestByCategory.set(category, categoryPlaces);
   }
 
-  return [...bestByCategory.values()]
-    .flatMap((places) => places.sort((a, b) => a.distance_m - b.distance_m).slice(0, 4))
+  return deduplicateNearbyPlaces(
+    [...bestByCategory.values()]
+      .flatMap((places) => deduplicateNearbyPlaces(places).sort((a, b) => a.distance_m - b.distance_m).slice(0, 4)),
+  )
     .sort((a, b) => a.distance_m - b.distance_m)
     .slice(0, 16);
 }
@@ -511,8 +551,10 @@ export function normalizeApifyGooglePlaces(
     bestByCat.set(category, arr);
   }
 
-  return [...bestByCat.values()]
-    .flatMap((arr) => arr.sort((a, b) => a.distance_m - b.distance_m).slice(0, 4))
+  return deduplicateNearbyPlaces(
+    [...bestByCat.values()]
+      .flatMap((arr) => deduplicateNearbyPlaces(arr).sort((a, b) => a.distance_m - b.distance_m).slice(0, 4)),
+  )
     .sort((a, b) => a.distance_m - b.distance_m)
     .slice(0, 16);
 }
@@ -535,8 +577,10 @@ export function mergeApifyAndGeoapifyPlaces(
     arr.push(p);
     byCat.set(p.category, arr);
   }
-  return [...byCat.values()]
-    .flatMap((arr) => arr.sort((a, b) => a.distance_m - b.distance_m).slice(0, 4))
+  return deduplicateNearbyPlaces(
+    [...byCat.values()]
+      .flatMap((arr) => deduplicateNearbyPlaces(arr).sort((a, b) => a.distance_m - b.distance_m).slice(0, 4)),
+  )
     .sort((a, b) => a.distance_m - b.distance_m)
     .slice(0, 20);
 }

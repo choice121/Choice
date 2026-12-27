@@ -1395,6 +1395,100 @@
     .cp-reqs-body { padding: 0 18px 18px; }
     #similarSection .similar-scroll-row { display: flex; flex-direction: column; gap: 10px; }
 
+    /* Unified Map + Neighborhood & Interactive Nearby Explorer */
+    .nearby-explorer {
+      margin-top: 12px;
+      border: 1px solid var(--m-border);
+      border-radius: 14px;
+      background: var(--m-surface);
+      padding: 14px 16px;
+    }
+    .nearby-explorer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .nearby-tabs {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 4px;
+      margin-bottom: 4px;
+    }
+    .nearby-tabs::-webkit-scrollbar { display: none; }
+    .nearby-tab {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--m-border);
+      background: var(--m-surface-2);
+      color: var(--m-muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all .15s ease;
+    }
+    .nearby-tab:hover { border-color: var(--m-brand); color: var(--m-ink); }
+    .nearby-tab.active {
+      background: var(--m-brand);
+      border-color: var(--m-brand);
+      color: #fff;
+    }
+    .nearby-tab-count {
+      font-size: 10.5px;
+      opacity: .85;
+      font-weight: 700;
+    }
+    .nearby-list { list-style: none; padding: 0; margin: 6px 0 0; }
+    .nearby-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 8px;
+      border-top: 1px solid var(--m-border);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background .15s ease;
+    }
+    .nearby-row:first-child { border-top: none; }
+    .nearby-row:hover, .nearby-row.active { background: var(--m-surface-2); }
+    .nearby-dot {
+      width: 9px; height: 9px; border-radius: 999px; flex-shrink: 0; margin-top: 1px;
+    }
+    .nearby-cat-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--m-muted);
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+    .nb-flood-tag {
+      font-size: 11px; font-weight: 600;
+      background: rgba(16,185,129,.12); color: #047857;
+      padding: 2px 8px; border-radius: 6px;
+    }
+    .nb-flood-tag.warn {
+      background: rgba(245,158,11,.15); color: #b45309;
+    }
+    html[data-theme="dark"] .nb-flood-tag { background: rgba(16,185,129,.2); color: #6ee7b7; }
+    html[data-theme="dark"] .nb-flood-tag.warn { background: rgba(245,158,11,.22); color: #fcd34d; }
+    .nb-district-tag {
+      font-size: 11.5px; font-weight: 600;
+      background: rgba(37,99,235,.1); color: #1d4ed8;
+      padding: 2px 8px; border-radius: 6px;
+    }
+    html[data-theme="dark"] .nb-district-tag { background: rgba(59,130,246,.2); color: #93c5fd; }
+
     /* Desktop: price-card wrapper is transparent (display:contents) */
     @media (min-width: 901px) {
       .cs-price-card     { display: contents; }
@@ -1905,7 +1999,7 @@
 <div class="toast-container" id="toastContainer"></div>
 
 <!-- Leaflet loaded lazily -->
-<script type="module" src="/js/property.js?v=1798347703133_ux1"></script>
+<script type="module" src="/js/property.js?v=1798348542829_loc1"></script>
 
 <!-- Contact drawer overlay (mobile) -->
 <div class="contact-drawer-overlay" id="contactDrawerOverlay" aria-hidden="true"></div>

@@ -39,3 +39,15 @@ Deno.test('normalizeNearbyPlaces filters distant records and sorts nearest place
   assertEquals(places.map((place) => place.name), ['Nearby School', 'Nearby Park']);
   assert(places[0].distance_m < places[1].distance_m);
 });
+
+Deno.test('normalizeNearbyPlaces deduplicates repeated transit street names and same-campus schools', () => {
+  const places = normalizeNearbyPlaces([
+    { properties: { place_id: 't1', name: 'The Plaza', categories: ['public_transport'] }, geometry: { coordinates: [0.002, 0] } },
+    { properties: { place_id: 't2', name: 'The Plaza', categories: ['public_transport'] }, geometry: { coordinates: [0.004, 0] } },
+    { properties: { place_id: 't3', name: 'Eastway Dr', categories: ['public_transport'] }, geometry: { coordinates: [0.006, 0] } },
+    { properties: { place_id: 's1', name: 'Newell Elementary School', categories: ['education.school'] }, geometry: { coordinates: [0.003, 0] } },
+    { properties: { place_id: 's2', name: 'Newell Elementary School', categories: ['education.school'] }, geometry: { coordinates: [0.005, 0] } },
+  ], 0, 0);
+
+  assertEquals(places.map((p) => p.name), ['The Plaza', 'Newell Elementary School', 'Eastway Dr']);
+});

@@ -1572,19 +1572,30 @@ function _initLeafletMap(p) {
 
 }
 
-function _renderNearbyMapMarkers(snapshot) {
+let _nearbyMarkersByKey = new Map();
+const NEARBY_COLORS = {
+  school: '#2563eb',
+  park: '#16a34a',
+  shopping: '#d97706',
+  healthcare: '#dc2626',
+  transit: '#7c3aed',
+};
+
+function _placeDomKey(place) {
+  return String(place?.id || `${place?.category || ''}|${place?.name || ''}|${place?.lat || ''}`);
+}
+
+function _renderNearbyMapMarkers(snapshot, filterCategory = 'all', fitBounds = true) {
   if (!_propertyMap || !window.L || !Array.isArray(snapshot?.places)) return;
   if (_nearbyMarkerLayer) _nearbyMarkerLayer.remove();
   if (_nearbyLegendControl) _nearbyLegendControl.remove();
   _nearbyMarkerLayer = L.layerGroup();
-  const colors = {
-    school: '#2563eb',
-    park: '#16a34a',
-    shopping: '#d97706',
-    healthcare: '#dc2626',
-    transit: '#7c3aed',
-  };
-  snapshot.places.forEach((place) => {
+  _nearbyMarkersByKey = new Map();
+  const colors = NEARBY_COLORS;
+  const visiblePlaces = filterCategory && filterCategory !== 'all'
+    ? snapshot.places.filter((place) => place.category === filterCategory)
+    : snapshot.places;
+  visiblePlaces.forEach((place) => {
     const lat = Number(place.lat);
     const lng = Number(place.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
@@ -1606,10 +1617,11 @@ function _renderNearbyMapMarkers(snapshot) {
       </div>
     `);
     marker.addTo(_nearbyMarkerLayer);
+    _nearbyMarkersByKey.set(_placeDomKey(place), marker);
   });
   _nearbyMarkerLayer.addTo(_propertyMap);
 
-  const categories = [...new Set(snapshot.places.map((place) => place.category).filter((category) => colors[category]))];
+  const categories = [...new Set(visiblePlaces.map((place) => place.category).filter((category) => colors[category]))];
   if (categories.length) {
     _nearbyLegendControl = L.control({ position: 'bottomright' });
     _nearbyLegendControl.onAdd = () => {
@@ -1625,7 +1637,8 @@ function _renderNearbyMapMarkers(snapshot) {
     _nearbyLegendControl.addTo(_propertyMap);
   }
 
-  const boundsPoints = snapshot.places
+  if (!fitBounds) return;
+  const boundsPoints = visiblePlaces
     .map((place) => [Number(place.lat), Number(place.lng)])
     .filter(([lat, lng]) => Number.isFinite(lat) && Number.isFinite(lng));
   if (_propertyLatLng) boundsPoints.push(_propertyLatLng);
@@ -4765,13 +4778,8 @@ function renderPropFacts(p) {
     maintenanceCard = card('Home Systems &amp; Maintenance', 'fa-screwdriver-wrench', maintRows);
   }
 
-  // Location: county + neighborhood + flood zone if captured
-  const pubCtx = (p.public_context && typeof p.public_context === 'object') ? p.public_context : {};
-  const locationCard = card('Location', 'fa-map-marker-alt', [
-    row('County',       p.county),
-    row('Neighborhood', p.neighborhood),
-    row('FEMA Flood Zone', pubCtx.fema_flood_zone ? `${pubCtx.fema_flood_zone}${pubCtx.fema_sfha ? ' (Special Flood Hazard Area)' : ''}` : null),
-  ]);
+  // Location metadata (county, neighborhood, school district, FEMA flood zone) is rendered inside the unified Location & Neighborhood section below
+  const locationCard = '';
 
   // Parking & outdoor (lot_size_sqft excluded — already shown in meta strip)
   const parkingCard = card('Parking &amp; outdoor', 'fa-car', [
@@ -4829,11 +4837,7 @@ function renderNeighborhoodIntelligence(p) {
   const addrSlug = encodeURIComponent(`${p.address || ''} ${city} ${state}`);
   const wsUrl = `https://www.walkscore.com/score/${addrSlug}`;
 
-  // Coordinates
-  const lat = parseFloat(p.lat);
-  const lng = parseFloat(p.lng);
-
-  // Parse Scores from location_context (scraper format: "Walk score: 88; Transit score: 72; Bike score: 60")
+  // Parse Scores from location_context if captured
   let walkScore = p.walk_score ?? p.walkScore;
   let transitScore = p.transit_score ?? p.transitScore;
   let bikeScore = p.bike_score ?? p.bikeScore;
@@ -4861,18 +4865,33 @@ function renderNeighborhoodIntelligence(p) {
     '$1Listing-reported school names (not independently verified): $2',
   );
 
-  const neighborhoodName = (p.neighborhood || '').trim();
+  const rawNbr = (p.neighborhood || '').trim();
+  const neighborhoodName = /^\d{5}$/.test(rawNbr) ? '' : rawNbr;
   const countyName = (p.county || '').trim();
+  const ld = (p.location_details && typeof p.location_details === 'object') ? p.location_details : {};
+  const pubCtx = (p.public_context && typeof p.public_context === 'object') ? p.public_context : {};
+  const schoolDistrict = (ld.school_district || '').trim();
+  const femaZone = (pubCtx.fema_flood_zone || '').trim();
+  const femaSfha = pubCtx.fema_sfha === true;
 
-  const neighborhoodBannerHtml = (neighborhoodName || countyName) ? `
-    <div class="neighborhood-banner">
+  const femaBadge = femaZone
+    ? (femaSfha
+        ? `<span class="nb-flood-tag warn"><i class="fas fa-water" style="margin-right:4px"></i>FEMA Flood Zone ${esc(femaZone)} (High Risk)</span>`
+        : `<span class="nb-flood-tag"><i class="fas fa-shield-halved" style="margin-right:4px"></i>FEMA Zone ${esc(femaZone)} · Minimal Flood Risk</span>`)
+    : '';
+
+  const hasBannerData = Boolean(neighborhoodName || countyName || schoolDistrict || femaBadge || qualifiedLocationCtx);
+  const neighborhoodBannerHtml = hasBannerData ? `
+    <div class="neighborhood-banner" id="neighborhoodSummaryBanner">
       <div class="nb-icon-box">
         <i class="fas fa-location-dot"></i>
       </div>
       <div style="flex:1;min-width:0">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          ${neighborhoodName ? `<span class="nb-title">${esc(neighborhoodName)}</span>` : ''}
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          ${neighborhoodName ? `<span class="nb-title" id="nbTitleText">${esc(neighborhoodName)}</span>` : '<span class="nb-title" id="nbTitleText" style="display:none"></span>'}
           ${countyName ? `<span class="nb-county-tag">${esc(countyName)}</span>` : ''}
+          ${schoolDistrict ? `<span class="nb-district-tag"><i class="fas fa-graduation-cap" style="margin-right:4px"></i>${esc(schoolDistrict)}</span>` : ''}
+          ${femaBadge}
         </div>
         ${qualifiedLocationCtx ? `<div class="nb-desc">${esc(qualifiedLocationCtx)}</div>` : ''}
       </div>
@@ -4890,10 +4909,31 @@ function renderNeighborhoodIntelligence(p) {
     }
   }
 
+  const hasAnyScore = (walkScore != null || transitScore != null || bikeScore != null);
+  const scoresBlockHtml = hasAnyScore ? `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:10px">
+      <a href="${wsUrl}" target="_blank" rel="noopener noreferrer" class="score-card">
+        <div style="width:44px;height:44px;border-radius:10px;background:rgba(0,106,255,0.12);display:flex;
+          align-items:center;justify-content:center;font-size:22px;flex-shrink:0">🚶</div>
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <div class="score-card-title">Listing-reported walkability</div>
+            ${walkScore != null ? `<div style="font-weight:800;color:var(--m-brand);font-size:16px">${walkScore}</div>` : ''}
+          </div>
+          <div class="score-card-sub" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:2px">
+            ${wsDesc ? `<span><strong>${wsDesc}</strong></span>` : ''}
+            ${transitScore != null ? `<span>· Transit: <strong>${transitScore}</strong></span>` : ''}
+            ${bikeScore != null ? `<span>· Bike: <strong>${bikeScore}</strong></span>` : ''}
+          </div>
+          <div class="score-card-cta">Explore walkability &rarr;</div>
+        </div>
+      </a>
+    </div>` : '';
+
   section.style.display = '';
   if (divider) divider.style.display = '';
 
-  const reportedSchoolsRaw = (p.location_details && Array.isArray(p.location_details.schools)) ? p.location_details.schools : [];
+  const reportedSchoolsRaw = Array.isArray(ld.schools) ? ld.schools : [];
   const reportedSchoolsHtml = reportedSchoolsRaw.length ? `
     <div class="pf-card" style="margin-top:12px">
       <div class="pf-card-head">
@@ -4918,47 +4958,58 @@ function renderNeighborhoodIntelligence(p) {
     </div>` : '';
 
   section.innerHTML = `
-    <div class="prop-section">
-      <div class="prop-section-eyebrow">Neighborhood &amp; Location Intelligence</div>
-      <div class="prop-section-head">Life &amp; connectivity <em>around this home</em>.</div>
-
+    <div class="prop-section" style="padding-top:0">
       ${neighborhoodBannerHtml}
-
-      <!-- Only render scores that were actually captured. -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:8px">
-        ${(walkScore != null || transitScore != null || bikeScore != null) ? `<a href="${wsUrl}" target="_blank" rel="noopener noreferrer" class="score-card">
-          <div style="width:44px;height:44px;border-radius:10px;background:rgba(0,106,255,0.12);display:flex;
-            align-items:center;justify-content:center;font-size:22px;flex-shrink:0">🚶</div>
-          <div style="flex:1;min-width:0">
-            <div style="display:flex;align-items:center;justify-content:space-between">
-              <div class="score-card-title">Listing-reported walkability scores</div>
-              ${walkScore != null ? `<div style="font-weight:800;color:var(--m-brand);font-size:16px">${walkScore}</div>` : ''}
-            </div>
-            <div class="score-card-sub" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:2px">
-              ${wsDesc ? `<span><strong>${wsDesc}</strong></span>` : ''}
-              ${transitScore != null ? `<span>· Transit: <strong>${transitScore}</strong></span>` : ''}
-              ${bikeScore != null ? `<span>· Bike: <strong>${bikeScore}</strong></span>` : ''}
-            </div>
-            <div class="score-card-cta">Explore walkability &rarr;</div>
-          </div>
-        </a>` : ''}
-      </div>
+      ${scoresBlockHtml}
       ${reportedSchoolsHtml}
-      <div id="nearbyPlacesPanel" class="score-card" style="display:block;margin-top:12px;cursor:default">
-        <div style="font-weight:700;color:var(--m-ink)">Nearby places</div>
-        <div id="nearbyPlacesContent" class="score-card-sub" style="margin-top:6px">Nearby place information loads when this section is viewed.</div>
+      <div id="nearbyPlacesPanel" class="nearby-explorer">
+        <div class="nearby-explorer-head">
+          <div style="font-weight:700;font-size:14.5px;color:var(--m-ink)">Nearby places &amp; essentials</div>
+          <span style="font-size:11px;color:var(--m-muted)">Tap any place to locate on map</span>
+        </div>
+        <div id="nearbyPlacesContent" class="score-card-sub">Loading nearby essentials…</div>
       </div>
     </div>`;
+
+  const triggerEl = document.getElementById('mapSection') || section;
   if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver((entries, obs) => {
       if (!entries[0]?.isIntersecting) return;
       obs.disconnect();
       loadPropertyLocationIntelligence(p);
     }, { rootMargin: '250px' });
-    observer.observe(section);
+    observer.observe(triggerEl);
   } else {
     loadPropertyLocationIntelligence(p);
   }
+}
+
+function _dedupNearbyClient(places) {
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const sorted = [...places].sort((a, b) => (Number(a.distance_m) || 0) - (Number(b.distance_m) || 0));
+  const out = [];
+  const seen = new Map();
+  const hav = (aLat, aLng, bLat, bLng) => {
+    const r = (d) => d * Math.PI / 180;
+    const dLat = r(bLat - aLat), dLng = r(bLng - aLng);
+    const x = Math.sin(dLat / 2) ** 2 + Math.cos(r(aLat)) * Math.cos(r(bLat)) * Math.sin(dLng / 2) ** 2;
+    return 6371000 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+  };
+  for (const pl of sorted) {
+    const k = `${pl.category}|${norm(pl.name)}`;
+    if (!norm(pl.name)) continue;
+    const prevList = seen.get(k);
+    if (!prevList) {
+      seen.set(k, [pl]);
+      out.push(pl);
+      continue;
+    }
+    if (pl.category === 'transit' || pl.category === 'school') continue;
+    if (prevList.some((prev) => hav(Number(prev.lat), Number(prev.lng), Number(pl.lat), Number(pl.lng)) < 500)) continue;
+    prevList.push(pl);
+    out.push(pl);
+  }
+  return out;
 }
 
 async function loadPropertyLocationIntelligence(p) {
@@ -4976,60 +5027,133 @@ async function loadPropertyLocationIntelligence(p) {
     if (error) throw error;
     if (!data || !Array.isArray(data.places)) throw new Error('Location service returned an invalid response');
 
-    _locationSnapshot = data;
-    _renderNearbyMapMarkers(data);
-    const neighborhoodText = [data.neighborhood, data.city].filter(Boolean).join(', ');
+    const cleanPlaces = _dedupNearbyClient(data.places);
+    const cleanSnapshot = { ...data, places: cleanPlaces };
+    _locationSnapshot = cleanSnapshot;
+    _renderNearbyMapMarkers(cleanSnapshot, 'all', true);
+
+    // Only populate fallback #mapNeighborhood if .neighborhood-banner didn't already show a neighborhood
+    const nbTitle = document.getElementById('nbTitleText');
+    const existingNbr = nbTitle && nbTitle.style.display !== 'none' ? nbTitle.textContent.trim() : '';
     const mapNeighborhood = document.getElementById('mapNeighborhood');
     const mapNeighborhoodText = document.getElementById('mapNeighborhoodText');
-    if (neighborhoodText && mapNeighborhood && mapNeighborhoodText) {
-      mapNeighborhoodText.textContent = `Approximate neighborhood: ${neighborhoodText}`;
-      mapNeighborhood.style.display = 'block';
+    if (data.neighborhood) {
+      if (!existingNbr && nbTitle) {
+        nbTitle.textContent = data.neighborhood;
+        nbTitle.style.display = '';
+      } else if (!existingNbr && mapNeighborhood && mapNeighborhoodText) {
+        mapNeighborhoodText.textContent = `Approximate neighborhood: ${[data.neighborhood, data.city].filter(Boolean).join(', ')}`;
+        mapNeighborhood.style.display = 'block';
+      }
+    }
+
+    if (!cleanPlaces.length) {
+      panel.innerHTML = '<div>No nearby place records were returned for this address.</div>';
+      return;
     }
 
     const groups = [
-      ['shopping', 'Grocery & Shopping'],
-      ['healthcare', 'Hospitals & Healthcare'],
+      ['shopping', 'Grocery'],
       ['school', 'Schools'],
-      ['transit', 'Public Transit'],
       ['park', 'Parks'],
+      ['healthcare', 'Healthcare'],
+      ['transit', 'Transit'],
     ];
     const fmtHours = (oh) => {
       if (Array.isArray(oh) && oh.length) {
         const clean = oh.map(x => String(x || '').trim()).filter(Boolean);
-        return clean.slice(0, 2).join(' · ') + (clean.length > 2 ? ' …' : '');
+        return clean.slice(0, 1).join('');
       }
       if (typeof oh === 'string' && oh.trim()) return oh.trim();
       return '';
     };
-    const rows = groups.map(([category, label]) => {
-      const places = data.places.filter((place) => place.category === category);
-      if (!places.length) return '';
-      const items = places.map((place) => {
-        const hasRating = place.rating != null && Number.isFinite(Number(place.rating));
-        const reviewCount = place.user_ratings_total != null && Number.isFinite(Number(place.user_ratings_total))
-          ? ` (${Number(place.user_ratings_total).toLocaleString()})`
-          : '';
-        const hoursStr = fmtHours(place.opening_hours);
-        const openTag = typeof place.open_now === 'boolean'
-          ? `<span style="font-size:11px;font-weight:700;color:${place.open_now ? '#047857' : '#b45309'}">${place.open_now ? 'Open now' : 'Closed'}</span>`
-          : '';
-        const metaParts = [
-          hasRating ? `<span style="font-weight:700;color:#b45309">★ ${Number(place.rating).toFixed(1)}${esc(reviewCount)}</span>` : '',
-          openTag,
-          hoursStr ? `<span>${esc(hoursStr)}</span>` : '',
-        ].filter(Boolean);
-        return `
-        <li style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:8px 0;border-top:1px solid var(--m-border,#e2e8f0)">
-          <div style="min-width:0">
-            <div style="font-weight:600;color:var(--m-ink)">${esc(place.name)}</div>
-            ${metaParts.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:11.5px;color:var(--m-muted);margin-top:2px">${metaParts.join('')}</div>` : ''}
+
+    // Highlights = closest 1 per category present (compact 3-5 row default on mobile)
+    const highlights = groups
+      .map(([cat]) => cleanPlaces.find((pl) => pl.category === cat))
+      .filter(Boolean);
+
+    const presentGroups = groups.filter(([cat]) => cleanPlaces.some((pl) => pl.category === cat));
+    let activeTab = 'highlights';
+
+    const renderRow = (place, showCatPill) => {
+      const key = _placeDomKey(place);
+      const dotColor = NEARBY_COLORS[place.category] || '#475569';
+      const hasRating = place.rating != null && Number.isFinite(Number(place.rating));
+      const reviewCount = place.user_ratings_total != null && Number.isFinite(Number(place.user_ratings_total))
+        ? ` (${Number(place.user_ratings_total).toLocaleString()})`
+        : '';
+      const hoursStr = fmtHours(place.opening_hours);
+      const openTag = typeof place.open_now === 'boolean'
+        ? `<span style="font-size:11px;font-weight:700;color:${place.open_now ? '#047857' : '#b45309'}">${place.open_now ? 'Open now' : 'Closed'}</span>`
+        : '';
+      const metaParts = [
+        showCatPill ? `<span class="nearby-cat-pill">${esc(_nearbyCategoryLabel(place.category))}</span>` : '',
+        hasRating ? `<span style="font-weight:700;color:#b45309">★ ${Number(place.rating).toFixed(1)}${esc(reviewCount)}</span>` : '',
+        openTag,
+        hoursStr ? `<span>${esc(hoursStr)}</span>` : '',
+      ].filter(Boolean);
+
+      return `
+        <li class="nearby-row" data-place-key="${esc(key)}" tabindex="0" role="button">
+          <div style="display:flex;align-items:flex-start;gap:10px;min-width:0">
+            <span class="nearby-dot" style="background:${dotColor};margin-top:5px"></span>
+            <div style="min-width:0">
+              <div style="font-weight:600;color:var(--m-ink);font-size:13.5px">${esc(place.name)}</div>
+              ${metaParts.length ? `<div style="display:flex;flex-wrap:wrap;gap:7px;align-items:center;font-size:11.5px;color:var(--m-muted);margin-top:2px">${metaParts.join('')}</div>` : ''}
+            </div>
           </div>
-          <span style="white-space:nowrap;font-size:12px;font-weight:600">${esc(_formatStraightLineDistance(place.distance_m))}</span>
+          <span style="white-space:nowrap;font-size:12px;font-weight:700;color:var(--m-ink)">${esc(_formatStraightLineDistance(place.distance_m))}</span>
         </li>`;
-      }).join('');
-      return `<div style="margin-top:10px"><strong>${label}</strong><ul style="list-style:none;padding:0;margin:4px 0 0">${items}</ul></div>`;
-    }).filter(Boolean).join('');
-    panel.innerHTML = rows || '<div>No nearby place records were returned for this address.</div>';
+    };
+
+    const renderExplorer = () => {
+      const tabsHtml = [
+        `<button type="button" class="nearby-tab${activeTab === 'highlights' ? ' active' : ''}" data-cat="highlights">Highlights <span class="nearby-tab-count">${highlights.length}</span></button>`,
+        ...presentGroups.map(([cat, label]) => {
+          const cnt = cleanPlaces.filter((pl) => pl.category === cat).length;
+          return `<button type="button" class="nearby-tab${activeTab === cat ? ' active' : ''}" data-cat="${cat}">${label} <span class="nearby-tab-count">${cnt}</span></button>`;
+        }),
+      ].join('');
+
+      const listPlaces = activeTab === 'highlights'
+        ? highlights
+        : cleanPlaces.filter((pl) => pl.category === activeTab);
+
+      panel.innerHTML = `
+        <div class="nearby-tabs" role="tablist" aria-label="Nearby place categories">${tabsHtml}</div>
+        <ul class="nearby-list">${listPlaces.map((pl) => renderRow(pl, activeTab === 'highlights')).join('')}</ul>
+        <div style="margin-top:8px;font-size:11px;color:var(--m-muted);opacity:.85">Approximate straight-line distance · ${esc(data.attribution || '© Geoapify · © OpenStreetMap contributors')}</div>`;
+    };
+
+    renderExplorer();
+
+    if (!panel.dataset.explorerWired) {
+      panel.dataset.explorerWired = '1';
+      panel.addEventListener('click', (e) => {
+        const tab = e.target.closest('.nearby-tab');
+        if (tab) {
+          activeTab = tab.dataset.cat || 'highlights';
+          renderExplorer();
+          _renderNearbyMapMarkers(_locationSnapshot, activeTab === 'highlights' ? 'all' : activeTab, true);
+          return;
+        }
+        const row = e.target.closest('.nearby-row');
+        if (row) {
+          const key = row.dataset.placeKey || '';
+          panel.querySelectorAll('.nearby-row.active').forEach((r) => r.classList.remove('active'));
+          row.classList.add('active');
+          const marker = _nearbyMarkersByKey.get(key);
+          const mapEl = document.getElementById('mapContainer');
+          if (mapEl) mapEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (marker && _propertyMap) {
+            const ll = marker.getLatLng();
+            _propertyMap.setView(ll, Math.max(_propertyMap.getZoom(), 14), { animate: true });
+            marker.openPopup();
+          }
+        }
+      });
+    }
   } catch (error) {
     console.warn('[property] Nearby place lookup failed:', error);
     panel.textContent = 'Nearby place information is temporarily unavailable.';
