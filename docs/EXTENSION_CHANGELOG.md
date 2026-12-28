@@ -4,6 +4,16 @@ All modifications, extractor enhancements, and UI upgrades to the Choice Propert
 
 ---
 
+## [v42.1.0] - 2026-12-27
+### Fragmented Zillow Floor-Plan & Unit-Option Merging (Ported from v44)
+- **Fragmented Floor-Plan Merging (`src/extractors/shared-extractors.js`)**:
+  - Ported Zillow floor-plan/unit-option fragment parsing and merging helpers (`parseZillowUnitOption`, `isValidZillowUnitLabel`, `zillowUnitOptionKey`, `zillowUnitOptionCompleteness`, `mergeZillowFloorPlanOptions`, `addZillowUnitOption`, `mergeZillowFloorPlanFragments`, `mergeZillowUnitOptions`, `parseZillowUnitText`, `extractZillowUnitOptions`, `hasUsefulZillowCommunityData`).
+  - Wired `extractZillowUnitOptions(prop, doc, nd)` non-destructively into `extractZillowNextData` `floor_plans` normalization, merging named price-only fragments with matching size-only fragments for the same bed/bath counts while preserving existing `url` values and `{ name, url, bedrooms, bathrooms, sqft, price }` fields.
+  - Kept 100% of `v42` maintenance, HOA frequency guard, `is_dual_listed`, `missing_detail_stage`, and canonical 13-key utility matrix logic intact.
+- **Verification**: Synced and packaged Chromium & Orion archives (`v42.1.0`); extractor test suite `42 passed, 0 failed`; extension package validator passed.
+
+---
+
 ## [v41.0.0] - 2026-12-26
 ### Canonical 13-Key Utility Matrix, Raw Prefix Cleanup & Minimal Invariant Scrubbing Across All Import Sources
 - **Canonical `utility_details.utility_matrix` (`src/extractors/shared-extractors.js`, `scripts/build-extractors.js`, `supabase/functions/_shared/zillow-extract.ts`, `supabase/functions/_shared/zillow-url-import.ts`)**:

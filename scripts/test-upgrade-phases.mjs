@@ -354,4 +354,66 @@ await test('location-intelligence deduplicates repeated transit streets and same
   assert.equal(typeof deduplicateNearbyPlaces, 'function');
 });
 
+await test('v42.1: fragmented Zillow floor-plan merging combines named price + size fragments without dropping v42 fields', async () => {
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  const cpExt = req('../src/extractors/shared-extractors.js');
+  const merged = cpExt.mergeZillowUnitOptions(
+    [
+      { source_kind: 'floor_plan', unit_number: null, floor_plan_name: 'Oakwood', bedrooms: 2, bathrooms: 2, half_bathrooms: null, square_footage: null, monthly_rent: null, starting_rent: 1550, rent_display: '$1,550', source_order: 0 },
+      { source_kind: 'floor_plan', unit_number: null, floor_plan_name: null, bedrooms: 2, bathrooms: 2, half_bathrooms: null, square_footage: 1050, monthly_rent: null, starting_rent: null, rent_display: null, source_order: 1 },
+      { source_kind: 'floor_plan', unit_number: null, floor_plan_name: null, bedrooms: 2, bathrooms: 2, half_bathrooms: null, square_footage: null, monthly_rent: null, starting_rent: null, rent_display: null, source_order: 2 },
+    ]
+  );
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].floor_plan_name, 'Oakwood');
+  assert.equal(merged[0].starting_rent, 1550);
+  assert.equal(merged[0].square_footage, 1050);
+
+  const syntheticDoc = {
+    querySelectorAll: () => [],
+    getElementById: () => ({
+      textContent: JSON.stringify({
+        props: {
+          pageProps: {
+            componentProps: {
+              gdpClientCache: JSON.stringify({
+                k: {
+                  property: {
+                    zpid: 999001,
+                    streetAddress: '100 Oak St',
+                    city: 'Yukon',
+                    state: 'OK',
+                    zipcode: '73099',
+                    price: 1550,
+                    bedrooms: 2,
+                    bathrooms: 2,
+                    description: 'Spacious unit with central air. Application Fee: $50.',
+                    hoa: { fee: 45, feeFrequency: '$1,773' },
+                    isDualListed: true,
+                    floorPlans: [
+                      { name: 'Oakwood', url: 'https://cdn.example.com/oakwood.png', bedrooms: 2, bathrooms: 2, price: 1550 },
+                      { bedrooms: 2, bathrooms: 2, sqft: 1050 },
+                    ],
+                  },
+                },
+              }),
+            },
+          },
+        },
+      }),
+    }),
+  };
+  const extracted = cpExt.extractZillowNextData(syntheticDoc, 'https://www.zillow.com/homedetails/999001_zpid/');
+  assert.ok(extracted);
+  assert.equal(extracted.is_dual_listed, true);
+  assert.equal(extracted.hoa_fee_frequency, null);
+  assert.ok(Array.isArray(extracted.floor_plans) && extracted.floor_plans.length === 1);
+  assert.equal(extracted.floor_plans[0].name, 'Oakwood');
+  assert.equal(extracted.floor_plans[0].url, 'https://cdn.example.com/oakwood.png');
+  assert.equal(extracted.floor_plans[0].sqft, 1050);
+  assert.equal(extracted.floor_plans[0].price, 1550);
+  assert.ok(extracted.utility_details && extracted.utility_details.utility_matrix);
+});
+
 console.log(`\nAll ${passed} upgrade phase verification tests passed!`);

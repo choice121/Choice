@@ -1,7 +1,7 @@
 {
-  "version": "42.0.0",
-  "updated_at": "2026-12-26T23:19:54.190Z",
-  "timestamp": 1798327194191,
+  "version": "42.1.0",
+  "updated_at": "2026-12-28T02:37:26.040Z",
+  "timestamp": 1798425446041,
   "channel": "stable",
   "name": "Import to Choice Properties",
   "download_url": "https://choice-properties-site.pages.dev/choice-properties-extension.zip",

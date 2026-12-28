@@ -769,6 +769,399 @@
     return out;
   }
 
+  // ── Zillow Floor-Plan & Unit-Option Fragment Merging (ported from v44) ──
+  function parseZillowUnitOption(value, sourceOrder, sourceKind) {
+    if (!value || typeof value !== 'object') return null;
+    const rawUnitNumber = value.unitNumber ?? value.unit_number ?? value.apartmentNumber ??
+      value.apartment_number ?? value.unitLabel ?? value.unit_label ?? value.unit ?? null;
+    const unitNumber = rawUnitNumber && typeof rawUnitNumber === 'object'
+      ? rawUnitNumber.unitNumber ?? rawUnitNumber.unit_number ??
+        rawUnitNumber.number ?? rawUnitNumber.label ?? rawUnitNumber.name ?? rawUnitNumber.value ?? null
+      : rawUnitNumber;
+    const unitLabel = unitNumber == null ? null : String(unitNumber).trim().replace(/^unit\s+/i, '');
+    const validUnitLabel = isValidZillowUnitLabel(unitLabel) ? unitLabel : null;
+    const rawFloorPlan = value.floorPlanName ?? value.floor_plan_name ??
+      value.floorplanName ?? value.floorPlan ?? value.floor_plan ?? value.layoutName ?? value.layout_name;
+    const parsedFloorPlanName = rawFloorPlan && typeof rawFloorPlan === 'object'
+      ? rawFloorPlan.name ?? rawFloorPlan.title ?? rawFloorPlan.label ?? null
+      : rawFloorPlan;
+    const floorPlanName = parsedFloorPlanName == null ||
+        /^(?:unit|floor[\s_-]*plan|plan)$/i.test(String(parsedFloorPlanName).trim())
+      ? null
+      : String(parsedFloorPlanName).trim();
+    const rawBeds = value.bedrooms ?? value.beds ?? value.bedroomCount ??
+      value.bedroom_count ?? value.bedCount ?? value.bed_count;
+    const bedValue = rawBeds && typeof rawBeds === 'object'
+      ? rawBeds.min ?? rawBeds.minimum ?? rawBeds.value ?? rawBeds.count
+      : rawBeds;
+    const bedText = String(bedValue ?? '');
+    const bedMatch = bedText.match(/(\d+(?:\.\d+)?)/);
+    const bedrooms = /\bstudio\b/i.test(bedText) ? 0 : (bedMatch ? Number(bedMatch[1]) : null);
+    const rawBaths = value.bathrooms ?? value.baths ?? value.bathroomCount ??
+      value.bathroom_count ?? value.bathCount ?? value.bath_count;
+    const bathValue = rawBaths && typeof rawBaths === 'object'
+      ? rawBaths.min ?? rawBaths.minimum ?? rawBaths.value ?? rawBaths.count
+      : rawBaths;
+    const baths = parseBaths(bathValue, '');
+    const rawSqft = value.squareFootage ?? value.square_footage ?? value.sqft ??
+      value.squareFeet ?? value.square_feet ?? value.minSquareFootage ??
+      value.min_square_footage ?? value.livingArea ?? value.area;
+    const sqftValue = rawSqft && typeof rawSqft === 'object'
+      ? rawSqft.min ?? rawSqft.minimum ?? rawSqft.value
+      : rawSqft;
+    const sqftMatch = String(sqftValue ?? '').replace(/,/g, '').match(/\d+/);
+    const squareFootage = sqftMatch ? Number(sqftMatch[0]) : null;
+    const priceValue = value.monthlyRent ?? value.monthly_rent ?? value.startingRent ??
+      value.starting_rent ?? value.minRent ?? value.min_rent ?? value.rent ??
+      value.priceRange ?? value.price_range ?? value.rentRange ?? value.rent_range ??
+      value.price ?? null;
+    const price = priceValue && typeof priceValue === 'object'
+      ? priceValue.min ?? priceValue.minimum ?? priceValue.lowPrice ?? priceValue.low_price ??
+        priceValue.amount ?? priceValue.value ?? priceValue.price ?? null
+      : priceValue;
+    const rentDisplay = price == null ? null : String(price).trim();
+    const rentAmount = price == null ? null : parseRent(price);
+    if (unitLabel != null && !validUnitLabel && !floorPlanName) return null;
+    if (!validUnitLabel && !floorPlanName && bedrooms == null && baths.bathrooms == null && squareFootage == null) return null;
+
+    return {
+      source_kind: validUnitLabel ? 'available_unit' : 'floor_plan',
+      unit_number: validUnitLabel || null,
+      floor_plan_name: floorPlanName == null ? null : String(floorPlanName).trim(),
+      bedrooms,
+      bathrooms: baths.bathrooms,
+      half_bathrooms: baths.half_bathrooms,
+      square_footage: squareFootage,
+      monthly_rent: validUnitLabel ? rentAmount : null,
+      starting_rent: validUnitLabel ? null : rentAmount,
+      rent_display: rentDisplay,
+      source_order: sourceOrder,
+    };
+  }
+
+  function getZillowRentBasis(doc) {
+    const headers = doc && typeof doc.querySelectorAll === 'function'
+      ? Array.from(doc.querySelectorAll('th, [role="columnheader"]'))
+        .map(header => String(header.innerText || header.textContent || '').trim())
+      : [];
+    if (headers.length) {
+      const hasTotalMonthlyPrice = headers.some(text => /\btotal\s+monthly\s+(?:leasing\s+)?price\b/i.test(text));
+      const hasBaseRent = headers.some(text => /\bbase\s+rent\b/i.test(text));
+      if (hasTotalMonthlyPrice !== hasBaseRent) {
+        return hasTotalMonthlyPrice ? 'total_monthly_price' : 'base_rent';
+      }
+      return null;
+    }
+
+    return null;
+  }
+
+  function isValidZillowUnitLabel(value) {
+    const label = String(value == null ? '' : value).trim().replace(/^#/, '');
+    return /^(?:\d{1,6}[a-z]?|[a-z]{1,3}\d{1,5}|[a-z]|[a-z]{1,4}-\d{1,5}|\d{1,4}[a-z]?-\d{1,4})$/i.test(label);
+  }
+
+  function zillowUnitOptionKey(option) {
+    if (option.source_kind === 'available_unit' && isValidZillowUnitLabel(option.unit_number)) {
+      return 'unit:' + String(option.unit_number).toLowerCase();
+    }
+    return [
+      'floor-plan',
+      String(option.floor_plan_name || '').trim().toLowerCase(),
+      option.bedrooms,
+      option.bathrooms,
+      option.square_footage,
+      option.starting_rent,
+    ].join('|');
+  }
+
+  function zillowUnitOptionCompleteness(option) {
+    return [
+      option.floor_plan_name,
+      option.bedrooms,
+      option.bathrooms,
+      option.half_bathrooms,
+      option.square_footage,
+      option.monthly_rent,
+      option.starting_rent,
+    ].filter(value => value !== null && value !== undefined && value !== '').length;
+  }
+
+  function mergeZillowFloorPlanOptions(left, right) {
+    if (!left || !right || left.source_kind !== 'floor_plan' || right.source_kind !== 'floor_plan') return null;
+    const leftName = String(left.floor_plan_name || '').trim().toLowerCase();
+    const rightName = String(right.floor_plan_name || '').trim().toLowerCase();
+    if (leftName && rightName && leftName !== rightName) return null;
+    const fields = ['bedrooms', 'bathrooms', 'half_bathrooms', 'square_footage', 'starting_rent'];
+    if (fields.some(field => left[field] != null && right[field] != null && left[field] !== right[field])) return null;
+    const sharedIdentity = (left.square_footage != null && left.square_footage === right.square_footage) ||
+      (left.starting_rent != null && left.starting_rent === right.starting_rent);
+    if (!leftName && !rightName && !sharedIdentity) return null;
+    if ((!leftName || !rightName) &&
+        (left.bedrooms == null || left.bedrooms !== right.bedrooms ||
+          left.bathrooms == null || left.bathrooms !== right.bathrooms || !sharedIdentity)) return null;
+
+    const merged = Object.assign({}, left);
+    fields.forEach(field => {
+      if (merged[field] == null) merged[field] = right[field];
+    });
+    merged.floor_plan_name = left.floor_plan_name || right.floor_plan_name || null;
+    merged.rent_display = left.rent_display || right.rent_display || null;
+    merged.source_order = Math.min(left.source_order ?? Number.MAX_SAFE_INTEGER, right.source_order ?? Number.MAX_SAFE_INTEGER);
+    return merged;
+  }
+
+  function addZillowUnitOption(options, option) {
+    if (!option) return;
+    for (const [key, existing] of options.entries()) {
+      const merged = mergeZillowFloorPlanOptions(existing, option);
+      if (!merged) continue;
+      options.delete(key);
+      options.set(zillowUnitOptionKey(merged), merged);
+      return;
+    }
+    const key = zillowUnitOptionKey(option);
+    const existing = options.get(key);
+    if (!existing || zillowUnitOptionCompleteness(option) > zillowUnitOptionCompleteness(existing)) {
+      options.set(key, option);
+    }
+  }
+
+  function mergeZillowFloorPlanFragments(source) {
+    const options = source.slice();
+    const groupKey = option => [option.bedrooms, option.bathrooms, option.half_bathrooms].join('|');
+    const groups = new Map();
+    options.forEach(option => {
+      if (!option || option.source_kind !== 'floor_plan' || option.bedrooms == null || option.bathrooms == null) return;
+      const key = groupKey(option);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(option);
+    });
+
+    const replacements = new Map();
+    const removed = new Set();
+    groups.forEach(group => {
+      const namedPrice = group.filter(option =>
+        option.floor_plan_name && option.starting_rent != null && option.square_footage == null
+      ).sort((a, b) => a.source_order - b.source_order);
+      const sizeOnly = group.filter(option =>
+        !option.floor_plan_name && option.starting_rent == null && option.square_footage != null
+      ).sort((a, b) => a.source_order - b.source_order);
+
+      if (namedPrice.length && namedPrice.length === sizeOnly.length) {
+        namedPrice.forEach((plan, index) => {
+          const size = sizeOnly[index];
+          replacements.set(plan, Object.assign({}, plan, {
+            square_footage: size.square_footage,
+            source_order: Math.min(plan.source_order, size.source_order),
+          }));
+          removed.add(size);
+        });
+      }
+
+      const hasNamedPlans = group.some(option => option.floor_plan_name);
+      if (hasNamedPlans) {
+        group.forEach(option => {
+          if (!option.floor_plan_name && option.square_footage == null && option.starting_rent == null) {
+            removed.add(option);
+          }
+        });
+      }
+    });
+
+    return options.filter(option => !removed.has(option)).map(option => replacements.get(option) || option);
+  }
+
+  function mergeZillowUnitOptions(...sources) {
+    const byKey = new Map();
+    sources.forEach(source => {
+      (Array.isArray(source) ? source : []).forEach(option => {
+        if (!option || typeof option !== 'object') return;
+        addZillowUnitOption(byKey, option);
+      });
+    });
+    return mergeZillowFloorPlanFragments(Array.from(byKey.values())).map((option, index) =>
+      Object.assign({}, option, { source_order: index })
+    );
+  }
+
+  function parseZillowUnitText(text, sourceOrder, sourceKind, unitNumber, floorPlanName) {
+    const normalized = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!normalized) return null;
+    const bedMatch = normalized.match(/\b(\d+(?:\.\d+)?)\s*(?:bd|beds?|bedrooms?)\b/i);
+    const studio = /\bstudio\b/i.test(normalized);
+    const bathMatch = normalized.match(/\b(\d+(?:\.\d+)?)\s*(?:ba|baths?|bathrooms?)\b/i);
+    const sqftMatch = normalized.match(/\b([\d,]+)\s*(?:sqft|sq\s*ft|square\s*feet)\b/i);
+    const prices = [...normalized.matchAll(/\$\s*([\d,]+(?:\.\d{1,2})?)(?:\s*\+)?/g)]
+      .filter(match => !/\b(?:application|admin|deposit|fee|special|discount|concession)\b/i.test(
+        normalized.slice(Math.max(0, match.index - 24), match.index)
+      ));
+    const priceMatch = prices.length ? prices[0] : null;
+    const priceText = priceMatch ? priceMatch[0].replace(/\s+/g, '') : null;
+    if ((!priceText && sourceKind !== 'floor_plan') ||
+        (!unitNumber && !studio && !bedMatch && !bathMatch && !sqftMatch)) return null;
+
+    return parseZillowUnitOption({
+      unitNumber,
+      floorPlanName,
+      bedrooms: studio ? 0 : (bedMatch ? bedMatch[1] : null),
+      bathrooms: bathMatch ? bathMatch[1] : null,
+      squareFootage: sqftMatch ? sqftMatch[1] : null,
+      monthlyRent: priceText,
+    }, sourceOrder, sourceKind);
+  }
+
+  function extractZillowUnitOptions(prop, doc, pageData) {
+    const options = new Map();
+    const add = option => {
+      addZillowUnitOption(options, option);
+    };
+    const optionCount = () => options.size;
+    const sourceArrays = [
+      ['units', 'available_unit'], ['availableUnits', 'available_unit'],
+      ['available_units', 'available_unit'], ['unitsAvailable', 'available_unit'],
+      ['unitDetails', 'available_unit'], ['unit_details', 'available_unit'],
+      ['floorPlans', 'floor_plan'], ['floorplans', 'floor_plan'],
+      ['floor_plans', 'floor_plan'], ['floorPlanList', 'floor_plan'],
+      ['floorPlanData', 'floor_plan'], ['unitTypes', 'floor_plan'], ['unit_types', 'floor_plan'],
+    ];
+    sourceArrays.forEach(([key, kind]) => {
+      if (!Array.isArray(prop && prop[key])) return;
+      prop[key].forEach(item => add(parseZillowUnitOption(item, optionCount(), kind)));
+    });
+
+    const visited = new Set();
+    let visitedCount = 0;
+    const walkUnitArrays = (node, parentKey, depth) => {
+      if (typeof node === 'string' && /(?:gdpClientCache|unit|floor[\s_-]*plan|layout)/i.test(parentKey)) {
+        try {
+          walkUnitArrays(JSON.parse(node), parentKey, depth + 1);
+        } catch (_) {}
+        return;
+      }
+      if (!node || typeof node !== 'object' || visited.has(node) || depth > 10 || visitedCount >= 10000) return;
+      visited.add(node);
+      visitedCount++;
+      if (Array.isArray(node)) {
+        if (/(?:unit|floor[\s_-]*plan|layout|inventory|rent[\s_-]*option)/i.test(parentKey)) {
+          const kind = /floor|plan|layout/i.test(parentKey) ? 'floor_plan' : 'available_unit';
+          node.forEach(item => add(parseZillowUnitOption(item, optionCount(), kind)));
+        }
+        node.forEach(item => {
+          if (item && typeof item === 'object') walkUnitArrays(item, parentKey, depth + 1);
+        });
+        return;
+      }
+      Object.keys(node).forEach(key => {
+        const child = node[key];
+        if (child && (typeof child === 'object' ||
+          (typeof child === 'string' && /(?:gdpClientCache|unit|floor[\s_-]*plan|layout)/i.test(key)))) {
+          walkUnitArrays(child, key, depth + 1);
+        }
+      });
+    };
+    walkUnitArrays(prop, '', 0);
+    if (pageData && pageData !== prop) walkUnitArrays(pageData, '', 0);
+
+    const rowTexts = [];
+    if (doc && typeof doc.querySelectorAll === 'function') {
+      const rows = doc.querySelectorAll([
+        'tr', '[role="row"]', '[data-testid*="unit"]', '[data-test*="unit"]',
+        '[data-testid*="floorplan"]', '[data-testid*="floor-plan"]',
+        '[data-test*="floorplan"]', '[data-test*="floor-plan"]',
+        '[class*="floorplan"]', '[class*="floorPlan"]', '[class*="floor-plan"]',
+        '[role="listitem"]', 'article', 'li', 'div',
+      ].join(', '));
+      Array.from(rows).slice(0, 1000).forEach(row => {
+        const text = String(row.innerText || row.textContent || '').trim();
+        if (!text || text.length > 2000) return;
+        const className = row.className && typeof row.className === 'string' ? row.className : '';
+        const descriptor = [
+          row.getAttribute && row.getAttribute('data-testid'),
+          row.getAttribute && row.getAttribute('data-test'),
+          row.getAttribute && row.getAttribute('aria-label'),
+          className,
+          row.getAttribute && row.getAttribute('data-unit-number'),
+          row.getAttribute && row.getAttribute('data-unit'),
+          row.getAttribute && row.getAttribute('data-floor-plan-name'),
+        ].filter(Boolean).join(' ');
+        let unitNumber = null;
+        if (row.getAttribute) {
+          unitNumber = row.getAttribute('data-unit-number') || row.getAttribute('data-unit') ||
+            row.getAttribute('data-apartment-number');
+        }
+        const explicitUnit = text.match(/\bunit\s+#?([a-z0-9-]+)\b/i);
+        if (!unitNumber && explicitUnit && isValidZillowUnitLabel(explicitUnit[1])) unitNumber = explicitUnit[1];
+        if (!isValidZillowUnitLabel(unitNumber)) unitNumber = null;
+        if (!unitNumber && row.querySelectorAll) {
+          const cells = row.querySelectorAll('td, [role="cell"]');
+          const firstCell = cells && cells.length ? String(cells[0].innerText || cells[0].textContent || '').trim() : '';
+          if (isValidZillowUnitLabel(firstCell)) unitNumber = firstCell;
+        }
+        const hasPlanFacts = /(?:\bstudio\b|\b\d+(?:\.\d+)?\s*(?:bd|beds?|bedrooms?)\b)/i.test(text) &&
+          (/\b\d+(?:\.\d+)?\s*(?:ba|baths?|bathrooms?)\b/i.test(text) ||
+            /\b[\d,]+\s*(?:sqft|sq\s*ft|square\s*feet)\b/i.test(text));
+        if (unitNumber || /floor[\s_-]*plan|floorplan|layout/i.test(descriptor) ||
+            (hasPlanFacts && !/\bunit\s+#?[a-z0-9-]+\b/i.test(text))) {
+          rowTexts.push({
+            text,
+            unitNumber,
+            descriptor,
+            floorPlanName: row.getAttribute && row.getAttribute('data-floor-plan-name'),
+          });
+        }
+      });
+    }
+    const bodyText = doc && doc.body && typeof doc.body.innerText === 'string' ? doc.body.innerText : '';
+    const lines = bodyText.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const hasUnitLabel = line => {
+      const match = String(line || '').match(/\bunit\s+#?([a-z0-9-]+)\b/i);
+      return Boolean(match && isValidZillowUnitLabel(match[1]));
+    };
+    for (let index = 0; index < lines.length; index++) {
+      if (!hasUnitLabel(lines[index])) continue;
+      let end = index + 1;
+      while (end < lines.length && end < index + 8 && !hasUnitLabel(lines[end])) end++;
+      rowTexts.push({ text: lines.slice(index, end).join(' '), unitNumber: null, descriptor: 'body-unit-row' });
+    }
+
+    rowTexts.forEach(row => {
+      const explicitUnit = row.text.match(/\bunit\s+#?([a-z0-9-]+)\b/i);
+      const unitNumber = isValidZillowUnitLabel(row.unitNumber)
+        ? row.unitNumber
+        : (explicitUnit && isValidZillowUnitLabel(explicitUnit[1]) ? explicitUnit[1] : null);
+      if (unitNumber) {
+        add(parseZillowUnitText(row.text, optionCount(), 'available_unit', unitNumber, null));
+      } else {
+        const lines = row.text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        const firstLine = lines.find(line =>
+          line && !/^(?:studio|\d+(?:\.\d+)?\s*(?:bd|beds?|ba|baths?|bedrooms?|bathrooms?)|[\d,]+\s*(?:sqft|sq\s*ft|square\s*feet)|starting\s+(?:at|from)|from\s+\$|see\s+(?:all|availability)|available\s+units?)\b/i.test(line) &&
+          !/\$\s*[\d,]+/.test(line)
+        );
+        const hintedName = row.floorPlanName && String(row.floorPlanName)
+          .replace(/^(?:floor[\s_-]*plan|plan)[\s:_-]*/i, '').trim();
+        const candidateName = hintedName && !/floor[\s_-]*plan|^unit$/i.test(hintedName)
+          ? hintedName
+          : firstLine;
+        const floorPlanName = candidateName && /^[a-z][a-z0-9 ._-]{0,24}$/i.test(candidateName) &&
+          !/^(?:unit|floor plan|plan|availability|pricing)$/i.test(candidateName)
+          ? candidateName
+          : null;
+        add(parseZillowUnitText(row.text, optionCount(), 'floor_plan', null, floorPlanName));
+      }
+    });
+    return mergeZillowFloorPlanFragments(Array.from(options.values())).map((option, index) =>
+      Object.assign({}, option, { source_order: index })
+    );
+  }
+
+  function hasUsefulZillowCommunityData(payload) {
+    return Boolean(payload && (
+      payload.community_starting_rent != null ||
+      (Array.isArray(payload.unit_options) && payload.unit_options.length > 0)
+    ));
+  }
+
   // ── Zillow Primary NextData Extractor ─────────────────────────
   function extractZillowNextData(doc, url) {
     const nd = getNextData(doc);
@@ -1166,7 +1559,7 @@
     };
 
     const rawFloorPlans = prop.floorPlans || prop.buildingFloorPlans || rf.floorPlans || [];
-    const floorPlans = Array.isArray(rawFloorPlans) && rawFloorPlans.length
+    const structuredFloorPlans = Array.isArray(rawFloorPlans) && rawFloorPlans.length
       ? rawFloorPlans.slice(0, 20).map(fp => ({
           name: fp.name || fp.planName || fp.title || 'Floor Plan',
           url: fp.url || fp.imageUrl || fp.pdfUrl || null,
@@ -1175,7 +1568,46 @@
           sqft: fp.sqft || fp.squareFeet || fp.livingArea || null,
           price: fp.price || fp.minPrice || null
         }))
-      : null;
+      : [];
+    const extractedUnitOpts = (() => {
+      try {
+        return extractZillowUnitOptions(prop, doc, nd);
+      } catch (_) {
+        return [];
+      }
+    })();
+    const urlByKey = new Map();
+    structuredFloorPlans.forEach(fp => {
+      if (!fp.url) return;
+      const k = String(fp.name || "").trim().toLowerCase() + "|" + (fp.bedrooms ?? "") + "|" + (fp.bathrooms ?? "");
+      if (!urlByKey.has(k)) urlByKey.set(k, fp.url);
+    });
+    const mergedUnitPlans = extractedUnitOpts.length
+      ? mergeZillowUnitOptions(
+          structuredFloorPlans.map((fp, idx) => parseZillowUnitOption({
+            floorPlanName: fp.name === "Floor Plan" ? null : fp.name,
+            bedrooms: fp.bedrooms,
+            bathrooms: fp.bathrooms,
+            squareFootage: fp.sqft,
+            monthlyRent: fp.price,
+          }, idx, "floor_plan")).filter(Boolean),
+          extractedUnitOpts
+        ).slice(0, 30).map(opt => {
+          const name = opt.floor_plan_name || (opt.unit_number ? ("Unit " + opt.unit_number) : "Floor Plan");
+          const k = String(name || "").trim().toLowerCase() + "|" + (opt.bedrooms ?? "") + "|" + (opt.bathrooms ?? "");
+          return {
+            name,
+            url: urlByKey.get(k) || null,
+            bedrooms: opt.bedrooms ?? null,
+            bathrooms: opt.bathrooms ?? null,
+            sqft: opt.square_footage ?? null,
+            price: opt.monthly_rent ?? opt.starting_rent ?? opt.rent_display ?? null
+          };
+        })
+      : [];
+    const floorPlans = mergedUnitPlans.length
+      ? mergedUnitPlans
+      : (structuredFloorPlans.length ? structuredFloorPlans : null);
 
     const videosList = [];
     if (Array.isArray(prop.videos)) {
@@ -3516,6 +3948,9 @@
     extractCJRealEstate,
     extractInvitationHomes,
     extractFromJsonLd,
+    extractZillowUnitOptions,
+    mergeZillowFloorPlanFragments,
+    mergeZillowUnitOptions,
     EXTRACTORS
   };
 
