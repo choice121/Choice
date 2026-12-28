@@ -85,6 +85,14 @@ const ADMIN_JWT_ALLOWED_ACTIONS = new Set([
   'upsert_apify_key',
   'get_import_intelligence',
   'fuse_cross_source',
+  'enqueue_companion_jobs',
+  'queue_missing_detail_jobs',
+  'list_companion_jobs',
+  'claim_companion_job',
+  'complete_companion_job',
+  'fail_companion_job',
+  'get_portal_query_hashes',
+  'upsert_portal_query_hash',
 ]);
 
 const VALID_VERIFY_STATUSES = new Set<FieldVerifyStatus>([
@@ -1918,6 +1926,317 @@ Deno.serve(async (req) => {
       active_count: pool.usableKeys.length,
       total_count: pool.allKeys.length,
     }, req);
+  }
+
+  // ── Browser Companion Queue & Auto-Learned GraphQL Query Hashes ────────────
+  const COMPANION_TYPES = new Set([
+    'hydrate_missing_detail',
+    'verify_dual_listed',
+    'recheck_freshness',
+    'sync_favorites',
+  ]);
+  const companionSchema = () => adminClient.schema('pipeline');
+
+  if (action === 'upsert_portal_query_hash') {
+    if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
+    const portal = safeStr(body.portal)?.toLowerCase().slice(0, 40) || '';
+    const opName = safeStr(body.operation_name)?.slice(0, 120) || '';
+    const queryHash = safeStr(body.query_hash)?.slice(0, 160) || '';
+    const endpointUrl = safeStr(body.endpoint_url)?.slice(0, 300) || null;
+    if (!portal || !opName || !queryHash || !/^[a-zA-Z0-9_-]{8,160}$/.test(queryHash)) {
+      return permissiveJsonErr(400, 'portal, operation_name, and valid query_hash are required', req);
+    }
+    const nowIso = new Date().toISOString();
+    const { data: existingHash } = await companionSchema()
+      .from('portal_query_hashes')
+      .select('id, seen_count')
+      .eq('portal', portal)
+      .eq('operation_name', opName)
+      .maybeSingle();
+
+    if (existingHash?.id) {
+      const { error } = await companionSchema()
+        .from('portal_query_hashes')
+        .update({
+          query_hash: queryHash,
+          endpoint_url: endpointUrl,
+          seen_count: (Number(existingHash.seen_count) || 1) + 1,
+          last_seen_at: nowIso,
+        })
+        .eq('id', existingHash.id);
+      if (error) return permissiveJsonErr(500, error.message, req);
+    } else {
+      const { error } = await companionSchema()
+        .from('portal_query_hashes')
+        .insert({
+          portal,
+          operation_name: opName,
+          query_hash: queryHash,
+          endpoint_url: endpointUrl,
+          seen_count: 1,
+          last_seen_at: nowIso,
+        });
+      if (error) return permissiveJsonErr(500, error.message, req);
+    }
+    return permissiveJsonOk({ ok: true, portal, operation_name: opName, query_hash: queryHash }, req);
+  }
+
+  if (action === 'get_portal_query_hashes' || (req.method === 'GET' && actionFromQuery === 'get_portal_query_hashes')) {
+    const portalFilter = safeStr(url.searchParams.get('portal') || body.portal)?.toLowerCase() || null;
+    let q = companionSchema()
+      .from('portal_query_hashes')
+      .select('portal, operation_name, query_hash, endpoint_url, seen_count, last_seen_at')
+      .order('last_seen_at', { ascending: false })
+      .limit(100);
+    if (portalFilter) q = q.eq('portal', portalFilter);
+    const { data, error } = await q;
+    if (error) return permissiveJsonErr(500, error.message, req);
+    return permissiveJsonOk({ ok: true, hashes: data || [] }, req);
+  }
+
+  if (action === 'enqueue_companion_jobs') {
+    if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
+    const rawJobs = Array.isArray(body.jobs) ? body.jobs : (body.target_url ? [body] : []);
+    if (!rawJobs.length) return permissiveJsonErr(400, 'jobs array (1..100) is required', req);
+    if (rawJobs.length > 100) return permissiveJsonErr(400, 'Maximum 100 jobs per enqueue call', req);
+
+    const inserted: unknown[] = [];
+    let skipped = 0;
+    for (const j of rawJobs) {
+      const jt = safeStr((j as any)?.job_type) || 'hydrate_missing_detail';
+      const targetUrl = safeStr((j as any)?.target_url);
+      if (!COMPANION_TYPES.has(jt) || !targetUrl || !/^https:\/\//i.test(targetUrl)) {
+        skipped++;
+        continue;
+      }
+      const row = {
+        job_type: jt,
+        source: normalizeSource((j as any)?.source) || 'zillow',
+        source_listing_id: safeStr((j as any)?.source_listing_id),
+        target_url: targetUrl.slice(0, 1000),
+        pipeline_id: safeStr((j as any)?.pipeline_id),
+        property_id: safeStr((j as any)?.property_id),
+        batch_id: safeStr((j as any)?.batch_id),
+        folder_id: safeStr((j as any)?.folder_id),
+        priority: Math.min(100, Math.max(1, safeInt((j as any)?.priority) ?? 50)),
+        status: 'queued',
+        created_by: safeStr((j as any)?.created_by) || 'admin',
+      };
+      const { data: dup } = await companionSchema()
+        .from('browser_companion_jobs')
+        .select('id')
+        .eq('job_type', row.job_type)
+        .eq('target_url', row.target_url)
+        .in('status', ['queued', 'claimed'])
+        .maybeSingle();
+      if (dup?.id) {
+        skipped++;
+        continue;
+      }
+      const { data: created, error } = await companionSchema()
+        .from('browser_companion_jobs')
+        .insert(row)
+        .select('id, job_type, source, target_url, pipeline_id, property_id, status, priority, created_at')
+        .single();
+      if (error) {
+        if (/duplicate|unique/i.test(error.message)) { skipped++; continue; }
+        return permissiveJsonErr(500, error.message, req);
+      }
+      inserted.push(created);
+    }
+    return permissiveJsonOk({ ok: true, queued_count: inserted.length, skipped_count: skipped, jobs: inserted }, req);
+  }
+
+  if (action === 'queue_missing_detail_jobs') {
+    if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
+    const mode = safeStr(body.mode) || 'both'; // missing_detail | dual_listed | both | freshness_active
+    const limit = Math.min(100, Math.max(1, safeInt(body.limit) ?? 30));
+    const batchIdFilter = safeStr(body.batch_id);
+    const candidates: Array<Record<string, unknown>> = [];
+
+    if (mode === 'freshness_active') {
+      const { data: activeProps, error } = await adminClient
+        .from('properties')
+        .select('id, source, source_url, field_provenance')
+        .eq('status', 'active')
+        .not('source_url', 'is', null)
+        .order('updated_at', { ascending: true })
+        .limit(limit);
+      if (error) return permissiveJsonErr(500, error.message, req);
+      for (const p of (activeProps || [])) {
+        if (!p.source_url || !/^https:\/\//i.test(String(p.source_url))) continue;
+        candidates.push({
+          job_type: 'recheck_freshness',
+          source: normalizeSource(p.source) || 'zillow',
+          source_listing_id: safeStr((p.field_provenance as any)?.source_listing_id),
+          target_url: String(p.source_url),
+          property_id: String(p.id),
+          priority: 65,
+        });
+      }
+    } else {
+      let pq = companionSchema()
+        .from('pipeline_properties')
+        .select('id, batch_id, folder_id, source, source_listing_id, source_url, missing_detail_stage, is_dual_listed')
+        .not('source_url', 'is', null)
+        .neq('status', 'archived')
+        .limit(limit);
+      if (batchIdFilter) pq = pq.eq('batch_id', batchIdFilter);
+      if (mode === 'missing_detail') pq = pq.eq('missing_detail_stage', true);
+      else if (mode === 'dual_listed') pq = pq.eq('is_dual_listed', true);
+      else pq = pq.or('missing_detail_stage.eq.true,is_dual_listed.eq.true');
+
+      const { data: rows, error } = await pq;
+      if (error) return permissiveJsonErr(500, error.message, req);
+      for (const r of (rows || [])) {
+        if (!r.source_url || !/^https:\/\//i.test(String(r.source_url))) continue;
+        candidates.push({
+          job_type: r.is_dual_listed === true ? 'verify_dual_listed' : 'hydrate_missing_detail',
+          source: normalizeSource(r.source) || 'zillow',
+          source_listing_id: safeStr(r.source_listing_id),
+          target_url: String(r.source_url),
+          pipeline_id: String(r.id),
+          batch_id: safeStr(r.batch_id),
+          folder_id: safeStr(r.folder_id),
+          priority: r.is_dual_listed === true ? 20 : 30,
+        });
+      }
+    }
+
+    let queued = 0;
+    let skipped = 0;
+    for (const c of candidates) {
+      const { data: dup } = await companionSchema()
+        .from('browser_companion_jobs')
+        .select('id')
+        .eq('job_type', c.job_type)
+        .eq('target_url', c.target_url)
+        .in('status', ['queued', 'claimed'])
+        .maybeSingle();
+      if (dup?.id) { skipped++; continue; }
+      const { error } = await companionSchema()
+        .from('browser_companion_jobs')
+        .insert({ ...c, status: 'queued', created_by: 'admin_auto' });
+      if (error) { skipped++; continue; }
+      queued++;
+    }
+    return permissiveJsonOk({ ok: true, mode, found: candidates.length, queued_count: queued, skipped_count: skipped }, req);
+  }
+
+  if (action === 'list_companion_jobs' || (req.method === 'GET' && actionFromQuery === 'list_companion_jobs')) {
+    const statusFilter = safeStr(url.searchParams.get('status') || body.status);
+    const limit = Math.min(100, Math.max(1, safeInt(url.searchParams.get('limit') || body.limit) ?? 40));
+    let q = companionSchema()
+      .from('browser_companion_jobs')
+      .select('id, job_type, source, source_listing_id, target_url, pipeline_id, property_id, batch_id, status, priority, attempts, max_attempts, claimed_by, claimed_at, completed_at, error_message, result_summary, created_at')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (statusFilter) q = q.eq('status', statusFilter);
+    const { data: jobs, error } = await q;
+    if (error) return permissiveJsonErr(500, error.message, req);
+
+    const { data: statusRows } = await companionSchema()
+      .from('browser_companion_jobs')
+      .select('status')
+      .limit(1000);
+    const counts: Record<string, number> = { queued: 0, claimed: 0, completed: 0, failed: 0, skipped: 0 };
+    for (const s of (statusRows || [])) {
+      const k = String((s as any).status || '');
+      if (k in counts) counts[k]++;
+    }
+    return permissiveJsonOk({ ok: true, counts, jobs: jobs || [] }, req);
+  }
+
+  if (action === 'claim_companion_job') {
+    if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
+    const workerId = safeStr(body.worker_id)?.slice(0, 80) || 'browser-extension';
+    const staleCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+
+    // Release stale claims so closed browsers/crashes never stall the queue
+    await companionSchema()
+      .from('browser_companion_jobs')
+      .update({ status: 'queued', claimed_by: null, claimed_at: null, updated_at: new Date().toISOString() })
+      .eq('status', 'claimed')
+      .lt('claimed_at', staleCutoff);
+
+    const { data: nextRows, error: findErr } = await companionSchema()
+      .from('browser_companion_jobs')
+      .select('*')
+      .eq('status', 'queued')
+      .order('priority', { ascending: true })
+      .order('created_at', { ascending: true })
+      .limit(1);
+    if (findErr) return permissiveJsonErr(500, findErr.message, req);
+    const candidate = nextRows?.[0];
+    if (!candidate) return permissiveJsonOk({ ok: true, job: null }, req);
+
+    const nowIso = new Date().toISOString();
+    const { data: claimed, error: updErr } = await companionSchema()
+      .from('browser_companion_jobs')
+      .update({
+        status: 'claimed',
+        claimed_by: workerId,
+        claimed_at: nowIso,
+        attempts: (Number(candidate.attempts) || 0) + 1,
+        updated_at: nowIso,
+      })
+      .eq('id', candidate.id)
+      .eq('status', 'queued')
+      .select('*')
+      .maybeSingle();
+    if (updErr) return permissiveJsonErr(500, updErr.message, req);
+    return permissiveJsonOk({ ok: true, job: claimed || null }, req);
+  }
+
+  if (action === 'complete_companion_job') {
+    if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
+    const jobId = safeStr(body.job_id);
+    if (!jobId) return permissiveJsonErr(400, 'job_id is required', req);
+    const nowIso = new Date().toISOString();
+    const resultSummary = body.result_summary && typeof body.result_summary === 'object' ? body.result_summary : { ok: true };
+    const { data, error } = await companionSchema()
+      .from('browser_companion_jobs')
+      .update({
+        status: body.skipped === true ? 'skipped' : 'completed',
+        completed_at: nowIso,
+        error_message: null,
+        result_summary: resultSummary,
+        updated_at: nowIso,
+      })
+      .eq('id', jobId)
+      .select('id, job_type, status, completed_at, result_summary')
+      .single();
+    if (error) return permissiveJsonErr(500, error.message, req);
+    return permissiveJsonOk({ ok: true, job: data }, req);
+  }
+
+  if (action === 'fail_companion_job') {
+    if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
+    const jobId = safeStr(body.job_id);
+    const errMsg = safeStr(body.error_message)?.slice(0, 500) || 'Companion job failed';
+    if (!jobId) return permissiveJsonErr(400, 'job_id is required', req);
+    const { data: cur } = await companionSchema()
+      .from('browser_companion_jobs')
+      .select('id, attempts, max_attempts')
+      .eq('id', jobId)
+      .maybeSingle();
+    if (!cur) return permissiveJsonErr(404, 'Companion job not found', req);
+    const retry = (Number(cur.attempts) || 0) < (Number(cur.max_attempts) || 3);
+    const nowIso = new Date().toISOString();
+    const { data, error } = await companionSchema()
+      .from('browser_companion_jobs')
+      .update({
+        status: retry ? 'queued' : 'failed',
+        claimed_by: retry ? null : undefined,
+        claimed_at: retry ? null : undefined,
+        error_message: errMsg,
+        updated_at: nowIso,
+      })
+      .eq('id', jobId)
+      .select('id, status, attempts, max_attempts, error_message')
+      .single();
+    if (error) return permissiveJsonErr(500, error.message, req);
+    return permissiveJsonOk({ ok: true, job: data }, req);
   }
 
   if (action === 'import_batch') {

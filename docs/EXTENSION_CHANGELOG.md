@@ -4,6 +4,18 @@ All modifications, extractor enhancements, and UI upgrades to the Choice Propert
 
 ---
 
+## [v42.2.0] - 2026-12-27
+### Authenticated Network Tap Query-Hash Auto-Learning & Browser Companion Queue Worker
+- **Passive GraphQL Query-Hash Capture (`zillow-net-tap.js`, `src/extractors/shared-card-engine.js`)**:
+  - Passively captures current persisted GraphQL `queryId` / `sha256Hash` values (never cookies or auth headers) and syncs them to `pipeline.portal_query_hashes` via `UPSERT_QUERY_HASH`.
+  - Broadened passive detail JSON capture to include `floorPlans`, `specialOffers`, and cross-portal endpoints (Redfin, Realtor, Apartments, Opendoor).
+- **Browser Companion Queue Worker (`background.js`, `popup.html|js`, Chrome & Orion)**:
+  - Added `companionWorker` popup toggle (default `ON` desktop / `OFF` mobile) plus `RUN_COMPANION_POLL` / `GET_COMPANION_STATUS` handlers consuming `pipeline.browser_companion_jobs` at gentle human pacing to hydrate `missing_detail_stage`, verify dual-listed rents, and recheck active listings using the real residential browser session.
+- **Admin UI, Local Worker & Lease Hygiene**:
+  - Added **⚡ Companion** queue modal in `/admin/pipeline.html`, optional `scripts/local-browser-worker.mjs` persistent-profile Playwright worker, internal-key stripping + safe unit/parking/approved-credit mapping in `lease-context.ts`, and `docs/AUTHENTICATED_SCRAPING_AND_DATA_DISTRIBUTION.md`.
+
+---
+
 ## [v42.1.0] - 2026-12-27
 ### Fragmented Zillow Floor-Plan & Unit-Option Merging (Ported from v44)
 - **Fragmented Floor-Plan Merging (`src/extractors/shared-extractors.js`)**:

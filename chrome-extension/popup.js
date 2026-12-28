@@ -215,7 +215,8 @@
         autoSkipProhibited: true,
         autoUnheartAfterSave: true,
         mobileLiteMode: IS_MOBILE_UI,
-        bgTabFallback: false
+        bgTabFallback: false,
+        companionWorker: !IS_MOBILE_UI
       };
       let s = Object.assign({}, DEFAULT_SETTINGS);
       if (chrome.storage && chrome.storage.local) {
@@ -230,6 +231,7 @@
       const unheartToggle = document.getElementById('toggle-auto-unheart');
       const liteToggle = document.getElementById('toggle-lite-mode');
       const bgTabToggle = document.getElementById('toggle-bg-tab');
+      const companionToggle = document.getElementById('toggle-companion-worker');
 
       if (oqToggle) oqToggle.checked = s.offlineQueue !== false;
       if (saleToggle) saleToggle.checked = s.autoSkipForSale !== false;
@@ -238,6 +240,7 @@
       if (unheartToggle) unheartToggle.checked = s.autoUnheartAfterSave !== false;
       if (liteToggle) liteToggle.checked = typeof s.mobileLiteMode === 'boolean' ? s.mobileLiteMode : IS_MOBILE_UI;
       if (bgTabToggle) bgTabToggle.checked = Boolean(s.bgTabFallback);
+      if (companionToggle) companionToggle.checked = typeof s.companionWorker === 'boolean' ? s.companionWorker : !IS_MOBILE_UI;
 
       const save = async () => {
         const nextSettings = {
@@ -247,7 +250,8 @@
           autoSkipProhibited: prohToggle ? prohToggle.checked : true,
           autoUnheartAfterSave: unheartToggle ? unheartToggle.checked : true,
           mobileLiteMode: liteToggle ? liteToggle.checked : IS_MOBILE_UI,
-          bgTabFallback: bgTabToggle ? bgTabToggle.checked : false
+          bgTabFallback: bgTabToggle ? bgTabToggle.checked : false,
+          companionWorker: companionToggle ? companionToggle.checked : !IS_MOBILE_UI
         };
         try {
           if (chrome.runtime && chrome.runtime.sendMessage) {
@@ -263,7 +267,7 @@
           } catch (_) {}
         }
       };
-      [oqToggle, saleToggle, dupesToggle, prohToggle, unheartToggle, liteToggle, bgTabToggle].forEach((el) => {
+      [oqToggle, saleToggle, dupesToggle, prohToggle, unheartToggle, liteToggle, bgTabToggle, companionToggle].forEach((el) => {
         if (el) el.addEventListener('change', save);
       });
     } catch (_) {}

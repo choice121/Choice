@@ -416,4 +416,44 @@ await test('v42.1: fragmented Zillow floor-plan merging combines named price + s
   assert.ok(extracted.utility_details && extracted.utility_details.utility_matrix);
 });
 
+await test('v42.2: lease-context strips internal scraped keys and exposes safe unit, parking, and approved credit fields', () => {
+  const ctx = buildLeaseRenderContext({
+    first_name: 'Alex',
+    last_name: 'Rivera',
+    monthly_rent: 1900,
+    security_deposit: 1900,
+    floor_plan_name: 'Oakwood',
+    approved_move_in_special: '$500 off first full month',
+    linked_property: {
+      unit_number: '204B',
+      garage_spaces: 2,
+      ev_charging: true,
+      original_monthly_rent: 1750,
+      source_url: 'https://www.zillow.com/homedetails/123_zpid/',
+      source_raw_payload: { secret: true },
+      agent_name: 'External Broker',
+      broker_name: 'External Brokerage',
+      price_history: [{ price: 1700 }],
+      tax_history: [{ value: 210000 }],
+      field_provenance: { source: 'zillow' },
+      verification_summary: { ready: true },
+    },
+  });
+  assert.equal(ctx.unit_number, '204B');
+  assert.equal(ctx.floor_plan_name, 'Oakwood');
+  assert.equal(ctx.parking_summary, '2 garage spaces; EV charging available');
+  assert.equal(ctx.approved_move_in_credit_note, '$500 off first full month');
+  const lp = ctx.app.linked_property;
+  assert.equal(lp.original_monthly_rent, undefined);
+  assert.equal(lp.source_url, undefined);
+  assert.equal(lp.source_raw_payload, undefined);
+  assert.equal(lp.agent_name, undefined);
+  assert.equal(lp.broker_name, undefined);
+  assert.equal(lp.price_history, undefined);
+  assert.equal(lp.tax_history, undefined);
+  assert.equal(lp.field_provenance, undefined);
+  assert.equal(lp.verification_summary, undefined);
+  assert.equal(lp.unit_number, '204B');
+});
+
 console.log(`\nAll ${passed} upgrade phase verification tests passed!`);

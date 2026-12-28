@@ -480,10 +480,47 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
     safety_features_note:      safetyFeaturesNote,
     maintenance_profile:       mp,
 
-    // Convenience: also expose the raw application object as `app` so
-    // future templates can reach for fields not pre-mapped here, e.g.
-    //   {% if app.has_pets %} ... {% endif %}
-    app,
+    // ---------- Sanitized Property Facts Allowed in Leases ----------
+    // Strictly excludes internal provenance (original_monthly_rent, source_url,
+    // agent_name, broker_name, source_raw_payload, price/tax history, school_district).
+    unit_number:               String(app.unit_number || linkedProp.unit_number || ''),
+    floor_plan_name:           String(app.floor_plan_name || ''),
+    parking_summary:           (() => {
+      const parts: string[] = [];
+      const gs = Number(linkedProp.garage_spaces ?? app.garage_spaces);
+      if (Number.isFinite(gs) && gs > 0) parts.push(`${gs} garage space${gs === 1 ? '' : 's'}`);
+      else if (linkedProp.parking) parts.push(String(linkedProp.parking));
+      if (linkedProp.ev_charging === true) parts.push('EV charging available');
+      return parts.join('; ');
+    })(),
+    approved_move_in_credit_note: (() => {
+      const rawSpecial = app.approved_move_in_special || app.move_in_special;
+      return rawSpecial ? String(rawSpecial).trim() : '';
+    })(),
+
+    // Convenience: expose the application object with internal-only scraped keys
+    // stripped from any nested linked_property reference so templates cannot leak them.
+    app: (() => {
+      if (!app.linked_property || typeof app.linked_property !== 'object' || Array.isArray(app.linked_property)) {
+        return app;
+      }
+      const lp = { ...(app.linked_property as Record<string, unknown>) };
+      for (const forbidden of [
+        'original_monthly_rent',
+        'source_url',
+        'source_raw_payload',
+        'agent_name',
+        'broker_name',
+        'attributionInfo',
+        'tax_history',
+        'price_history',
+        'verification_summary',
+        'field_provenance',
+      ]) {
+        delete lp[forbidden];
+      }
+      return { ...app, linked_property: lp };
+    })(),
   };
 }
 

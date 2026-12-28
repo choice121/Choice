@@ -53,6 +53,7 @@ const DEFAULT_SETTINGS = {
   autoUnheartAfterSave: true,
   mobileLiteMode: IS_MOBILE,
   bgTabFallback: false,
+  companionWorker: !IS_MOBILE,
 };
 
 // Serialize chrome.storage.local read-modify-write sequences
@@ -1474,13 +1475,181 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     })();
     return true;
   }
+
+  if (msg.type === 'UPSERT_QUERY_HASH') {
+    (async () => {
+      try {
+        const res = await upsertQueryHash(msg);
+        sendResponse(res);
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err) });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'RUN_COMPANION_POLL') {
+    (async () => {
+      try {
+        const res = await runCompanionQueueTick(true);
+        sendResponse(res);
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err) });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'GET_COMPANION_STATUS') {
+    (async () => {
+      try {
+        const res = await fetch(EDGE_URL + '?secret=' + encodeURIComponent(SECRET) + '&action=list_companion_jobs&limit=5', {
+          method: 'GET',
+          headers: { 'x-import-secret': SECRET },
+          signal: AbortSignal.timeout(6000),
+        });
+        const data = await res.json().catch(() => ({}));
+        sendResponse(res.ok ? data : { ok: false, error: data.error || 'Status failed' });
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err) });
+      }
+    })();
+    return true;
+  }
 });
+
+// ── Passive GraphQL Query-Hash Sync (deduped in worker memory) ───────────────
+const _sentQueryHashes = new Set();
+async function upsertQueryHash(msg) {
+  const portal = String(msg.portal || 'zillow').toLowerCase().slice(0, 40);
+  const opName = String(msg.operation_name || '').slice(0, 120);
+  const hash = String(msg.query_hash || '').slice(0, 160);
+  if (!opName || !hash || !/^[a-zA-Z0-9_-]{8,160}$/.test(hash)) {
+    return { ok: false, skipped: true };
+  }
+  const key = portal + '|' + opName + '|' + hash;
+  if (_sentQueryHashes.has(key)) return { ok: true, deduped: true };
+  _sentQueryHashes.add(key);
+  if (_sentQueryHashes.size > 200) _sentQueryHashes.clear();
+  const res = await postPayload({
+    action: 'upsert_portal_query_hash',
+    portal,
+    operation_name: opName,
+    query_hash: hash,
+    endpoint_url: msg.endpoint_url || null,
+  });
+  return res;
+}
+
+// ── Browser Companion Queue Worker (residential IP + logged-in session) ──────
+let _companionBusy = false;
+let _lastCompanionPoll = 0;
+
+async function runCompanionQueueTick(manual = false) {
+  if (_companionBusy) return { ok: true, busy: true };
+  if (!manual && (Date.now() - _lastCompanionPoll) < 60000) return { ok: true, throttled: true };
+  const settings = await getCardSettings();
+  if (!manual && settings.companionWorker === false) return { ok: true, disabled: true };
+
+  _companionBusy = true;
+  _lastCompanionPoll = Date.now();
+  try {
+    const claim = await postPayload({
+      action: 'claim_companion_job',
+      worker_id: IS_MOBILE ? 'orion-mobile-ext' : 'chrome-desktop-ext',
+    });
+    const job = claim && claim.job;
+    if (!job || !job.id || !job.target_url) return { ok: true, job: null };
+
+    const targetUrl = String(job.target_url);
+    if (!/^https:\/\/(?:www|m)\.zillow\.com\//i.test(targetUrl)) {
+      await postPayload({
+        action: 'complete_companion_job',
+        job_id: job.id,
+        skipped: true,
+        result_summary: { reason: 'non_zillow_url_skipped_in_sw' },
+      });
+      return { ok: true, jobId: job.id, skipped: true };
+    }
+
+    const htmlRes = await fetch(targetUrl, {
+      method: 'GET',
+      credentials: 'include',
+      headers: { Accept: 'text/html,application/xhtml+xml' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!htmlRes.ok) {
+      await postPayload({
+        action: 'fail_companion_job',
+        job_id: job.id,
+        error_message: `HTTP ${htmlRes.status} while fetching listing HTML`,
+      });
+      return { ok: false, jobId: job.id, status: htmlRes.status };
+    }
+    const html = await htmlRes.text();
+    const ext = globalThis.CP_Extractors;
+    if (!ext || typeof ext.extractZillowFromHtml !== 'function') {
+      await postPayload({
+        action: 'fail_companion_job',
+        job_id: job.id,
+        error_message: 'CP_Extractors.extractZillowFromHtml unavailable',
+      });
+      return { ok: false, jobId: job.id };
+    }
+    if (ext.isZillowBotBlockedHtml && ext.isZillowBotBlockedHtml(html)) {
+      await postPayload({
+        action: 'fail_companion_job',
+        job_id: job.id,
+        error_message: 'bot_challenge_detected_retry_later',
+      });
+      return { ok: false, jobId: job.id, challenge: true };
+    }
+    const extracted = ext.extractZillowFromHtml(html, targetUrl);
+    if (!extracted || !extracted.address) {
+      await postPayload({
+        action: 'fail_companion_job',
+        job_id: job.id,
+        error_message: 'could_not_parse_listing_html',
+      });
+      return { ok: false, jobId: job.id };
+    }
+
+    let importResult = null;
+    if (job.job_type === 'hydrate_missing_detail' || job.job_type === 'verify_dual_listed') {
+      const payload = Object.assign({}, extracted, {
+        batch_id: job.batch_id || undefined,
+        folder_id: job.folder_id || undefined,
+      });
+      importResult = await postPayload(payload);
+    }
+
+    await postPayload({
+      action: 'complete_companion_job',
+      job_id: job.id,
+      result_summary: {
+        job_type: job.job_type,
+        monthly_rent: extracted.monthly_rent ?? null,
+        source_status: extracted.source_status ?? null,
+        is_dual_listed: Boolean(extracted.is_dual_listed),
+        missing_detail_stage: Boolean(extracted.missing_detail_stage),
+        imported_ok: importResult ? Boolean(importResult.ok) : null,
+        hydrated_at: new Date().toISOString(),
+      },
+    });
+    return { ok: true, jobId: job.id, monthly_rent: extracted.monthly_rent ?? null };
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  } finally {
+    _companionBusy = false;
+  }
+}
 
 // Resume durable background jobs, offline queue & pending unhearts on wakeups
 function wakeBackgroundSync() {
   Promise.all([
     flushQueue().catch(() => {}),
-    pumpBgJobs().catch(() => {})
+    pumpBgJobs().catch(() => {}),
+    runCompanionQueueTick(false).catch(() => {})
   ]).catch(() => {});
 }
 

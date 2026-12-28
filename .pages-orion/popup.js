@@ -1,17 +1,13 @@
 // ============================================================
-// Choice Properties Assistant — Orion Popup Script
-// Orion-compatible: supports both chrome.* and browser.* APIs.
+// Choice Properties Assistant — Chrome Popup Script
 // ============================================================
 
 (async function () {
   try {
-    const EXTENSION_API = (typeof chrome !== 'undefined' && chrome.tabs) ? chrome :
-      ((typeof browser !== 'undefined' && browser.tabs) ? browser : null);
-
     let tab = null;
     try {
-      if (EXTENSION_API && EXTENSION_API.tabs && EXTENSION_API.tabs.query) {
-        const tabs = await EXTENSION_API.tabs.query({ active: true, currentWindow: true });
+      if (chrome.tabs && chrome.tabs.query) {
+        const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
         tab = tabs && tabs[0];
       }
     } catch (_) {}
@@ -46,35 +42,68 @@
     const queueCount  = document.getElementById('queue-count');
     const queueError  = document.getElementById('queue-error');
     const flushBtn    = document.getElementById('flush-btn');
-    const exportBtn   = document.getElementById('export-queue-btn');
     const versionPill = document.getElementById('ext-version-pill');
+    const exportBtn   = document.getElementById('export-queue-btn');
 
-    if (versionPill && EXTENSION_API && EXTENSION_API.runtime && EXTENSION_API.runtime.getManifest) {
+    let installedVersion = '';
+    if (chrome.runtime && chrome.runtime.getManifest) {
       try {
-        const manifest = EXTENSION_API.runtime.getManifest();
+        const manifest = chrome.runtime.getManifest();
         if (manifest && manifest.version) {
-          versionPill.textContent = 'v' + manifest.version;
+          installedVersion = manifest.version;
+          if (versionPill) versionPill.textContent = 'v' + manifest.version;
         }
       } catch (_) {}
     }
 
+    function isSemverGreater(newer, current) {
+      if (!newer || !current) return false;
+      const nParts = String(newer).split('.').map(x => parseInt(x, 10) || 0);
+      const cParts = String(current).split('.').map(x => parseInt(x, 10) || 0);
+      for (let i = 0; i < Math.max(nParts.length, cParts.length); i++) {
+        const n = nParts[i] || 0;
+        const c = cParts[i] || 0;
+        if (n > c) return true;
+        if (n < c) return false;
+      }
+      return false;
+    }
+
+    (async function checkCloudUpdates() {
+      try {
+        const metaRes = await fetch('https://choice-properties-site.pages.dev/extension-meta.json?_t=' + Date.now(), { cache: 'no-store' });
+        if (metaRes.ok) {
+          const meta = await metaRes.json();
+          if (meta && meta.version && versionPill) {
+            if (isSemverGreater(meta.version, installedVersion)) {
+              versionPill.title = 'New version v' + meta.version + ' available on site';
+              versionPill.style.borderColor = '#f59e0b';
+              versionPill.style.color = '#fbbf24';
+            } else {
+              versionPill.title = 'Choice Properties Extension v' + (installedVersion || meta.version) + ' • Up to date';
+            }
+          }
+        }
+      } catch (_) {}
+    })();
+
     let count = 0;
     try {
-      if (EXTENSION_API && EXTENSION_API.action && EXTENSION_API.action.getBadgeText) {
-        const badgeText = await EXTENSION_API.action.getBadgeText({});
+      if (chrome.action && chrome.action.getBadgeText) {
+        const badgeText = await chrome.action.getBadgeText({});
         count = parseInt(badgeText, 10) || 0;
       }
     } catch (_) {}
     if (countEl) countEl.textContent = count > 0 ? String(count) : '0';
 
     try {
-      if (EXTENSION_API && EXTENSION_API.storage && EXTENSION_API.storage.local) {
-        const data = await EXTENSION_API.storage.local.get({ cp_queue: [], cp_bg_jobs: [], cp_pending_unhearts: [] });
+      if (chrome.storage && chrome.storage.local) {
+        const data = await chrome.storage.local.get({ cp_queue: [], cp_bg_jobs: [], cp_pending_unhearts: [] });
         const queue = Array.isArray(data.cp_queue) ? data.cp_queue : [];
         let bgJobsCount = Array.isArray(data.cp_bg_jobs) ? data.cp_bg_jobs.length : 0;
         let pendingUnheartsCount = Array.isArray(data.cp_pending_unhearts) ? data.cp_pending_unhearts.length : 0;
         try {
-          const bgStatus = await EXTENSION_API.runtime.sendMessage({ type: 'GET_BG_STATUS' });
+          const bgStatus = await chrome.runtime.sendMessage({ type: 'GET_BG_STATUS' });
           if (bgStatus && bgStatus.ok) {
             bgJobsCount = bgStatus.bgJobsCount || 0;
             pendingUnheartsCount = bgStatus.pendingUnheartsCount || 0;
@@ -108,14 +137,14 @@
           flushBtn.disabled = true;
           flushBtn.textContent = 'Syncing…';
           try {
-            await EXTENSION_API.runtime.sendMessage({ type: 'FLUSH_QUEUE' });
+            await chrome.runtime.sendMessage({ type: 'FLUSH_QUEUE' });
           } catch (_) {}
           setTimeout(() => window.close(), 800);
         });
 
         exportBtn?.addEventListener('click', async () => {
           try {
-            const latest = await EXTENSION_API.storage.local.get({ cp_queue: [] });
+            const latest = await chrome.storage.local.get({ cp_queue: [] });
             const blob = new Blob([JSON.stringify(latest.cp_queue || [], null, 2)], { type: 'application/json' });
             const objUrl = URL.createObjectURL(blob);
             const link = document.createElement('a');
@@ -129,17 +158,17 @@
     } catch (_) {}
 
     async function launchWidgetTool(tool) {
-      if (isSupportedPage && tab && tab.id && EXTENSION_API && EXTENSION_API.tabs && EXTENSION_API.tabs.sendMessage) {
+      if (isSupportedPage && tab && tab.id && chrome.tabs && chrome.tabs.sendMessage) {
         try {
-          const resp = await EXTENSION_API.tabs.sendMessage(tab.id, { type: 'OPEN_WIDGET_TOOL', tool });
+          const resp = await chrome.tabs.sendMessage(tab.id, { type: 'OPEN_WIDGET_TOOL', tool });
           if (resp && resp.ok) {
             window.close();
             return;
           }
         } catch (_) {}
       }
-      if (tool === 'sniper' && EXTENSION_API && EXTENSION_API.tabs && EXTENSION_API.tabs.create) {
-        EXTENSION_API.tabs.create({ url: 'https://choice-properties-site.pages.dev/admin/watermark-sniper.html?scope=public' });
+      if (tool === 'sniper' && chrome.tabs && chrome.tabs.create) {
+        chrome.tabs.create({ url: 'https://choice-properties-site.pages.dev/admin/watermark-sniper.html?scope=public' });
         window.close();
       } else if (contextNote) {
         contextNote.textContent = 'Refresh the listing page once to connect the dock.';
@@ -186,11 +215,12 @@
         autoSkipProhibited: true,
         autoUnheartAfterSave: true,
         mobileLiteMode: IS_MOBILE_UI,
-        bgTabFallback: false
+        bgTabFallback: false,
+        companionWorker: !IS_MOBILE_UI
       };
       let s = Object.assign({}, DEFAULT_SETTINGS);
-      if (EXTENSION_API && EXTENSION_API.storage && EXTENSION_API.storage.local) {
-        const settings = await EXTENSION_API.storage.local.get({ cp_settings: DEFAULT_SETTINGS });
+      if (chrome.storage && chrome.storage.local) {
+        const settings = await chrome.storage.local.get({ cp_settings: DEFAULT_SETTINGS });
         s = Object.assign({}, DEFAULT_SETTINGS, settings.cp_settings || {});
       }
 
@@ -201,6 +231,7 @@
       const unheartToggle = document.getElementById('toggle-auto-unheart');
       const liteToggle = document.getElementById('toggle-lite-mode');
       const bgTabToggle = document.getElementById('toggle-bg-tab');
+      const companionToggle = document.getElementById('toggle-companion-worker');
 
       if (oqToggle) oqToggle.checked = s.offlineQueue !== false;
       if (saleToggle) saleToggle.checked = s.autoSkipForSale !== false;
@@ -209,6 +240,7 @@
       if (unheartToggle) unheartToggle.checked = s.autoUnheartAfterSave !== false;
       if (liteToggle) liteToggle.checked = typeof s.mobileLiteMode === 'boolean' ? s.mobileLiteMode : IS_MOBILE_UI;
       if (bgTabToggle) bgTabToggle.checked = Boolean(s.bgTabFallback);
+      if (companionToggle) companionToggle.checked = typeof s.companionWorker === 'boolean' ? s.companionWorker : !IS_MOBILE_UI;
 
       const save = async () => {
         const nextSettings = {
@@ -218,23 +250,24 @@
           autoSkipProhibited: prohToggle ? prohToggle.checked : true,
           autoUnheartAfterSave: unheartToggle ? unheartToggle.checked : true,
           mobileLiteMode: liteToggle ? liteToggle.checked : IS_MOBILE_UI,
-          bgTabFallback: bgTabToggle ? bgTabToggle.checked : false
+          bgTabFallback: bgTabToggle ? bgTabToggle.checked : false,
+          companionWorker: companionToggle ? companionToggle.checked : !IS_MOBILE_UI
         };
         try {
-          if (EXTENSION_API && EXTENSION_API.runtime && EXTENSION_API.runtime.sendMessage) {
-            await EXTENSION_API.runtime.sendMessage({ type: 'SET_CARD_SETTINGS', settings: nextSettings });
-          } else if (EXTENSION_API && EXTENSION_API.storage && EXTENSION_API.storage.local) {
-            await EXTENSION_API.storage.local.set({ cp_settings: nextSettings });
+          if (chrome.runtime && chrome.runtime.sendMessage) {
+            await chrome.runtime.sendMessage({ type: 'SET_CARD_SETTINGS', settings: nextSettings });
+          } else if (chrome.storage && chrome.storage.local) {
+            await chrome.storage.local.set({ cp_settings: nextSettings });
           }
         } catch (_) {
           try {
-            if (EXTENSION_API && EXTENSION_API.storage && EXTENSION_API.storage.local) {
-              await EXTENSION_API.storage.local.set({ cp_settings: nextSettings });
+            if (chrome.storage && chrome.storage.local) {
+              await chrome.storage.local.set({ cp_settings: nextSettings });
             }
           } catch (_) {}
         }
       };
-      [oqToggle, saleToggle, dupesToggle, prohToggle, unheartToggle, liteToggle, bgTabToggle].forEach((el) => {
+      [oqToggle, saleToggle, dupesToggle, prohToggle, unheartToggle, liteToggle, bgTabToggle, companionToggle].forEach((el) => {
         if (el) el.addEventListener('change', save);
       });
     } catch (_) {}

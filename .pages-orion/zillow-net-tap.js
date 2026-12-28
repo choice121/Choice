@@ -149,12 +149,71 @@
     };
   }
 
+  var _seenQueryHashes = Object.create(null);
+
+  function detectPortalName() {
+    try {
+      var h = String(location.hostname || '').toLowerCase();
+      if (h.indexOf('zillow.') !== -1) return 'zillow';
+      if (h.indexOf('redfin.') !== -1) return 'redfin';
+      if (h.indexOf('realtor.') !== -1) return 'realtor';
+      if (h.indexOf('apartments.') !== -1) return 'apartments';
+      if (h.indexOf('opendoor.') !== -1) return 'opendoor';
+      if (h.indexOf('rentprogress.') !== -1) return 'progress_residential';
+      if (h.indexOf('invitationhomes.') !== -1) return 'invitation_homes';
+    } catch (_) {}
+    return 'zillow';
+  }
+
+  function broadcastQueryHash(portal, opName, hash, endpointUrl) {
+    if (!opName || !hash || !/^[a-zA-Z0-9_-]{8,160}$/.test(String(hash))) return;
+    var key = portal + '|' + opName + '|' + hash;
+    if (_seenQueryHashes[key]) return;
+    _seenQueryHashes[key] = true;
+    try {
+      window.postMessage({
+        type: 'CP_PORTAL_QUERY_HASH',
+        portal: portal,
+        operation_name: String(opName).slice(0, 120),
+        query_hash: String(hash).slice(0, 160),
+        endpoint_url: String(endpointUrl || '').split('?')[0].slice(0, 300)
+      }, '*');
+    } catch (_) {}
+  }
+
+  function captureQueryHashFromRequest(url, bodyStr) {
+    try {
+      var u = String(url || '');
+      if (u.indexOf('/graphql') === -1 && u.indexOf('/async-create') === -1) return;
+      var portal = detectPortalName();
+      if (u.indexOf('?') !== -1) {
+        var qs = new URLSearchParams(u.split('?')[1]);
+        var qOp = qs.get('operationName');
+        var qExt = qs.get('extensions');
+        if (qOp && qExt) {
+          var extObj = JSON.parse(qExt);
+          var sha = (extObj && extObj.persistedQuery && extObj.persistedQuery.sha256Hash) || null;
+          if (sha) broadcastQueryHash(portal, qOp, sha, u);
+        }
+      }
+      if (bodyStr && bodyStr.charAt(0) === '{') {
+        var bodyObj = JSON.parse(bodyStr);
+        var bOp = bodyObj && bodyObj.operationName;
+        var bHash = (bodyObj && bodyObj.extensions && bodyObj.extensions.persistedQuery && bodyObj.extensions.persistedQuery.sha256Hash) ||
+          (bodyObj && bodyObj.queryId) || null;
+        if (bOp && bHash) broadcastQueryHash(portal, bOp, bHash, u);
+      }
+    } catch (_) {}
+  }
+
   // Passive read-only HDP detail JSON capture (never modifies requests or auth)
   function isPotentialDetailResponse(url, bodyStr) {
     var u = String(url || '').toLowerCase();
     var b = String(bodyStr || '');
-    if (u.indexOf('/graphql') === -1 && u.indexOf('zillow.com/async') === -1 && u.indexOf('forrent') === -1) return false;
-    return /ForRentDoubleScroll|ForSaleDoubleScroll|FullRenderQuery|Hdp|property/i.test(u + ' ' + b);
+    if (u.indexOf('/graphql') !== -1 || u.indexOf('zillow.com/async') !== -1 || u.indexOf('forrent') !== -1) {
+      return /ForRentDoubleScroll|ForSaleDoubleScroll|FullRenderQuery|Hdp|property|floorPlan|building/i.test(u + ' ' + b);
+    }
+    return /redfin\.com\/stingray\/api\/home\/details|realtor\.com\/api\/v1\/hdp|apartments\.com\/services\/property|opendoor\.com\/api\//i.test(u);
   }
 
   function cacheDetailPropertyFromJson(json) {
@@ -162,10 +221,12 @@
       if (!json || typeof json !== 'object') return;
       var prop = (json.data && json.data.property) ||
         (json.data && json.data.viewer && json.data.viewer.property) ||
-        (json.property && json.property.zpid ? json.property : null);
+        (json.property && json.property.zpid ? json.property : null) ||
+        (json.props && json.props.pageProps && json.props.pageProps.initialState && json.props.pageProps.initialState.property) ||
+        null;
       if (!prop || !prop.zpid) return;
       var z = String(prop.zpid);
-      if (!prop.description && !prop.resoFacts && !prop.buildingAttributes && !prop.atAGlanceFacts) return;
+      if (!prop.description && !prop.resoFacts && !prop.buildingAttributes && !prop.atAGlanceFacts && !prop.floorPlans && !prop.specialOffers) return;
       window.__CP_ZILLOW_DETAIL_CACHE__ = window.__CP_ZILLOW_DETAIL_CACHE__ || {};
       window.__CP_ZILLOW_DETAIL_CACHE__[z] = { property: prop, capturedAt: Date.now() };
       var keys = Object.keys(window.__CP_ZILLOW_DETAIL_CACHE__);
@@ -181,7 +242,7 @@
     } catch (_) {}
   }
 
-  // Wrap fetch observer for passive detail capture (chains on top of unheart wrapper)
+  // Wrap fetch observer for passive detail + GraphQL hash capture (chains on top of unheart wrapper)
   var wrappedFetch = window.fetch;
   if (typeof wrappedFetch === 'function') {
     window.fetch = function (input, init) {
@@ -190,6 +251,7 @@
       try {
         url = typeof input === 'string' ? input : (input && input.url) || '';
         bodyStr = init && init.body != null ? normalizeBodyToString(init.body) : '';
+        captureQueryHashFromRequest(url, bodyStr);
       } catch (_) {}
       var p = wrappedFetch.apply(this, arguments);
       try {

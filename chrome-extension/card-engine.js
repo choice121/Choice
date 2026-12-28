@@ -1491,6 +1491,20 @@
         saveUnheartTemplate(event.data.template, false);
         return;
       }
+      if (event.data.type === 'CP_PORTAL_QUERY_HASH' && event.data.operation_name && event.data.query_hash) {
+        try {
+          if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+            chrome.runtime.sendMessage({
+              type: 'UPSERT_QUERY_HASH',
+              portal: event.data.portal || 'zillow',
+              operation_name: event.data.operation_name,
+              query_hash: event.data.query_hash,
+              endpoint_url: event.data.endpoint_url || null
+            }, function () { void chrome.runtime.lastError; });
+          }
+        } catch (_) {}
+        return;
+      }
       if (event.data.type === 'CP_ZILLOW_DETAIL_JSON' && event.data.zpid && event.data.property) {
         try {
           var z = String(event.data.zpid);

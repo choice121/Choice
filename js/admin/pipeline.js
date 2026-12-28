@@ -4020,11 +4020,99 @@ function wirePanelPhotoActions(){
     await loadProfiles();
   }
 
+  async function openCompanionQueueModal(){
+    const old = document.getElementById('pl-companion-modal');
+    if (old) old.remove();
+    const modal = document.createElement('div');
+    modal.id = 'pl-companion-modal';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    modal.innerHTML = `
+      <div style="background:#fff;border-radius:12px;max-width:660px;width:100%;max-height:85vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(15,23,42,.28)">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #e2e8f0">
+          <div>
+            <div style="font-weight:700;font-size:15px;color:#0f172a">⚡ Browser Companion Queue</div>
+            <div style="font-size:12px;color:#64748b">Processes tasks via your logged-in Chrome/Orion extension or local Playwright worker</div>
+          </div>
+          <button type="button" id="pl-cq-close" class="btn btn-ghost" style="padding:4px 8px">✕</button>
+        </div>
+        <div style="padding:14px 18px;display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid #f1f5f9">
+          <button type="button" class="btn btn-outline" data-cq-mode="both">+ Queue Missing &amp; Dual-Listed</button>
+          <button type="button" class="btn btn-outline" data-cq-mode="missing_detail">+ Missing Detail Only</button>
+          <button type="button" class="btn btn-outline" data-cq-mode="dual_listed">+ Dual-Listed Only</button>
+          <button type="button" class="btn btn-outline" data-cq-mode="freshness_active">+ Recheck Active Listings</button>
+          <button type="button" class="btn btn-ghost" id="pl-cq-refresh">↻ Refresh</button>
+        </div>
+        <div id="pl-cq-counts" style="padding:10px 18px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:12px;color:#334155">Loading queue…</div>
+        <div id="pl-cq-list" style="padding:12px 18px;overflow:auto;flex:1;font-size:12px;color:#334155"></div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#pl-cq-close').addEventListener('click', () => modal.remove());
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+
+    const invokeAction = async (payload) => {
+      const { data, error } = await CP.sb().functions.invoke('receive-pipeline-import', { body: payload });
+      const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+      if (error && !parsed) throw new Error(error.message || 'Request failed');
+      if (!parsed?.ok) throw new Error(parsed?.error || 'Action failed');
+      return parsed;
+    };
+
+    const loadQueue = async () => {
+      const countsEl = modal.querySelector('#pl-cq-counts');
+      const listEl = modal.querySelector('#pl-cq-list');
+      try {
+        const res = await invokeAction({ action: 'list_companion_jobs', limit: 30 });
+        const c = res.counts || {};
+        countsEl.textContent = `Queued: ${c.queued || 0}  •  Claimed: ${c.claimed || 0}  •  Completed: ${c.completed || 0}  •  Failed: ${c.failed || 0}  •  Skipped: ${c.skipped || 0}`;
+        const jobs = Array.isArray(res.jobs) ? res.jobs : [];
+        if (!jobs.length) {
+          listEl.innerHTML = '<div style="padding:20px;text-align:center;color:#64748b">No companion jobs yet. Use a button above to queue tasks.</div>';
+          return;
+        }
+        listEl.innerHTML = jobs.map(j => {
+          const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+          const sum = j.result_summary && j.result_summary.monthly_rent != null ? ` • $${j.result_summary.monthly_rent}/mo` : '';
+          return `<div style="padding:8px 0;border-bottom:1px solid #f1f5f9;display:flex;justify-content:space-between;gap:12px">
+            <div style="min-width:0">
+              <div style="font-weight:600;color:#0f172a">${esc(j.job_type)} <span style="font-weight:400;color:#64748b">(${esc(j.status)}${esc(sum)})</span></div>
+              <div style="color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:460px">${esc(j.target_url)}</div>
+              ${j.error_message ? `<div style="color:#dc2626">${esc(j.error_message)}</div>` : ''}
+            </div>
+            <div style="color:#94a3b8;white-space:nowrap">try ${esc(j.attempts)}/${esc(j.max_attempts)}</div>
+          </div>`;
+        }).join('');
+      } catch (err) {
+        countsEl.textContent = 'Failed to load companion queue.';
+        listEl.textContent = err?.message || 'Unknown error';
+      }
+    };
+
+    modal.querySelectorAll('[data-cq-mode]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const mode = btn.getAttribute('data-cq-mode');
+        btn.disabled = true;
+        try {
+          const r = await invokeAction({ action: 'queue_missing_detail_jobs', mode, limit: 30 });
+          S.toast(`Queued ${r.queued_count} job(s) (${r.skipped_count} skipped/already queued)`, 'success');
+          await loadQueue();
+        } catch (err) {
+          S.toast('Queue failed: ' + (err?.message || 'Unknown error'), 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+    modal.querySelector('#pl-cq-refresh').addEventListener('click', loadQueue);
+    await loadQueue();
+  }
+
   function wireHistoryAndRecoveryButtons(){
     const bpBtn = document.getElementById('pl-blocked-profiles-btn');
     if(bpBtn) bpBtn.addEventListener('click', openBlockedProfilesModal);
     const valBtn = document.getElementById('pl-validate-queue-btn');
     if(valBtn) valBtn.addEventListener('click', runQueueValidation);
+    const cqBtn = document.getElementById('pl-companion-queue-btn');
+    if(cqBtn) cqBtn.addEventListener('click', openCompanionQueueModal);
     const histBtn = document.getElementById('pl-history-btn');
     if(histBtn) histBtn.addEventListener('click', openPublishingHistoryModal);
     const recBtn = document.getElementById('pl-recovery-btn');
