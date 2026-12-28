@@ -14,7 +14,7 @@
 //   4. Copy Web App URL -> Supabase Secret GAS_EMAIL_URL
 // ============================================================
 
-var RELAY_VERSION = '2026.12.21-thread-safe';
+var RELAY_VERSION = '2026.12.27-deliverability';
 
 function getConfig() {
   var props = PropertiesService.getScriptProperties();
@@ -112,13 +112,18 @@ function doPost(e) {
     if (!body) return respond({ success: false, error: 'Body must be valid JSON' });
 
     if (body.template === '__health') {
+      var activeAddr = '';
+      try { activeAddr = Session.getActiveUser().getEmail() || ''; } catch (_e) {}
+      var senderDomain = activeAddr.indexOf('@') >= 0 ? activeAddr.split('@').pop().toLowerCase() : '';
       return respond({
         success: true,
         ok: true,
         version: RELAY_VERSION,
         mode: 'send-only',
         authMode: auth.mode,
-        hasSecret: Boolean(cfg.secret)
+        hasSecret: Boolean(cfg.secret),
+        hasCompanyEmail: Boolean(cfg.companyEmail),
+        senderDomain: senderDomain
       });
     }
 
@@ -152,10 +157,12 @@ function doGet() {
 // ── HTML to Plain Text Converter for Multipart/Alternative ──────────────────
 function htmlToPlainText(html) {
   if (!html) return '';
-  var text = html;
+  var text = String(html);
+  text = text.replace(/<head[\s\S]*?<\/head>/gi, '');
+  text = text.replace(/<title[\s\S]*?<\/title>/gi, '');
   text = text.replace(/<style[\s\S]*?<\/style>/gi, '');
   text = text.replace(/<script[\s\S]*?<\/script>/gi, '');
-  text = text.replace(/<li[^>]*>/gi, '\n• ');
+  text = text.replace(/<li[^>]*>/gi, '\n- ');
   text = text.replace(/<br\s*[\/]?>/gi, '\n');
   text = text.replace(/<\/(p|h[1-6]|div|tr)>/gi, '\n\n');
   text = text.replace(/<\/li>/gi, '\n');
@@ -176,11 +183,14 @@ function htmlToPlainText(html) {
   text = text.replace(/&nbsp;/gi, ' ')
              .replace(/&amp;/gi, '&')
              .replace(/&quot;/gi, '"')
-             .replace(/&#39;/gi, "'")
+             .replace(/&#39;|&rsquo;|&lsquo;/gi, "'")
+             .replace(/&ldquo;|&rdquo;/gi, '"')
              .replace(/&lt;/gi, '<')
              .replace(/&gt;/gi, '>')
-             .replace(/&middot;/gi, '·')
+             .replace(/&middot;|&bull;|&#8226;/gi, '·')
              .replace(/&mdash;/gi, '—')
+             .replace(/&ndash;/gi, '-')
+             .replace(/&copy;/gi, '©')
              .replace(/&#10003;/g, '✓')
              .replace(/&#x23F3;/gi, '⏳')
              .replace(/&#x2713;/gi, '✓');

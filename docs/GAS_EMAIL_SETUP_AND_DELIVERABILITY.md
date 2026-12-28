@@ -50,3 +50,19 @@ Without a domain you control, custom SPF/DKIM/DMARC alignment for a Choice-owned
 - Send a controlled test transaction to an address you own; do not create a test application with someone else's data.
 - Confirm the new `email_logs` row says `provider=gas`, `status=sent`; check the recipient inbox and spam folder separately.
 - Review recent failures and Google quota before raising sending volume.
+
+## Deliverability hardening applied (2026-12-27)
+
+Code-side spam signals fixed in this repository:
+
+- **Slimmer HTML-to-text ratio (`supabase/functions/_shared/email.ts`):** Minified `EMAIL_BASE_CSS` (cut from ~5.0 KB to ~4.2 KB; total confirmation HTML reduced from 9.8 KB to 8.8 KB) and removed the redundant `<title>` tag inside `<head>` so older GAS deployments stop repeating the title in the plain-text body.
+- **Removed inbox-manipulation wording & spam-scored subjects:** Removed the line telling applicants to reply `"Received"` to land in the `"primary inbox"`, softened `"Action Required"` / `"Action Requested"` / `"Congratulations"` / pipe `|` delimiters in `email.ts`, `send-email`, and `receive-application`.
+- **Sequential paced sends (`receive-application`):** Spaced confirmation, admin, and landlord emails with a 350ms gap instead of firing a simultaneous `Promise.all` burst from one Gmail sender.
+- **Subject sanitization (`_shared/send-email.ts`) & cleaner plain-text converter (`GAS-EMAIL-RELAY.gs` `2026.12.27-deliverability`):** Strips CR/LF/tabs from subjects; strips `<head>`/`<title>` and decodes smart quotes/dashes/entities in GAS `htmlToPlainText()`; adds non-PII `senderDomain` and `hasCompanyEmail` to `__health`.
+
+### Owner-side steps (required for best inbox placement)
+
+1. **Redeploy `GAS-EMAIL-RELAY.gs`:** Paste the updated file into Google Apps Script and deploy a **new Web App version** so the updated `htmlToPlainText()` and `__health` diagnostics go live.
+2. **Avoid flagged Gmail addresses:** Never deploy the relay under a free `@gmail.com` address containing `official`, `support`, or third-party brand names (such as `zillow`), because Gmail/Outlook anti-phishing filters heavily penalize automated rental/fee mail coming from those addresses.
+3. **Permanent fix (recommended):** Code changes reduce spam risk on GAS, but cannot authenticate `choice-properties-site.pages.dev` or give a free `@gmail.com` sender domain-level SPF/DKIM/DMARC alignment. When ready for reliable Primary-inbox placement across Gmail, Outlook, and Yahoo, connect a Choice-owned custom domain with SPF + DKIM + DMARC (via Google Workspace or a dedicated transactional sender such as Resend/Postmark) and serve portal links from that same domain.
+

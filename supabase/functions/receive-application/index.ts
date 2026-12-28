@@ -1369,11 +1369,11 @@ Deno.serve(async (req: Request) => {
         const consentLink = `${getSiteUrl()}/co-applicant-consent.html#token=${rawToken}`;
         const inviteSubject = locale === 'es'
           ? (isInvited
-              ? `Acción requerida: complete sus datos y autorice evaluación (${appId})`
-              : `Acción requerida: autorice su evaluación de alquiler (${appId})`)
+              ? `Complete sus datos y autorización de evaluación (${appId})`
+              : `Autorización de evaluación para su solicitud (${appId})`)
           : (isInvited
-              ? `Action required: complete your details & authorize screening (${appId})`
-              : `Action required: authorize screening for Choice Properties (${appId})`);
+              ? `Complete your household details and screening authorization (${appId})`
+              : `Screening authorization for your rental application (${appId})`);
 
         const res = await sendEmail({
           to: recipientEmail,
@@ -1444,11 +1444,12 @@ Deno.serve(async (req: Request) => {
   };
 
   const confSubject = locale === 'es'
-    ? `Solicitud Recibida${appliedCreditId ? ' (Crédito Aplicado)' : ''} — ${propLabel.split(',')[0]} | Choice Properties (Ref: ${appId})`
-    : `Application Received${appliedCreditId ? ' (Credit Applied)' : ''} — ${propLabel.split(',')[0]} | Choice Properties (Ref: ${appId})`;
+    ? `Su solicitud para ${propLabel.split(',')[0]} (${appId})`
+    : `Your rental application for ${propLabel.split(',')[0]} (${appId})`;
 
-  const emailJobs = [
-    sendEmail({
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const emailTasks: Array<() => Promise<void>> = [
+    () => sendEmail({
       to: email,
       subject: confSubject,
       html: applicationConfirmationHtml(firstName, propLabel, appId, emailFields as never, portalUrl, enforcedFee, coConsentInviteSent),
@@ -1457,7 +1458,7 @@ Deno.serve(async (req: Request) => {
         console.error('Confirmation email error:', err);
         await logEmail('application_confirmation', email, 'failed', 'none', err?.message || 'unknown error');
       }),
-    ...ADMIN_EMAILS.map(adminEmail =>
+    ...ADMIN_EMAILS.map(adminEmail => () =>
       sendEmail({
         to: adminEmail,
         subject: `New Application — ${appId} | ${firstName} ${lastName}${coApplicants.length ? ` (+${coApplicants.length})` : ''}`,
@@ -1468,13 +1469,13 @@ Deno.serve(async (req: Request) => {
           await logEmail('admin_notification', adminEmail, 'failed', 'none', err?.message || 'unknown error');
         })
     ),
-    (async () => {
+    async () => {
       try {
         const landlordInfo = await getLandlordForProperty(supabase, submittedPropertyId);
         if (landlordInfo?.email) {
           await sendEmail({
             to: landlordInfo.email,
-            subject: `New Application — ${propLabel.split(',')[0]} (Ref: ${appId})`,
+            subject: `New Application — ${propLabel.split(',')[0]} (${appId})`,
             html: landlordNewApplicationHtml(
               landlordInfo.contact_name || '',
               firstName, lastName, email, propLabel, appId,
@@ -1484,10 +1485,14 @@ Deno.serve(async (req: Request) => {
             .catch(() => {});
         }
       } catch (_) {}
-    })(),
+    },
   ];
 
-  await Promise.all(emailJobs);
+  // Pace sends sequentially so a single Gmail/GAS sender doesn't emit a simultaneous burst.
+  for (let i = 0; i < emailTasks.length; i++) {
+    await emailTasks[i]();
+    if (i < emailTasks.length - 1) await pause(350);
+  }
 
   // Server-authoritative conversion linkage for real-time funnel tracking
   const trackingSessionId = fv(fields['tracking_session_id'] || fields['_tracking_session_id']);

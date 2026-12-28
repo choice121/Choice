@@ -159,65 +159,7 @@ function getESignText(state: string): string {
 
 export const POLICY_BASE_URL = 'https://choice-properties-site.pages.dev';
 
-const EMAIL_BASE_CSS = `
-  body{margin:0;padding:0;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#18212b;-webkit-font-smoothing:antialiased}
-  .email-wrapper{max-width:600px;margin:0 auto;padding:24px 20px;background:#ffffff}
-  .letterhead{width:100%;border-collapse:collapse;border-bottom:2px solid #b8924a;padding-bottom:10px;margin-bottom:18px}
-  .brand-wordmark{font-size:15px;font-weight:700;color:#0f2b46;letter-spacing:0.3px}
-  .brand-division{font-size:11.5px;color:#5e7184}
-  .email-header{margin:0 0 16px}
-  .header-title{font-size:19px;font-weight:700;color:#0f2b46;line-height:1.3;margin:0 0 6px}
-  .header-ref{font-size:12px;color:#5e7184;font-family:'SFMono-Regular',Consolas,monospace}
-  .status-line{padding:8px 12px;font-size:12.5px;font-weight:600;border-left:3px solid #0f2b46;margin:0 0 18px;background:#f8fafc}
-  .st-navy{border-left-color:#0f2b46;color:#0f2b46}
-  .st-amber{border-left-color:#b45309;color:#92400e;background:#fffbeb}
-  .st-green{border-left-color:#0d6e4e;color:#0a563c;background:#f2fbf5}
-  .st-red{border-left-color:#991b1b;color:#991b1b;background:#fef5f5}
-  .st-blue{border-left-color:#1a4b7a;color:#0f2b46;background:#f4f8fc}
-  .st-slate{border-left-color:#475569;color:#334155}
-  .email-body{padding:0}
-  .greeting{font-size:14.5px;font-weight:600;color:#0f2b46;margin:0 0 10px}
-  .intro-text{font-size:14px;color:#2c3a47;line-height:1.65;margin:0 0 18px}
-  .section{margin:0 0 20px}
-  .section-label{font-size:11px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:#526579;margin:0 0 8px;padding-bottom:4px;border-bottom:1px solid #e6ecf2}
-  .info-table,.data-table{width:100%;border-collapse:collapse}
-  .info-table td{padding:7px 0;font-size:13.5px;vertical-align:top;border-bottom:1px solid #f0f4f8;line-height:1.45}
-  .info-table tr:last-child td,.data-table tr:last-child td{border-bottom:none}
-  .info-table td:first-child{width:40%;font-weight:600;color:#4f6072;padding-right:10px}
-  .info-table td:last-child{color:#18212b}
-  .data-table{margin-top:6px;border:1px solid #e2e8f0}
-  .data-table th{text-align:left;font-size:11px;text-transform:uppercase;color:#4f6072;background:#f8fafc;padding:7px 9px;border-bottom:1px solid #e2e8f0}
-  .data-table td{font-size:12.5px;color:#24313f;padding:7px 9px;border-bottom:1px solid #eef2f6;vertical-align:top;line-height:1.45}
-  .callout{border-left:3px solid #0f2b46;padding:11px 14px;margin:14px 0;background:#f8fafc}
-  .callout.green{border-color:#0d6e4e;background:#f4fbf7}
-  .callout.amber{border-color:#b45309;background:#fffbeb}
-  .callout.red{border-color:#991b1b;background:#fef5f5}
-  .callout.blue{border-color:#1a4b7a;background:#f4f8fc}
-  .callout h4{font-size:13px;font-weight:700;color:#0f2b46;margin:0 0 4px}
-  .callout.green h4{color:#0a563c}.callout.amber h4{color:#78350f}.callout.red h4{color:#7f1d1d}
-  .callout p{font-size:13px;color:#374554;line-height:1.58;margin:0 0 5px}.callout p:last-child{margin-bottom:0}
-  .callout ul{margin:5px 0 0 18px;font-size:13px;color:#374554;line-height:1.58}
-  .steps-list{list-style:none;margin:0;padding:0}
-  .steps-list li{padding:8px 0;border-bottom:1px solid #f0f4f8;font-size:13.5px;color:#263342;line-height:1.55}
-  .steps-list li:last-child{border-bottom:none}
-  .step-badge{display:inline-block;min-width:20px;height:20px;line-height:20px;text-align:center;background:#0f2b46;color:#fff;border-radius:50%;font-size:11px;font-weight:700;margin-right:8px}
-  .progress-bar{width:100%;border-collapse:collapse;margin:4px 0 16px}
-  .progress-bar td{text-align:center;font-size:10px;font-weight:700;padding:6px 4px;border-bottom:2px solid #dde5ee;color:#7a8b9d}
-  .progress-bar td.done{border-bottom-color:#0d6e4e;color:#0d6e4e}
-  .progress-bar td.active{border-bottom-color:#0f2b46;color:#0f2b46}
-  .cta-wrap{margin:20px 0 14px}
-  .cta-btn{display:inline-block;background:#0f2b46;color:#ffffff !important;text-decoration:none;padding:11px 22px;border-radius:4px;font-size:13.5px;font-weight:600}
-  .contact-row{padding:10px 12px;background:#f8fafc;border-left:2px solid #b8924a;margin:18px 0 6px;font-size:12.5px;color:#3d4d5e;line-height:1.5}
-  .email-closing{margin:16px 0 0;padding-top:12px;border-top:1px solid #e6ecf2}
-  .closing-text{font-size:13px;color:#526579;line-height:1.55;margin:0 0 8px}
-  .sign-off{font-size:13.5px;font-weight:700;color:#0f2b46;margin:0}
-  .sign-company{font-size:12px;color:#64748b;margin:2px 0 0}
-  .email-footer{margin-top:20px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:11px;color:#6b7d90;line-height:1.55}
-  .policy-links a{color:#0f2b46;text-decoration:underline}
-  .pay-pill{display:inline-block;border:1px solid #cbd5e1;background:#ffffff;border-radius:3px;padding:3px 8px;font-size:12px;color:#24313f;margin:2px 4px 2px 0;font-weight:600}
-  .money-total{font-size:14.5px;font-weight:700;color:#0f2b46}
-  @media only screen and (max-width:600px){.email-wrapper{padding:16px 14px}.brand-division{display:none}}
-`;
+const EMAIL_BASE_CSS = `body{margin:0;padding:0;background:#fff;font-family:Arial,Helvetica,sans-serif;color:#18212b}.email-wrapper{max-width:600px;margin:0 auto;padding:20px 16px}.letterhead{width:100%;border-collapse:collapse;border-bottom:2px solid #b8924a;margin-bottom:16px}.brand-wordmark{font-size:15px;font-weight:700;color:#0f2b46}.brand-division{font-size:11.5px;color:#5e7184}.email-header{margin:0 0 14px}.header-title{font-size:19px;font-weight:700;color:#0f2b46;margin:0 0 4px}.header-ref{font-size:12px;color:#5e7184;font-family:monospace}.status-line{padding:8px 12px;font-size:12.5px;font-weight:600;border-left:3px solid #0f2b46;margin:0 0 16px;background:#f8fafc}.st-amber{border-left-color:#b45309;color:#92400e;background:#fffbeb}.st-green{border-left-color:#0d6e4e;color:#0a563c;background:#f2fbf5}.st-red{border-left-color:#991b1b;color:#991b1b;background:#fef5f5}.st-blue{border-left-color:#1a4b7a;color:#0f2b46;background:#f4f8fc}.st-slate{border-left-color:#475569;color:#334155}.greeting{font-size:14.5px;font-weight:600;color:#0f2b46;margin:0 0 10px}.intro-text{font-size:14px;color:#2c3a47;line-height:1.6;margin:0 0 16px}.section{margin:0 0 18px}.section-label{font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#526579;margin:0 0 6px;padding-bottom:4px;border-bottom:1px solid #e6ecf2}.info-table,.data-table{width:100%;border-collapse:collapse}.info-table td{padding:6px 0;font-size:13.5px;vertical-align:top;border-bottom:1px solid #f0f4f8}.info-table tr:last-child td,.data-table tr:last-child td{border-bottom:none}.info-table td:first-child{width:40%;font-weight:600;color:#4f6072;padding-right:10px}.data-table{margin-top:6px;border:1px solid #e2e8f0}.data-table th{text-align:left;font-size:11px;text-transform:uppercase;color:#4f6072;background:#f8fafc;padding:6px 8px;border-bottom:1px solid #e2e8f0}.data-table td{font-size:12.5px;color:#24313f;padding:6px 8px;border-bottom:1px solid #eef2f6;vertical-align:top}.callout{border-left:3px solid #0f2b46;padding:10px 13px;margin:12px 0;background:#f8fafc}.callout.green{border-color:#0d6e4e;background:#f4fbf7}.callout.amber{border-color:#b45309;background:#fffbeb}.callout.red{border-color:#991b1b;background:#fef5f5}.callout.blue{border-color:#1a4b7a;background:#f4f8fc}.callout h4{font-size:13px;font-weight:700;color:#0f2b46;margin:0 0 4px}.callout.green h4{color:#0a563c}.callout.amber h4{color:#78350f}.callout.red h4{color:#7f1d1d}.callout p,.callout ul{font-size:13px;color:#374554;line-height:1.55;margin:4px 0 0}.callout ul{padding-left:18px}.steps-list{list-style:none;margin:0;padding:0}.steps-list li{padding:7px 0;border-bottom:1px solid #f0f4f8;font-size:13.5px;line-height:1.5}.steps-list li:last-child{border-bottom:none}.step-badge{display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;background:#0f2b46;color:#fff;border-radius:50%;font-size:11px;font-weight:700;margin-right:8px}.progress-bar{width:100%;border-collapse:collapse;margin:4px 0 14px}.progress-bar td{text-align:center;font-size:10px;font-weight:700;padding:5px 3px;border-bottom:2px solid #dde5ee;color:#7a8b9d}.progress-bar td.done{border-bottom-color:#0d6e4e;color:#0d6e4e}.progress-bar td.active{border-bottom-color:#0f2b46;color:#0f2b46}.cta-wrap{margin:18px 0 12px}.cta-btn{display:inline-block;background:#0f2b46;color:#fff!important;text-decoration:none;padding:10px 20px;border-radius:4px;font-size:13.5px;font-weight:600}.contact-row{padding:9px 12px;background:#f8fafc;border-left:2px solid #b8924a;margin:16px 0 6px;font-size:12.5px;color:#3d4d5e}.email-closing{margin:14px 0 0;padding-top:10px;border-top:1px solid #e6ecf2}.sign-off{font-size:13.5px;font-weight:700;color:#0f2b46;margin:0}.sign-company{font-size:12px;color:#64748b;margin:2px 0 0}.email-footer{margin-top:18px;padding-top:10px;border-top:1px solid #e2e8f0;font-size:11px;color:#6b7d90}.policy-links a{color:#0f2b46;text-decoration:underline}.pay-pill{display:inline-block;border:1px solid #cbd5e1;border-radius:3px;padding:2px 7px;font-size:12px;margin:2px 4px 2px 0;font-weight:600}@media only screen and (max-width:600px){.email-wrapper{padding:14px 12px}.brand-division{display:none}}`;
 
 function renderFooter(locale: EmailLocale): string {
   const es = locale === 'es';
@@ -244,13 +186,7 @@ function renderShell(opts: {
 }): string {
   const loc = opts.locale || 'en';
   const div = loc === 'es' ? 'Operaciones de Arrendamiento' : 'Leasing Operations';
-  return `<!DOCTYPE html><html lang="${loc}"><head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${escapeHtml(opts.pageTitle || opts.title)} — Choice Properties</title>
-  <style>${EMAIL_BASE_CSS}</style>
-</head><body>
-<div class="email-wrapper">
+  return `<!DOCTYPE html><html lang="${loc}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${EMAIL_BASE_CSS}</style></head><body><div class="email-wrapper">
   <table class="letterhead" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
     <tr>
       <td align="left" style="padding-bottom:8px;"><span class="brand-wordmark">Choice Properties</span></td>
@@ -460,8 +396,8 @@ export function applicationConfirmationHtml(
         ? '<strong>Aviso importante:</strong> La recepción de esta solicitud confirma que su expediente está registrado. <strong>No garantiza la aprobación ni retira la propiedad del mercado.</strong> La propiedad permanece disponible hasta que se confirme un depósito de reserva. Una vez procesada la tarifa, aplican los términos de nuestra Política de Créditos de Solicitud (2 créditos en caso de no aprobación o retiro previo al inicio de la revisión).'
         : '<strong>Important Notice:</strong> Receipt of this application logs your file—it does <strong>not guarantee approval or reserve the property</strong>. The listing remains open until a holding deposit is confirmed. Once processed, your fee is covered under our Application Credit Policy (2 reusable credits if not approved or withdrawn before review begins).'}</p>
       <p style="margin-top:8px;">${es
-        ? '<strong>Confirmación rápida:</strong> Si desea confirmar que recibió este mensaje o indicarnos su mejor horario de contacto, responda brevemente a este correo con "Recibido" para que futuras actualizaciones lleguen directo a su bandeja principal.'
-        : '<strong>Quick confirmation:</strong> Simply reply "Received" (or share your best time to reach you) so our future approval and lease updates go straight to your primary inbox.'}</p>
+        ? 'Si tiene preguntas o desea indicarnos su mejor horario de contacto, responda directamente a este correo.'
+        : 'If you have questions or a preferred time to reach you, simply reply to this email.'}</p>
     </div>
 
     <div class="cta-wrap">
@@ -503,8 +439,8 @@ export function applicationIncompleteHtml(opts: {
     : (opts.message ? [opts.message] : [es ? 'Documentación de respaldo pendiente o autorizacion de miembro del hogar.' : 'Supporting verification documents or household member consent.']);
 
   const subject = es
-    ? `Acción Requerida: Elementos Pendientes — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
-    : `Action Required: Incomplete Application — ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`;
+    ? `Elementos pendientes para su solicitud — ${shortProp(opts.propertyAddress)} (Ref ${opts.appId})`
+    : `Items needed for your application — ${shortProp(opts.propertyAddress)} (Ref ${opts.appId})`;
 
   const body = `
     ${renderProgressBar(1, loc)}
@@ -531,7 +467,7 @@ export function applicationIncompleteHtml(opts: {
       title: es ? 'Elementos Pendientes en Su Solicitud' : 'Additional Items Needed to Begin Review',
       eyebrow: es ? 'Control de Expediente' : 'Application Intake',
       appId: opts.appId,
-      statusText: es ? 'Estado: Incompleta — Acción Requerida' : 'Status: Incomplete — Action Required',
+      statusText: es ? 'Estado: Incompleta — Elementos Pendientes' : 'Status: Incomplete — Items Needed',
       statusClass: 'st-amber',
       body,
       locale: loc,
@@ -653,7 +589,7 @@ export function statusUpdateHtml(
   if (status === 'approved') {
     const body = `
       ${renderProgressBar(3, loc)}
-      <p class="greeting">${es ? `Felicitaciones, ${safeName}.` : `Congratulations, ${safeName}.`}</p>
+      <p class="greeting">${es ? `Estimado/a ${safeName},` : `Dear ${safeName},`}</p>
       <p class="intro-text">${es
         ? `Su solicitud de arrendamiento para <strong>${safeProp}</strong> ha sido <strong>aprobada</strong>.`
         : `Your rental application for <strong>${safeProp}</strong> has been <strong>approved</strong>.`}</p>
@@ -814,8 +750,8 @@ export function conditionalApprovalHtml(opts: {
 
   return {
     subject: es
-      ? `Aprobación Condicional — Acción Requerida | ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`
-      : `Conditional Approval — Action Required | ${shortProp(opts.propertyAddress)} (Ref: ${opts.appId})`,
+      ? `Aprobación condicional — ${shortProp(opts.propertyAddress)} (Ref ${opts.appId})`
+      : `Conditional approval update — ${shortProp(opts.propertyAddress)} (Ref ${opts.appId})`,
     html: renderShell({
       title: es ? 'Aprobación Condicional' : 'Conditional Approval Offered',
       eyebrow: es ? 'Decisión de Evaluación' : 'Underwriting Decision',
@@ -2187,7 +2123,7 @@ export function appIdRecoveryHtml(opts: { appId: string; portalUrl: string; lang
     <div class="callout green"><h4 style="font-family:monospace;font-size:18px;text-align:center;">${escapeHtml(opts.appId)}</h4></div>
     <div class="cta-wrap"><a class="cta-btn" href="${escapeHtml(opts.portalUrl)}">${es ? 'Abrir Mi Portal' : 'Open My Portal'}</a></div>`;
   return {
-    subject: es ? `Su ID de Solicitud — ${opts.appId} | Choice Properties` : `Your Application ID — ${opts.appId} | Choice Properties`,
-    html: renderShell({ title: es ? 'Recuperacion de ID de Solicitud' : 'Application ID Recovery', eyebrow: es ? 'Acceso al Portal' : 'Portal Access', appId: opts.appId, statusClass: 'st-navy', body, locale: loc }),
+    subject: es ? `Su ID de solicitud — ${opts.appId}` : `Your application ID — ${opts.appId}`,
+    html: renderShell({ title: es ? 'Recuperación de ID de Solicitud' : 'Application ID Recovery', eyebrow: es ? 'Acceso al Portal' : 'Portal Access', appId: opts.appId, statusClass: 'st-navy', body, locale: loc }),
   };
 }

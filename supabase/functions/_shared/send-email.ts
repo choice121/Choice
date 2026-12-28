@@ -203,6 +203,14 @@ export interface EmailResult {
   error?: string
 }
 
+export function sanitizeEmailSubject(raw?: string): string {
+  const cleaned = String(raw || 'Choice Properties')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned ? cleaned.slice(0, 160) : 'Choice Properties';
+}
+
 export async function sendEmail(payload: EmailPayload): Promise<EmailResult> {
   const gasUrl    = (Deno.env.get('GAS_EMAIL_URL') || '').trim();
   const gasSecret = (Deno.env.get('GAS_RELAY_SECRET') || '').trim();
@@ -223,7 +231,7 @@ export async function sendEmail(payload: EmailPayload): Promise<EmailResult> {
 
   const template = payload.template || 'raw_html';
   const baseData = template === 'raw_html'
-    ? { ...(payload.data ?? {}), subject: payload.subject || 'Choice Properties', html: payload.html || '' }
+    ? { ...(payload.data ?? {}), subject: sanitizeEmailSubject(payload.subject), html: payload.html || '' }
     : { ...(payload.data ?? {}) };
   if (payload.threadKey) baseData._threadKey = payload.threadKey;
   if (payload.preferThread) baseData._preferThread = true;

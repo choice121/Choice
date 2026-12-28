@@ -259,8 +259,8 @@ Deno.serve(async (req: Request) => {
 
   if (type === 'approved') {
     subject = es
-      ? `Solicitud Aprobada — ${propShort} | Choice Properties (Ref: ${app_id})`
-      : `Application Approved — ${propShort} | Choice Properties (Ref: ${app_id})`;
+      ? `Solicitud aprobada — ${propShort} (${app_id})`
+      : `Application approved — ${propShort} (${app_id})`;
     html = statusUpdateHtml(app_id, name, 'approved', message, portalLink, prop, app.property_name || undefined, stateCode, fullName, {
       locale,
       rent: app.monthly_rent,
@@ -294,8 +294,8 @@ Deno.serve(async (req: Request) => {
   } else if (type === 'denied') {
     creditNotice = await issueApplicationCreditsIfEligible(app as Record<string, unknown>, 'denial');
     subject = es
-      ? `Decisión de Solicitud — ${propShort} | Choice Properties (Ref: ${app_id})`
-      : `Application Decision — ${propShort} | Choice Properties (Ref: ${app_id})`;
+      ? `Decisión de su solicitud — ${propShort} (${app_id})`
+      : `Decision on your application — ${propShort} (${app_id})`;
     html = statusUpdateHtml(app_id, name, 'denied', message, portalLink, prop, app.property_name || undefined, stateCode, fullName, {
       locale,
       cra: body.cra,
@@ -341,8 +341,8 @@ Deno.serve(async (req: Request) => {
     }
   } else if (type === 'additional_info_required') {
     subject = es
-      ? `Información Adicional Solicitada — ${propShort} (Ref: ${app_id})`
-      : `Action Requested: Additional Information Needed — ${propShort} (Ref: ${app_id})`;
+      ? `Información adicional para su solicitud — ${propShort} (${app_id})`
+      : `Additional info needed for ${propShort} (${app_id})`;
     if (message) {
       await safeUpdateApp(app_id, { additional_info_note: message, updated_at: now });
     }
@@ -394,8 +394,8 @@ Deno.serve(async (req: Request) => {
     html = out.html;
   } else if (type === 'holding_fee_received') {
     subject = es
-      ? `Depósito de Reserva Confirmado — ${propShort} | Choice Properties (Ref: ${app_id})`
-      : `Holding Deposit Confirmed — ${propShort} | Choice Properties (Ref: ${app_id})`;
+      ? `Depósito de reserva confirmado — ${propShort} (${app_id})`
+      : `Holding deposit confirmed — ${propShort} (${app_id})`;
     const paidAmount = Number(body.fee_amount ?? app.holding_fee_amount ?? 0);
     if (!Number.isFinite(paidAmount) || paidAmount <= 0) {
       return jsonErr(400, 'Holding deposit amount must be greater than zero before confirming payment.');
@@ -494,8 +494,8 @@ Deno.serve(async (req: Request) => {
     html = out.html;
   } else if (type === 'payment_confirmed') {
     subject = es
-      ? `Pago Confirmado — ${propShort} | Choice Properties (Ref: ${app_id})`
-      : `Payment Confirmed — ${propShort} | Choice Properties (Ref: ${app_id})`;
+      ? `Pago confirmado — ${propShort} (${app_id})`
+      : `Payment confirmed — ${propShort} (${app_id})`;
     const update: Record<string, unknown> = {
       payment_confirmed_at: app.payment_confirmed_at || now,
       payment_status: 'paid',
