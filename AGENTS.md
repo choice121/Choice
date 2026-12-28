@@ -29,6 +29,12 @@
 > - **Drop on Publish**: While `DISABLE_TOUR_AND_VIDEO_LINKS_ON_PUBLISH = true` (see `scripts/engine/enrichment.mjs`, `scripts/publish-universal-batch.mjs`, and `js/admin/pipeline.js`), **all property publishing workflows MUST drop `virtual_tour_url` and `videos`** (store `null` on newly published `public.properties` rows).
 > - **Do NOT Remove Code or Schema**: Never delete virtual tour or video extraction in scrapers/extension extractors, `pipeline.pipeline_properties` columns, sanitization filters (`isBrandedThirdPartyTour`), or frontend tour/video UI (`js/property.js`, `js/card-builder.js`, `js/listings.js`). Keep all of it intact and disabled only at publish time so the owner can re-enable it later by flipping the flag to `false`.
 
+> ### 🔒 DIRECTIVE 5 — STRICT MAIN-ONLY BRANCH POLICY (ZERO NEW BRANCHES)
+> **STATUS: PERMANENT REPOSITORY POLICY (ENFORCED BY GITHUB RULESET + CI)**
+> - **All changes go directly to `main` only.**
+> - AI agents and contributors must **never** create, push, or propose new Git branches (e.g., `feature/*`, `fix/*`, `agent/*`, `phase-*`, `master`).
+> - Enforced technically via GitHub Repository Ruleset (`main-only-lock`) blocking creation of all refs except `refs/heads/main`, blocking deletion/force-push on `main`, and `.github/workflows/main-only-guard.yml`.
+
 ---
 
 ## 1. Non-Negotiable Platform Invariants & Content Cleanup

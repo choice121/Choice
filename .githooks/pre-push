@@ -1,0 +1,13 @@
+#!/bin/bash
+# Choice Properties — Strict Main-Only Pre-Push Hook
+# Blocks pushing to any branch other than refs/heads/main.
+set -e
+
+while read local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" != "refs/heads/main" ]; then
+    echo "❌ PUSH BLOCKED: Only 'refs/heads/main' is permitted in this repository (attempted: $remote_ref)."
+    echo "   This project enforces a strict main-only workflow (no feature/fix/agent branches)."
+    exit 1
+  fi
+done
+exit 0

@@ -34,7 +34,12 @@
     /^Non-Error promise rejection captured/,
     /AbortError/,
     /The user aborted a request/,
-    /Failed to fetch dynamically imported module/
+    /Failed to fetch dynamically imported module/,
+    /__firefox__/,
+    /DarkReader/i,
+    /evaluating 'window\.__/,
+    /evaluating 'window\.et/,
+    /webkit-masked-url:\/\//
   ];
 
   // ─── State ─────────────────────────────────────────────────────────
