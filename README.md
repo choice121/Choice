@@ -66,9 +66,9 @@ Choice Properties is a modern rental listing platform with integrated client por
 ## AI Rental Inquiry Assistant & iPhone Copilot
 
 Choice Properties features an autonomous tenant communication engine and iOS Shortcut integration:
-- **Zero-Manual Data Entry**: Automatically extracts lead phone suffixes, bedroom needs, monthly budgets, target cities, and Section 8 voucher details.
+- **Zero-Manual Data Entry**: Automatically extracts lead phone suffixes, bedroom needs, monthly budgets, and target cities.
 - **iPhone 1-Tap & Back-Tap Copilot**: Works directly inside **Google Voice**, **WhatsApp**, and **iMessage** via clipboard automation with under 1-second response generation.
-- **Independent Company Knowledge**: Confidently answers qualification, background check, co-signer, voucher, and landlord intake inquiries.
+- **Independent Company Knowledge**: Confidently answers qualification, background check, co-signer, and landlord intake inquiries.
 - **Full Guide**: [docs/AI_INQUIRY_ASSISTANT_AND_IPHONE_COPILOT.md](docs/AI_INQUIRY_ASSISTANT_AND_IPHONE_COPILOT.md)
 - **Support Policies**: [docs/customer-support-ai/](docs/customer-support-ai/)
 

@@ -16,13 +16,13 @@ The **Choice Properties AI Rental Inquiry Assistant** provides high-conversion, 
 
 ### Key Capabilities
 1. **Zero-Manual Data Entry Memory**:
-   - Automatically parses incoming inquiries for phone number suffixes (e.g. `(9182)`), bedroom counts, monthly rental budgets, target cities, housing vouchers/Section 8, and pet details.
+   - Automatically parses incoming inquiries for phone number suffixes (e.g. `(9182)`), bedroom counts, monthly rental budgets, target cities, and pet details.
    - Creates or updates the customer's persistent profile in Supabase seamlessly behind the scenes.
 2. **iPhone 1-Tap & Back-Tap Copilot**:
    - Integrates natively with iOS Shortcuts via clipboard automation.
    - When communicating on **Google Voice**, **WhatsApp**, or **iMessage**, copying the lead's message and double-tapping the back of the iPhone generates a polished, context-aware reply on the clipboard in under 1 second.
 3. **Independent Company Knowledge & General Intake**:
-   - Fully capable of answering high-level questions without being tied to a specific property listing (e.g. general screening standards, housing voucher acceptance, co-signers, landlord partnership intake, and application procedures).
+   - Fully capable of answering high-level questions without being tied to a specific property listing (e.g. general screening standards, co-signers, landlord partnership intake, and application procedures).
 4. **Platform Invariant Guardrails**:
    - Strictly enforces the **$50 application fee** across all responses.
    - Strictly adheres to zero deposit mentions in conversational texts.
@@ -61,7 +61,7 @@ The **Choice Properties AI Rental Inquiry Assistant** provides high-conversion, 
    │ AI Inquiry Assistant      │   │ Customer Memory Engine    │
    │ (lib/ai-assistant.js)     │   │ (lib/customer-store.js)   │
    │ - Policy Guardrails       │   │ - Preference Parsing      │
-   │ - Voucher / Credit Engine │   │ - Phone Last-4 Indexing   │
+   │ - Credit Review Engine    │   │ - Phone Last-4 Indexing   │
    │ - 4-Digit ID Matching     │   │ - Deduplication & Memory  │
    └──────────────┬────────────┘   └─────────────┬─────────────┘
                   │                              │
@@ -114,14 +114,14 @@ Designed for mobile copy-paste workflows and Apple Shortcuts.
 - **Request Body**:
   ```json
   {
-    "text": "Hi, this is Marcus (9182). Looking for a 3 bed in Dallas under $1800. Do you accept Section 8?"
+    "text": "Hi, this is Marcus (9182). Looking for a 3 bed in Dallas under $1800."
   }
   ```
 - **Response (`format=json`)**:
   ```json
   {
     "ok": true,
-    "draft": "Hi Marcus! Thanks for reaching out to Choice Properties. Yes, we gladly accept housing choice vouchers and Section 8...",
+    "draft": "Hi Marcus! Thanks for reaching out to Choice Properties. We'd be happy to help you review available 3-bedroom options in Dallas...",
     "detected_customer": {
       "phone_last4": "9182",
       "target_beds": 3,
@@ -180,7 +180,7 @@ To run the automated test suite locally:
 # Test the core assistant engine & business policies (12 tests)
 node scripts/test-inquiry-assistant.mjs
 
-# Test mobile shortcut endpoints, voucher intelligence, and memory extraction (22 tests)
+# Test mobile shortcut endpoints and memory extraction
 node scripts/test-mobile-assistant.mjs
 ```
 
@@ -193,4 +193,3 @@ All 34 tests must pass before deploying updates to production.
 1. **Strict $50 Application Fee**: All drafted responses mentioning applications must state **$50 application fee**. Never mention $0, waived fees, or free applications.
 2. **No Security Deposit Mentions in Text**: Deposits are stored strictly in the database as 1x monthly rent. Never quote deposit dollar figures in chat or SMS copy.
 3. **Warm, Holistic Qualification**: If applicants mention low credit scores, past evictions, or non-traditional income, respond reassuringly and explain that applications are evaluated holistically based on income stability and rental references. Never issue automatic rejections or false approval guarantees.
-4. **Voucher & Section 8 Welcoming**: Choice Properties welcomes housing choice vouchers and subsidy programs. Respond with enthusiasm and provide the application steps.

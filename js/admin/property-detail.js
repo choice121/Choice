@@ -1088,23 +1088,12 @@
       if (existing) existing.remove();
       const SHARE_PRESETS = {
         canonical: { label: 'Use Property Terms As-Is', overrides: null },
-        standard_qualified: {
-          label: 'Standard Qualified (1× deposit, 620+, 2.5× income)',
-          overrides: {
-            deposit_policy: { mode: 'one_month_rent', refundable: true },
-            security_deposit: p.monthly_rent != null ? Number(p.monthly_rent) : undefined,
-            screening_policy: { tier: 'standard_qualified', credit_policy: 'standard_score', minimum_credit_score: 620, eviction_policy: 'none_recent_5yr', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true },
-            lease_term_options: ['12 months', '15 months', '18 months'],
-            minimum_lease_months: 12,
-            benefit_summary: '30-day reusable application protection included with every review.',
-          },
-        },
         flexible_credit: {
           label: 'Flexible Credit ($500 deposit, no min score)',
           overrides: {
             deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
             security_deposit: 500,
-            screening_policy: { tier: 'flexible_credit', credit_policy: 'no_minimum_score', minimum_credit_score: null, eviction_policy: 'older_than_2yr', broken_lease_policy: 'paid_or_payment_plan', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true },
+            screening_policy: { tier: 'flexible_credit', credit_policy: 'no_minimum_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true },
             lease_term_options: ['12 months', 'Flexible renewal options'],
             minimum_lease_months: 12,
             benefit_summary: 'Reduced $500 refundable deposit and no minimum credit score required.',
@@ -1115,7 +1104,7 @@
           overrides: {
             deposit_policy: { mode: 'fixed_amount', amount: 1000, refundable: true, installments: 2 },
             security_deposit: 1000,
-            screening_policy: { tier: 'second_chance_eviction', credit_policy: 'no_minimum_score', minimum_credit_score: null, eviction_policy: 'case_by_case', broken_lease_policy: 'case_by_case', income_policy: 'reduced_2x', minimum_income_multiplier: 2.0, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true },
+            screening_policy: { tier: 'second_chance_eviction', credit_policy: 'no_minimum_score', minimum_credit_score: null, eviction_policy: 'case_by_case', broken_lease_policy: 'case_by_case', income_policy: 'reduced_2x', minimum_income_multiplier: 2.0, co_signers_accepted: true, guarantors_accepted: true },
             lease_term_options: ['6 months', '12 months', 'Flexible — confirmed in lease'],
             minimum_lease_months: 6,
             benefit_summary: 'Holistic second-chance review with split-deposit flexibility available.',
@@ -1128,7 +1117,7 @@
             security_deposit: 0,
             move_in_special_config: { type: 'first_month_discount_flat', amount: 500, label: "$500 off first month's rent" },
             move_in_special: "$500 off first month's rent",
-            screening_policy: { tier: 'low_move_in', credit_policy: 'flexible_score', minimum_credit_score: null, eviction_policy: 'case_by_case', broken_lease_policy: 'case_by_case', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true },
+            screening_policy: { tier: 'low_move_in', credit_policy: 'flexible_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true },
             lease_term_options: ['12 months', '18 months'],
             minimum_lease_months: 12,
             benefit_summary: "$0 security deposit and $500 off first month's rent.",
@@ -1139,7 +1128,7 @@
           overrides: {
             deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
             security_deposit: 500,
-            screening_policy: { tier: 'flexible_credit', credit_policy: 'flexible_score', minimum_credit_score: null, eviction_policy: 'older_than_2yr', broken_lease_policy: 'paid_or_payment_plan', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true },
+            screening_policy: { tier: 'flexible_credit', credit_policy: 'flexible_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true },
             lease_term_options: ['12 months', 'Month-to-month renewal option'],
             minimum_lease_months: 12,
             benefit_summary: 'Reduced $500 refundable deposit with simplified upkeep where available.',
@@ -1632,14 +1621,13 @@
               </div>
               <div class="pd-edit-row">
                 <label class="pd-edit-label">Application fee ($)
-                  <input class="pd-edit-input" name="application_fee" type="number" value="${esc(String(p.application_fee != null ? p.application_fee : ''))}" placeholder="50" min="0">
+                  <input class="pd-edit-input" name="application_fee" type="number" value="50" readonly title="Standard $50 application fee per applicant (never waived)">
                 </label>
                 <label class="pd-edit-label">Application fee display
                   <select class="pd-edit-input" name="application_fee_display">
-                    <option value="structured_only" ${(!p.application_fee_display || p.application_fee_display === 'structured_only') ? 'selected' : ''}>Structured UI only</option>
+                    <option value="structured_only" ${(!p.application_fee_display || p.application_fee_display === 'structured_only' || p.application_fee_display === 'waived') ? 'selected' : ''}>Structured UI only</option>
                     <option value="coordinator_disclosed" ${p.application_fee_display === 'coordinator_disclosed' ? 'selected' : ''}>Disclosed by coordinator</option>
                     <option value="hidden" ${p.application_fee_display === 'hidden' ? 'selected' : ''}>Hidden</option>
-                    <option value="waived" ${p.application_fee_display === 'waived' ? 'selected' : ''}>Waived ($0)</option>
                   </select>
                 </label>
                 <label class="pd-edit-label">Admin/move-in fee ($)
@@ -2315,8 +2303,8 @@
       virtual_tour_url:   get('virtual_tour_url') || null,
       monthly_rent:       getNum('monthly_rent'),
       security_deposit:   getNum('security_deposit'),
-      application_fee:    getNum('application_fee'),
-      application_fee_display: get('application_fee_display') || 'structured_only',
+      application_fee:    50,
+      application_fee_display: (get('application_fee_display') === 'waived' ? 'structured_only' : (get('application_fee_display') || 'structured_only')),
       admin_fee:          getNum('admin_fee'),
       cleaning_fee:       getNum('cleaning_fee'),
       cleaning_fee_refundable: getBool('cleaning_fee_refundable'),

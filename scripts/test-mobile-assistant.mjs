@@ -1,7 +1,7 @@
 /**
  * Choice Properties — Mobile Quick Assistant Test Suite
  * Validates automatic customer resolution, memory persistence, preference extraction,
- * voucher handling, landlord inquiries, company info, and follow-ups.
+ * credit/co-signer handling, landlord inquiries, company info, and follow-ups.
  */
 
 import http from 'http';
@@ -72,13 +72,13 @@ async function runTests() {
     assert(res1.body.detectedUpdates.target_city === 'Dallas', 'Extracted Dallas');
     assert(res1.body.detectedUpdates.has_pets === true, 'Extracted has_pets');
 
-    // Test 2: Housing voucher / Section 8 inquiry (independent of property)
-    console.log('\n--- Test 2: Housing Voucher & Section 8 Independent Capability ---');
+    // Test 2: Holistic credit / qualification inquiry (independent of property)
+    console.log('\n--- Test 2: Flexible Qualification Independent Capability ---');
     const res2 = await makeRequest('/api/assistant/quick-draft', {
-      text: '9182: Do you guys accept Section 8 or housing vouchers?'
+      text: '9182: My credit score is low, can I still qualify?'
     });
     assert(res2.status === 200, 'HTTP 200 returned');
-    assert(res2.body.reply.toLowerCase().includes('voucher') || res2.body.reply.toLowerCase().includes('section 8'), 'Acknowledges vouchers warmly');
+    assert(res2.body.reply.toLowerCase().includes('review'), 'Explains holistic review warmly');
     assert(!res2.body.reply.includes('9182'), 'Zero internal 4-digit ID leaks');
 
     // Test 3: Plain text format for Apple Shortcut clipboard

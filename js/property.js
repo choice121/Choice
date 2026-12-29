@@ -1214,11 +1214,10 @@ function renderProperty(p) {
   }
 
   const leaseItems = [];
-  const feeDisplay = String(p.application_fee_display || 'structured_only').toLowerCase();
-  const leaseAppFee = feeDisplay === 'waived' ? 0 : ((p.application_fee != null && Number(p.application_fee) >= 0) ? Number(p.application_fee) : 50);
-  if (feeDisplay === 'waived') {
-    leaseItems.push(`<div class="amenity-item"><i class="fas fa-receipt icon-green"></i>Application Fee: Waived ($0)</div>`);
-  } else if (feeDisplay === 'coordinator_disclosed') {
+  const rawFeeDisplay = String(p.application_fee_display || 'structured_only').toLowerCase();
+  const feeDisplay = rawFeeDisplay === 'waived' ? 'structured_only' : rawFeeDisplay;
+  const leaseAppFee = (p.application_fee != null && Number(p.application_fee) > 0) ? Number(p.application_fee) : 50;
+  if (feeDisplay === 'coordinator_disclosed') {
     leaseItems.push(`<div class="amenity-item"><i class="fas fa-receipt"></i>Application Fee: Confirmed by leasing coordinator</div>`);
   } else if (feeDisplay !== 'hidden') {
     leaseItems.push(`<div class="amenity-item"><i class="fas fa-receipt"></i>Application Fee: $${leaseAppFee.toLocaleString()} / adult</div>`);
@@ -1337,18 +1336,14 @@ function renderProperty(p) {
       _depEl.textContent = 'Confirmed in lease';
     }
   }
-  const _feeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
-  const _appFee = _feeDisp === 'waived'
-    ? 0
-    : ((p.application_fee != null && Number(p.application_fee) >= 0) ? Number(p.application_fee) : 50);
+  const _rawFeeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
+  const _feeDisp = _rawFeeDisp === 'waived' ? 'structured_only' : _rawFeeDisp;
+  const _appFee = (p.application_fee != null && Number(p.application_fee) > 0) ? Number(p.application_fee) : 50;
   const _sidebarFeeEl = document.getElementById('sidebarFee');
   if (_sidebarFeeEl) {
     const _feeRow = _sidebarFeeEl.closest('tr');
     if (_feeDisp === 'hidden') {
       if (_feeRow) _feeRow.style.display = 'none';
-    } else if (_feeDisp === 'waived') {
-      if (_feeRow) _feeRow.style.display = '';
-      _sidebarFeeEl.textContent = 'Waived ($0)';
     } else if (_feeDisp === 'coordinator_disclosed') {
       if (_feeRow) _feeRow.style.display = '';
       _sidebarFeeEl.textContent = 'Per coordinator';
@@ -1359,8 +1354,7 @@ function renderProperty(p) {
   }
   const _feeAmtEl = document.getElementById('applyFeeAmt');
   if (_feeAmtEl) {
-    if (_feeDisp === 'waived') _feeAmtEl.textContent = 'no application fee';
-    else if (_feeDisp === 'hidden' || _feeDisp === 'coordinator_disclosed') _feeAmtEl.textContent = 'next steps';
+    if (_feeDisp === 'hidden' || _feeDisp === 'coordinator_disclosed') _feeAmtEl.textContent = 'next steps';
     else _feeAmtEl.textContent = `$${_appFee.toLocaleString()} application fee`;
   }
   if (p.last_months_rent) {
@@ -4629,8 +4623,9 @@ function renderMoveInEstimator(p) {
       moveInCredit = Number(specialCfg.amount);
     }
   }
-  const estFeeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
-  const estAppFee = estFeeDisp === 'waived' ? 0 : ((p.application_fee != null && Number(p.application_fee) >= 0) ? Number(p.application_fee) : 50);
+  const rawEstFeeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
+  const estFeeDisp = rawEstFeeDisp === 'waived' ? 'structured_only' : rawEstFeeDisp;
+  const estAppFee = (p.application_fee != null && Number(p.application_fee) > 0) ? Number(p.application_fee) : 50;
   const _rpEst = (p.maintenance_profile && typeof p.maintenance_profile === 'object' && p.maintenance_profile.recurring_programs) || {};
   const extraMonthlyFees = parkingFee +
     Math.max(0, Number(_rpEst.internet_service_fee_monthly) || 0) +
@@ -4696,11 +4691,9 @@ function renderMoveInEstimator(p) {
   const def = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   const defIso = `${def.getFullYear()}-${String(def.getMonth() + 1).padStart(2, '0')}-${String(def.getDate()).padStart(2, '0')}`;
   const fmt = (n) => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const feeFooterNote = estFeeDisp === 'waived'
-    ? 'Application fee is waived on this placement.'
-    : (estFeeDisp === 'hidden' || estFeeDisp === 'coordinator_disclosed'
-        ? 'Any separate application fee is confirmed by your leasing coordinator.'
-        : `The $${estAppFee}/adult application fee is separate and not part of move-in costs.`);
+  const feeFooterNote = (estFeeDisp === 'hidden' || estFeeDisp === 'coordinator_disclosed')
+    ? 'Any separate application fee is confirmed by your leasing coordinator.'
+    : `The $${estAppFee}/adult application fee is separate and not part of move-in costs.`;
 
   mount.innerHTML = `
     <div style="border:1px solid var(--m-border,rgba(15,43,70,.14));border-radius:12px;padding:14px 16px;background:var(--m-surface,rgba(15,43,70,.025))">
@@ -4749,19 +4742,18 @@ function renderRenterRequirements(p) {
   if (!section) return;
   injectEnrichmentStyles();
 
-  const feeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
+  const rawFeeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
+  const feeDisp = rawFeeDisp === 'waived' ? 'structured_only' : rawFeeDisp;
   if (feeDisp === 'hidden') {
     section.innerHTML = '';
     section.style.display = 'none';
     return;
   }
 
-  const appFee = feeDisp === 'waived' ? 0 : ((p.application_fee != null && Number(p.application_fee) >= 0) ? Number(p.application_fee) : 50);
-  const feeValue = feeDisp === 'waived'
-    ? 'Waived ($0)'
-    : (feeDisp === 'coordinator_disclosed'
-        ? 'Confirmed by coordinator'
-        : `$${appFee}/adult · 30-day credit protection`);
+  const appFee = (p.application_fee != null && Number(p.application_fee) > 0) ? Number(p.application_fee) : 50;
+  const feeValue = feeDisp === 'coordinator_disclosed'
+    ? 'Confirmed by coordinator'
+    : `$${appFee}/adult · 30-day credit protection`;
 
   section.style.display = '';
   section.innerHTML = `

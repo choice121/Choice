@@ -130,8 +130,7 @@
       "additional_notes": null,
       "created_at": "2026-11-25T06:52:07.437Z",
       "updated_at": "2026-11-25T06:52:07.490Z",
-      "last_activity_at": "2026-11-25T06:52:07.490Z",
-      "is_voucher_holder": true
+      "last_activity_at": "2026-11-25T06:52:07.490Z"
     },
     "76c1168e-214c-4ed5-b7ee-cde38f74a00c": {
       "id": "76c1168e-214c-4ed5-b7ee-cde38f74a00c",
@@ -270,26 +269,6 @@
         "status": "draft",
         "metadata": {},
         "created_at": "2026-11-25T06:52:07.441Z"
-      },
-      {
-        "id": "148c315e-f616-4fad-b997-9fd1adf38aca",
-        "customer_id": "aa62739a-92fa-4084-a9a2-064eea12cf9d",
-        "sender": "customer",
-        "message_text": "Do you guys accept Section 8 or housing vouchers?",
-        "channel": "mobile",
-        "status": "sent",
-        "metadata": {},
-        "created_at": "2026-11-25T06:52:07.448Z"
-      },
-      {
-        "id": "90ff240e-cd0f-4166-a44c-f35fa928ab16",
-        "customer_id": "aa62739a-92fa-4084-a9a2-064eea12cf9d",
-        "sender": "assistant",
-        "message_text": "We welcome Housing Choice Vouchers and Section 8 participants! Voucher acceptance is coordinated directly with participating property owners and the local housing authority based on the property's rent limits and payment standards. We will review our active participating options in Dallas matching your 3-bedroom voucher.",
-        "channel": "mobile",
-        "status": "draft",
-        "metadata": {},
-        "created_at": "2026-11-25T06:52:07.449Z"
       },
       {
         "id": "40ce9f3c-18d8-449c-85ad-7fb8f1ab1010",

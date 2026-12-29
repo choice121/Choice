@@ -793,11 +793,10 @@
           <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
             <select id="pl-terms-preset-select" style="flex:1;min-width:180px;padding:5px 8px;border:1px solid var(--border,rgba(0,0,0,.18));border-radius:6px;font-size:.78rem;background:#fff">
               <option value="">— Apply placement preset —</option>
-              <option value="standard_qualified">Standard Qualified (1× dep, 620+, 2.5×)</option>
               <option value="flexible_credit">Flexible Credit ($500 dep, no min score)</option>
-              <option value="second_chance_eviction">Second-Chance / Eviction Review ($1,000 split ×2, 2×)</option>
               <option value="low_move_in">Low Move-In ($0 dep + $500 off 1st mo)</option>
               <option value="all_inclusive_simple">Simplified Utility &amp; Upkeep ($500 dep)</option>
+              <option value="second_chance_eviction">Opt-In Only: Second-Chance Review ($1,000 split ×2)</option>
             </select>
             <button type="button" class="btn btn-sm btn-outline" id="pl-apply-preset-btn" style="font-size:.74rem">Apply Preset</button>
             <button type="button" class="btn btn-sm btn-outline" id="pl-check-conflicts-btn" style="font-size:.74rem">Check Conflicts</button>
@@ -976,18 +975,10 @@
       if(compareBtn) compareBtn.addEventListener('click', () => openDescCompareModal(l));
 
       const _PRESET_MAP = {
-        standard_qualified: {
-          deposit_policy: { mode: 'one_month_rent', refundable: true },
-          move_in_special_config: null,
-          screening_policy: { tier: 'standard_qualified', credit_policy: 'standard_score', minimum_credit_score: 620, eviction_policy: 'none_recent_5yr', broken_lease_policy: 'not_accepted', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
-          application_fee_display: 'structured_only',
-          minimum_lease_months: 12,
-          benefit_summary: '30-day reusable application protection included with every review.',
-        },
         flexible_credit: {
           deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
           move_in_special_config: null,
-          screening_policy: { tier: 'flexible_credit', credit_policy: 'no_minimum_score', minimum_credit_score: null, eviction_policy: 'older_than_2yr', broken_lease_policy: 'paid_or_payment_plan', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
+          screening_policy: { tier: 'flexible_credit', credit_policy: 'no_minimum_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
           application_fee_display: 'structured_only',
           minimum_lease_months: 12,
           benefit_summary: 'Reduced $500 refundable deposit and no minimum credit score required.',
@@ -995,7 +986,7 @@
         second_chance_eviction: {
           deposit_policy: { mode: 'fixed_amount', amount: 1000, refundable: true, installments: 2 },
           move_in_special_config: null,
-          screening_policy: { tier: 'second_chance_eviction', credit_policy: 'no_minimum_score', minimum_credit_score: null, eviction_policy: 'case_by_case', broken_lease_policy: 'case_by_case', income_policy: 'reduced_2x', minimum_income_multiplier: 2.0, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
+          screening_policy: { tier: 'second_chance_eviction', credit_policy: 'no_minimum_score', minimum_credit_score: null, eviction_policy: 'case_by_case', broken_lease_policy: 'case_by_case', income_policy: 'reduced_2x', minimum_income_multiplier: 2.0, co_signers_accepted: true, guarantors_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
           application_fee_display: 'structured_only',
           minimum_lease_months: 6,
           benefit_summary: 'Holistic second-chance review with split-deposit flexibility available.',
@@ -1003,7 +994,7 @@
         low_move_in: {
           deposit_policy: { mode: 'zero_deposit', amount: 0, refundable: true },
           move_in_special_config: { type: 'first_month_discount_flat', amount: 500, label: "$500 off first month's rent" },
-          screening_policy: { tier: 'low_move_in', credit_policy: 'flexible_score', minimum_credit_score: null, eviction_policy: 'case_by_case', broken_lease_policy: 'case_by_case', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
+          screening_policy: { tier: 'low_move_in', credit_policy: 'flexible_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
           application_fee_display: 'structured_only',
           minimum_lease_months: 12,
           benefit_summary: "$0 security deposit and $500 off first month's rent.",
@@ -1011,7 +1002,7 @@
         all_inclusive_simple: {
           deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
           move_in_special_config: null,
-          screening_policy: { tier: 'flexible_credit', credit_policy: 'flexible_score', minimum_credit_score: null, eviction_policy: 'older_than_2yr', broken_lease_policy: 'paid_or_payment_plan', income_policy: 'standard_2_5x', minimum_income_multiplier: 2.5, co_signers_accepted: true, guarantors_accepted: true, housing_vouchers_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
+          screening_policy: { tier: 'flexible_credit', credit_policy: 'flexible_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
           application_fee_display: 'structured_only',
           minimum_lease_months: 12,
           benefit_summary: 'Reduced $500 refundable deposit with simplified upkeep where available.',
@@ -2619,6 +2610,15 @@ function wirePanelPhotoActions(){
             </div>
           </div>
           <div class="pl-field" style="margin-bottom:12px">
+            <label for="pl-batch-cue">Batch Placement Cue (optional — auto-rotates if left on Default)</label>
+            <select id="pl-batch-cue">
+              <option value="default" selected>Default Flexible (Auto-Rotate · No Eviction Wording)</option>
+              <option value="low_upfront">Low Upfront Focus (Split / Reduced Deposits)</option>
+              <option value="simpler_upkeep">Simpler Upkeep &amp; Utility Clarity</option>
+              <option value="eviction_friendly">Opt-In: Eviction / Second-Chance Review</option>
+            </select>
+          </div>
+          <div class="pl-field" style="margin-bottom:12px">
             <label for="pl-batch-desc">Folder Note / Description (optional)</label>
             <input id="pl-batch-desc" type="text" placeholder="e.g. Client placement collection for Oak Cliff 3BR+" autocomplete="off">
           </div>
@@ -2687,6 +2687,7 @@ function wirePanelPhotoActions(){
     const marketInput = document.getElementById('pl-batch-market');
     const visSelect = document.getElementById('pl-batch-visibility');
     const wfSelect = document.getElementById('pl-batch-workflow');
+    const cueSelect = document.getElementById('pl-batch-cue');
     const descInput = document.getElementById('pl-batch-desc');
     const resultEl = document.getElementById('pl-batch-result');
     const btn = document.getElementById('pl-batch-create-btn');
@@ -2725,7 +2726,12 @@ function wirePanelPhotoActions(){
         p_target_market: (marketInput && marketInput.value.trim()) || 'Unspecified',
         p_workflow_type: (wfSelect && wfSelect.value) || 'scrape_and_publish',
         p_visibility: selectedVisibility,
-        p_task_config: explicitPublicOverride ? { explicit_public_override: true, public_override_reason: 'Explicit Pipeline UI override' } : {},
+        p_task_config: {
+          client_cue: (cueSelect && cueSelect.value) || 'default',
+          application_fee: 50,
+          application_fee_waivable: false,
+          ...(explicitPublicOverride ? { explicit_public_override: true, public_override_reason: 'Explicit Pipeline UI override' } : {}),
+        },
         p_description: (descInput && descInput.value.trim()) || null
       });
       if(error) throw error;

@@ -6,9 +6,14 @@
 
 import assert from 'node:assert/strict';
 import {
+  CLIENT_TERMS_PRESETS,
+  STANDARD_APPLICATION_FEE,
+  assignBatchRotation,
   computeEffectiveDeposit,
   computeMoveInCredit,
   checkTermsConflicts,
+  sanitizeApplicationFeeDisplay,
+  sanitizeClientCue,
   validateManualDescription,
   extractSourceCommercialFacts,
 } from '../supabase/functions/_shared/terms-policy.ts';
@@ -102,23 +107,113 @@ test('conflicts: gas warning fires when source does not mention gas', () => {
   assert.ok(conflicts.some((c) => c.code === 'gas_unconfirmed_on_listing' && c.severity === 'warn'));
 });
 
-test('conflicts: warns when 3+ major incentives are stacked', () => {
+test('conflicts: blocks when 3+ major incentives are stacked', () => {
   const conflicts = checkTermsConflicts({
     sourceFacts: null,
     depositPolicy: { mode: 'zero_deposit', amount: 0, refundable: true },
     moveInSpecial: { type: 'first_month_discount_flat', amount: 500, label: '$500 off' },
     screeningPolicy: { credit_policy: 'no_credit_check' },
   });
-  assert.ok(conflicts.some((c) => c.code === 'too_many_stacked_incentives' && c.severity === 'warn'));
+  assert.ok(conflicts.some((c) => c.code === 'too_many_stacked_incentives' && c.severity === 'block'));
+});
+
+test('policy: $50 application fee can never be waived', () => {
+  assert.equal(STANDARD_APPLICATION_FEE, 50);
+  assert.equal(sanitizeApplicationFeeDisplay('waived'), 'structured_only');
+  const waivedConflict = checkTermsConflicts({
+    sourceFacts: null,
+    applicationFeeDisplay: 'waived',
+    applicationFee: 0,
+  });
+  assert.ok(waivedConflict.some((c) => c.code === 'application_fee_must_be_50' && c.severity === 'block'));
+});
+
+test('policy: non-eviction presets omit eviction and broken-lease fields', () => {
+  for (const preset of CLIENT_TERMS_PRESETS) {
+    if (preset.slug === 'second_chance_eviction') {
+      assert.equal(preset.screening_policy.eviction_policy, 'case_by_case');
+    } else {
+      assert.equal(preset.screening_policy.eviction_policy, undefined, `${preset.slug} should omit eviction_policy`);
+      assert.equal(preset.screening_policy.broken_lease_policy, undefined, `${preset.slug} should omit broken_lease_policy`);
+    }
+  }
+  const blocked = checkTermsConflicts({
+    sourceFacts: null,
+    clientCue: 'default',
+    screeningPolicy: { eviction_policy: 'case_by_case' },
+  });
+  assert.ok(blocked.some((c) => c.code === 'eviction_policy_not_opted_in' && c.severity === 'block'));
+});
+
+test('conflicts: blocks invalid forced laundry_type values', () => {
+  const bad = checkTermsConflicts({ sourceFacts: null, laundryType: 'Washer Maybe' });
+  assert.ok(bad.some((c) => c.code === 'invalid_laundry_type' && c.severity === 'block'));
+  const good = checkTermsConflicts({ sourceFacts: null, laundryType: 'On-Site Laundry' });
+  assert.ok(!good.some((c) => c.code === 'invalid_laundry_type'));
+});
+
+test('rotation: default cue enforces $50 fee, omits eviction, respects HOA and admin_fee', () => {
+  const items = Array.from({ length: 10 }, (_, i) => ({
+    id: `p-${i + 1}`,
+    admin_fee: i === 4 ? 150 : 0,
+    monthly_rent: 1600,
+    hoa_min_12mo: i === 0,
+  }));
+  const snap = assignBatchRotation(items, undefined);
+  assert.equal(snap.client_cue, 'default');
+  assert.equal(snap.eviction_opted_in, false);
+  assert.equal(snap.application_fee_waivable, false);
+  assert.equal(snap.assignments.length, 10);
+  const archetypes = new Set(snap.assignments.map((a) => a.description_archetype));
+  assert.equal(archetypes.size, 6, 'Expected all 6 description archetypes rotated');
+  let zeroDepCount = 0;
+  for (const a of snap.assignments) {
+    assert.equal(a.application_fee, 50);
+    assert.equal(a.application_fee_display, 'structured_only');
+    assert.equal(a.screening_policy.eviction_policy, undefined);
+    assert.equal(a.screening_policy.broken_lease_policy, undefined);
+    if (a.move_in_special_config?.type === 'waived_admin_fee') {
+      assert.equal(a.pipeline_id, 'p-5', 'waived_admin_fee must only apply when admin_fee > 0');
+    }
+    if (a.deposit_policy.mode === 'zero_deposit') zeroDepCount++;
+  }
+  assert.ok(zeroDepCount <= 2, 'Expected $0 deposit to remain sparse in a 10-home batch');
+});
+
+test('rotation: eviction_friendly cue opts in and still respects HOA 12mo minimum', () => {
+  assert.equal(sanitizeClientCue('second-chance'), 'eviction_friendly');
+  const snap = assignBatchRotation([
+    { id: 'hoa-1', admin_fee: 0, monthly_rent: 1500, hoa_min_12mo: true },
+    { id: 'free-1', admin_fee: 175, monthly_rent: 1500, hoa_min_12mo: false },
+  ], 'eviction-friendly');
+  assert.equal(snap.eviction_opted_in, true);
+  assert.equal(snap.assignments[0].screening_policy.eviction_policy, 'case_by_case');
+  assert.equal(snap.assignments[0].minimum_lease_months, 12, 'HOA 12mo minimum must be preserved');
+  assert.equal(snap.assignments[1].minimum_lease_months, 6);
+  assert.equal(snap.assignments[1].move_in_special_config?.type, 'waived_admin_fee');
+  assert.equal(snap.assignments[1].application_fee, 50);
 });
 
 // ── 4. validateManualDescription ─────────────────────────────────────────────
-test('description: blocks $50 application fee leak in prose', () => {
+test('description: blocks $50 and waived application fee leaks in prose', () => {
   const res = validateManualDescription({
     description: 'Bright three-bedroom brick home near quiet residential streets with a fenced yard, covered patio, and updated kitchen counters. Application Fee: $50. Schedule your review today and settle into comfortable living with practical storage throughout.',
   });
   assert.equal(res.ok, false);
   assert.ok(res.blockers.some((b) => b.startsWith('application_fee_in_description')));
+  const resWaived = validateManualDescription({
+    description: 'Sunny two-bedroom townhome with clean tile flooring, attached garage parking, and updated kitchen fixtures near parks and groceries. Waived application fee this week only for quick moves and flexible living.',
+  });
+  assert.equal(resWaived.ok, false);
+  assert.ok(resWaived.blockers.some((b) => b.startsWith('application_fee_in_description')));
+});
+
+test('description: blocks eviction and second-chance wording in prose', () => {
+  const res = validateManualDescription({
+    description: 'Clean three-bedroom house featuring a wide living room, fenced backyard, and driveway parking near local schools and grocery stores. Second-chance friendly and eviction friendly options make moving easier for every household.',
+  });
+  assert.equal(res.ok, false);
+  assert.ok(res.blockers.some((b) => b.startsWith('eviction_or_second_chance_in_description')));
 });
 
 test('description: blocks duplicate opening phrase with batch peer', () => {

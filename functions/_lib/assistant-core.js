@@ -702,9 +702,6 @@ export function extractPreferenceUpdates(message) {
     if (text.includes('esa')) updates.pet_details = 'ESA';
   }
 
-  if (text.includes('voucher') || text.includes('section 8') || text.includes('housing choice')) {
-    updates.is_voucher_holder = true;
-  }
   if (text.includes('cosign') || text.includes('co-sign') || text.includes('guarantor')) {
     updates.has_cosigner = true;
   }
@@ -774,16 +771,6 @@ export function generateDomainFallbackResponse({ customer, incomingMessage, poli
       return `${opener}Congratulations! Your application has been approved. Our team is preparing your reservation and viewing details, and we will be in touch shortly with the next steps.`.trim();
     }
     return `${opener}We are currently checking the status of your application. Reviews typically take 24 to 48 hours once all information and the $50 application fee are received. We will update you directly as soon as our coordinator confirms the record.`.trim();
-  }
-
-  if (msgLower.includes('voucher') || msgLower.includes('section 8') || msgLower.includes('housing choice') || msgLower.includes('pha')) {
-    let response = `${opener}We welcome Housing Choice Vouchers and Section 8 participants! Voucher acceptance is coordinated directly with participating property owners and the local housing authority based on the property's rent limits and payment standards.`;
-    if (!customer.target_city || !customer.target_beds) {
-      response += ` Could you share your voucher bedroom count and the target city or county you are looking in so we can check available participating options?`;
-    } else {
-      response += ` We will review our active participating options in ${customer.target_city} matching your ${customer.target_beds || ''}-bedroom voucher.`;
-    }
-    return response.trim();
   }
 
   if (msgLower.includes('cosign') || msgLower.includes('co-sign') || msgLower.includes('guarantor')) {

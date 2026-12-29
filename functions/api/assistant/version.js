@@ -7,8 +7,7 @@ export async function onRequestGet() {
     engine: 'Choice Properties AI Inquiry Assistant & Publishing Engine (Cloudflare Pages Worker)',
     rules: {
       applicationFee: '$50',
-      depositInText: 'Stripped (1x monthly rent in DB)',
-      voucherFriendly: true,
+      depositInText: 'Stripped (flexible policy in DB)',
       autoSyncShortcuts: true,
       pipelineRecoveryWindowHours: 24,
     },

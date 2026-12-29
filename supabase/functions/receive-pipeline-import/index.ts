@@ -55,10 +55,14 @@ import {
 import {
   CLIENT_TERMS_PRESETS,
   DESCRIPTION_ARCHETYPES,
+  POLICY_REGISTRY,
+  STANDARD_APPLICATION_FEE,
+  assignBatchRotation,
   checkTermsConflicts,
   computeEffectiveDeposit,
   extractSourceCommercialFacts,
   sanitizeApplicationFeeDisplay,
+  sanitizeClientCue,
   sanitizeDepositPolicy,
   sanitizeMoveInSpecialConfig,
   sanitizeScreeningPolicy,
@@ -397,9 +401,15 @@ Deno.serve(async (req) => {
       );
     }
 
-    const effectiveTaskConfig = requestedVisibility === 'active'
-      ? { ...rawTaskConfig, explicit_public_override: true }
-      : rawTaskConfig;
+    const normalizedCue = sanitizeClientCue(body.client_cue ?? rawTaskConfig.client_cue);
+    const effectiveTaskConfig = {
+      ...rawTaskConfig,
+      client_cue: normalizedCue,
+      policy_registry_version: POLICY_REGISTRY.version,
+      application_fee: STANDARD_APPLICATION_FEE,
+      application_fee_waivable: false,
+      ...(requestedVisibility === 'active' ? { explicit_public_override: true } : {}),
+    };
 
     const { data, error } = await adminClient.rpc('batch_create', {
       p_batch_id: batchId,
@@ -1221,11 +1231,36 @@ Deno.serve(async (req) => {
       };
     });
 
+    const batchCue = sanitizeClientCue(url.searchParams.get('client_cue') ?? body.client_cue);
+    const evictionOptedIn = batchCue === 'eviction_friendly';
+    const rotationSnapshot = assignBatchRotation(
+      briefs.map((b: Record<string, unknown>) => ({
+        id: String(b.pipeline_id || b.id || ''),
+        admin_fee: b.admin_fee != null ? Number(b.admin_fee) : null,
+        monthly_rent: b.monthly_rent != null ? Number(b.monthly_rent) : null,
+        hoa_min_12mo: Boolean((b.source_commercial_facts as Record<string, unknown> | null)?.mentions_min_12mo_hoa_lease),
+      })),
+      batchCue,
+    );
+    const visiblePresets = evictionOptedIn
+      ? CLIENT_TERMS_PRESETS
+      : CLIENT_TERMS_PRESETS.filter((p) => p.slug !== 'second_chance_eviction');
+    const briefsWithRotation = briefs.map((b: Record<string, unknown>, i: number) => ({
+      ...b,
+      client_terms_presets: visiblePresets.map((p) => ({ slug: p.slug, name: p.name, description: p.description })),
+      recommended_assignment: rotationSnapshot.assignments[i] || null,
+      policy_registry: POLICY_REGISTRY,
+    }));
+
     return permissiveJsonOk({
       ok: true,
-      count: briefs.length,
-      briefs,
-      brief: pipelineId ? briefs[0] : undefined,
+      count: briefsWithRotation.length,
+      client_cue: batchCue,
+      eviction_opted_in: evictionOptedIn,
+      policy_registry: POLICY_REGISTRY,
+      policy_snapshot: rotationSnapshot,
+      briefs: briefsWithRotation,
+      brief: pipelineId ? briefsWithRotation[0] : undefined,
     }, req);
   }
 
@@ -1445,11 +1480,20 @@ Deno.serve(async (req) => {
     r.utility_details = ud;
     const feeDisplay = sanitizeApplicationFeeDisplay(body.application_fee_display ?? r.application_fee_display);
     r.application_fee_display = feeDisplay;
-    r.application_fee = feeDisplay === 'waived' ? 0 : 50;
+    // Non-waivable $50 application fee per applicant on every property
+    r.application_fee = STANDARD_APPLICATION_FEE;
+    const enrichCue = sanitizeClientCue(body.client_cue);
     const depPolicy = body.deposit_policy !== undefined ? sanitizeDepositPolicy(body.deposit_policy) : sanitizeDepositPolicy(r.deposit_policy);
     if (body.deposit_policy !== undefined) r.deposit_policy = depPolicy;
     if (body.move_in_special_config !== undefined) r.move_in_special_config = sanitizeMoveInSpecialConfig(body.move_in_special_config);
-    if (body.screening_policy !== undefined) r.screening_policy = sanitizeScreeningPolicy(body.screening_policy);
+    if (body.screening_policy !== undefined) {
+      const sp = sanitizeScreeningPolicy(body.screening_policy);
+      if (sp && enrichCue !== 'eviction_friendly' && sp.tier !== 'second_chance_eviction') {
+        delete sp.eviction_policy;
+        delete sp.broken_lease_policy;
+      }
+      r.screening_policy = sp;
+    }
     if (body.benefit_summary !== undefined) r.benefit_summary = safeStr(body.benefit_summary) ? safeStr(body.benefit_summary)!.slice(0, 200) : null;
     if (body.minimum_lease_months !== undefined) r.minimum_lease_months = safeInt(body.minimum_lease_months);
     const hasExplicitDep = r.security_deposit !== null && r.security_deposit !== undefined && Number.isFinite(Number(r.security_deposit)) && Number(r.security_deposit) >= 0;
@@ -1761,6 +1805,14 @@ Deno.serve(async (req) => {
       hasExplicitDeposit: body.security_deposit !== undefined
         ? (body.security_deposit === null ? null : Number(body.security_deposit))
         : ((row as Record<string, unknown>).security_deposit != null ? Number((row as Record<string, unknown>).security_deposit) : null),
+      applicationFee: body.application_fee !== undefined
+        ? Number(body.application_fee)
+        : ((row as Record<string, unknown>).application_fee != null ? Number((row as Record<string, unknown>).application_fee) : STANDARD_APPLICATION_FEE),
+      applicationFeeDisplay: String(body.application_fee_display ?? (row as Record<string, unknown>).application_fee_display ?? 'structured_only'),
+      clientCue: sanitizeClientCue(body.client_cue),
+      laundryType: body.laundry_type !== undefined
+        ? (body.laundry_type == null ? null : String(body.laundry_type))
+        : ((row as Record<string, unknown>).laundry_type != null ? String((row as Record<string, unknown>).laundry_type) : null),
     });
     return permissiveJsonOk({
       ok: true,
@@ -1826,6 +1878,7 @@ Deno.serve(async (req) => {
       screeningPolicy: scrPolicy,
       sourceFacts,
       applicationFeeDisplay: sanitizeApplicationFeeDisplay(body.application_fee_display ?? r.application_fee_display),
+      clientCue: sanitizeClientCue(body.client_cue),
     });
 
     return permissiveJsonOk({

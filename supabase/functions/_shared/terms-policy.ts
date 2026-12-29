@@ -75,7 +75,6 @@ export type IncomePolicy =
   | 'standard_2_5x'
   | 'reduced_2x'
   | 'net_verified'
-  | 'voucher_friendly'
   | 'flexible';
 
 export interface ScreeningPolicy {
@@ -88,7 +87,6 @@ export interface ScreeningPolicy {
   minimum_income_multiplier?: number | null;
   co_signers_accepted?: boolean;
   guarantors_accepted?: boolean;
-  housing_vouchers_accepted?: boolean;
   alternative_id_accepted?: boolean;
   self_employed_income_accepted?: boolean;
   supplemental_options?: string[];
@@ -96,11 +94,33 @@ export interface ScreeningPolicy {
   background_check_note?: string | null;
 }
 
+export const STANDARD_APPLICATION_FEE = 50;
+
+export const POLICY_REGISTRY_VERSION = '2026-12-29.v1';
+
+export type BatchClientCue =
+  | 'default'
+  | 'eviction_friendly'
+  | 'low_upfront'
+  | 'simpler_upkeep';
+
+export const BATCH_CLIENT_CUES: readonly BatchClientCue[] = [
+  'default',
+  'eviction_friendly',
+  'low_upfront',
+  'simpler_upkeep',
+] as const;
+
+export const VALID_LAUNDRY_TYPES = new Set<string>([
+  'In Unit',
+  'Hookups',
+  'On-Site Laundry',
+]);
+
 export type ApplicationFeeDisplay =
   | 'structured_only'
   | 'hidden'
-  | 'coordinator_disclosed'
-  | 'waived';
+  | 'coordinator_disclosed';
 
 export interface SourceCommercialFacts {
   extracted_at: string;
@@ -174,32 +194,6 @@ export interface ClientTermsPreset {
 
 export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
   {
-    slug: 'standard_qualified',
-    name: 'Standard Qualified',
-    description: '1x rent refundable deposit, 620+ credit guideline, 2.5x income, 12-month lease options.',
-    deposit_policy: { mode: 'one_month_rent', refundable: true },
-    move_in_special_config: null,
-    screening_policy: {
-      tier: 'standard_qualified',
-      credit_policy: 'standard_score',
-      minimum_credit_score: 620,
-      eviction_policy: 'none_recent_5yr',
-      broken_lease_policy: 'not_accepted',
-      income_policy: 'standard_2_5x',
-      minimum_income_multiplier: 2.5,
-      co_signers_accepted: true,
-      guarantors_accepted: true,
-      housing_vouchers_accepted: true,
-      alternative_id_accepted: true,
-      self_employed_income_accepted: true,
-      background_check_note: 'Standard uniform review; individualized assessment applies.',
-    },
-    lease_term_options: ['12 months', '15 months', '18 months'],
-    minimum_lease_months: 12,
-    application_fee_display: 'structured_only',
-    benefit_summary: '30-day reusable application protection included with every review.',
-  },
-  {
     slug: 'flexible_credit',
     name: 'Flexible Credit',
     description: '$500 refundable deposit, no minimum credit score, co-signers and alternative income proof welcome.',
@@ -209,13 +203,10 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
       tier: 'flexible_credit',
       credit_policy: 'no_minimum_score',
       minimum_credit_score: null,
-      eviction_policy: 'older_than_2yr',
-      broken_lease_policy: 'paid_or_payment_plan',
-      income_policy: 'standard_2_5x',
-      minimum_income_multiplier: 2.5,
+      income_policy: 'flexible',
+      minimum_income_multiplier: null,
       co_signers_accepted: true,
       guarantors_accepted: true,
-      housing_vouchers_accepted: true,
       alternative_id_accepted: true,
       self_employed_income_accepted: true,
       supplemental_options: [
@@ -232,7 +223,7 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
   {
     slug: 'second_chance_eviction',
     name: 'Second-Chance / Eviction-Friendly Review',
-    description: 'Case-by-case review for past evictions & credit challenges, 2x income, split-deposit option.',
+    description: 'Case-by-case review for past evictions & credit challenges, 2x income option, split-deposit flexibility.',
     deposit_policy: { mode: 'fixed_amount', amount: 1000, refundable: true, installments: 2 },
     move_in_special_config: null,
     screening_policy: {
@@ -245,7 +236,6 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
       minimum_income_multiplier: 2.0,
       co_signers_accepted: true,
       guarantors_accepted: true,
-      housing_vouchers_accepted: true,
       alternative_id_accepted: true,
       self_employed_income_accepted: true,
       supplemental_options: [
@@ -279,13 +269,10 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
       tier: 'low_move_in',
       credit_policy: 'flexible_score',
       minimum_credit_score: null,
-      eviction_policy: 'case_by_case',
-      broken_lease_policy: 'case_by_case',
-      income_policy: 'standard_2_5x',
-      minimum_income_multiplier: 2.5,
+      income_policy: 'flexible',
+      minimum_income_multiplier: null,
       co_signers_accepted: true,
       guarantors_accepted: true,
-      housing_vouchers_accepted: true,
       alternative_id_accepted: true,
       self_employed_income_accepted: true,
       background_check_note: 'Uniform holistic review focused on verified income stability.',
@@ -305,16 +292,13 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
       tier: 'flexible_credit',
       credit_policy: 'flexible_score',
       minimum_credit_score: null,
-      eviction_policy: 'older_than_2yr',
-      broken_lease_policy: 'paid_or_payment_plan',
-      income_policy: 'standard_2_5x',
-      minimum_income_multiplier: 2.5,
+      income_policy: 'flexible',
+      minimum_income_multiplier: null,
       co_signers_accepted: true,
       guarantors_accepted: true,
-      housing_vouchers_accepted: true,
       alternative_id_accepted: true,
       self_employed_income_accepted: true,
-      background_check_note: 'Standard uniform review with flexible documentation options.',
+      background_check_note: 'Flexible holistic review with alternative documentation options.',
     },
     lease_term_options: ['12 months', 'Month-to-month renewal option'],
     minimum_lease_months: 12,
@@ -322,6 +306,27 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
     benefit_summary: 'Reduced $500 refundable deposit with simplified upkeep where available.',
   },
 ];
+
+export const WORD_COUNT_BANDS = [
+  { id: 'tight', min: 95, max: 125 },
+  { id: 'balanced', min: 135, max: 170 },
+  { id: 'rich', min: 175, max: 210 },
+] as const;
+
+export const POLICY_REGISTRY = {
+  version: POLICY_REGISTRY_VERSION,
+  application_fee: STANDARD_APPLICATION_FEE,
+  application_fee_waivable: false,
+  application_fee_display_default: 'structured_only' as ApplicationFeeDisplay,
+  max_financial_benefits: 1,
+  max_flexibility_benefits: 1,
+  eviction_policy_opt_in_only: true,
+  default_client_cue: 'default' as BatchClientCue,
+  final_output_format: 'link_and_category_counts_only',
+  description_archetypes: DESCRIPTION_ARCHETYPES.map((a) => a.id),
+  word_count_bands: WORD_COUNT_BANDS,
+  holding_deposit_reference: '/holding-deposit-policy.html',
+} as const;
 
 const VALID_DEPOSIT_MODES = new Set<DepositMode>([
   'one_month_rent', 'fixed_amount', 'half_month_rent', 'zero_deposit',
@@ -346,12 +351,26 @@ const VALID_BROKEN_LEASE_POLICIES = new Set<BrokenLeasePolicy>([
 ]);
 
 const VALID_INCOME_POLICIES = new Set<IncomePolicy>([
-  'standard_3x', 'standard_2_5x', 'reduced_2x', 'net_verified', 'voucher_friendly', 'flexible',
+  'standard_3x', 'standard_2_5x', 'reduced_2x', 'net_verified', 'flexible',
 ]);
 
 const VALID_FEE_DISPLAY = new Set<ApplicationFeeDisplay>([
-  'structured_only', 'hidden', 'coordinator_disclosed', 'waived',
+  'structured_only', 'hidden', 'coordinator_disclosed',
 ]);
+
+export function sanitizeClientCue(raw: unknown): BatchClientCue {
+  const s = String(raw || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
+  if (s === 'eviction' || s === 'eviction_friendly' || s === 'second_chance' || s === 'second_chance_eviction') {
+    return 'eviction_friendly';
+  }
+  if (s === 'low_upfront' || s === 'low_move_in' || s === 'low_deposit') {
+    return 'low_upfront';
+  }
+  if (s === 'simpler_upkeep' || s === 'all_inclusive_simple' || s === 'simple_upkeep') {
+    return 'simpler_upkeep';
+  }
+  return 'default';
+}
 
 function toMoney(v: unknown, max = 200000): number | null {
   if (v === null || v === undefined || v === '') return null;
@@ -441,7 +460,6 @@ export function sanitizeScreeningPolicy(raw: unknown): ScreeningPolicy | null {
   for (const bk of [
     'co_signers_accepted',
     'guarantors_accepted',
-    'housing_vouchers_accepted',
     'alternative_id_accepted',
     'self_employed_income_accepted',
   ] as const) {
@@ -466,8 +484,186 @@ export function sanitizeScreeningPolicy(raw: unknown): ScreeningPolicy | null {
 }
 
 export function sanitizeApplicationFeeDisplay(raw: unknown): ApplicationFeeDisplay {
-  const s = String(raw || '').trim().toLowerCase() as ApplicationFeeDisplay;
-  return VALID_FEE_DISPLAY.has(s) ? s : 'structured_only';
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'waived') return 'structured_only';
+  return VALID_FEE_DISPLAY.has(s as ApplicationFeeDisplay) ? (s as ApplicationFeeDisplay) : 'structured_only';
+}
+
+export interface BatchRotationPropertyInput {
+  id: string;
+  admin_fee?: number | null;
+  monthly_rent?: number | null;
+  hoa_min_12mo?: boolean;
+}
+
+export interface BatchRotationAssignment {
+  pipeline_id: string;
+  preset_slug: string;
+  client_cue: BatchClientCue;
+  deposit_policy: DepositPolicy;
+  move_in_special_config: MoveInSpecialConfig | null;
+  screening_policy: ScreeningPolicy;
+  lease_term_options: string[];
+  minimum_lease_months: number;
+  application_fee: number;
+  application_fee_display: ApplicationFeeDisplay;
+  benefit_summary: string;
+  description_archetype: string;
+  word_count_band: { id: string; min: number; max: number };
+}
+
+export interface BatchPolicySnapshot {
+  registry_version: string;
+  client_cue: BatchClientCue;
+  application_fee: number;
+  application_fee_waivable: false;
+  eviction_opted_in: boolean;
+  assigned_at: string;
+  assignments: BatchRotationAssignment[];
+}
+
+/**
+ * Deterministic, balanced, non-suspicious batch rotation engine.
+ * - Enforces non-waivable $50 application fee on every property.
+ * - Omits eviction/broken-lease policies unless cue === 'eviction_friendly'.
+ * - Only assigns waived_admin_fee when admin_fee > 0 on that property.
+ * - Respects HOA 12-month lease minimums.
+ * - Keeps $0 deposit sparse (max ~10-20% of batch) and caps at 1 financial + 1 flexibility benefit.
+ * - Rotates all 6 description archetypes and 3 word-count bands cleanly.
+ */
+export function assignBatchRotation(
+  items: BatchRotationPropertyInput[],
+  rawCue?: unknown,
+): BatchPolicySnapshot {
+  const cue = sanitizeClientCue(rawCue);
+  const evictionOptedIn = cue === 'eviction_friendly';
+
+  const bySlug = (slug: string): ClientTermsPreset =>
+    CLIENT_TERMS_PRESETS.find((p) => p.slug === slug) || CLIENT_TERMS_PRESETS[0];
+
+  const basePreset = cue === 'eviction_friendly'
+    ? bySlug('second_chance_eviction')
+    : cue === 'simpler_upkeep'
+      ? bySlug('all_inclusive_simple')
+      : bySlug('flexible_credit');
+
+  const assignments: BatchRotationAssignment[] = items.map((item, idx) => {
+    const hasAdminFee = item.admin_fee != null && Number(item.admin_fee) > 0;
+    const rent = Number(item.monthly_rent) > 0 ? Number(item.monthly_rent) : null;
+    const slot = idx % 10;
+
+    let depositPolicy: DepositPolicy;
+    let moveInSpecial: MoveInSpecialConfig | null = null;
+    let benefitSummary: string;
+    let presetSlug = basePreset.slug;
+
+    if (cue === 'eviction_friendly') {
+      if (slot % 3 === 0) {
+        depositPolicy = { mode: 'installment_split', amount: 1000, installments: 2, refundable: true };
+        benefitSummary = 'Holistic second-chance review with split refundable deposit available.';
+      } else if (slot % 3 === 1 && hasAdminFee) {
+        depositPolicy = { mode: 'fixed_amount', amount: 750, refundable: true };
+        moveInSpecial = { type: 'waived_admin_fee', label: 'Admin fee waived upon lease execution' };
+        benefitSummary = 'Reduced $750 refundable deposit with admin fee waived.';
+      } else {
+        depositPolicy = { mode: 'fixed_amount', amount: 500, refundable: true };
+        benefitSummary = 'Reduced $500 refundable deposit with individualized review.';
+      }
+    } else if (cue === 'low_upfront') {
+      if (slot === 0) {
+        presetSlug = 'low_move_in';
+        depositPolicy = { mode: 'zero_deposit', amount: 0, refundable: true, note: 'No upfront security deposit required on this placement.' };
+        moveInSpecial = { type: 'first_month_discount_flat', amount: 250, label: "$250 off first month's rent" };
+        benefitSummary = "$0 security deposit and $250 off first month's rent.";
+      } else if (slot % 3 === 1) {
+        depositPolicy = { mode: 'installment_split', amount: 1000, installments: 2, refundable: true };
+        moveInSpecial = hasAdminFee ? { type: 'waived_admin_fee', label: 'Admin fee waived upon lease execution' } : null;
+        benefitSummary = hasAdminFee
+          ? 'Split refundable deposit option with admin fee waived.'
+          : 'Split refundable deposit option with flexible review.';
+      } else {
+        depositPolicy = { mode: 'fixed_amount', amount: 500, refundable: true };
+        benefitSummary = 'Reduced $500 refundable deposit and flexible credit review.';
+      }
+    } else if (cue === 'simpler_upkeep') {
+      if (slot % 2 === 0) {
+        depositPolicy = { mode: 'fixed_amount', amount: 500, refundable: true };
+        benefitSummary = 'Reduced $500 refundable deposit with simplified upkeep where confirmed.';
+      } else {
+        depositPolicy = { mode: 'fixed_amount', amount: 750, refundable: true };
+        moveInSpecial = hasAdminFee
+          ? { type: 'waived_admin_fee', label: 'Admin fee waived upon lease execution' }
+          : { type: 'utility_credit', amount: 150, label: '$150 move-in utility setup credit' };
+        benefitSummary = hasAdminFee
+          ? 'Reduced $750 refundable deposit with admin fee waived.'
+          : 'Reduced $750 refundable deposit with $150 utility setup credit.';
+      }
+    } else {
+      // Default flexible rotation (realistic, balanced, zero eviction wording)
+      if (slot <= 3) {
+        depositPolicy = { mode: 'fixed_amount', amount: 500, refundable: true };
+        benefitSummary = 'Reduced $500 refundable deposit and flexible credit review.';
+      } else if (slot <= 6) {
+        depositPolicy = { mode: 'installment_split', amount: 1000, installments: 2, refundable: true };
+        moveInSpecial = hasAdminFee ? { type: 'waived_admin_fee', label: 'Admin fee waived upon lease execution' } : null;
+        benefitSummary = hasAdminFee
+          ? 'Split refundable deposit with admin fee waived.'
+          : 'Split refundable deposit across 2 installments with flexible review.';
+      } else if (slot <= 8) {
+        depositPolicy = rent && rent >= 1400
+          ? { mode: 'half_month_rent', amount: Math.round(rent * 0.5), refundable: true }
+          : { mode: 'fixed_amount', amount: 750, refundable: true };
+        moveInSpecial = { type: 'utility_credit', amount: 200, label: '$200 move-in utility setup credit' };
+        benefitSummary = 'Reduced refundable deposit with $200 move-in utility setup credit.';
+      } else {
+        presetSlug = 'low_move_in';
+        depositPolicy = { mode: 'zero_deposit', amount: 0, refundable: true, note: 'No upfront security deposit required on this placement.' };
+        benefitSummary = '$0 upfront refundable security deposit option with flexible review.';
+      }
+    }
+
+    const screeningPolicy: ScreeningPolicy = { ...basePreset.screening_policy };
+    if (!evictionOptedIn) {
+      delete screeningPolicy.eviction_policy;
+      delete screeningPolicy.broken_lease_policy;
+    }
+
+    const minLeaseMonths = item.hoa_min_12mo
+      ? Math.max(12, basePreset.minimum_lease_months ?? 12)
+      : (basePreset.minimum_lease_months ?? 12);
+    const leaseTermOptions = item.hoa_min_12mo
+      ? ['12 months', 'Flexible renewal options']
+      : [...basePreset.lease_term_options];
+
+    const arch = DESCRIPTION_ARCHETYPES[idx % DESCRIPTION_ARCHETYPES.length];
+    const band = WORD_COUNT_BANDS[idx % WORD_COUNT_BANDS.length];
+
+    return {
+      pipeline_id: item.id,
+      preset_slug: presetSlug,
+      client_cue: cue,
+      deposit_policy: depositPolicy,
+      move_in_special_config: moveInSpecial,
+      screening_policy: screeningPolicy,
+      lease_term_options: leaseTermOptions,
+      minimum_lease_months: minLeaseMonths,
+      application_fee: STANDARD_APPLICATION_FEE,
+      application_fee_display: 'structured_only',
+      benefit_summary: benefitSummary,
+      description_archetype: arch.id,
+      word_count_band: { id: band.id, min: band.min, max: band.max },
+    };
+  });
+
+  return {
+    registry_version: POLICY_REGISTRY_VERSION,
+    client_cue: cue,
+    application_fee: STANDARD_APPLICATION_FEE,
+    application_fee_waivable: false,
+    eviction_opted_in: evictionOptedIn,
+    assigned_at: new Date().toISOString(),
+    assignments,
+  };
 }
 
 export function computeEffectiveDeposit(
@@ -603,10 +799,48 @@ export function checkTermsConflicts(input: {
   minimumLeaseMonths?: number | null;
   moveInSpecial?: MoveInSpecialConfig | null;
   hasExplicitDeposit?: number | null;
+  applicationFee?: number | null;
+  applicationFeeDisplay?: string | null;
+  clientCue?: BatchClientCue | string | null;
+  laundryType?: string | null;
 }): TermsConflict[] {
   const conflicts: TermsConflict[] = [];
   const sf = input.sourceFacts;
   const mx = input.utilityMatrix || {};
+  const cue = sanitizeClientCue(input.clientCue);
+
+  // Non-waivable $50 application fee rule
+  if (
+    String(input.applicationFeeDisplay || '').trim().toLowerCase() === 'waived' ||
+    (input.applicationFee != null && Number(input.applicationFee) !== STANDARD_APPLICATION_FEE)
+  ) {
+    conflicts.push({
+      code: 'application_fee_must_be_50',
+      severity: 'block',
+      field: 'application_fee',
+      message: `Application fee must be $${STANDARD_APPLICATION_FEE} per applicant and can never be waived on any property.`,
+    });
+  }
+
+  // Laundry value guard (never allow arbitrary forced labels)
+  if (input.laundryType != null && String(input.laundryType).trim() !== '' && !VALID_LAUNDRY_TYPES.has(String(input.laundryType).trim())) {
+    conflicts.push({
+      code: 'invalid_laundry_type',
+      severity: 'block',
+      field: 'laundry_type',
+      message: `Invalid laundry_type "${String(input.laundryType)}". Use only "In Unit", "Hookups", "On-Site Laundry", or leave null when unverified.`,
+    });
+  }
+
+  // Eviction / broken-lease opt-in guard
+  if (cue !== 'eviction_friendly' && (input.screeningPolicy?.eviction_policy || input.screeningPolicy?.broken_lease_policy)) {
+    conflicts.push({
+      code: 'eviction_policy_not_opted_in',
+      severity: 'block',
+      field: 'screening_policy.eviction_policy',
+      message: 'Eviction and broken-lease policies must stay omitted unless this batch explicitly uses client_cue: "eviction_friendly".',
+    });
+  }
 
   if (sf) {
     for (const key of sf.tenant_pays_utilities) {
@@ -654,7 +888,7 @@ export function checkTermsConflicts(input: {
     }
   }
 
-  // Anti-scam credibility check: warn if too many large freebies stack on one property
+  // Anti-scam credibility check: hard block if 3+ major incentives stack on one property
   let majorPerks = 0;
   if (input.depositPolicy?.mode === 'zero_deposit' || input.hasExplicitDeposit === 0) majorPerks++;
   if (input.moveInSpecial?.type === 'first_month_discount_flat' || input.moveInSpecial?.type === 'first_month_discount_pct' || input.moveInSpecial?.type === 'free_weeks') majorPerks++;
@@ -665,7 +899,7 @@ export function checkTermsConflicts(input: {
   if (majorPerks >= 3) {
     conflicts.push({
       code: 'too_many_stacked_incentives',
-      severity: 'warn',
+      severity: 'block',
       field: 'benefit_summary',
       message: `${majorPerks} major incentives are stacked on this single listing. Keep it to 1 primary financial incentive + 1 flexibility benefit so it stays realistic.`,
     });
@@ -723,6 +957,7 @@ export function validateManualDescription(input: {
   screeningPolicy?: ScreeningPolicy | null;
   sourceFacts?: SourceCommercialFacts | null;
   applicationFeeDisplay?: ApplicationFeeDisplay;
+  clientCue?: BatchClientCue | string | null;
 }): ManualDescriptionValidationResult {
   const text = String(input.description || '').trim();
   const blockers: string[] = [];
@@ -737,9 +972,17 @@ export function validateManualDescription(input: {
     if (re.test(text)) blockers.push(`leaked_forbidden_content:${key}`);
   }
 
-  // Application fee belongs ONLY in structured UI — never inside descriptions!
-  if (/\$\s*(?:50|59)\b[^.]{0,25}\b(?:application|app)\s+fee\b|\bapplication\s+fee\s*:\s*\$?\d+/i.test(text)) {
-    blockers.push('application_fee_in_description: Remove the application fee sentence from the description; it displays cleanly in the Pricing & Requirements sections.');
+  // Application fee belongs ONLY in structured UI — never inside descriptions, and never waived!
+  if (
+    /\$\s*(?:50|59)\b[^.]{0,25}\b(?:application|app)\s+fee\b|\bapplication\s+fee\s*:\s*\$?\d+/i.test(text) ||
+    /\b(?:waived|free|no|zero|complimentary|\$0)\s+(?:application|app)\s+fee\b|\b(?:application|app)\s+fee\s+(?:is\s+)?waived\b/i.test(text)
+  ) {
+    blockers.push('application_fee_in_description: Remove application fee wording from the description; the standard $50/applicant fee displays cleanly in structured UI only and is never waived.');
+  }
+
+  // Screening / eviction / second-chance wording stays OUT of descriptions (opt-in only in structured policy UI)
+  if (/\b(?:eviction(?:s|[- ]friendly)?|second[- ]chance|broken\s+leases?)\b/i.test(text)) {
+    blockers.push('eviction_or_second_chance_in_description: Keep eviction/second-chance wording out of descriptions; it is only used in structured terms when explicitly requested for a batch.');
   }
 
   // Contradiction checks
@@ -819,6 +1062,11 @@ export function validateManualDescription(input: {
     ['effortless living', /\beffortless living\b/i],
     ['generous natural light', /\bgenerous natural light\b/i],
     ['move-in ready gem', /\bmove[- ]in ready gem\b/i],
+    ['step into luxury', /\bstep into luxury\b/i],
+    ['must-see', /\bmust[- ]see\b/i],
+    ["won't last long", /\bwon'?t last long\b/i],
+    ['culinary haven', /\bculinary haven\b/i],
+    ['sun-drenched sanctuary', /\bsun[- ]drenched sanctuary\b/i],
   ];
   const repeatedClichePhrases: string[] = [];
   for (const [label, re] of CLICHE_PHRASES) {
@@ -827,7 +1075,7 @@ export function validateManualDescription(input: {
     if (peerHits > 0) {
       repeatedClichePhrases.push(label);
       warnings.push(`repeated_batch_phrase:"${label}" — Already used on ${peerHits} other listing(s) in this batch.`);
-    } else if (['nestled', 'tapestry', 'symphony', 'boasts', 'oasis'].includes(label)) {
+    } else if (['nestled', 'tapestry', 'symphony', 'boasts', 'oasis', 'step into luxury', 'must-see', "won't last long", 'culinary haven', 'sun-drenched sanctuary'].includes(label)) {
       warnings.push('cliche_wording_detected: Prefer plain, authentic property language.');
     }
   }

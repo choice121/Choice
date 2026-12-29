@@ -1624,10 +1624,11 @@ function buildApplyURL(property, shareToken = '') {
   // cannot read sessionStorage - they rely entirely on the URL params below.
   // landlord_id is included here only - never in the URL.
   try {
-    const appFeeDisplay = property.application_fee_display || null;
-    const resolvedAppFee = appFeeDisplay === 'waived'
-      ? 0
-      : (property.application_fee != null && property.application_fee !== '' ? Number(property.application_fee) : 50);
+    const rawAppFeeDisplay = String(property.application_fee_display || '').toLowerCase();
+    const appFeeDisplay = rawAppFeeDisplay === 'waived' ? 'structured_only' : (property.application_fee_display || 'structured_only');
+    const resolvedAppFee = (property.application_fee != null && property.application_fee !== '' && Number(property.application_fee) > 0)
+      ? Number(property.application_fee)
+      : 50;
     sessionStorage.setItem('cp_property_context', JSON.stringify({
       id:               property.id,
       title:            property.title,
@@ -1690,11 +1691,14 @@ function buildApplyURL(property, shareToken = '') {
   // -- Financials ------------------------------------------------------------
   if (property.monthly_rent != null && property.monthly_rent !== '') p.set('rent', property.monthly_rent);
   if (property.security_deposit != null && property.security_deposit !== '') p.set('deposit', property.security_deposit);
-  const _appFee = property.application_fee_display === 'waived'
-    ? 0
-    : (property.application_fee != null && property.application_fee !== '' ? Number(property.application_fee) : 50);
-  p.set('fee', Number.isFinite(_appFee) && _appFee >= 0 ? _appFee : 50);
-  if (property.application_fee_display) p.set('fee_display', property.application_fee_display);
+  const _appFee = (property.application_fee != null && property.application_fee !== '' && Number(property.application_fee) > 0)
+    ? Number(property.application_fee)
+    : 50;
+  p.set('fee', Number.isFinite(_appFee) && _appFee > 0 ? _appFee : 50);
+  const _feeDispOut = String(property.application_fee_display || '').toLowerCase() === 'waived'
+    ? 'structured_only'
+    : property.application_fee_display;
+  if (_feeDispOut) p.set('fee_display', _feeDispOut);
 
   // -- Unit details ----------------------------------------------------------
   if (property.bedrooms  != null) p.set('beds',  property.bedrooms);

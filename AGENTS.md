@@ -40,10 +40,10 @@
 ## 1. Non-Negotiable Platform Invariants & Content Cleanup
 Every property across the database, pipeline, and public site must adhere to these absolute rules:
 
-- **Application Fee ($50 — Structured UI Only)**: Keep the standard `$50` application fee (`application_fee: 50`, or `0` only when `application_fee_display: 'waived'`), and **NEVER mention the application fee inside listing descriptions**. Display it cleanly only in the structured Pricing / Move-In box (separate from Move-In Total), Requirements card, and Apply note, respecting `application_fee_display` (`structured_only` | `hidden` | `coordinator_disclosed` | `waived`).
+- **Application Fee ($50 Per Applicant — Never Waived · Structured UI Only)**: Every property strictly uses the standard `$50` application fee per applicant (`application_fee: 50`, **NEVER waived** on any property — `'waived'` is disallowed and normalized back to `'structured_only'`). **NEVER mention the application fee inside listing descriptions**. Display it cleanly only in the structured Pricing / Move-In box (separate from Move-In Total), Requirements card, and Apply note (`structured_only` | `hidden` | `coordinator_disclosed`).
 - **No Pet Information Display**: Pet information, pet policies, and pet deposits are completely removed from property details pages, overview cards, and descriptions (`pets_allowed: null`, `pet_types_allowed: null`, `pet_deposit: null`). Never display pet policies on property pages.
-- **Flexible Security Deposits & Move-In Incentives**: Respect structured `deposit_policy` (`one_month_rent`, `fixed_amount` such as `$500` or `$1,000`, `half_month_rent`, `zero_deposit` / `$0`, `installment_split`, `deposit_alternative`) and `move_in_special_config` (e.g., `$500 off first month's rent`). Never overwrite an explicit `$0` or custom deposit back to `monthly_rent`. Keep listings believable by pairing at most **1 primary financial benefit + 1 flexibility benefit**.
-- **Structured Lease Terms & Screening Policies**: Use `lease_terms`, `minimum_lease_months`, `lease_term_options`, and `screening_policy` (credit, eviction, broken lease, income multiplier/flexibility, co-signers, guarantors, housing vouchers, alternative ID) consistently via `client_terms_profiles`, batch `terms_policy`, and per-share `client_overrides`.
+- **Flexible Security Deposits & Move-In Incentives**: Respect structured `deposit_policy` (`one_month_rent`, `fixed_amount` such as `$500` or `$1,000`, `half_month_rent`, `zero_deposit` / `$0`, `installment_split`, `deposit_alternative`) and `move_in_special_config` (only assign `waived_admin_fee` when `admin_fee > 0` on that property). Never overwrite an explicit `$0` or custom deposit back to `monthly_rent` (including during dual-listed live-rent verification). Keep listings believable by pairing at most **1 primary financial benefit + 1 flexibility benefit** (enforced as a hard blocker in `checkTermsConflicts`).
+- **Structured Lease Terms & Screening Policies**: Use `lease_terms`, `minimum_lease_months`, `lease_term_options`, and `screening_policy` consistently via `POLICY_REGISTRY` / `assignBatchRotation` (`default` | `eviction_friendly` | `low_upfront` | `simpler_upkeep`), `client_terms_profiles` (flexible presets only — no `standard_qualified`), batch `task_config.client_cue`, and per-share `client_overrides`. **Eviction / second-chance / broken-lease policies are STRICTLY OPT-IN ONLY** — omit them on all default batches and never mention them unless the operator explicitly requests `eviction_friendly` for that specific batch. Do NOT mention housing vouchers anywhere in UI, presets, or docs.
 - **No Available Date / Move-In Display or Tables**: Available dates, availability tables ("Available From"), move-in dates, and move-in status are completely removed from all property pages, overview cards, sidebar tables, and descriptions (`strip_availability_from_description`). Never display available dates or move-in timelines.
 - **No Smoking Policy**: Smoking policies and smoking tabs are removed from property details pages. Never display smoking policies on property pages.
 - **Third-Party Sanitization**: Strip all broker contacts, agent phone numbers, MLS cross-links, portal URLs, external showing links, and tour/showing language. Replace management references with Choice Properties.
@@ -95,8 +95,11 @@ After publishing properties to the live site, the AI assistant MUST output the p
 When the user asks to create a **Client Multi-Property Magic Link** or publish listings so they **"do not appear on the public page"**:
 1. **Private Placement Shield**: Store properties with `status: 'private_placement'` in `public.properties`. Because public browse queries strictly `status = 'active'`, private placement listings are completely hidden from public search, browse, and indexing.
 2. **Generate Token & Share**: Create a 32-byte URL-safe base64 token, store its SHA-256 hash in `public.property_shares` (90-day expiry), and insert rows into `public.property_share_properties`.
-3. **Single Master Magic Link Response**: Output **ONE SINGLE LINK** allowing the client to view all of those houses together:
-   `https://choice-properties-site.pages.dev/listings.html#share={token}`
+3. **Single Master Magic Link Response (Strict Concise Output)**: Output **ONLY** the single master `#share={token}` link followed by counts per property type (omit zero counts; no long recap or individual URLs):
+   ```text
+   https://choice-properties-site.pages.dev/listings.html#share={token}
+   Houses: {n} | Townhomes: {n} | Duplexes: {n} | Apartments: {n}
+   ```
 4. **No Private Placement Badges**: Listings must look 100% standard to clients. Do NOT display "Private Placement" badges, banners, or labels anywhere on cards or detail pages.
 
 ---
@@ -171,3 +174,11 @@ Every property follows this complete lifecycle:
 4. **Batch-Scoped Structured Pricing Adjustment (Opt-In Only)**:
    - Do NOT alter scraped rents on normal batches (`pricing_task_required` unset/false).
    - ONLY when the operator explicitly asks an AI to adjust pricing into a target range for a particular batch, register `task_config.pricing_task_required: true` with explicit `pricing_rules` (`target_min`, `target_max`, anchored on `original_monthly_rent` via `pricing-engine.ts`), NEVER via arbitrary or generic overrides. Passing `enforce_pricing` without explicit `pricing_rules` returns `400 pricing_clarification_required`.
+
+5. **Policy Registry, Rotation Engine & Zero Silent Override Rule**:
+   - All batch enrichment and publishing workflows MUST follow `POLICY_REGISTRY` (`supabase/functions/_shared/terms-policy.ts`, versioned) and never silently override:
+     - Non-waivable `$50` application fee per applicant (`application_fee = 50`, `'waived'` disallowed).
+     - Eviction / second-chance / broken-lease opt-in-only gate (strictly omitted unless `task_config.client_cue === 'eviction_friendly'`).
+     - Deterministic rotation (`assignBatchRotation`) using `client_cue` (`default` | `eviction_friendly` | `low_upfront` | `simpler_upkeep`), max 1 financial + 1 flexibility benefit, `waived_admin_fee` only when `admin_fee > 0`, HOA 12-month minimum respect, and immutable `policy_snapshot` logged on `publish-batch`.
+     - Validated `laundry_type` (`In Unit` | `Hookups` | `On-Site Laundry` | `null` only — never forced/guessed).
+     - Holding deposit terms strictly aligned with `/holding-deposit-policy.html` (100% refundable prior to lease signing, 100% credited to move-in costs upon signing).

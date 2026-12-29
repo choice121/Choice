@@ -14,12 +14,7 @@ This document provides foundational knowledge about Choice Properties for the AI
 
 ## 2. Universal Business Policies (Non-Property-Specific)
 
-### A. Housing Choice Vouchers & Section 8
-- **Policy**: We actively welcome Section 8 and Housing Choice Voucher participants.
-- **How It Works**: Voucher acceptance is coordinated directly with participating property owners and the local housing authority (PHA) based on property rent limits and payment standards.
-- **Communication Guideline**: Encourage voucher holders warmly. State clearly that we review voucher applications alongside the local housing authority standards, and invite them to share their voucher bedroom size, payment standard, and target county/city.
-
-### B. Co-Applicants, Co-Signers & Guarantors
+### A. Co-Applicants, Co-Signers & Guarantors
 - **Policy**: Occupying co-applicants, non-occupying guarantors, and co-signers are permitted and welcome across our participating properties.
 - **Role Distinction**:
   - **Co-Applicant**: Occupying adult (18+) who will live at the property and joins household income & rental history.

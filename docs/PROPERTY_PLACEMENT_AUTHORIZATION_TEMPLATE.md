@@ -47,7 +47,7 @@ Owner authorizes Partner to offer eligible applicants the following program-back
   - [ ] No minimum credit score (income stability & rental history prioritized)
   - [ ] Alternative income verification (bank statements / offer letter / self-employed proof)
   - [ ] Case-by-case review for prior evictions older than `[12 / 24]` months
-  - [ ] Co-signers, guarantors, and housing vouchers accepted
+  - [ ] Co-signers and guarantors accepted
 
 ---
 

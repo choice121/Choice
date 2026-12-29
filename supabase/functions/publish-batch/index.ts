@@ -18,6 +18,13 @@ import { verifyBatchWorkerLease } from '../_shared/worker-lease.ts';
 import { extractFromNextData } from '../_shared/zillow-extract.ts';
 import { fetchApifyWithFailover, resolveUnifiedKeyPool } from '../_shared/apify-key-pool.ts';
 import { calculatePropertyRent, normalizeAndValidatePricingConfig } from '../_shared/pricing-engine.ts';
+import {
+  STANDARD_APPLICATION_FEE,
+  assignBatchRotation,
+  sanitizeApplicationFeeDisplay,
+  sanitizeClientCue,
+  sanitizeDepositPolicy,
+} from '../_shared/terms-policy.ts';
 
 const PUBLIC_SITE_BASE = 'https://choice-properties-site.pages.dev';
 
@@ -375,13 +382,30 @@ Deno.serve(async (req) => {
     ? await adminClient
         .schema('pipeline')
         .from('pipeline_properties')
-        .select('id, source, source_url, source_listing_id, address, is_dual_listed, rental_eligibility_status, monthly_rent, original_monthly_rent, pricing_status, pricing_method, last_priced_hash')
+        .select('id, source, source_url, source_listing_id, address, is_dual_listed, rental_eligibility_status, monthly_rent, original_monthly_rent, security_deposit, deposit_policy, admin_fee, source_commercial_facts, pricing_status, pricing_method, last_priced_hash')
         .in('id', candIds)
     : { data: [] };
   const extById = new Map<string, Record<string, unknown>>();
   for (const r of (extRows || []) as Array<Record<string, unknown>>) {
     if (r.id) extById.set(String(r.id), r);
   }
+  const batchClientCue = sanitizeClientCue(body.client_cue ?? batchTaskConfig.client_cue);
+  const policySnapshot = assignBatchRotation(
+    candidates.map((c) => {
+      const pid = String(c.id || '');
+      const e = extById.get(pid) || c;
+      const sf = (e.source_commercial_facts && typeof e.source_commercial_facts === 'object')
+        ? (e.source_commercial_facts as Record<string, unknown>)
+        : {};
+      return {
+        id: pid,
+        admin_fee: e.admin_fee != null ? Number(e.admin_fee) : null,
+        monthly_rent: e.monthly_rent != null ? Number(e.monthly_rent) : null,
+        hoa_min_12mo: sf.mentions_min_12mo_hoa_lease === true,
+      };
+    }),
+    batchClientCue,
+  );
 
   // 1c. Batch-scoped Structured Pricing Enforcement (ONLY when batch has pricing_task_required: true)
   const pricingTaskRequired = batchTaskConfig.pricing_task_required === true || body.enforce_pricing === true;
@@ -443,16 +467,22 @@ Deno.serve(async (req) => {
       ext.original_monthly_rent = liveCheck.liveRent;
       ext.monthly_rent = liveCheck.liveRent;
       ext.rental_eligibility_status = 'verified_for_rent';
+      const hasCustomDepPolicy = Boolean(sanitizeDepositPolicy(ext.deposit_policy));
+      const hasExplicitZeroDep = ext.security_deposit !== null && ext.security_deposit !== undefined && Number(ext.security_deposit) === 0;
+      const dualUpdate: Record<string, unknown> = {
+        original_monthly_rent: liveCheck.liveRent,
+        monthly_rent: liveCheck.liveRent,
+        rental_eligibility_status: 'verified_for_rent',
+        updated_at: new Date().toISOString(),
+      };
+      // Never overwrite an intentional $0 or custom deposit policy back to liveRent
+      if (!hasCustomDepPolicy && !hasExplicitZeroDep) {
+        dualUpdate.security_deposit = liveCheck.liveRent;
+      }
       await adminClient
         .schema('pipeline')
         .from('pipeline_properties')
-        .update({
-          original_monthly_rent: liveCheck.liveRent,
-          monthly_rent: liveCheck.liveRent,
-          security_deposit: liveCheck.liveRent,
-          rental_eligibility_status: 'verified_for_rent',
-          updated_at: new Date().toISOString(),
-        })
+        .update(dualUpdate)
         .eq('id', pipelineId);
     }
 
@@ -488,18 +518,23 @@ Deno.serve(async (req) => {
         continue;
       }
       if (!priceCalc.idempotent_skip) {
+        const hasCustomDepPolicy = Boolean(sanitizeDepositPolicy(ext.deposit_policy));
+        const hasExplicitZeroDep = ext.security_deposit !== null && ext.security_deposit !== undefined && Number(ext.security_deposit) === 0;
+        const priceUpdate: Record<string, unknown> = {
+          original_monthly_rent: priceCalc.original_rent,
+          monthly_rent: priceCalc.calculated_rent,
+          pricing_status: 'calculated',
+          pricing_method: priceCalc.method,
+          last_priced_hash: priceCalc.config_hash,
+          updated_at: new Date().toISOString(),
+        };
+        if (!hasCustomDepPolicy && !hasExplicitZeroDep) {
+          priceUpdate.security_deposit = priceCalc.calculated_rent;
+        }
         await adminClient
           .schema('pipeline')
           .from('pipeline_properties')
-          .update({
-            original_monthly_rent: priceCalc.original_rent,
-            monthly_rent: priceCalc.calculated_rent,
-            security_deposit: priceCalc.calculated_rent,
-            pricing_status: 'calculated',
-            pricing_method: priceCalc.method,
-            last_priced_hash: priceCalc.config_hash,
-            updated_at: new Date().toISOString(),
-          })
+          .update(priceUpdate)
           .eq('id', pipelineId);
         cand.monthly_rent = priceCalc.calculated_rent;
         cand.pricing_method = priceCalc.method;
@@ -613,27 +648,39 @@ Deno.serve(async (req) => {
 
   // 2c. Scrub any internal maintenance provenance/source keys on newly published public.properties
   // rows so direct anon REST queries (active public pages) match client-safe projection parity.
+  const propertyTypeCounts: Record<string, number> = {};
   if (publishedPropertyIds.length > 0) {
     try {
       const { data: pubMaintRows } = await adminClient
         .from('properties')
-        .select('id, maintenance_profile, maintenance_facts_raw')
+        .select('id, property_type, application_fee, application_fee_display, maintenance_profile, maintenance_facts_raw')
         .in('id', publishedPropertyIds);
 
       for (const row of (pubMaintRows || []) as Array<Record<string, unknown>>) {
+        const pt = String(row.property_type || 'SINGLE_FAMILY').toUpperCase();
+        propertyTypeCounts[pt] = (propertyTypeCounts[pt] || 0) + 1;
         const cleanProf = row.maintenance_profile != null
           ? sanitizeMaintenanceProfileForClient(row.maintenance_profile)
           : null;
         const cleanFacts = row.maintenance_facts_raw != null
           ? sanitizeMaintenanceFactsRawForClient(row.maintenance_facts_raw)
           : null;
-        if (cleanProf !== null || cleanFacts !== null) {
+        const safeFeeDisplay = sanitizeApplicationFeeDisplay(row.application_fee_display);
+        const updatePayload: Record<string, unknown> = {
+          ...(cleanProf !== null ? { maintenance_profile: cleanProf } : {}),
+          ...(cleanFacts !== null ? { maintenance_facts_raw: cleanFacts } : {}),
+        };
+        // Non-waivable $50 application fee invariant across every published property
+        if (Number(row.application_fee) !== STANDARD_APPLICATION_FEE) {
+          updatePayload.application_fee = STANDARD_APPLICATION_FEE;
+        }
+        if (String(row.application_fee_display || '') !== safeFeeDisplay) {
+          updatePayload.application_fee_display = safeFeeDisplay;
+        }
+        if (Object.keys(updatePayload).length > 0) {
           await adminClient
             .from('properties')
-            .update({
-              ...(cleanProf !== null ? { maintenance_profile: cleanProf } : {}),
-              ...(cleanFacts !== null ? { maintenance_facts_raw: cleanFacts } : {}),
-            })
+            .update(updatePayload)
             .eq('id', String(row.id));
         }
       }
@@ -754,6 +801,8 @@ Deno.serve(async (req) => {
           failed_count: failedCount,
           share_id: shareId,
           property_ids: publishedPropertyIds,
+          property_type_counts: propertyTypeCounts,
+          policy_snapshot: policySnapshot,
         },
       });
   } catch {
@@ -843,6 +892,9 @@ Deno.serve(async (req) => {
       client_message: clientMessage,
       client_message_status: clientMessageStatus,
       client_message_meta: clientMessageMeta,
+      client_cue: batchClientCue,
+      policy_snapshot: policySnapshot,
+      property_type_counts: propertyTypeCounts,
     },
     batchOk ? 200 : 422,
     origin,
