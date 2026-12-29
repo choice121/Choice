@@ -1195,15 +1195,6 @@ function renderProperty(p) {
   if (specialLabel) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-tag icon-green"></i><span><strong>Move-in Special:</strong> ${esc(specialLabel)}</span></div>`);
   if (p.benefit_summary) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-star icon-green"></i><span><strong>Placement Highlight:</strong> ${esc(p.benefit_summary)}</span></div>`);
   if (p.showing_instructions && !isPrivateView) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-key"></i><span><strong>Showings:</strong> ${esc(p.showing_instructions)}</span></div>`);
-  const incomeFlex = scrPol.income_policy === 'flexible';
-  const effIncomeMult = scrPol.minimum_income_multiplier != null
-    ? Number(scrPol.minimum_income_multiplier)
-    : (p.minimum_income_multiplier != null ? Number(p.minimum_income_multiplier) : (incomeFlex ? null : 2.5));
-  if (effIncomeMult && effIncomeMult > 0) {
-    leaseItems.push(`<div class="amenity-item"><i class="fas fa-coins icon-amber"></i>Min. Income: ${effIncomeMult}× rent/mo${p.monthly_rent ? ' ($' + Math.round(Number(p.monthly_rent) * effIncomeMult).toLocaleString() + '/mo)' : ''}</div>`);
-  } else if (incomeFlex) {
-    leaseItems.push(`<div class="amenity-item"><i class="fas fa-coins icon-amber"></i>Income: Flexible verified income review</div>`);
-  }
   const creditScoreVal = scrPol.minimum_credit_score ?? p.minimum_credit_score;
   if (scrPol.credit_policy === 'no_credit_check') {
     leaseItems.push(`<div class="amenity-item"><i class="fas fa-chart-line icon-sky"></i>Credit: No credit check required</div>`);
@@ -4683,11 +4674,6 @@ function renderMoveInEstimator(p) {
         </label>
       </div>
       <div id="cpEstBody"></div>
-      <div style="margin-top:10px;padding-top:9px;border-top:1px dashed var(--m-border,rgba(0,0,0,.12));font-size:11.5px;color:var(--m-muted);line-height:1.5">
-        <strong>Ongoing monthly total:</strong> ${fmt(monthlyRent + extraMonthlyFees)}/mo${extraMonthlyFees > 0 ? ` (includes ${fmt(extraMonthlyFees)} recurring property fees)` : ''}<br>
-        <strong>Utilities &amp; separate items:</strong> ${esc(utilSummary)}<br>
-        <em>Estimate only — exact totals and proration are confirmed in your written lease before signing. ${esc(feeFooterNote)}</em>
-      </div>
     </div>`;
 
   const renderEstBody = (iso) => {
@@ -4715,8 +4701,7 @@ function renderMoveInEstimator(p) {
         ${rows.map(([lbl, val, isCredit]) => `<div style="color:${isCredit ? '#047857' : 'var(--m-muted)'}">${esc(lbl)}</div><div style="font-weight:600;text-align:right;color:${isCredit ? '#047857' : 'inherit'}">${val}</div>`).join('')}
         <div style="padding-top:7px;margin-top:4px;border-top:1px solid var(--m-border,rgba(0,0,0,.14));font-weight:700">Estimated Move-In Total</div>
         <div style="padding-top:7px;margin-top:4px;border-top:1px solid var(--m-border,rgba(0,0,0,.14));font-weight:800;font-size:15px;color:var(--m-brand,#0f2b46);text-align:right">${fmt(total)}</div>
-      </div>
-      <div style="margin-top:6px;font-size:11.5px;color:var(--m-muted);line-height:1.45">${esc(pr.note)}</div>`;
+      </div>`;
   };
   renderEstBody(defIso);
   const dateInput = document.getElementById('cpEstMoveInDate');
