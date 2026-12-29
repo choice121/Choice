@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="/js/cp-error-reporter.js?v=1798561054414"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a0f1e">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="robots" content="noindex, nofollow">
+<title>Email Logs · Choice Properties Admin</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="/css/cp-design.css?v=1798561054414">
+<script defer src="/config.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js" integrity="sha384-YieCqqg9gQufX7+5HcFvCEg/n3KUEdl8/Jb+A6J0npf1mB740VayvwKjTrtCeUoy" crossorigin="anonymous"></script>
+<script defer src="/js/cp-api.js?v=1798561054414" type="module"></script>
+<script defer src="/js/cp-chrome.js?v=1798561054414"></script>
+<script defer src="/js/cp-shell.js?v=1798561054414"></script>
+</head>
+<body data-page-title="Email Logs" data-page-sub="System email audit trail" data-live="0">
+<div class="app">
+  <main class="app-content">
+
+    <div class="search">
+      <svg class="i"><use href="#i-search"/></svg>
+      <input id="f-app" type="text" placeholder="Filter by App ID…">
+    </div>
+
+    <div class="form-grid-2">
+      <select id="f-type" class="form-input">
+        <option value="">All types</option>
+        <option value="application_confirmation">Application received (T-01)</option>
+        <option value="application_incomplete">Application incomplete (T-02)</option>
+        <option value="under_review">Under review (T-03/04)</option>
+        <option value="additional_info_required">Additional info required (T-03)</option>
+        <option value="processing_update">Processing update (T-04)</option>
+        <option value="approved">Approved (T-05)</option>
+        <option value="conditional_approval">Conditional approval (T-06)</option>
+        <option value="denied">Not approved / credits (T-07)</option>
+        <option value="waitlisted">Waitlisted</option>
+        <option value="payment_confirmed">App fee confirmed (T-17)</option>
+        <option value="holding_fee_request">Holding deposit instructions (T-08)</option>
+        <option value="holding_payment_reminder">Holding deposit reminder (T-09)</option>
+        <option value="holding_fee_received">Holding deposit receipt (T-10)</option>
+        <option value="property_reserved">Property reserved (T-11)</option>
+        <option value="lease_preparation">Lease preparation (T-12)</option>
+        <option value="lease_signing_invite">Lease ready to sign (T-13)</option>
+        <option value="lease_signing_reminder">Lease signing reminder (T-14)</option>
+        <option value="lease_signed_confirm">Tenant signed — awaiting countersign</option>
+        <option value="co_applicant_invite">Co-applicant invite</option>
+        <option value="co_applicant_signed_confirm">Co-applicant signed</option>
+        <option value="lease_fully_executed">Lease fully executed (T-15)</option>
+        <option value="move_in_statement">Move-in statement (T-16)</option>
+        <option value="move_in_prep">Move-in prep guide (T-18)</option>
+        <option value="movein_confirmed">Move-in confirmed (T-19)</option>
+        <option value="key_handover">Key handover (T-20)</option>
+        <option value="welcome_home">Welcome home (T-21)</option>
+        <option value="post_move_in_followup">48-hr check-in (T-22)</option>
+        <option value="missed_deadline">Missed deadline (T-23)</option>
+        <option value="client_withdrawal">Client withdrawal (T-24)</option>
+        <option value="transaction_cancellation">Transaction cancelled (T-25)</option>
+        <option value="duplicate_application">Duplicate application (T-26)</option>
+        <option value="first_rent_reminder">First rent reminder (T-27)</option>
+        <option value="condition_report_reminder">Condition report reminder (T-28)</option>
+        <option value="lease_expiry_alert">Lease expiry alert (Admin)</option>
+        <option value="admin_notification">Admin notification</option>
+        <option value="admin_review_summary">Reservation summary (Admin)</option>
+      </select>
+      <select id="f-status" class="form-input">
+        <option value="">All statuses</option>
+        <option value="success">Success</option>
+        <option value="sent">Sent</option>
+        <option value="failed">Failed</option>
+      </select>
+    </div>
+
+    <div class="row-flex between">
+      <div class="text-strong">Recent emails</div>
+      <span class="text-xs muted" id="count-label"></span>
+    </div>
+
+    <div id="log-list"></div>
+
+  </main>
+</div>
+
+<script defer src="/js/admin/email-logs.js?v=1798561054414"></script>
+</body>
+</html>

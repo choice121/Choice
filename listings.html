@@ -1,0 +1,634 @@
+<!--
+  ╔══════════════════════════════════════════════════════════════╗
+  ║  STATIC SITE — AI AGENTS AND TOOLS: READ BEFORE ANY ACTION  ║
+  ╠══════════════════════════════════════════════════════════════╣
+  ║  DO NOT: run npm install, start a server, create config.js  ║
+  ║  DO NOT: connect to any local database or run migrations     ║
+  ║  DO NOT: configure workflows, runtimes, or environments      ║
+  ║                                                              ║
+  ║  DEPLOY PATH ONLY: edit → push to GitHub → Cloudflare Pages ║
+  ║  FULL RULES: .agents/instructions.md                        ║
+  ╚══════════════════════════════════════════════════════════════╝
+-->
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <script src="/js/cp-error-reporter.js?v=1798561054414"></script>
+  <script nonce="__CSP_NONCE__">(function(){try{var t=localStorage.getItem('cp-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+  <script nonce="__CSP_NONCE__">(function(){try{var s=new URLSearchParams(window.location.search).get('share')||new URLSearchParams((window.location.hash||'').slice(1)).get('share')||'';if(s.trim()||/^\/s\/[^/]+/.test(window.location.pathname||''))document.documentElement.setAttribute('data-cp-share','1');}catch(e){}})();</script>
+  <meta charset="UTF-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="manifest" href="/manifest.json">
+  <title>Browse Rentals — Choice Properties</title>
+  <meta name="description" content="Browse verified rental listings across the United States. Filter by price, bedrooms, and more. Apply online in minutes.">
+  <link rel="canonical" href="https://choice-properties-site.pages.dev/listings.html">
+  <meta property="og:title" content="Browse Rentals — Choice Properties">
+  <meta property="og:description" content="Verified rental listings nationwide. Apartments, houses, condos — apply in 15 minutes.">
+  <meta property="og:image" content="/assets/og-cover.jpg">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://choice-properties-site.pages.dev/listings.html">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Browse Rentals — Choice Properties">
+  <meta name="twitter:description" content="Verified rental listings nationwide. Apply online in minutes.">
+  <meta name="twitter:image" content="/assets/og-cover.jpg">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/css/cp-design.css?v=1798561054414">
+  <link rel="stylesheet" href="/css/cp-marketing.css?v=1798561054414">
+  <style>
+    /* ── CRITICAL CSS — above-fold paint for listings.html ───────────────────
+       Minimal subset of cp-marketing.css needed for: nav slot reservation,
+       page header background, sticky filter bar baseline, card grid skeleton.
+    ─────────────────────────────────────────────────────────────────────── */
+    *,*::before,*::after{box-sizing:border-box}
+    html{-webkit-text-size-adjust:100%}
+    body[data-portal="public"]{
+      margin:0;
+      font-family:"Inter",-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+      background:#f7f9fc;color:#1f2937;line-height:1.6;font-size:15.5px;
+    }
+    #site-nav{min-height:64px;display:block}
+    .listings-page-header{background:#fff;border-bottom:1px solid #e4e8ef;padding:28px 0 20px;margin-top:64px}
+    .filter-bar{background:#fff;border-bottom:1px solid #e4e8ef}
+    html[data-cp-share="1"] body[data-page="listings"] .listings-search-row,html[data-cp-share="1"] body[data-page="listings"] .filter-bar{display:none!important}html[data-cp-share="1"] body[data-page="listings"] .mv2-listings-header__subtitle:not([data-cp-ready="1"]){visibility:hidden}
+    .property-grid{display:grid;grid-template-columns:1fr;gap:16px}
+    @media(min-width:640px){.property-grid{grid-template-columns:repeat(2,1fr)}}
+    @media(min-width:1024px){.property-grid{grid-template-columns:repeat(3,1fr);gap:20px}}
+    .property-card{display:flex;flex-direction:column;overflow:hidden;background:#fff;border:1px solid #e4e8ef;border-radius:0}
+    .property-card-img{position:relative;width:100%;aspect-ratio:3/2;overflow:hidden;background:#eff2f7;border-radius:0}
+  </style>
+<script defer src="/config.js?v=1798561054414"></script>
+<script defer src="/js/supabase.min.js?v=1798561054414"></script>
+<script defer src="/js/cp-ui.js?v=1798561054414"></script>
+<script type="module" src="/js/cp-api.js?v=1798561054414_safe_cols"></script>
+<script defer src="/js/components.js?v=1798561054414"></script>
+<script defer src="/js/card-builder.js?v=1798561054414"></script>
+
+  <!-- I-060: CollectionPage structured data for listings page -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "name": "Rental Listings — Choice Properties",
+    "description": "Browse verified rental listings across the United States. Filter by price, bedrooms, and more.",
+    "url": "https://choice-properties-site.pages.dev/listings.html",
+    "isPartOf": {
+      "@type": "WebSite",
+      "name": "Choice Properties",
+      "url": "https://choice-properties-site.pages.dev/"
+    }
+  }
+  </script>
+
+  <style id="cpListingsUxCSS">
+    .cp-curated-summary {
+      display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 12px 16px; margin-bottom: 16px; border-radius: 12px;
+      background: var(--surface, #f8fafc); border: 1px solid var(--border, #e2e8f0);
+      font-size: 13.5px; color: var(--ink-soft, #334155);
+    }
+    .cp-curated-summary.visible { display: flex; }
+    .cp-curated-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .cp-curated-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: rgba(0,106,255,.08); color: #0052cc;
+    }
+    .cp-return-share-bar {
+      display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 10px 16px; margin-bottom: 14px; border-radius: 10px;
+      background: rgba(0,106,255,.07); border: 1px solid rgba(0,106,255,.22);
+      font-size: 13px; color: var(--ink, #0f172a);
+    }
+    .cp-return-share-bar.visible { display: flex; }
+    .cp-return-share-btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+      border-radius: 8px; background: #006aff; color: #fff; font-size: 12.5px; font-weight: 700;
+      text-decoration: none; white-space: nowrap;
+    }
+    .cp-active-chips {
+      display: none; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 18px;
+    }
+    .cp-active-chips.visible { display: flex; }
+    .cp-filter-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+      border-radius: 999px; border: 1px solid var(--border, #cbd5e1);
+      background: var(--surface, #fff); color: var(--ink, #0f172a);
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .cp-filter-chip:hover { border-color: #006aff; color: #006aff; }
+    .cp-filter-chip-clear {
+      background: none; border: none; color: #006aff; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; padding: 4px 8px; text-decoration: underline;
+    }
+    .cp-saved-filter-btn {
+      display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 13px;
+      border-radius: 9px; border: 1.5px solid var(--border, #cbd5e1);
+      background: var(--surface, #fff); color: var(--ink, #0f172a);
+      font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s ease;
+      white-space: nowrap;
+    }
+    .cp-saved-filter-btn.active {
+      background: #fff1f2; border-color: #e11d48; color: #be123c;
+    }
+    .cp-split-only { display: none; }
+    @media (min-width: 1024px) {
+      .cp-split-only { display: inline-flex; }
+      .listings-workspace.is-split {
+        display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(360px, 0.82fr);
+        gap: 20px; align-items: start;
+      }
+      .listings-workspace.is-split #listPanel { display: block !important; min-width: 0; }
+      .listings-workspace.is-split #listPanel .property-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      }
+      .listings-workspace.is-split #mapPanel {
+        display: block !important; position: sticky; top: 82px; height: calc(100vh - 104px);
+        min-height: 520px; margin-top: 0;
+      }
+      .listings-workspace.is-split #listingsMap { height: 100% !important; min-height: 520px; border-radius: 14px; }
+    }
+    #mapPanel { position: relative; }
+    .cp-map-area-btn {
+      display: none; position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 600;
+      padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(15,23,42,.15);
+      background: #ffffff; color: #0f172a; font-size: 13px; font-weight: 700;
+      box-shadow: 0 6px 20px rgba(15,23,42,.18); cursor: pointer; align-items: center; gap: 7px;
+    }
+    .cp-map-area-btn.visible { display: inline-flex; }
+    .cp-map-area-btn:hover { background: #f8fafc; color: #006aff; }
+    .cp-map-error {
+      display: none; position: absolute; inset: 0; z-index: 650;
+      background: rgba(248,250,252,.96); align-items: center; justify-content: center;
+      flex-direction: column; gap: 10px; text-align: center; padding: 24px; border-radius: 14px;
+    }
+    .cp-map-error.visible { display: flex; }
+    .map-marker-hover {
+      background: #0f2b46 !important; color: #fff !important; transform: scale(1.12);
+      z-index: 900 !important; box-shadow: 0 6px 16px rgba(15,43,70,.4);
+    }
+    [data-theme="dark"] .cp-curated-summary, [data-theme="dark"] .cp-saved-filter-btn, [data-theme="dark"] .cp-filter-chip {
+      background: #1e293b; color: #f8fafc; border-color: #334155;
+    }
+  </style>
+</head>
+<body data-portal="public" data-page="listings">
+
+<!-- Nav slot — hydrated by /js/components.js (components/nav.html) -->
+<div id="site-nav" data-server-injected="1"><div class="nav-drawer-overlay" id="drawerOverlay"></div>
+
+<!-- ── Mobile Drawer ── -->
+<nav class="nav-drawer mv2-nav-drawer" id="navDrawer">
+  <div class="nav-drawer-header mv2-nav-drawer-header">
+    <a href="/index.html" class="nav-logo mv2-nav-logo">
+      <div class="nav-logo-emblem">
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M3 9.5L12 3L21 9.5V20C21 20.55 20.55 21 20 21H15V15H9V21H4C3.45 21 3 20.55 3 20V9.5Z" fill="white" opacity="0.9"/>
+          <circle cx="12" cy="11" r="2.5" fill="rgba(0,106,255,0.8)"/>
+        </svg>
+      </div>
+      <div class="nav-logo-text-wrap">
+        <div class="nav-logo-name mv2-nav-logo-name">Choice Properties</div>
+        <div class="nav-logo-tagline mv2-nav-logo-tagline">Rental Marketplace</div>
+      </div>
+    </a>
+    <button class="nav-drawer-close" id="drawerClose" aria-label="Close menu">
+      <i class="fas fa-times"></i>
+    </button>
+  </div>
+  <div class="nav-drawer-body mv2-nav-drawer-body">
+    <a href="/listings.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/listings.html"><i class="fas fa-home"></i> Browse Listings</a>
+    <a href="/index.html#city-spotlight" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/index.html#city-spotlight"><i class="fas fa-map-marker-alt"></i> Browse by City</a>
+    <a href="/how-to-apply.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/how-to-apply.html"><i class="fas fa-question-circle"></i> How to Apply</a>
+    <a href="/faq.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/faq.html"><i class="fas fa-life-ring"></i> FAQ</a>
+    <a href="/tenant/portal.html" target="_blank" rel="noopener noreferrer" class="nav-drawer-link"><i class="fas fa-file-alt"></i> Track Application</a>    <a href="/landlord/register.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/landlord/register.html"><i class="fas fa-user-tie"></i> Landlord Portal</a>
+    <div class="nav-drawer-divider"></div>
+    <a href="/how-it-works.html" class="nav-drawer-link mv2-nav-drawer-link" id="drawerListPropertyLink" data-nav-path="/how-it-works.html"><i class="fas fa-building"></i> For Landlords</a>
+    <a href="/about.html" class="nav-drawer-link mv2-nav-drawer-link" data-nav-path="/about.html"><i class="fas fa-info-circle"></i> About Us</a>
+    <a href="#" class="nav-drawer-link mv2-nav-drawer-link nav-drawer-theme-toggle" data-theme-toggle role="button" aria-pressed="false">
+        <i class="fas fa-moon theme-toggle__icon theme-toggle__icon--moon"></i>
+        <i class="fas fa-sun theme-toggle__icon theme-toggle__icon--sun"></i>
+        <span class="nav-drawer-theme-toggle__label">Toggle dark mode</span>
+      </a>
+  
+  </div>
+  <div class="nav-drawer-cta">
+    <a href="/landlord/login.html" class="btn btn-primary btn-full" id="drawerAuthLink">Landlord Login</a>
+  </div>
+  <div class="nav-drawer-footer"><a id="drawerFooterEmail" href="sms:+17077063137">Text Us Now</a></div>
+</nav>
+
+<!-- ── Main Navigation ── -->
+<nav class="nav mv2-nav" id="mainNav">
+  <div class="nav-inner mv2-nav-inner">
+    <a href="/index.html" class="nav-logo mv2-nav-logo">
+      <div class="nav-logo-emblem">
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M3 9.5L12 3L21 9.5V20C21 20.55 20.55 21 20 21H15V15H9V21H4C3.45 21 3 20.55 3 20V9.5Z" fill="white" opacity="0.9"/>
+          <circle cx="12" cy="11" r="2.5" fill="rgba(0,106,255,0.8)"/>
+        </svg>
+      </div>
+      <div class="nav-logo-text-wrap">
+        <div class="nav-logo-name mv2-nav-logo-name">Choice Properties</div>
+        <div class="nav-logo-tagline mv2-nav-logo-tagline">Rental Marketplace</div>
+      </div>
+    </a>
+
+    <div class="nav-links mv2-nav-links">
+      <a href="/listings.html" class="nav-link mv2-nav-link" data-nav-path="/listings.html">Browse Listings</a>
+      <a href="/how-to-apply.html" class="nav-link mv2-nav-link" data-nav-path="/how-to-apply.html">How to Apply</a>
+      <a href="/faq.html" class="nav-link mv2-nav-link" data-nav-path="/faq.html">FAQ</a>
+      <a href="/tenant/portal.html" target="_blank" rel="noopener noreferrer" class="nav-link nav-link--track">
+        <i class="fas fa-file-alt" style="font-size:11px"></i> Track Application
+      </a>
+      <a href="/landlord/register.html" class="nav-link mv2-nav-link nav-link--landlord mv2-nav-link--landlord" data-nav-path="/landlord/register.html">Landlord Portal</a>
+    </div>
+      <button class="theme-toggle mv2-theme-toggle" type="button" data-theme-toggle aria-pressed="false" aria-label="Switch to dark theme" title="Switch theme">
+          <i class="fas fa-moon theme-toggle__icon theme-toggle__icon--moon" aria-hidden="true"></i>
+          <i class="fas fa-sun theme-toggle__icon theme-toggle__icon--sun" aria-hidden="true"></i>
+          <span class="visually-hidden">Toggle theme</span>
+        </button>
+  
+
+    <button class="nav-mobile-toggle" id="mobileToggle" aria-label="Open menu" aria-expanded="false" aria-controls="navDrawer">
+      <i class="fas fa-bars"></i>
+    </button>
+  </div>
+</nav>
+</div>
+<!-- ── Page Header (Phase 9.8 mv2 refresh) ── -->
+<div class="listings-page-header mv2-listings-header">
+  <div class="mv2-listings-header__bg" aria-hidden="true"></div>
+  <div class="container mv2-listings-header__inner">
+    <p class="mv2-eyebrow mv2-listings-header__eyebrow">Browse our listings</p>
+    <h1 class="listings-page-title mv2-listings-header__title">
+      Find your <em>next place</em>.
+    </h1>
+    <p class="mv2-listings-header__subtitle">
+      Verified homes from real landlords. Filter by what matters,
+      apply in about fifteen minutes.
+    </p>
+    <div class="listings-search-row mv2-search-row">
+      <div class="search-field sf-text mv2-search-field mv2-search-field--text">
+        <i class="fas fa-search"></i>
+        <input type="text" id="searchInput"
+          placeholder="City, zip code, or neighborhood…"
+          autocomplete="off" aria-label="Search listings">
+      </div>
+      <div class="search-field sf-select mv2-search-field mv2-search-field--select">
+        <i class="fas fa-bed"></i>
+        <select id="bedroomsFilter" aria-label="Bedrooms" autocomplete="off">
+          <option value="">Any beds</option>
+          <option value="0">Studio</option>
+          <option value="1">1 Bed</option>
+          <option value="2">2 Beds</option>
+          <option value="3">3 Beds</option>
+          <option value="4">4+ Beds</option>
+        </select>
+      </div>
+      
+      <div class="search-field sf-select mv2-search-field mv2-search-field--select">
+          <i class="fas fa-dollar-sign"></i>
+          <select id="maxRentFilter" aria-label="Max Rent" autocomplete="off">
+            <option value="">Any price</option>
+            <option value="800">Under $800</option>
+            <option value="1000">Under $1,000</option>
+            <option value="1400">Under $1,400</option>
+            <option value="1500">Under $1,500</option>
+            <option value="1700">Under $1,700</option>
+            <option value="2000">Under $2,000</option>
+            <option value="2200">Under $2,200</option>
+            <option value="2500">Under $2,500</option>
+            <option value="3000">Under $3,000</option>
+            <option value="4000">Under $4,000</option>
+            <option value="5000">Under $5,000</option>
+          </select>
+        </div>
+        <button class="listings-search-btn mv2-search-btn" id="searchBtn" aria-label="Search">
+        <i class="fas fa-search"></i> Search
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Filter Bar (Phase 9.8 mv2 polish) ── -->
+<div class="filter-bar mv2-filter-bar">
+  <div class="filter-bar-inner">
+    <!-- Mobile-only Filters button (Fix 2) -->
+      <button class="mobile-filters-btn" id="mobileFiltersBtn">
+        <i class="fas fa-sliders-h"></i> Filters
+        <span class="mobile-filters-badge" id="mobileFiltersBadge" style="display:none"></span>
+      </button>
+      <!-- Clear All pill — desktop, shown when filters active (Fix 3) -->
+      <button class="filter-pill filter-pill-clear" id="clearAllPill" style="display:none">
+        <i class="fas fa-times-circle"></i> Clear all
+      </button>
+      <button class="filter-pill active" data-filter="all"><i class="fas fa-th"></i> All</button>
+    <button class="filter-pill" data-filter="apartment"><i class="fas fa-building"></i> Apartments</button>
+    <button class="filter-pill" data-filter="house"><i class="fas fa-home"></i> Houses</button>
+    <button class="filter-pill" data-filter="condo"><i class="fas fa-city"></i> Condos</button>
+    <button class="filter-pill" data-filter="townhouse"><i class="fas fa-house-user"></i> Townhomes</button>
+    <button class="filter-pill" data-filter="duplex"><i class="fas fa-building"></i> Duplexes</button>
+    <div class="filter-divider"></div>
+    <button class="filter-pill" data-filter="parking"><i class="fas fa-car"></i> Parking</button>
+
+    <div class="filter-dropdown-wrap" id="moreFiltersWrap">
+      <button class="filter-pill" id="moreFiltersBtn">
+        <i class="fas fa-sliders-h"></i> More Filters
+        <span class="filter-active-badge" id="filterActiveBadge" style="display:none"></span>
+      </button>
+      <div class="filter-dropdown" id="moreFiltersDropdown">
+        <div class="filter-dropdown-mobile-header">
+            <span class="filter-dropdown-title">Advanced Filters</span>
+            <button class="filter-dropdown-clear-all" id="clearAllMobile">
+              <i class="fas fa-times-circle"></i> Clear all
+            </button>
+          </div>
+        <div class="filter-dropdown-row">
+          <label>Min Bedrooms</label>
+          <select id="advMinBeds" autocomplete="off">
+            <option value="">Any</option>
+            <option value="0">Studio</option>
+            <option value="1">1+</option>
+            <option value="2">2+</option>
+            <option value="3">3+</option>
+          </select>
+        </div>
+        <div class="filter-dropdown-row">
+          <label>Min Bathrooms</label>
+          <select id="advMinBaths" autocomplete="off">
+            <option value="">Any</option>
+            <option value="1">1+</option>
+            <option value="1.5">1.5+</option>
+            <option value="2">2+</option>
+          </select>
+        </div>
+        <div class="filter-dropdown-row">
+          <label>Min Price</label>
+          <input type="number" id="advMinRent" placeholder="e.g. 800" min="0" step="50" autocomplete="off">
+        </div>
+        <div class="filter-dropdown-row">
+          <label>Max Price</label>
+          <input type="number" id="advMaxRent" placeholder="e.g. 1500" min="0" step="50" autocomplete="off">
+        </div>
+        <div class="filter-dropdown-row">
+          <label>Min Sqft</label>
+          <input type="number" id="advMinSqft" placeholder="e.g. 900" min="0" step="50" autocomplete="off">
+        </div>
+        <div class="filter-dropdown-row">
+          <label>Max Sqft</label>
+          <input type="number" id="advMaxSqft" placeholder="e.g. 2500" min="0" step="50" autocomplete="off">
+        </div>
+        <div class="filter-dropdown-row">
+          <label>Amenity</label>
+          <select id="advAmenityFilter" autocomplete="off">
+            <option value="">Any</option>
+            <option value="garage">Garage</option>
+            <option value="central_air">Central A/C</option>
+            <option value="washer_dryer">Washer / Dryer</option>
+            <option value="dishwasher">Dishwasher</option>
+            <option value="hardwood">Hardwood Floors</option>
+            <option value="basement">Basement</option>
+            <option value="fenced_yard">Fenced Yard</option>
+            <option value="balcony">Balcony / Patio</option>
+            <option value="fireplace">Fireplace</option>
+            <option value="pool">Pool</option>
+            <option value="ev_charging">EV Charging</option>
+          </select>
+        </div>
+        <div class="filter-dropdown-row">
+          <label>Laundry</label>
+          <select id="advLaundryFilter" autocomplete="off">
+            <option value="">Any</option>
+            <option value="in-unit">In-Unit W/D</option>
+            <option value="hookups">W/D Hookups</option>
+            <option value="shared">Shared Laundry</option>
+            <option value="laundromat">Laundromat Nearby</option>
+            <option value="none">None</option>
+          </select>
+        </div>
+        <div class="filter-dropdown-row">
+          <label>Heating</label>
+          <select id="advHeatingFilter" autocomplete="off">
+            <option value="">Any</option>
+            <option value="gas-forced-air">Gas Forced Air</option>
+            <option value="electric">Electric</option>
+            <option value="baseboard">Baseboard</option>
+            <option value="radiant">Radiant</option>
+            <option value="heat-pump">Heat Pump</option>
+            <option value="boiler">Boiler</option>
+          </select>
+        </div>
+        <div class="filter-dropdown-actions">
+          <button class="filter-btn-clear" id="clearAdvFilters">Clear</button>
+          <button class="filter-btn-apply" id="applyAdvFilters">Apply Filters</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="filter-count" id="filterCount"></div>
+  </div>
+</div>
+
+<!-- ── Listings (Phase 9.8 mv2 polish) ── -->
+<section class="listings-section mv2-listings-section" id="listings">
+  <div class="container">
+    <div class="cp-return-share-bar" id="returnToShareBar">
+      <span><i class="fas fa-bookmark" style="color:#006aff;margin-right:6px"></i>You were viewing a curated property selection.</span>
+      <a href="#" id="returnToShareBtn" class="cp-return-share-btn"><i class="fas fa-arrow-left"></i> Return to your curated selection</a>
+    </div>
+    <div class="cp-curated-summary" id="curatedSummaryBar" aria-live="polite">
+      <div class="cp-curated-meta" id="curatedSummaryMeta"></div>
+    </div>
+    <div class="listings-header">
+      <div class="listings-header-left">
+        <h2 class="listings-heading mv2-listings-heading" id="listingsHeading">Results</h2>
+      </div>
+      <div class="listings-controls">
+        <button type="button" class="cp-saved-filter-btn" id="savedFilterBtn" aria-pressed="false" title="Show your saved homes">
+          <i class="far fa-heart"></i> <span>Saved</span>
+        </button>
+        <div class="view-toggle">
+          <button class="view-toggle-btn active" id="btnListView" aria-label="Grid view">
+            <i class="fas fa-th-large"></i> Grid
+          </button>
+          <button class="view-toggle-btn cp-split-only" id="btnSplitView" aria-label="Split grid and map view">
+            <i class="fas fa-columns"></i> Split
+          </button>
+          <button class="view-toggle-btn" id="btnMapView" aria-label="Map view">
+            <i class="fas fa-map"></i> Map
+          </button>
+        </div>
+        <div class="listings-sort">
+          <select id="sortSelect" aria-label="Sort by" autocomplete="off">
+            <option value="newest">Newest</option>
+            <option value="price_asc">Price ↑</option>
+            <option value="price_desc">Price ↓</option>
+            <option value="beds_desc">Most Beds</option>
+            <option value="sqft_desc">Largest Sqft</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="cp-active-chips" id="activeFilterChips" aria-label="Active filters"></div>
+    <div class="listings-workspace" id="listingsWorkspace">
+
+    <!-- Grid View -->
+    <div id="listPanel">
+      <div class="property-grid property-list-view" id="propertyGrid">
+        <!-- Skeleton loaders -->
+        <div class="property-card property-card-skeleton">
+          <div class="property-card-img skeleton-img skeleton"></div>
+          <div class="property-card-body" style="gap:10px;padding:20px">
+            <div class="skeleton skeleton-line" style="height:26px;width:35%"></div>
+            <div class="skeleton skeleton-line" style="width:80%"></div>
+            <div class="skeleton skeleton-line" style="width:55%"></div>
+            <div class="skeleton skeleton-line" style="height:12px;width:40%;margin-top:8px"></div>
+          </div>
+        </div>
+        <div class="property-card property-card-skeleton">
+          <div class="property-card-img skeleton-img skeleton"></div>
+          <div class="property-card-body" style="gap:10px;padding:20px">
+            <div class="skeleton skeleton-line" style="height:26px;width:38%"></div>
+            <div class="skeleton skeleton-line" style="width:75%"></div>
+            <div class="skeleton skeleton-line" style="width:60%"></div>
+            <div class="skeleton skeleton-line" style="height:12px;width:45%;margin-top:8px"></div>
+          </div>
+        </div>
+        <div class="property-card property-card-skeleton">
+          <div class="property-card-img skeleton-img skeleton"></div>
+          <div class="property-card-body" style="gap:10px;padding:20px">
+            <div class="skeleton skeleton-line" style="height:26px;width:32%"></div>
+            <div class="skeleton skeleton-line" style="width:85%"></div>
+            <div class="skeleton skeleton-line" style="width:50%"></div>
+            <div class="skeleton skeleton-line" style="height:12px;width:42%;margin-top:8px"></div>
+          </div>
+        </div>
+        <div class="property-card property-card-skeleton">
+          <div class="property-card-img skeleton-img skeleton"></div>
+          <div class="property-card-body" style="gap:10px;padding:20px">
+            <div class="skeleton skeleton-line" style="height:26px;width:40%"></div>
+            <div class="skeleton skeleton-line" style="width:78%"></div>
+            <div class="skeleton skeleton-line" style="width:58%"></div>
+            <div class="skeleton skeleton-line" style="height:12px;width:38%;margin-top:8px"></div>
+          </div>
+        </div>
+        <div class="property-card property-card-skeleton">
+          <div class="property-card-img skeleton-img skeleton"></div>
+          <div class="property-card-body" style="gap:10px;padding:20px">
+            <div class="skeleton skeleton-line" style="height:26px;width:36%"></div>
+            <div class="skeleton skeleton-line" style="width:82%"></div>
+            <div class="skeleton skeleton-line" style="width:52%"></div>
+            <div class="skeleton skeleton-line" style="height:12px;width:43%;margin-top:8px"></div>
+          </div>
+        </div>
+        <div class="property-card property-card-skeleton">
+          <div class="property-card-img skeleton-img skeleton"></div>
+          <div class="property-card-body" style="gap:10px;padding:20px">
+            <div class="skeleton skeleton-line" style="height:26px;width:34%"></div>
+            <div class="skeleton skeleton-line" style="width:76%"></div>
+            <div class="skeleton skeleton-line" style="width:62%"></div>
+            <div class="skeleton skeleton-line" style="height:12px;width:46%;margin-top:8px"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Map View -->
+    <div id="mapPanel">
+      <button type="button" class="cp-map-area-btn" id="mapSearchAreaBtn">
+        <i class="fas fa-magnifying-glass-location"></i> Search this area
+      </button>
+      <div id="listingsMap"></div>
+      <div id="mapLoadingSpinner" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10; align-items: center; justify-content: center; flex-direction: column; gap: 12px;">
+        <div class="spinner" style="width: 40px; height: 40px;"></div>
+        <p style="color: var(--color-text-muted); font-size: 13px; margin: 0;">Loading map...</p>
+      </div>
+      <div class="cp-map-error" id="mapErrorOverlay">
+        <i class="fas fa-map-location-dot" style="font-size:30px;color:#0284c7"></i>
+        <div style="font-weight:700;font-size:15px">Could not load interactive map</div>
+        <div style="font-size:13px;color:#64748b;max-width:300px">Check your connection and retry, or switch back to Grid view.</div>
+        <button type="button" id="mapRetryBtn" style="padding:8px 18px;border-radius:8px;border:none;background:#006aff;color:#fff;font-weight:700;cursor:pointer">Retry Map</button>
+      </div>
+    </div>
+    </div><!-- /.listings-workspace -->
+
+    <!-- Pagination -->
+    <div id="paginationBar" style="margin: 32px 0 8px; display:flex; justify-content:center;"></div>
+  </div>
+</section>
+
+<!-- Footer slot — hydrated by /js/components.js (components/footer.html) -->
+<div id="site-footer" data-server-injected="1"><footer class="footer mv2-footer">
+    <div class="container">
+      <div class="footer-grid mv2-footer-grid">
+        <div>
+          <div class="footer-logo mv2-footer-logo">
+            <div class="footer-logo-mark">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path d="M3 9.5L12 3L21 9.5V20C21 20.55 20.55 21 20 21H15V15H9V21H4C3.45 21 3 20.55 3 20V9.5Z" fill="white" opacity="0.92"/>
+                <circle cx="12" cy="11" r="2.5" fill="rgba(0,106,255,0.9)"/>
+              </svg>
+            </div>
+            <div class="footer-logo-text mv2-footer-logo-text">Choice Properties</div>
+          </div>
+          <p class="footer-desc mv2-footer-desc">A clear, structured rental marketplace. Connecting quality tenants with verified landlords — expanding nationwide with active listings in select markets.</p>
+          <a href="sms:+17077063137" class="footer-link mv2-footer-link" style="display:inline-flex;align-items:center;gap:6px" data-cfg-phone><i class="fas fa-comment-sms" aria-hidden="true"></i> Text Us Now</a>
+        </div>
+        <div>
+          <div class="footer-col-title mv2-footer-col-title">Renters</div>
+          <a href="/listings.html" class="footer-link mv2-footer-link">Browse Listings</a>
+          <a href="/index.html#city-spotlight" class="footer-link mv2-footer-link">Browse by City</a>
+          <a href="/how-to-apply.html" class="footer-link mv2-footer-link">How to Apply</a>
+          <a href="/faq.html" class="footer-link mv2-footer-link">FAQ</a>
+          <a href="/tenant/portal.html" class="footer-link mv2-footer-link" target="_blank" rel="noopener noreferrer">Track Application</a>
+        </div>
+        <div>
+          <div class="footer-col-title mv2-footer-col-title">Landlords</div>
+          <a href="/landlord/register.html" class="footer-link mv2-footer-link">List a Property</a>
+          <a href="/landlord/login.html" class="footer-link mv2-footer-link">Landlord Login</a>
+          <a href="/how-it-works.html" class="footer-link mv2-footer-link">How It Works</a>
+        </div>
+        <div>
+          <div class="footer-col-title mv2-footer-col-title">Company</div>
+          <a href="/about.html" class="footer-link mv2-footer-link">About Us</a>
+          <a href="/privacy.html" class="footer-link mv2-footer-link">Privacy Policy</a>
+          <a href="/terms.html" class="footer-link mv2-footer-link">Terms of Service</a>
+          <a href="/chat.html" class="footer-link mv2-footer-link">Contact Us</a>
+        </div>
+        <div>
+          <div class="footer-col-title mv2-footer-col-title">Legal &amp; Policies</div>
+          <a href="/policies.html" class="footer-link mv2-footer-link"><strong>Complete Policy Framework</strong></a>
+          <a href="/rental-application-policy.html" class="footer-link mv2-footer-link">Rental Application Policy</a>
+          <a href="/application-credit-policy.html" class="footer-link mv2-footer-link">Application Credit Policy</a>
+          <a href="/holding-deposit-policy.html" class="footer-link mv2-footer-link">Holding Deposit Policy</a>
+          <a href="/fair-housing.html" class="footer-link mv2-footer-link">Fair Housing Policy</a>
+          <a href="/policy-changelog.html" class="footer-link mv2-footer-link">Policy Changelog</a>
+        </div>
+      </div>
+      <div class="footer-bottom mv2-footer-bottom">
+        <span class="footer-legal mv2-footer-legal">&copy; 2026 Choice Properties. All rights reserved.</span>
+        <span class="footer-eq mv2-footer-eq"><i class="fas fa-home" aria-hidden="true"></i> Equal Housing Opportunity</span>
+        <div class="footer-bottom-links mv2-footer-bottom-links">
+          <a href="/privacy.html">Privacy</a>
+          <a href="/terms.html">Terms</a>
+          <a href="/fair-housing.html">Fair Housing</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+  </div>
+
+<div class="toast-container" id="toastContainer"></div>
+<button class="scroll-top" id="scrollTopBtn" aria-label="Back to top"><i class="fas fa-chevron-up"></i></button>
+
+<!-- Leaflet loaded lazily when user switches to Map View -->
+
+<script type="module" src="/js/listings.js?v=1798561054414"></script>
+</body>
+</html>

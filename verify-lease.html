@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <script src="/js/cp-error-reporter.js?v=1798559134312_lease"></script>
+  <script nonce="__CSP_NONCE__">(function(){try{var t=localStorage.getItem('cp-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+  <meta charset="UTF-8">
+  <meta name="theme-color" content="#0f2b46">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Official Document &amp; Lease Verification — Choice Properties</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/css/cp-design.css?v=1798559134312_lease">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <script defer src="/config.js"></script>
+  <script defer src="/js/verify-lease.js?v=1798559134312_docs"></script>
+  <style>
+    :root{
+      --cp-navy:#0f2b46;
+      --cp-navy-mid:#193b5c;
+      --cp-gold:#b8924a;
+      --cp-gold-soft:#fdf9f0;
+      --cp-emerald:#0d6e4e;
+      --cp-emerald-dk:#0a563c;
+    }
+
+    .header{background:var(--surface);border-bottom:2px solid var(--cp-gold);padding:13px 24px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:100;box-shadow:0 2px 10px rgba(15,43,70,.06)}
+    .header-mark{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,var(--cp-navy),var(--cp-navy-mid));border:1.5px solid var(--cp-gold);display:flex;align-items:center;justify-content:center;color:#efdfbe;font-size:.86rem;font-weight:800;letter-spacing:.04em;flex-shrink:0}
+    .header-logo{color:var(--text);font-size:.98rem;font-weight:800;letter-spacing:-.01em}
+    .header-sub{color:var(--muted);font-size:.71rem;margin-top:1px}
+    .container{max-width:780px;margin:28px auto;padding:0 16px 60px}
+    .card{background:var(--surface);border:1px solid var(--border-strong);border-radius:14px;box-shadow:0 4px 18px rgba(15,43,70,.06);overflow:hidden}
+    .card-header{background:linear-gradient(135deg,var(--cp-navy),var(--cp-navy-mid));border-bottom:2.5px solid var(--cp-gold);padding:18px 24px}
+    .card-header h1{font-size:1.08rem;font-weight:700;color:#fff;margin:0}
+    .card-header p{font-size:.8rem;color:#cbd5e1;margin-top:4px;margin-bottom:0}
+    .card-body{padding:22px 24px}
+
+    .verify-status{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:18px 20px;border-radius:12px;margin-bottom:20px}
+    .verify-status-main{display:flex;align-items:center;gap:14px;min-width:0}
+    .verify-status.ok     {background:#ecfdf5;border:1.5px solid #86efac}
+    .verify-status.fail   {background:#fef2f2;border:1.5px solid #fecaca}
+    .verify-status.pending{background:var(--surface-2);border:1px solid var(--border-strong)}
+    .verify-status .vs-icon{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.5rem;font-weight:800;color:#fff;flex-shrink:0}
+    .verify-status.ok     .vs-icon{background:linear-gradient(135deg,var(--cp-emerald),var(--cp-emerald-dk));border:2px solid var(--cp-gold)}
+    .verify-status.fail   .vs-icon{background:#dc2626}
+    .verify-status.pending .vs-icon{background:var(--cp-navy);font-size:1.1rem}
+    .verify-status .vs-title{font-size:1.02rem;font-weight:800;color:var(--text)}
+    .verify-status .vs-sub  {font-size:.78rem;color:var(--muted);margin-top:3px}
+    .seal-badge{padding:5px 11px;border-radius:999px;font-size:.66rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;flex-shrink:0}
+    .seal-badge.ok{background:var(--cp-navy);color:#efdfbe;border:1px solid var(--cp-gold)}
+    .seal-badge.fail{background:#991b1b;color:#fff}
+
+    .info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px 20px;margin:18px 0;padding:15px 18px;background:var(--surface-2);border-radius:10px;border:1px solid var(--border)}
+    .info-item{display:flex;flex-direction:column;gap:3px}
+    .info-label{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+    .info-val{font-size:.84rem;font-weight:600;color:var(--text);word-break:break-word}
+
+    .signers{margin-top:20px;border:1px solid var(--border-strong);border-radius:10px;overflow:hidden}
+    .signers h3{font-size:.74rem;font-weight:700;color:#efdfbe;text-transform:uppercase;letter-spacing:.08em;padding:10px 16px;background:var(--cp-navy);border-bottom:1.5px solid var(--cp-gold);margin:0}
+    .signer-row{display:grid;grid-template-columns:110px 1fr auto;gap:10px;padding:11px 16px;border-bottom:1px solid var(--border);font-size:.84rem}
+    .signer-row:last-child{border-bottom:none}
+    .signer-role{font-size:.68rem;font-weight:700;color:var(--cp-navy);text-transform:uppercase;letter-spacing:.06em;align-self:center}
+    .signer-name{font-weight:600;color:var(--text);align-self:center}
+    .signer-date{font-size:.74rem;color:var(--muted);align-self:center;text-align:right}
+
+    .hash-block{margin-top:18px;padding:14px 16px;background:#0b1929;color:#a7f3d0;border:1px solid #1e3a5f;border-radius:10px;font-family:'SFMono-Regular',Consolas,monospace;font-size:.71rem;word-break:break-all;line-height:1.55}
+    .hash-block .h-label{display:block;color:#efdfbe;font-size:.64rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;margin-bottom:3px}
+    .hash-block .h-mismatch{color:#fda4af}
+
+    .audit-note{margin-top:18px;padding:12px 15px;background:var(--cp-gold-soft);border:1px solid #ecd9b0;border-left:3.5px solid var(--cp-gold);border-radius:8px;font-size:.78rem;color:#5c3d0c;line-height:1.55}
+    .footer-note{margin-top:16px;font-size:.72rem;color:var(--muted);line-height:1.55;text-align:center}
+    .footer-note a{color:var(--cp-navy);text-decoration:none;font-weight:600}
+    .footer-note a:hover{text-decoration:underline}
+
+    .err-box{padding:15px 17px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;color:#991b1b;font-size:.86rem;line-height:1.5}
+    .err-box strong{display:block;font-size:.95rem;margin-bottom:4px}
+    .spin{display:inline-block;width:18px;height:18px;border:2px solid rgba(255,255,255,.35);border-top-color:#efdfbe;border-radius:50%;animation:spin 1s linear infinite;vertical-align:middle}
+    @keyframes spin{to{transform:rotate(360deg)}}
+
+    /* Dark theme support */
+    html[data-theme="dark"] .verify-status.ok{background:rgba(13,110,78,.14);border-color:rgba(52,211,153,.4)}
+    html[data-theme="dark"] .verify-status.fail{background:rgba(220,38,38,.12);border-color:rgba(248,113,113,.4)}
+    html[data-theme="dark"] .signer-role{color:#efdfbe}
+    html[data-theme="dark"] .hash-block{background:#050b14;color:#6ee7b7}
+    html[data-theme="dark"] .audit-note{background:rgba(184,146,74,.14);border-color:rgba(184,146,74,.4);color:#f3dfb6}
+    html[data-theme="dark"] .err-box{background:rgba(220,38,38,.12);border-color:rgba(248,113,113,.4);color:#fca5a5}
+    html[data-theme="dark"] .footer-note a{color:#efdfbe}
+    @media(prefers-color-scheme:dark){
+      html:not([data-theme="light"]) .verify-status.ok{background:rgba(13,110,78,.14);border-color:rgba(52,211,153,.4)}
+      html:not([data-theme="light"]) .verify-status.fail{background:rgba(220,38,38,.12);border-color:rgba(248,113,113,.4)}
+      html:not([data-theme="light"]) .signer-role{color:#efdfbe}
+      html:not([data-theme="light"]) .hash-block{background:#050b14;color:#6ee7b7}
+      html:not([data-theme="light"]) .audit-note{background:rgba(184,146,74,.14);border-color:rgba(184,146,74,.4);color:#f3dfb6}
+      html:not([data-theme="light"]) .err-box{background:rgba(220,38,38,.12);border-color:rgba(248,113,113,.4);color:#fca5a5}
+      html:not([data-theme="light"]) .footer-note a{color:#efdfbe}
+    }
+    @media(max-width:600px){
+      .signer-row{grid-template-columns:1fr;gap:3px}
+      .signer-date{text-align:left}
+    }
+  </style>
+</head>
+<body data-portal="public" data-page="verify-lease">
+  <header class="header">
+    <div class="header-mark" aria-hidden="true">CP</div>
+    <div>
+      <div class="header-logo">Choice Properties</div>
+      <div class="header-sub">Official Document &amp; Lease Verification</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="card">
+      <div class="card-header">
+        <h1>Official Document &amp; Lease Verification</h1>
+        <p>Confirms that the official PDF document, receipt, inspection report, or lease matches its cryptographic SHA-256 digest.</p>
+      </div>
+      <div class="card-body" id="verify-body">
+        <div class="verify-status pending">
+          <div class="verify-status-main">
+            <div class="vs-icon"><span class="spin"></span></div>
+            <div>
+              <div class="vs-title">Verifying official document&hellip;</div>
+              <div class="vs-sub">Re-computing SHA-256 of the stored PDF.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="footer-note">
+      This verification portal confirms the cryptographic authenticity of any Choice Properties official PDF record without exposing sensitive personal information.
+    </p>
+  </main>
+</body>
+</html>

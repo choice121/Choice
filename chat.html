@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <script src="/js/cp-error-reporter.js?v=1798561054414"></script>
+  <script nonce="__CSP_NONCE__">
+    (function(){
+      try {
+        var t = localStorage.getItem('cp-theme');
+        if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+      } catch(e) {}
+    })();
+  </script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="manifest" href="/manifest.json">
+  <title>Contact Us — Choice Properties</title>
+  <meta name="description" content="Contact Choice Properties directly via WhatsApp, iMessage, or Text for rental search assistance.">
+  <link rel="canonical" href="https://choice-properties-site.pages.dev/chat">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <style>
+    :root {
+      --cp-primary: #006aff;
+      --cp-primary-hover: #0056cc;
+      --cp-bg: #f8fafc;
+      --cp-card-bg: #ffffff;
+      --cp-text-main: #0f172a;
+      --cp-text-muted: #64748b;
+      --cp-border: #e2e8f0;
+      --cp-subtle-bg: #f1f5f9;
+      --cp-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
+    }
+    [data-theme="dark"] {
+      --cp-bg: #0b1120;
+      --cp-card-bg: #1e293b;
+      --cp-text-main: #f8fafc;
+      --cp-text-muted: #94a3b8;
+      --cp-border: #334155;
+      --cp-subtle-bg: #0f172a;
+      --cp-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.4);
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: var(--cp-bg);
+      color: var(--cp-text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      line-height: 1.5;
+    }
+    .container {
+      width: 100%;
+      max-width: 440px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .brand-header {
+      text-align: center;
+      margin-bottom: 18px;
+    }
+    .logo-emblem {
+      width: 56px;
+      height: 56px;
+      background: var(--cp-primary);
+      border-radius: 16px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+      box-shadow: 0 8px 20px -4px rgba(0, 106, 255, 0.35);
+    }
+    .logo-emblem svg {
+      width: 32px;
+      height: 32px;
+    }
+    .brand-name {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.4px;
+      color: var(--cp-text-main);
+    }
+    .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      background: rgba(0, 106, 255, 0.08);
+      color: var(--cp-primary);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 20px;
+    }
+    [data-theme="dark"] .brand-badge {
+      background: rgba(0, 106, 255, 0.22);
+      color: #60a5fa;
+    }
+    .page-title {
+      font-size: 18px;
+      font-weight: 700;
+      margin-top: 14px;
+      margin-bottom: 4px;
+      color: var(--cp-text-main);
+    }
+    .page-sub {
+      font-size: 14px;
+      color: var(--cp-text-muted);
+      max-width: 340px;
+      margin: 0 auto;
+    }
+    .context-banner {
+      display: none;
+      margin-top: 10px;
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: var(--cp-subtle-bg);
+      border: 1px solid var(--cp-border);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--cp-text-main);
+    }
+    .context-banner.visible {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .actions-list {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .action-card {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: var(--cp-card-bg);
+      border: 1px solid var(--cp-border);
+      border-radius: 16px;
+      padding: 16px 20px;
+      text-decoration: none;
+      color: var(--cp-text-main);
+      box-shadow: var(--cp-shadow);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+      cursor: pointer;
+      width: 100%;
+      text-align: left;
+      font: inherit;
+    }
+    .action-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 28px -6px rgba(15, 23, 42, 0.12);
+      border-color: var(--cp-primary);
+    }
+    .action-card:active {
+      transform: scale(0.98);
+    }
+    .icon-wrapper {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #ffffff;
+    }
+    .icon-wrapper svg {
+      width: 24px;
+      height: 24px;
+    }
+    .icon-whatsapp {
+      background: linear-gradient(135deg, #25d366 0%, #128c7e 100%);
+    }
+    .icon-imessage {
+      background: linear-gradient(135deg, #34c759 0%, #28a745 100%);
+    }
+    .icon-sms {
+      background: linear-gradient(135deg, #006aff 0%, #004dc7 100%);
+    }
+    .text-content {
+      flex: 1;
+      text-align: left;
+    }
+    .action-title {
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .action-desc {
+      font-size: 13px;
+      color: var(--cp-text-muted);
+      margin-top: 2px;
+    }
+    .action-arrow {
+      color: var(--cp-text-muted);
+      flex-shrink: 0;
+      transition: transform 0.2s ease, color 0.2s ease;
+    }
+    .action-card:hover .action-arrow {
+      transform: translateX(3px);
+      color: var(--cp-primary);
+    }
+    .trust-cue {
+      margin-top: 16px;
+      width: 100%;
+      background: var(--cp-subtle-bg);
+      border: 1px solid var(--cp-border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 12px;
+      color: var(--cp-text-muted);
+      text-align: center;
+    }
+    .fallback-row {
+      margin-top: 12px;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .copy-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--cp-card-bg);
+      border: 1px solid var(--cp-border);
+      color: var(--cp-text-main);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.2s ease, color 0.2s ease;
+    }
+    .copy-btn:hover {
+      border-color: var(--cp-primary);
+      color: var(--cp-primary);
+    }
+    .copy-btn.copied {
+      border-color: #16a34a;
+      color: #16a34a;
+    }
+    .webview-tip {
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--cp-text-muted);
+      text-align: center;
+      max-width: 340px;
+    }
+    .footer-note {
+      margin-top: 22px;
+      font-size: 12px;
+      color: var(--cp-text-muted);
+      text-align: center;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .svg-sm {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="brand-header">
+      <div class="logo-emblem">
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M3 9.5L12 3L21 9.5V20C21 20.55 20.55 21 20 21H15V15H9V21H4C3.45 21 3 20.55 3 20V9.5Z" fill="white" opacity="0.95"/>
+          <circle cx="12" cy="11" r="2.5" fill="rgba(0,106,255,0.9)"/>
+        </svg>
+      </div>
+      <div class="brand-name">Choice Properties</div>
+      <div class="brand-badge">
+        <svg class="svg-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+          <polyline points="22 4 12 14.01 9 11.01"/>
+        </svg>
+        Direct Support
+      </div>
+      <h1 class="page-title">Reach Out to Us</h1>
+      <p class="page-sub" id="pageSub">Tap below to connect directly with our team on your preferred app.</p>
+      <div class="context-banner" id="contextBanner" aria-live="polite"></div>
+    </div>
+
+    <div class="actions-list">
+      <!-- 1. WhatsApp - Official Business link (no phone number exposed, no prefilled message) -->
+      <a href="https://wa.me/message/5XR52B4HCBT2D1" class="action-card" id="waLink" target="_blank" rel="noopener noreferrer">
+        <div class="icon-wrapper icon-whatsapp">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.15 1.59 5.95L0 24l6.33-1.66a11.88 11.88 0 0 0 5.73 1.46h.01c6.55 0 11.89-5.34 11.9-11.9a11.8 11.8 0 0 0-3.45-8.42zM12.06 21.8h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.75.98 1-3.66-.24-.37a9.86 9.86 0 0 1-1.51-5.26C2.16 6.45 6.6 2 12.06 2a9.82 9.82 0 0 1 7 2.9 9.82 9.82 0 0 1 2.9 7c0 5.45-4.44 9.9-9.9 9.9zm5.43-7.42c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.21 5.08 4.5.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/>
+          </svg>
+        </div>
+        <div class="text-content">
+          <div class="action-title">WhatsApp</div>
+          <div class="action-desc">Chat with us instantly</div>
+        </div>
+        <svg class="svg-sm action-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="9 18 15 12 9 6"/>
+        </svg>
+      </a>
+
+      <!-- 2. iMessage - Apple Messages protocol (set device-aware on load, no prefilled message) -->
+      <a href="imessage://+17077063137" class="action-card" id="imessageLink">
+        <div class="icon-wrapper icon-imessage">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.48 2 2 5.92 2 10.75c0 2.59 1.3 4.92 3.36 6.53L4.5 22l4.74-2.2c.88.18 1.8.28 2.76.28 5.52 0 10-3.92 10-8.75S17.52 2 12 2z"/>
+          </svg>
+        </div>
+        <div class="text-content">
+          <div class="action-title">iMessage</div>
+          <div class="action-desc" id="imessageDesc">For iPhone, iPad &amp; Mac</div>
+        </div>
+        <svg class="svg-sm action-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="9 18 15 12 9 6"/>
+        </svg>
+      </a>
+
+      <!-- 3. Text Message (SMS) - No digits exposed on screen, no prefilled message -->
+      <a href="sms:+17077063137" class="action-card" id="smsLink">
+        <div class="icon-wrapper icon-sms">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            <line x1="8" y1="10" x2="8.01" y2="10"/>
+            <line x1="12" y1="10" x2="12.01" y2="10"/>
+            <line x1="16" y1="10" x2="16.01" y2="10"/>
+          </svg>
+        </div>
+        <div class="text-content">
+          <div class="action-title">Text Message (SMS)</div>
+          <div class="action-desc">Send a mobile text message</div>
+        </div>
+        <svg class="svg-sm action-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="9 18 15 12 9 6"/>
+        </svg>
+      </a>
+    </div>
+
+    <div class="trust-cue">
+      Avg reply: under 15 min &bull; When texting, share your preferred city, bedrooms &amp; move-in date.
+    </div>
+
+    <div class="fallback-row">
+      <button type="button" class="copy-btn" id="copyBtn">
+        <svg class="svg-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+        </svg>
+        <span id="copyBtnLabel">Copy Contact Number</span>
+      </button>
+    </div>
+    <p class="webview-tip">
+      Viewing inside TikTok or desktop? Use WhatsApp above, tap Copy Contact Number, or open this page in Safari/Chrome.
+    </p>
+
+    <div class="footer-note">
+      <svg class="svg-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      </svg>
+      Choice Properties &bull; Fast &amp; Direct Response
+    </div>
+  </div>
+
+  <script nonce="__CSP_NONCE__">
+    (function() {
+      var PHONE_E164 = '+17077063137';
+
+      // Set device-aware iMessage link immediately on load (no prefilled message body)
+      var isApple = /(Mac|iPhone|iPod|iPad)/i.test(navigator.userAgent || navigator.platform || '');
+      var imessageBtn = document.getElementById('imessageLink');
+      var imessageDesc = document.getElementById('imessageDesc');
+      if (imessageBtn && !isApple) {
+        imessageBtn.setAttribute('href', 'sms:' + PHONE_E164);
+        if (imessageDesc) imessageDesc.textContent = 'Opens your default messaging app';
+      }
+
+      // Context & brand alignment from ?src=, ?brand=, ?city= (no prefilled message text)
+      try {
+        var params = new URLSearchParams(window.location.search || '');
+        var srcRaw = (params.get('brand') || params.get('src') || '').toLowerCase().trim();
+        var cityRaw = (params.get('city') || '').trim().slice(0, 48);
+        var brandMap = {
+          rentagain: '@rentagainwithchoi',
+          crs: '@choicerentalsolutions1',
+          choiceprop: '@choiceproperties0',
+          choiceproperties: '@choiceproperties0'
+        };
+        var pageSub = document.getElementById('pageSub');
+        var contextBanner = document.getElementById('contextBanner');
+        var handle = brandMap[srcRaw] || '';
+        if (handle && pageSub) {
+          pageSub.textContent = 'Direct rental inquiry desk for ' + handle + '. Tap below to connect on your preferred app.';
+        }
+        if ((cityRaw || handle) && contextBanner) {
+          var parts = [];
+          if (cityRaw) parts.push('Area: ' + cityRaw);
+          if (handle) parts.push('From ' + handle);
+          contextBanner.textContent = parts.join(' • ');
+          contextBanner.classList.add('visible');
+        }
+      } catch (e) {}
+
+      // Copy Number fallback for TikTok in-app browser & desktop
+      var copyBtn = document.getElementById('copyBtn');
+      var copyLabel = document.getElementById('copyBtnLabel');
+      if (copyBtn && copyLabel) {
+        copyBtn.addEventListener('click', function() {
+          var done = function() {
+            copyBtn.classList.add('copied');
+            copyLabel.textContent = 'Number Copied!';
+            window.setTimeout(function() {
+              copyBtn.classList.remove('copied');
+              copyLabel.textContent = 'Copy Contact Number';
+            }, 2200);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(PHONE_E164).then(done).catch(function() {
+              var ta = document.createElement('textarea');
+              ta.value = PHONE_E164;
+              ta.style.position = 'fixed';
+              ta.style.opacity = '0';
+              document.body.appendChild(ta);
+              ta.select();
+              try { document.execCommand('copy'); done(); } catch (err) {}
+              document.body.removeChild(ta);
+            });
+          } else {
+            var ta = document.createElement('textarea');
+            ta.value = PHONE_E164;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); done(); } catch (err) {}
+            document.body.removeChild(ta);
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

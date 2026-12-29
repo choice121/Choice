@@ -1,0 +1,25 @@
+name: Main-Only Branch Guard
+
+on:
+  push:
+    branches-ignore:
+      - main
+  create:
+
+jobs:
+  block-non-main-branch:
+    name: Reject Non-Main Branches
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce main-only branch policy
+        run: |
+          if [ "${{ github.event_name }}" = "create" ] && [ "${{ github.event.ref_type }}" != "branch" ]; then
+            echo "Tag creation permitted."
+            exit 0
+          fi
+          REF="${{ github.event.ref || github.ref_name }}"
+          if [ "$REF" != "main" ] && [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Branch '$REF' is forbidden. This repository enforces a strict main-only policy. Commit directly to 'main' and delete '$REF'."
+            exit 1
+          fi
+          echo "OK: branch is main."
