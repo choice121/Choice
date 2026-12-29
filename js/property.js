@@ -1630,11 +1630,9 @@ function _applyMapTheme() {
   const mapEl = document.getElementById('propertyMiniMap');
   if (mapEl) mapEl.classList.toggle('cp-map-dark', dark);
   const tileUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
-  const attribution = 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ';
-
   if (!_propertyTileLayer) {
     _propertyTileLayer = L.tileLayer(tileUrl, {
-      attribution,
+      attribution: '',
       maxZoom: 19
     }).addTo(_propertyMap);
   }
@@ -1652,7 +1650,7 @@ function _initLeafletMap(p) {
   if (isNaN(lat) || isNaN(lng)) return;
 
   container.innerHTML = '<div id="propertyMiniMap" style="width:100%;height:100%"></div>';
-  const map = L.map('propertyMiniMap', { zoomControl: true, scrollWheelZoom: false, touchZoom: true }).setView([lat, lng], 15);
+  const map = L.map('propertyMiniMap', { zoomControl: true, scrollWheelZoom: false, touchZoom: true, attributionControl: false }).setView([lat, lng], 15);
   _propertyMap = map;
   _propertyMapData = p;
   _propertyLatLng = [lat, lng];
