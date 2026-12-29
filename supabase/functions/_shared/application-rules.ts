@@ -190,22 +190,23 @@ export function calculateHouseholdApplicationFee(
     let itemStandardFee = perPersonFee;
     let includedFree = false;
     let note = '';
+    const feeTag = `($${itemStandardFee})`;
 
     if (m.type === 'primary') {
       occupyingAdultCount += 1;
-      note = locale === 'es' ? 'Evaluación del solicitante principal ($50)' : 'Primary applicant screening ($50)';
+      note = locale === 'es' ? `Evaluación del solicitante principal ${feeTag}` : `Primary applicant screening ${feeTag}`;
     } else if (m.type === 'co_applicant') {
       coApplicantCount += 1;
       occupyingAdultCount += 1;
       note = locale === 'es'
-        ? 'Evaluación de co-solicitante ocupante ($50)'
-        : 'Occupying co-applicant screening ($50)';
+        ? `Evaluación de co-solicitante ocupante ${feeTag}`
+        : `Occupying co-applicant screening ${feeTag}`;
     } else if (m.type === 'guarantor') {
       guarantorCount += 1;
-      note = locale === 'es' ? 'Evaluación financiera de garante ($50)' : 'Guarantor financial screening ($50)';
+      note = locale === 'es' ? `Evaluación financiera de garante ${feeTag}` : `Guarantor financial screening ${feeTag}`;
     } else {
       coSignerCount += 1;
-      note = locale === 'es' ? 'Evaluación financiera de co-firmante ($50)' : 'Co-signer financial screening ($50)';
+      note = locale === 'es' ? `Evaluación financiera de co-firmante ${feeTag}` : `Co-signer financial screening ${feeTag}`;
     }
 
     standardFee += itemStandardFee;

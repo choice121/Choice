@@ -289,14 +289,14 @@ Deno.serve(async (req: Request) => {
     lease_late_fee_flat:    pickNum(lease_data.lease_late_fee_flat,  app.lease_late_fee_flat  ?? propMeta.default_late_fee_flat),
     lease_late_fee_daily:   pickNum(lease_data.lease_late_fee_daily, app.lease_late_fee_daily ?? propMeta.default_late_fee_daily),
     lease_state_code:       leaseStateCode,
-    lease_pets_policy:      lease_data.lease_pets_policy      ?? app.lease_pets_policy,
-    lease_smoking_policy:   lease_data.lease_smoking_policy   ?? app.lease_smoking_policy,
+    lease_pets_policy:      null,
+    lease_smoking_policy:   null,
 
     // Phase 07 — itemized financial components (auto-pulled from linked property if unset)
     first_month_rent:        pickNum(lease_data.first_month_rent,        app.first_month_rent ?? resolvedMonthlyRent),
     last_month_rent:         pickNum(lease_data.last_month_rent,         app.last_month_rent  ?? propMeta.last_months_rent),
-    pet_deposit:             pickNum(lease_data.pet_deposit,             app.pet_deposit),
-    pet_rent:                pickNum(lease_data.pet_rent,                app.pet_rent),
+    pet_deposit:             null,
+    pet_rent:                null,
     admin_fee:               pickNum(lease_data.admin_fee,               app.admin_fee        ?? propMeta.admin_fee),
     key_deposit:             pickNum(lease_data.key_deposit,             app.key_deposit      ?? propMeta.key_deposit),
     parking_fee:             pickNum(lease_data.parking_fee,             app.parking_fee      ?? propMeta.parking_fee),
@@ -354,13 +354,17 @@ Deno.serve(async (req: Request) => {
   if (leaseFields.first_month_rent == null && monthlyRent > 0) {
     leaseFields.first_month_rent = monthlyRent;
   }
-  const n0 = (v: unknown) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : 0; };
-  const firstCharge = n0(leaseFields.prorated_first_month) || n0(leaseFields.first_month_rent) || monthlyRent;
+  const nOpt = (v: unknown): number | null => {
+    if (v == null || v === '') return null;
+    const x = Number(v);
+    return Number.isFinite(x) && x >= 0 ? x : null;
+  };
+  const n0 = (v: unknown) => nOpt(v) ?? 0;
+  const firstCharge = nOpt(leaseFields.prorated_first_month) ?? nOpt(leaseFields.first_month_rent) ?? monthlyRent;
   const rawMoveInTotal = Math.round((
     firstCharge +
     n0(leaseFields.last_month_rent) +
     n0(leaseFields.security_deposit) +
-    n0(leaseFields.pet_deposit) +
     n0(leaseFields.admin_fee) +
     n0(leaseFields.key_deposit) +
     n0(leaseFields.parking_fee) +
@@ -372,7 +376,7 @@ Deno.serve(async (req: Request) => {
     (lease_data.move_in_special_config ?? propMeta.move_in_special_config) as MoveInSpecialConfig | null,
   );
   const computedMoveInTotal = Math.max(0, Math.round((rawMoveInTotal - moveInCredit) * 100) / 100);
-  if (rawMoveInTotal > 0 && (lease_data.move_in_costs == null)) {
+  if ((rawMoveInTotal > 0 || monthlyRent > 0) && (lease_data.move_in_costs == null)) {
     leaseFields.move_in_costs = computedMoveInTotal;
   }
   if (app.holding_fee_paid === true) {
@@ -388,7 +392,7 @@ Deno.serve(async (req: Request) => {
       p_state_code:          leaseStateCode,
       p_monthly_rent:        monthlyRent,
       p_security_deposit:    leaseFields.security_deposit       ?? null,
-      p_pet_deposit:         leaseFields.pet_deposit            ?? null,
+      p_pet_deposit:         null,
       p_last_month_rent:     leaseFields.last_month_rent        ?? null,
       p_cleaning_fee:        leaseFields.cleaning_fee           ?? null,
       p_cleaning_refundable: leaseFields.cleaning_fee_refundable ?? null,
@@ -595,12 +599,12 @@ Deno.serve(async (req: Request) => {
           term: updatedApp.desired_lease_term || undefined,
           startDate: updatedApp.lease_start_date || undefined,
           endDate: updatedApp.lease_end_date || undefined,
-          rent: updatedApp.monthly_rent || undefined,
-          deposit: updatedApp.security_deposit || undefined,
-          adminFee: updatedApp.admin_fee || undefined,
-          cleaningFee: updatedApp.cleaning_fee || undefined,
-          keyDeposit: updatedApp.key_deposit || undefined,
-          moveInCosts: updatedApp.move_in_costs || undefined,
+          rent: updatedApp.monthly_rent ?? undefined,
+          deposit: updatedApp.security_deposit ?? undefined,
+          adminFee: updatedApp.admin_fee ?? undefined,
+          cleaningFee: updatedApp.cleaning_fee ?? undefined,
+          keyDeposit: updatedApp.key_deposit ?? undefined,
+          moveInCosts: updatedApp.move_in_costs ?? undefined,
           propertyState: updatedApp.lease_state_code || updatedApp.state || undefined,
           reservationCredit: resCredit > 0 ? resCredit : undefined,
           prorationNote: prorationDetail?.explanation || undefined,

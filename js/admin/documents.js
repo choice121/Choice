@@ -80,7 +80,7 @@
       callout_text: 'Always verify payment receipts via your Tenant Portal or the official QR verification page.',
       rows: [
         { label: 'Accommodation Status', value: 'Approved by Administration' },
-        { label: 'Official Fee Note', value: 'Application fee remains strictly $50 per applicant' },
+        { label: 'Official Fee Note', value: 'Standard $50 application fee (waived only when explicitly waived or covered by credit)' },
       ],
     },
     mutual_release: {

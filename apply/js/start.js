@@ -31,7 +31,7 @@
       feeItem2: '<strong>Flexible Household Entry:</strong> Enter household members\' details yourself or send them a private self-completion invitation link (never creates a duplicate application).',
       feeItem3: '<strong>Flexible Payment Options:</strong> Choose your preferred payment method(s) in Step 5 from Cash App, Venmo, PayPal, Apple Pay, Chime, or Debit / Credit Card, with optional backup choices.',
       feeItem4: '<strong>30-Day Credit Protection:</strong> If an application is not approved after payment (or withdrawn before review begins), you receive <strong>2 reusable application credits</strong> valid for 30 days (max 2 active) toward another Choice Properties home (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Credit Policy</a>).',
-      feeItem5: '<strong>After Approval (Holding Deposit):</strong> Reserve an approved home for 7–14 days with an optional holding deposit — 100% credited toward your move-in total and 100% refundable anytime before lease signing (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Holding Deposit Policy</a>).',
+      feeItem5: '<strong>After Approval (Holding Deposit):</strong> When offered, you can reserve an approved home for the hold period stated in your written offer with a holding deposit — 100% credited toward your move-in total and 100% refundable anytime before lease signing (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Holding Deposit Policy</a>).',
       prepItem1: '<strong>Identity Verification:</strong> Last 4 digits of SSN, or Alternative Government ID / ITIN / Passport option.',
       prepItem2: '<strong>Residency History:</strong> Current residential address and landlord or housing contact details (if applicable).',
       prepItem3: '<strong>Income &amp; Contacts:</strong> Employer address, start date, supervisor contact, gross monthly income, two references, and an emergency contact.',
@@ -69,7 +69,7 @@
       feeItem2: '<strong>Registro Flexible del Hogar:</strong> Ingrese usted mismo los datos de los miembros del hogar o envíeles un enlace privado para que los completen por separado (sin duplicar la solicitud).',
       feeItem3: '<strong>Opciones de Pago Flexibles:</strong> Elija sus métodos de pago preferidos en el Paso 5 entre Cash App, Venmo, PayPal, Apple Pay, Chime o Tarjeta de Débito / Crédito, con opciones de respaldo.',
       feeItem4: '<strong>Protección de Crédito por 30 Días:</strong> Si la solicitud no es aprobada tras el pago (o se retira antes de iniciar la revisión), recibe <strong>2 créditos reutilizables de solicitud</strong> vigentes durante 30 días (máx. 2 activos) para otra vivienda de Choice Properties (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Política de Crédito</a>).',
-      feeItem5: '<strong>Después de la Aprobación (Depósito de Reserva):</strong> Reserve una vivienda aprobada durante 7 a 14 días con un depósito opcional — 100% acreditado al total de mudanza y 100% reembolsable en cualquier momento antes de firmar el contrato (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Política de Depósito de Reserva</a>).',
+      feeItem5: '<strong>Después de la Aprobación (Depósito de Reserva):</strong> Si se extiende una oferta, puede reservar una vivienda aprobada por el plazo indicado por escrito con un depósito de reserva — 100% acreditado al total de mudanza y 100% reembolsable en cualquier momento antes de firmar el contrato (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Política de Depósito de Reserva</a>).',
       prepItem1: '<strong>Verificación de Identidad:</strong> Últimos 4 dígitos del SSN, o identificación oficial alternativa / ITIN / Pasaporte.',
       prepItem2: '<strong>Historial de Residencia:</strong> Dirección residencial actual y datos de contacto del arrendador o vivienda (si aplica).',
       prepItem3: '<strong>Ingresos y Contactos:</strong> Dirección del empleador, fecha de inicio, contacto del supervisor, ingreso bruto mensual, dos referencias y un contacto de emergencia.',
@@ -241,12 +241,15 @@
       var feeAmt = Number.isFinite(feeNum) && feeNum >= 0 ? feeNum : 50;
       chips.push('$' + feeAmt + (isEs ? ' / adulto' : ' / adult fee'));
       var rentNum = Number(String(ctx.rent || '').replace(/[^0-9.]/g, '')) || 0;
-      var depNum = Number(String(ctx.deposit || '').replace(/[^0-9.]/g, '')) || rentNum;
+      var depRaw = String(ctx.deposit !== undefined && ctx.deposit !== null ? ctx.deposit : '').replace(/[^0-9.]/g, '');
+      var depNum = depRaw !== '' && Number.isFinite(Number(depRaw)) ? Number(depRaw) : rentNum;
       if (rentNum > 0) {
         var estTotal = rentNum + depNum + (Number(ctx.adminFee) || 0) + (Number(ctx.cleaningFee) || 0) + (Number(ctx.keyDeposit) || 0) + (Number(ctx.lastMonth) || 0);
         chips.push((isEs ? 'Mudanza est. ~$' : 'Est. move-in ~$') + estTotal.toLocaleString());
-        var mult = Number(ctx.minIncomeMult) || 2.5;
-        chips.push((isEs ? 'Ingreso mín. ' : 'Income guide: ') + mult + '× ($' + Math.round(rentNum * mult).toLocaleString() + (isEs ? '/mes)' : '/mo)'));
+        var mult = Number(ctx.minIncomeMult);
+        if (Number.isFinite(mult) && mult > 0) {
+          chips.push((isEs ? 'Ingreso mín. ' : 'Income guide: ') + mult + '× ($' + Math.round(rentNum * mult).toLocaleString() + (isEs ? '/mes)' : '/mo)'));
+        }
       }
       if (ctx.minCredit) {
         chips.push((isEs ? 'Crédito mín. ' : 'Credit: ') + ctx.minCredit + '+');

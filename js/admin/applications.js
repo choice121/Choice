@@ -143,7 +143,6 @@
             ${csCount > 0 ? `<span class="badge b-co" style="background:rgba(14,165,233,.15);color:#7dd3fc">${csCount > 1 ? '+' + csCount + ' Co-Signers' : '+1 Co-Signer'}</span>` : ''}
             ${appFeeNum > 50 ? `<span class="badge" style="background:rgba(37,99,235,.15);color:#93c5fd">Fee ${S.esc(fmtFeeShort(appFeeNum))}</span>` : ''}
             ${app.credit_applied_id ? '<span class="badge b-credit">Credit Applied</span>' : ''}
-            ${app.has_pets ? '<span class="badge b-pets">Pets</span>' : ''}
           </div>
           <div class="app-name">${S.esc(name)}</div>
           <div class="app-addr">${S.esc(prop)}</div>
@@ -271,7 +270,6 @@
             ${row('Gov ID type', person.government_id_type)}
             ${row('Gov ID #', person.government_id_number)}
             ${isSupporter ? '' : row('Ever evicted', person.ever_evicted ? 'Yes' : 'No')}
-            ${isSupporter ? '' : row('Smoker', person.smoker ? 'Yes' : 'No')}
           </div>
         </div>`;
 
@@ -505,7 +503,8 @@
     const instructionsText = (res?.payment_instructions || '').trim() || 'Coordinate direct payment routing with your Choice Properties leasing coordinator.';
     const refundText = (res?.refund_policy || '').trim() || '100% credited toward move-in upon lease execution; 100% fully refundable anytime prior to lease signing.';
     const cancelText = (res?.cancellation_terms || '').trim() || '100% refundable if you choose not to proceed before lease execution; notify Choice Properties in writing.';
-    const expText = (res?.expiration_policy || '').trim() || `Holding window (${res?.holding_period_hours || 48}h) begins once payment is verified.`;
+    const effHoldHrs = res?.holding_period_hours ?? prop?.default_holding_period_hours ?? null;
+    const expText = (res?.expiration_policy || '').trim() || (effHoldHrs ? `Holding window (${effHoldHrs}h) begins once payment is verified.` : 'Holding window begins once payment is verified per your written reservation terms.');
 
     const isVerified = Boolean(
       ledger.is_payment_verified ||
@@ -620,7 +619,8 @@
             <div class="res-title">Property Reservation, Credit Ledger &amp; Tour ID Verification</div>
             <div class="res-sub">
               Property Status: <strong>${S.esc(prop?.status || '—')}</strong>
-              ${prop?.default_reservation_amount ? ` · Property Default Hold: <strong>${fmtMoney(prop.default_reservation_amount)}</strong>` : ' · No hardcoded default amount (configure per property)'}
+              ${prop?.default_reservation_amount ? ` · Property Default Hold: <strong>${fmtMoney(prop.default_reservation_amount)}</strong>` : ' · No preset deposit amount (configure per property)'}
+              ${prop?.default_holding_period_hours ? ` · Default Validity: <strong>${prop.default_holding_period_hours}h hold${prop?.default_viewing_period_hours ? ` / ${prop.default_viewing_period_hours}h view` : ''}</strong>` : ' · Flexible validity (admin-set)'}
             </div>
           </div>
           <div class="res-badge-row">
@@ -674,12 +674,12 @@
               <input id="res-due-${S.esc(dbId)}" type="datetime-local" value="${S.esc(defaultDue)}">
             </div>
             <div class="res-field">
-              <label for="res-hold-hrs-${S.esc(dbId)}">Holding Period (hours)</label>
-              <input id="res-hold-hrs-${S.esc(dbId)}" type="number" min="1" value="${S.esc(String(res?.holding_period_hours || 48))}">
+              <label for="res-hold-hrs-${S.esc(dbId)}">Holding Period (hours, admin-set)</label>
+              <input id="res-hold-hrs-${S.esc(dbId)}" type="number" min="1" value="${S.esc(res?.holding_period_hours ?? prop?.default_holding_period_hours ?? '') !== '' ? String(res?.holding_period_hours ?? prop?.default_holding_period_hours) : ''}" placeholder="e.g. 48 or 168 (flexible)">
             </div>
             <div class="res-field">
-              <label for="res-view-hrs-${S.esc(dbId)}">Viewing Period (hours)</label>
-              <input id="res-view-hrs-${S.esc(dbId)}" type="number" min="1" value="${S.esc(String(res?.viewing_period_hours || 48))}">
+              <label for="res-view-hrs-${S.esc(dbId)}">Viewing Period (hours, admin-set)</label>
+              <input id="res-view-hrs-${S.esc(dbId)}" type="number" min="1" value="${S.esc(res?.viewing_period_hours ?? prop?.default_viewing_period_hours ?? '') !== '' ? String(res?.viewing_period_hours ?? prop?.default_viewing_period_hours) : ''}" placeholder="e.g. 48 (optional)">
             </div>
             <div class="res-field res-field-full">
               <label for="res-instr-${S.esc(dbId)}">Payment Instructions (Shown in Portal &amp; SMS)</label>
@@ -700,7 +700,7 @@
           </div>
           <label class="res-check-inline">
             <input type="checkbox" id="res-save-def-${S.esc(dbId)}">
-            <span>Save amount &amp; terms as default for this property</span>
+            <span>Save amount, validity hours &amp; terms as default for this property</span>
           </label>
           <div class="res-actions-row">
             <button type="button" class="btn-act btn-email" data-action="res-save-offer" data-id="${S.esc(dbId)}" data-app-id="${S.esc(appId)}">${resStatus === 'offered' ? 'Update Reservation Offer' : 'Create Reservation Offer'}</button>
@@ -1196,7 +1196,6 @@
         has_criminal_history: app.has_criminal_history,
         criminal_history_explanation: app.criminal_history_explanation,
         ever_evicted: app.ever_evicted,
-        smoker: app.smoker,
         reference_1_name: app.reference_1_name,
         reference_1_phone: app.reference_1_phone,
         reference_2_name: app.reference_2_name,
@@ -1342,7 +1341,6 @@
           ${row('Preferred contact', app.preferred_contact_method)}
           ${row('Best time', app.preferred_time)}
         </div>
-        ${app.pet_details ? `<div class="detail-row"><span class="detail-key">Pet details</span><span class="detail-val">${S.esc(app.pet_details)}</span></div>` : ''}
       </div>
 
       ${creditsHtml}
@@ -1457,7 +1455,7 @@
             monthly_income: app.monthly_income, other_income: app.other_income,
             has_bankruptcy: app.has_bankruptcy, bankruptcy_explanation: app.bankruptcy_explanation,
             has_criminal_history: app.has_criminal_history, criminal_history_explanation: app.criminal_history_explanation,
-            ever_evicted: app.ever_evicted, smoker: app.smoker,
+            ever_evicted: app.ever_evicted,
             reference_1_name: app.reference_1_name, reference_1_phone: app.reference_1_phone,
             reference_2_name: app.reference_2_name, reference_2_phone: app.reference_2_phone,
             emergency_contact_name: app.emergency_contact_name, emergency_contact_phone: app.emergency_contact_phone,
@@ -1889,36 +1887,107 @@
   }
 
   async function openRefundSheet(dbId, name){
+    const app = _allData.find(a => String(a.id) === String(dbId));
+    const defaultAmt = app?.payment_amount_collected != null
+      ? Number(app.payment_amount_collected)
+      : (app?.application_fee != null ? Number(app.application_fee) : 0);
+    const amtStr = Number.isFinite(defaultAmt) && defaultAmt > 0 ? defaultAmt.toFixed(2) : '';
     const data = await S.formSheet({
       title: 'Refund payment · ' + name,
       submit: 'Confirm refund', danger:true,
       fields: [
-        { name:'notes', label:'Refund notes / reason', type:'textarea', rows:3, placeholder:'Optional notes about this refund…' }
+        { name:'amount', label:'Refund amount ($)', type:'number', value:amtStr, placeholder:'e.g. 50.00' },
+        { name:'method', label:'Refund method', type:'select', value: app?.primary_payment_method || 'Original Payment Method', options:[
+          { value:'Original Payment Method', label:'Original Payment Method' },
+          { value:'Zelle', label:'Zelle' },
+          { value:'Cash App', label:'Cash App' },
+          { value:'Venmo', label:'Venmo' },
+          { value:'PayPal', label:'PayPal' },
+          { value:'Apple Pay', label:'Apple Pay' },
+          { value:'Chime', label:'Chime' },
+          { value:'ACH Transfer', label:'ACH / Bank Transfer' },
+          { value:'Card', label:'Debit / Credit Card' },
+        ]},
+        { name:'notes', label:'Refund notes / reason', type:'textarea', rows:3, placeholder:'Optional notes about this refund…' },
+        { name:'send_email', type:'checkbox', label:'Receipt', checkLabel:'Email official refund receipt to applicant', value:true }
       ]
     });
     if(!data) return;
-    const notes = data.notes || null;
+    const notes = (data.notes || '').trim() || null;
+    const refundAmt = data.amount !== '' && data.amount != null ? parseFloat(data.amount) : defaultAmt;
+    if(data.amount !== '' && (!Number.isFinite(refundAmt) || refundAmt < 0)){
+      S.toast('Enter a valid non-negative refund amount.', 'error');
+      return;
+    }
+    const now = new Date().toISOString();
     const { error } = await CP.sb().from('applications')
-      .update({ payment_status:'refunded', payment_notes:notes, updated_at: new Date().toISOString() })
+      .update({ payment_status:'refunded', payment_notes:notes, updated_at: now })
       .eq('id', dbId);
     if(error){ S.toast('Error: ' + error.message, 'error'); return; }
-    S.toast('Marked as refunded.','success');
+
+    // Sync household member payment state in application_applicants
+    if(app?.app_id){
+      try {
+        await CP.sb().from('application_applicants')
+          .update({ payment_status:'refunded', application_payment_state:'Refunded', updated_at: now })
+          .eq('app_id', app.app_id);
+      } catch(_) {}
+    }
+
+    let receiptNumber = '';
+    if(app?.app_id && Number.isFinite(refundAmt) && refundAmt > 0){
+      try {
+        const res = await S.callFn('/issue-payment-receipt', {
+          app_id: app.app_id,
+          receipt_type: 'refund',
+          amount: refundAmt,
+          payment_method: data.method || app.primary_payment_method || 'Original Payment Method',
+          notes: notes || undefined,
+          send_email: !!(data.send_email === 'on' || data.send_email === true || data.send_email === 'true'),
+          manual_entry: true,
+        });
+        if(res?.ok && res.json?.receipt?.receipt_number){
+          receiptNumber = res.json.receipt.receipt_number;
+        }
+      } catch(_) {}
+    }
+    S.toast(receiptNumber ? 'Marked as refunded. Receipt ' + receiptNumber + ' issued.' : 'Marked as refunded.', 'success');
     await loadApps();
   }
 
   // ───── Holding / Reservation Workflow ─────
   async function openHoldingSendSheet(dbId, appId, name){
     const app = _allData.find(a => String(a.id) === String(dbId));
+    const detail = _detailState.get(String(dbId));
+    let propDefaults = detail?.resState?.property || null;
+    if(!propDefaults && app?.property_id){
+      try {
+        const { data: pRow } = await CP.sb()
+          .from('properties')
+          .select('default_reservation_amount,default_holding_period_hours,default_viewing_period_hours,reservation_terms_notes')
+          .eq('id', app.property_id)
+          .maybeSingle();
+        if(pRow) propDefaults = pRow;
+      } catch(_) {}
+    }
     const due = new Date(Date.now() + 48 * 3600 * 1000);
     const dueStr = due.toISOString().slice(0,10);
-    const curAmt = app?.holding_fee_amount ? String(app.holding_fee_amount) : '';
+    const curAmtRaw = app?.holding_fee_amount ?? propDefaults?.default_reservation_amount;
+    const curAmt = curAmtRaw != null && Number(curAmtRaw) > 0 ? String(curAmtRaw) : '';
+    const defaultHoldHrs = detail?.resState?.reservation?.holding_period_hours
+      ?? propDefaults?.default_holding_period_hours
+      ?? (app?.holding_period_days ? Number(app.holding_period_days) * 24 : '');
+    const defaultViewHrs = detail?.resState?.reservation?.viewing_period_hours
+      ?? propDefaults?.default_viewing_period_hours
+      ?? '';
     const data = await S.formSheet({
       title: 'Create reservation offer · ' + name,
       submit: 'Create Offer',
       fields: [
         { name:'fee_amount', label:'Property reservation amount ($)', type:'number', value:curAmt, placeholder:'Enter property reservation amount' },
-        { name:'due_date',   label:'Payment deadline (24–48 hr window)', type:'date', value: dueStr, help:'Property remains OPEN to other applicants until reservation payment is verified.' },
-        { name:'hold_days',  label:'Exclusive hold window (days, 7–14)', type:'number', value:'7', help:'Published Holding Deposit Policy window: 7 to 14 days once paid.' },
+        { name:'due_date',   label:'Payment deadline (admin-set)', type:'date', value: dueStr, help:'Property remains OPEN to other applicants until reservation payment is verified.' },
+        { name:'hold_hours', label:'Exclusive hold validity (hours · flexible per property)', type:'number', min:1, value: defaultHoldHrs !== '' ? String(defaultHoldHrs) : '', placeholder:'e.g. 48, 72, 168 (admin choice)', help:'Admin-only setting (never shown publicly before an offer). Any positive duration is allowed.' },
+        { name:'view_hours', label:'Viewing window (hours · optional, <= hold validity)', type:'number', min:1, value: defaultViewHrs !== '' ? String(defaultViewHrs) : '', placeholder:'Leave blank to match hold validity' },
         { name:'payment_instructions', label:'Payment instructions', type:'textarea', rows:2, placeholder:'Coordinate payment privately via the applicant preferred method.' },
         { name:'refund_policy', label:'Documented refund policy', type:'textarea', rows:2, placeholder:'100% credited to move-in; 100% refundable anytime prior to lease signing.' },
         { name:'send_email', label:'Send Holding Deposit Instructions email (T-08) now', type:'checkbox', value:true }
@@ -1927,16 +1996,22 @@
     if(!data) return;
     const amount = data.fee_amount ? parseFloat(data.fee_amount) : null;
     const dueIso = data.due_date ? new Date(data.due_date + 'T23:59:59').toISOString() : null;
-    const holdDaysRaw = data.hold_days ? Math.round(Number(data.hold_days)) : 7;
-    const holdDays = Number.isFinite(holdDaysRaw) && holdDaysRaw >= 1 && holdDaysRaw <= 30 ? holdDaysRaw : 7;
+    const holdHours = Math.round(Number(data.hold_hours || 0));
     if(!amount || amount <= 0){ S.toast('Enter a valid reservation amount greater than zero.', 'error'); return; }
     if(!dueIso){ S.toast('Select a valid payment deadline.', 'error'); return; }
+    if(!Number.isFinite(holdHours) || holdHours < 1){ S.toast('Enter a valid hold validity duration of at least 1 hour.', 'error'); return; }
+    const viewHoursRaw = data.view_hours !== '' && data.view_hours != null ? Math.round(Number(data.view_hours)) : holdHours;
+    if(!Number.isFinite(viewHoursRaw) || viewHoursRaw < 1 || viewHoursRaw > holdHours){
+      S.toast('Viewing window hours must be between 1 and the hold validity hours.', 'error');
+      return;
+    }
+    const holdDaysForEmail = holdHours % 24 === 0 ? holdHours / 24 : undefined;
     const res = await CP.Applications.manageReservation('create_offer', {
       app_id: appId,
       amount,
       payment_due_at: dueIso,
-      holding_period_hours: holdDays * 24,
-      viewing_period_hours: 48,
+      holding_period_hours: holdHours,
+      viewing_period_hours: viewHoursRaw,
       payment_instructions: (data.payment_instructions || '').trim() || undefined,
       refund_policy: (data.refund_policy || '').trim() || undefined,
     });
@@ -1948,10 +2023,12 @@
       await autoSendEmail(appId, 'holding_fee_request', (data.payment_instructions || '').trim() || undefined, {
         fee_amount: amount,
         due_date: dueIso,
-        hold_days: holdDays,
+        hold_hours: holdHours,
+        ...(holdDaysForEmail ? { hold_days: holdDaysForEmail } : {}),
       });
     }
-    S.toast('Reservation offer created (' + holdDays + '-day hold). Property stays open until payment is verified.', 'success');
+    const holdLabel = holdHours % 24 === 0 ? `${holdHours / 24}-day` : `${holdHours}-hour`;
+    S.toast(`Reservation offer created (${holdLabel} hold). Property stays open until payment is verified.`, 'success');
     await loadApps();
     await toggleDetail(dbId, true);
   }
@@ -2083,8 +2160,10 @@
   async function handleSaveResOffer(dbId, appId){
     const amount = parseFloat(document.getElementById('res-amt-' + dbId)?.value || '');
     const dueRaw = document.getElementById('res-due-' + dbId)?.value || '';
-    const holdHrs = parseInt(document.getElementById('res-hold-hrs-' + dbId)?.value || '48', 10);
-    const viewHrs = parseInt(document.getElementById('res-view-hrs-' + dbId)?.value || '48', 10);
+    const holdHrsRaw = (document.getElementById('res-hold-hrs-' + dbId)?.value || '').trim();
+    const viewHrsRaw = (document.getElementById('res-view-hrs-' + dbId)?.value || '').trim();
+    const holdHrs = holdHrsRaw !== '' ? parseInt(holdHrsRaw, 10) : NaN;
+    const viewHrs = viewHrsRaw !== '' ? parseInt(viewHrsRaw, 10) : holdHrs;
     const instr = (document.getElementById('res-instr-' + dbId)?.value || '').trim();
     const refundPol = (document.getElementById('res-refund-pol-' + dbId)?.value || '').trim();
     const cancelTerms = (document.getElementById('res-cancel-pol-' + dbId)?.value || '').trim();
@@ -2092,6 +2171,8 @@
     const saveDef = !!document.getElementById('res-save-def-' + dbId)?.checked;
     if(!Number.isFinite(amount) || amount <= 0){ S.toast('Enter a valid reservation amount greater than zero.', 'error'); return; }
     if(!dueRaw){ S.toast('Select a future payment deadline.', 'error'); return; }
+    if(!Number.isFinite(holdHrs) || holdHrs < 1){ S.toast('Enter holding validity hours (at least 1).', 'error'); return; }
+    if(!Number.isFinite(viewHrs) || viewHrs < 1 || viewHrs > holdHrs){ S.toast('Viewing period hours must be between 1 and holding period hours.', 'error'); return; }
     const dueDate = new Date(dueRaw);
     if(isNaN(dueDate.getTime())){ S.toast('Invalid payment deadline.', 'error'); return; }
     const res = await CP.Applications.manageReservation('create_offer', {
@@ -2261,7 +2342,7 @@
     denied: { label: 'T-07 · Not Approved (+ 2 Credits)', desc: 'Decision notice + auto-issues 2 application credits on paid files.' },
     waitlisted: { label: 'Waitlisted (Priority Alternate)', desc: 'Holds applicant as qualified alternate with no deposit required.' },
     payment_confirmed: { label: 'T-17 · App Fee Payment Confirmed', desc: 'Official numbered receipt + activates 24–48 hr review.' },
-    holding_fee_request: { label: 'T-08 · Holding Deposit Instructions', desc: 'Custom amount, 24–48 hr window, 7–14 day hold & 100% pre-lease refund terms.' },
+    holding_fee_request: { label: 'T-08 · Holding Deposit Instructions', desc: 'Custom amount, admin-configured hold & payment window & 100% pre-lease refund terms.' },
     holding_payment_reminder: { label: 'T-09 · Holding Deposit Reminder', desc: 'Reminder before reservation deadline closes.' },
     holding_fee_received: { label: 'T-10 · Holding Deposit Receipt', desc: 'Verifies holding deposit & sends official numbered receipt.' },
     property_reserved: { label: 'T-11 · Property Officially Reserved', desc: 'Confirms unit is off-market with exclusive hold window.' },
@@ -2291,7 +2372,7 @@
       fields: [
         { name:'type', label:'Email template (EN + ES)', type:'select', value:defaultType, options },
         { name:'locale', label:'Language', type:'select', value:'', options:[{ value:'', label:'Auto (Applicant preference)' }, { value:'en', label:'English' }, { value:'es', label:'Spanish (Español)' }] },
-        { name:'hold_days', label:'Hold window days (optional, 7–14 for Holding Deposit)', type:'number', value:'' },
+        { name:'hold_days', label:'Hold window days (optional, admin-set for Holding Deposit)', type:'number', value:'' },
         { name:'withdrawal_stage', label:'Withdrawal stage (only for T-24)', type:'select', value:'paid_pre_review', options:[{ value:'unpaid', label:'Before payment ($0)' }, { value:'paid_pre_review', label:'Paid, before review (auto 2 credits)' }, { value:'paid_in_review', label:'Paid, during/after review' }, { value:'holding_stage', label:'Holding deposit stage' }] },
         { name:'message', label:'Optional custom note / condition / reason', type:'textarea', rows:3, help:'Included cleanly in templates supporting custom notes, conditions, or reasons.' }
       ]
@@ -2623,7 +2704,6 @@
           { value:'holding_deposit',  label:'Holding Deposit' },
           { value:'application_fee',  label:'Application Screening Fee' },
           { value:'late_fee',         label:'Late Payment Fee' },
-          { value:'pet_fee',          label:'Pet Fee / Deposit' },
           { value:'refund',           label:'Official Refund Issued (100% Credit/Return)' },
         ]},
         { name:'amount', label:'Amount ($)', type:'number', required:true, placeholder:'e.g. 1500.00' },

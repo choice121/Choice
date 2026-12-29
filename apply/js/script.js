@@ -504,7 +504,7 @@ class RentalApplication {
             const p      = new URLSearchParams(window.location.search);
             const rawFee = p.get('fee');
             const fee = (rawFee !== null && !isNaN(parseFloat(rawFee)) && parseFloat(rawFee) >= 0)
-                ? (parseFloat(rawFee) === 0 ? 50 : parseFloat(rawFee))
+                ? parseFloat(rawFee)
                 : 50; // Choice Properties standard: $50 per qualifying screening
             this.state.applicationFee = fee;
             this._updateTotalFeeDisplay();
@@ -556,15 +556,8 @@ class RentalApplication {
               const fee        = p.get('fee')         || '';
               const beds       = p.get('beds')        || '';
               const baths      = p.get('baths')       || '';
-              const avail      = p.get('avail')       || '';
               const terms      = p.get('terms') || p.get('term') || ''; // support both param names
               const minMonths  = p.get('min_months')  || '';
-              const pets       = p.get('pets')        || '';
-              const petTypes   = p.get('pet_types')   || '';
-              const petWeight  = p.get('pet_weight')  || '';
-              const petDeposit = p.get('pet_deposit') || '';
-              const petDetails = p.get('pet_details') || '';
-              const smoking    = p.get('smoking')     || '';
               const utilities  = p.get('utilities')   || '';
               const parking    = p.get('parking')     || '';
               const parkingFee     = p.get('parking_fee')     || '';
@@ -583,7 +576,6 @@ class RentalApplication {
               setHidden('hiddenApplicationFee',  fee);
               setHidden('hiddenBedrooms',        beds);
               setHidden('hiddenBathrooms',       baths);
-              setHidden('hiddenAvailableDate',   avail);
               setHidden('hiddenLeaseTerms',      terms);
               setHidden('hiddenMinLeaseMonths',  minMonths);
               // 9C-2: store source URL so success screen can link back to the original listing
@@ -613,14 +605,6 @@ class RentalApplication {
                   this.state.sourceUrl = '/property.html?id=' + encodeURIComponent(id) + (shareToken ? `#share=${encodeURIComponent(shareToken)}` : '');
               }
 
-              setHidden('hiddenPetsAllowed',     pets);
-              setHidden('hiddenPetTypes',        petTypes);
-              setHidden('hiddenPetWeightLimit',  petWeight);
-              setHidden('hiddenPetDeposit',      petDeposit);
-              setHidden('hiddenPetDetails',      petDetails);
-              setHidden('hiddenSmokingAllowed',  smoking);
-              // Pet and smoking questions are left flexible — applicants may answer Yes or No regardless of property policy.
-
 
               setHidden('hiddenUtilities',       utilities);
               setHidden('hiddenParking',         parking);
@@ -648,7 +632,7 @@ class RentalApplication {
             }
 
             // Show the property context banner (with extended listing details)
-            this._showPropertyBanner({ id, name, addr, city, state, rent, beds, baths, deposit, avail, terms, lastMonthsRent, adminFee, moveInSpecial, laundryType, heatingType, coolingType, garageSpaces, evCharging, parkingFee });
+            this._showPropertyBanner({ id, name, addr, city, state, rent, beds, baths, deposit, terms, lastMonthsRent, adminFee, moveInSpecial, laundryType, heatingType, coolingType, garageSpaces, evCharging, parkingFee });
             this._updateTotalFeeDisplay();
 
         } catch (err) {
@@ -661,7 +645,7 @@ class RentalApplication {
     // PROPERTY CONTEXT BANNER — shown between header and progress bar.
     // Lets applicants confirm they're applying for the right property.
     // ─────────────────────────────────────────────────────────────────────
-    _showPropertyBanner({ id, name, addr, city, state, rent, beds, baths, deposit, avail, terms, lastMonthsRent, adminFee, moveInSpecial, laundryType, heatingType, coolingType, garageSpaces, evCharging, parkingFee }) {
+    _showPropertyBanner({ id, name, addr, city, state, rent, beds, baths, deposit, terms, lastMonthsRent, adminFee, moveInSpecial, laundryType, heatingType, coolingType, garageSpaces, evCharging, parkingFee }) {
         if (!name && !addr && !city) return;
 
         const displayName = name || 'Selected Property';
@@ -678,7 +662,7 @@ class RentalApplication {
         const chips = [];
         if (beds)    chips.push('<span class="pcb-chip"><i class="fas fa-bed"></i> ' + this._escHtml(beds) + ' Bed</span>');
         if (baths)   chips.push('<span class="pcb-chip"><i class="fas fa-bath"></i> ' + this._escHtml(baths) + ' Bath</span>');
-        if (deposit) chips.push('<span class="pcb-chip"><i class="fas fa-dollar-sign"></i> $' + parseFloat(deposit).toLocaleString('en-US') + ' Deposit</span>');
+        if (deposit !== '' && deposit != null && !Number.isNaN(parseFloat(deposit))) chips.push('<span class="pcb-chip"><i class="fas fa-dollar-sign"></i> $' + parseFloat(deposit).toLocaleString('en-US') + ' Deposit</span>');
         if (lastMonthsRent) chips.push('<span class="pcb-chip"><i class="fas fa-calendar-alt"></i> $' + parseFloat(lastMonthsRent).toLocaleString('en-US') + ' Last Mo. Rent</span>');
         if (adminFee)       chips.push('<span class="pcb-chip"><i class="fas fa-receipt"></i> $' + parseFloat(adminFee).toLocaleString('en-US') + ' Admin Fee</span>');
         if (moveInSpecial)  chips.push('<span class="pcb-chip pcb-chip-promo"><i class="fas fa-tag"></i> ' + this._escHtml(moveInSpecial) + '</span>');
@@ -791,42 +775,6 @@ class RentalApplication {
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
     }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // PET POLICY HINT — reads pet_types and pet_weight URL params and
-    // shows an informational banner inside the pet details section so the
-    // applicant knows exactly what this property allows before they type.
-    // Called when the user selects "Yes" for pets, and also after prefill.
-    // ─────────────────────────────────────────────────────────────────────
-    _applyPetPolicyHint() {
-        try {
-            const hintBox = document.getElementById('petPolicyHint');
-            if (hintBox) hintBox.style.display = 'none';
-        } catch (e) { /* non-fatal */ }
-    }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // PET DETAILS VALIDATION — called from validateStep(2) when Has Pets=Yes.
-    // Warns (not hard-blocks) if the pet weight limit param is set and the
-    // user's description doesn't appear to include a numeric weight at all.
-    // ─────────────────────────────────────────────────────────────────────
-    _validatePetDetails() {
-        const petField = document.getElementById('petDetails');
-        const errEl    = document.getElementById('petDetailsError');
-        if (!petField || !errEl) return true;
-        const val = petField.value.trim();
-        if (!val) {
-            errEl.textContent = 'Please describe your pet(s) — type, breed, and weight.';
-            errEl.style.display = 'block';
-            petField.classList.add('is-invalid');
-            return false;
-        }
-        errEl.style.display = 'none';
-        petField.classList.remove('is-invalid');
-        return true;
-    }
-
-
 
     setupOfflineDetection() {
         window.addEventListener('online', () => {
@@ -1310,19 +1258,6 @@ class RentalApplication {
             } else if (!moveInDate || moveInDate < today) {
                 isValid = false;
                 errorMessage = this.state.language === 'en' ? 'Move-in date cannot be in the past.' : 'La fecha de mudanza no puede ser en el pasado.';
-            } else {
-                // Also validate against property availability date if set
-                const availInput = document.getElementById('hiddenAvailableDate');
-                const availVal = availInput ? availInput.value : '';
-                if (availVal) {
-                    const availDate = this._parseLocalDate(availVal);
-                    if (availDate && moveInDate < availDate) {
-                        isValid = false;
-                        errorMessage = this.state.language === 'en'
-                            ? `This property is not available until ${availVal}. Please select a date on or after that date.`
-                            : `Esta propiedad no estará disponible hasta ${availVal}. Por favor seleccione una fecha en o después de esa fecha.`;
-                    }
-                }
             }
         } else if (field.hasAttribute('required')) {
             if (field.type === 'checkbox') {
@@ -1336,7 +1271,13 @@ class RentalApplication {
         }
         if (isValid && field.value.trim()) {
             // Numeric validation for income fields
-            if (field.id === 'monthlyIncome' || field.id === 'otherIncome' || field.id === 'coMonthlyIncome') {
+            if (
+                field.id === 'monthlyIncome' ||
+                field.id === 'otherIncome' ||
+                field.id === 'coMonthlyIncome' ||
+                field.classList.contains('co-monthly-income') ||
+                field.classList.contains('co-other-income')
+            ) {
                 const numVal = field.value.replace(/[$,\s]/g, '');
                 if (numVal !== '' && (isNaN(parseFloat(numVal)) || parseFloat(numVal) < 0)) {
                     isValid = false;
@@ -1702,17 +1643,6 @@ class RentalApplication {
                 section.querySelectorAll('input[name="Preferred Time"]').forEach(cb => cb.classList.remove('is-invalid'));
             }
         }
-        // Step 2: validate pet details when user has pets
-        if (stepNumber === 2) {
-            const petsYes = document.getElementById('petsYes');
-            if (petsYes && petsYes.checked) {
-                if (!this._validatePetDetails()) {
-                    isStepValid = false;
-                    const petField = document.getElementById('petDetails');
-                    if (!firstInvalidField) firstInvalidField = petField;
-                }
-            }
-        }
         if (!isStepValid && firstInvalidField) this.scrollToInvalidField(firstInvalidField);
         return isStepValid;
     }
@@ -1727,16 +1657,6 @@ class RentalApplication {
 
     // ---------- Conditional fields ----------
     setupConditionalFields() {
-        const petsRadio = document.getElementsByName('Has Pets');
-        const petGroup = document.getElementById('petDetailsGroup');
-        if (petsRadio && petGroup) {
-            petsRadio.forEach(r => r.addEventListener('change', (e) => {
-                const show = e.target.value === 'Yes';
-                petGroup.style.display = show ? 'block' : 'none';
-                // When showing the pet section, populate the policy hint from URL params
-                if (show) this._applyPetPolicyHint();
-            }));
-        }
         const hasCoApplicantCheck = document.getElementById('hasCoApplicant');
         const coApplicantSection = document.getElementById('coApplicantSection');
         if (hasCoApplicantCheck && coApplicantSection) {
@@ -3438,15 +3358,12 @@ class RentalApplication {
                 reasonLeavingLabel: 'Reason for Vacating',
                 landlordNameLabel: 'Current Landlord / Property Manager',
                 landlordPhoneLabel: 'Landlord / Property Manager Phone',
-                occupantsPets: 'Occupants & Pets',
+                occupantsHeader: 'Occupants',
                 totalOccupantsLabel: 'Total Number of Occupants (including children)',
                 occupantNamesLabel: 'Names and Ages of Additional Occupants',
                 occupantNamesPlaceholder: 'Name, age, relationship (e.g., Jane Doe, 7, daughter)',
-                hasPetsLabel: 'Pets',
                 yes: 'Yes',
                 no: 'No',
-                petDetailsLabel: 'Pet Description (type, breed, weight)',
-                petDetailsPlaceholder: 'Provide details for each pet.',
                 vehicleInfo: 'Vehicle Information',
                 hasVehicleLabel: 'Vehicle',
                 vehicleMakeLabel: 'Make',
@@ -3491,7 +3408,6 @@ class RentalApplication {
                 emergencyRelationshipPlaceholder: 'e.g., Spouse, Parent, Sibling',
                 additionalInfo: 'Disclosure Questions',
                 evictedLabel: 'Prior Eviction History',
-                smokerLabel: 'Tobacco / Smoking Use',
                 paymentHeader: 'Contact & Availability',
                 housingStatusLabel: 'Current Housing Status',
                 selectHousingStatus: 'Select status...',
@@ -3551,7 +3467,7 @@ class RentalApplication {
                 summaryPropertyApplicant: 'Property & Primary Applicant',
                 summaryCoApplicant: 'Household Members & Supporters',
                 summaryResidency: 'Residency History',
-                summaryOccupancy: 'Occupants, Pets & Vehicles',
+                summaryOccupancy: 'Occupants & Vehicles',
                 summaryEmployment: 'Employment & Income',
                 summaryFinancial: 'Identity, Disclosures, References & Emergency',
                 summaryPayment: 'Contact & Payment Preferences',
@@ -3740,15 +3656,12 @@ class RentalApplication {
                 reasonLeavingLabel: 'Motivo de Desocupación',
                 landlordNameLabel: 'Propietario / Administrador Actual',
                 landlordPhoneLabel: 'Teléfono del Propietario / Administrador',
-                occupantsPets: 'Ocupantes y Mascotas',
+                occupantsHeader: 'Ocupantes',
                 totalOccupantsLabel: 'Número Total de Ocupantes (incluyendo niños)',
                 occupantNamesLabel: 'Nombres y Edades de Ocupantes Adicionales',
                 occupantNamesPlaceholder: 'Nombre, edad, relación (ej., Juan Pérez, 7, hijo)',
-                hasPetsLabel: 'Mascotas',
                 yes: 'Sí',
                 no: 'No',
-                petDetailsLabel: 'Descripción de Mascotas (tipo, raza, peso)',
-                petDetailsPlaceholder: 'Proporcione detalles de cada mascota.',
                 vehicleInfo: 'Información del Vehículo',
                 hasVehicleLabel: 'Vehículo',
                 vehicleMakeLabel: 'Marca',
@@ -3793,7 +3706,6 @@ class RentalApplication {
                 emergencyRelationshipPlaceholder: 'ej., Cónyuge, Padre, Hermano/a',
                 additionalInfo: 'Preguntas de Divulgación',
                 evictedLabel: 'Historial de Desalojo',
-                smokerLabel: 'Uso de Tabaco / Cigarrillos',
                 paymentHeader: 'Contacto y Disponibilidad',
                 housingStatusLabel: 'Situación de Vivienda Actual',
                 selectHousingStatus: 'Seleccionar estado...',
@@ -5109,7 +5021,6 @@ class RentalApplication {
         const uid = `${Date.now()}_${idx}_${Math.floor(Math.random() * 1000)}`;
         const methodName = `co_method_${uid}`;
         const evName = `co_evicted_${uid}`;
-        const smName = `co_smoker_${uid}`;
 
         const card = document.createElement('div');
         card.className = 'co-applicant-card';
@@ -5354,13 +5265,6 @@ class RentalApplication {
                                 <div class="checkbox-item"><input type="radio" class="co-evicted" name="${evName}" value="No" ${!initial.ever_evicted ? 'checked' : ''}><label>No</label></div>
                             </div>
                         </div></div>
-                        <div class="form-col"><div class="form-group">
-                            <label>${lang === 'es' ? '¿Fuma?' : 'Smoker?'}</label>
-                            <div class="checkbox-group">
-                                <div class="checkbox-item"><input type="radio" class="co-smoker" name="${smName}" value="Yes" ${initial.smoker ? 'checked' : ''}><label>${lang === 'es' ? 'Sí' : 'Yes'}</label></div>
-                                <div class="checkbox-item"><input type="radio" class="co-smoker" name="${smName}" value="No" ${!initial.smoker ? 'checked' : ''}><label>No</label></div>
-                            </div>
-                        </div></div>
                     </div>
                 </div>
 
@@ -5554,7 +5458,6 @@ class RentalApplication {
 
             const sameAddr = isOccupant && !isInvited && !!card.querySelector('.co-same-address')?.checked;
             const evRadio = card.querySelector('.co-evicted:checked');
-            const smRadio = card.querySelector('.co-smoker:checked');
 
             const currentAddress = isInvited
                 ? ''
@@ -5598,7 +5501,6 @@ class RentalApplication {
                 monthly_income: isInvited ? '' : (card.querySelector('.co-monthly-income')?.value?.trim() || ''),
                 other_income: isInvited ? '' : (card.querySelector('.co-other-income')?.value?.trim() || ''),
                 ever_evicted: (!isInvited && isOccupant) ? (evRadio?.value === 'Yes') : false,
-                smoker: (!isInvited && isOccupant) ? (smRadio?.value === 'Yes') : false,
                 reference_1_name: isInvited ? '' : (card.querySelector('.co-ref1-name')?.value?.trim() || ''),
                 reference_1_phone: isInvited ? '' : (card.querySelector('.co-ref1-phone')?.value?.trim() || ''),
                 screening_consent: !!card.querySelector('.co-consent-input')?.checked,
@@ -5972,7 +5874,7 @@ class RentalApplication {
                 'Previous Housing Status', 'Previous Address', 'Previous Residency Duration', 'Previous Landlord Name', 'Previous Landlord Phone'
             ]},
             { id: 2, name: t.summaryOccupancy, fields: [
-                'Total Occupants', 'Additional Occupants', 'Has Pets', 'Pet Details',
+                'Total Occupants', 'Additional Occupants',
                 'Has Vehicle', 'Vehicle Make', 'Vehicle Model', 'Vehicle Year', 'Vehicle License Plate'
             ]},
             { id: 3, name: t.summaryEmployment, fields: [
@@ -5982,7 +5884,7 @@ class RentalApplication {
             ]},
             { id: 5, name: t.summaryFinancial, fields: [
                 'SSN Mode', 'SSN', 'Government ID Type',
-                'Ever Evicted', 'Smoker', 'Has Bankruptcy', 'Bankruptcy Explanation',
+                'Ever Evicted', 'Has Bankruptcy', 'Bankruptcy Explanation',
                 'Has Criminal History', 'Criminal History Explanation',
                 'Reference 1 Name', 'Reference 1 Phone', 'Reference 1 Relationship',
                 'Reference 2 Name', 'Reference 2 Phone', 'Reference 2 Relationship',
@@ -6246,7 +6148,6 @@ class RentalApplication {
             'Landlord is selling the property.',
         ]);
         d('totalOccupants', String(rand(1, 3)));
-        chk('petsNo', true);
         const vToggle = document.querySelector('input[name="Has Vehicle"][value="Yes"]');
         if (vToggle) { vToggle.checked = true; vToggle.dispatchEvent(new Event('change')); }
         setTimeout(() => {
@@ -6275,7 +6176,6 @@ class RentalApplication {
         sel('governmentIdType', "Driver's License");
         d('governmentIdNumber', `DL-${rand(100000, 999999)}`);
         chk('evictedNo', true);
-        chk('smokeNo', true);
         chk('bankruptcyNo', true);
         fire('bankruptcyNo');
         chk('criminalNo', true);
@@ -6354,7 +6254,6 @@ class RentalApplication {
                 const rl = document.getElementById('reasonLeaving');
                 if (rl) rl.value = 'Looking for a larger space closer to work. Great experience with current landlord.';
                 d('totalOccupants', '2');
-                chk('petsNo', true);
                 const vToggle = document.querySelector('input[name="Has Vehicle"][value="Yes"]');
                 if (vToggle) { vToggle.checked = true; vToggle.dispatchEvent(new Event('change')); }
                 d('vehicleMake', 'Toyota');
@@ -6388,7 +6287,6 @@ class RentalApplication {
                 sel('governmentIdType', "Driver's License");
                 d('governmentIdNumber', 'DL-882914');
                 chk('evictedNo', true);
-                chk('smokeNo', true);
                 chk('bankruptcyNo', true);
                 chk('criminalNo', true);
                 d('ref1Name', 'Sarah Johnson');

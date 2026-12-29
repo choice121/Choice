@@ -42,14 +42,19 @@ function fmtDate(d: unknown): string {
 function buildMoveInBreakdownHtml(app: Record<string, unknown>): string {
   type Row = { label: string; amount: number; note?: string };
   const rows: Row[] = [];
+  const numAny = (v: unknown): number | null => {
+    if (v == null || v === '') return null;
+    const n = typeof v === 'number' ? v : Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
   const num = (v: unknown): number | null => {
     if (v == null || v === '') return null;
     const n = typeof v === 'number' ? v : Number(v);
-    return Number.isFinite(n) && n !== 0 ? n : null;
+    return Number.isFinite(n) && n > 0 ? n : null;
   };
 
-  const prorated = num(app.prorated_first_month);
-  const firstMo  = num(app.first_month_rent);
+  const prorated = numAny(app.prorated_first_month);
+  const firstMo  = numAny(app.first_month_rent);
   const monthly  = num(app.monthly_rent);
   if (prorated != null) {
     rows.push({ label: 'First Month (Prorated)', amount: prorated });
@@ -62,11 +67,8 @@ function buildMoveInBreakdownHtml(app: Record<string, unknown>): string {
   const lastMo = num(app.last_month_rent);
   if (lastMo != null) rows.push({ label: 'Last Month Rent', amount: lastMo });
 
-  const sec = num(app.security_deposit);
+  const sec = numAny(app.security_deposit);
   if (sec != null) rows.push({ label: 'Security Deposit (refundable)', amount: sec });
-
-  const petDep = num(app.pet_deposit);
-  if (petDep != null) rows.push({ label: 'Pet Deposit', amount: petDep });
 
   const adminFee = num(app.admin_fee);
   if (adminFee != null) rows.push({ label: 'Administrative Fee', amount: adminFee });
@@ -124,24 +126,31 @@ function buildMoveInBreakdownHtml(app: Record<string, unknown>): string {
 }
 
 function computeMoveInTotal(app: Record<string, unknown>): number | null {
+  const numOpt = (v: unknown): number | null => {
+    if (v == null || v === '') return null;
+    const n = typeof v === 'number' ? v : Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
   const num = (v: unknown): number => {
     if (v == null || v === '') return 0;
     const n = typeof v === 'number' ? v : Number(v);
-    return Number.isFinite(n) ? n : 0;
+    return Number.isFinite(n) && n > 0 ? n : 0;
   };
-  const firstCharge = num(app.prorated_first_month) || num(app.first_month_rent) || num(app.monthly_rent);
+  const firstOpt = numOpt(app.prorated_first_month) ?? numOpt(app.first_month_rent) ?? numOpt(app.monthly_rent);
+  const firstCharge = firstOpt ?? 0;
+  const secOpt = numOpt(app.security_deposit);
+  const hasAnyItemized = firstOpt != null || secOpt != null || num(app.last_month_rent) > 0 || num(app.admin_fee) > 0 || num(app.key_deposit) > 0 || num(app.parking_fee) > 0 || num(app.cleaning_fee) > 0;
   const itemized =
     firstCharge +
     num(app.last_month_rent) +
-    num(app.security_deposit) +
-    num(app.pet_deposit) +
+    (secOpt ?? 0) +
     num(app.admin_fee) +
     num(app.key_deposit) +
     num(app.parking_fee) +
     num(app.cleaning_fee);
-  if (itemized > 0) return Math.round(itemized * 100) / 100;
+  if (hasAnyItemized) return Math.round(itemized * 100) / 100;
   const legacy = Number(app.move_in_costs);
-  return Number.isFinite(legacy) && legacy > 0 ? legacy : null;
+  return Number.isFinite(legacy) && legacy >= 0 ? legacy : null;
 }
 
 /**
@@ -417,11 +426,11 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
     move_in_costs:       moveInTotal != null ? fmtMoney(moveInTotal) : fmtMoney(app.move_in_costs),
     landlord_name:       String(app.lease_landlord_name    || 'Choice Properties'),
     landlord_address:    String(app.lease_landlord_address || ''),
-    late_fee_flat:       app.lease_late_fee_flat  ? fmtMoney(app.lease_late_fee_flat)  : '',
-    late_fee_daily:      app.lease_late_fee_daily ? fmtMoney(app.lease_late_fee_daily) : '',
+    late_fee_flat:       app.lease_late_fee_flat != null ? fmtMoney(app.lease_late_fee_flat) : '',
+    late_fee_daily:      app.lease_late_fee_daily != null ? fmtMoney(app.lease_late_fee_daily) : '',
     state_code:          String(app.lease_state_code    || ''),
-    pets_policy:         String(app.lease_pets_policy   || 'Per executed lease agreement and applicable property addendum.'),
-    smoking_policy:      String(app.lease_smoking_policy || 'No smoking permitted on premises.'),
+    pets_policy:         'Per executed lease agreement.',
+    smoking_policy:      'Per executed lease agreement.',
     desired_lease_term:  String(app.desired_lease_term  || ''),
     app_id:              String(app.app_id || app.id || ''),
     signature_date:      app.signature_timestamp ? fmtDate(app.signature_timestamp) : '',
@@ -431,8 +440,8 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
     // ---------- Phase 07 — itemized financials ----------
     first_month_rent:        app.first_month_rent  != null ? fmtMoney(app.first_month_rent)  : '',
     last_month_rent:         app.last_month_rent   != null ? fmtMoney(app.last_month_rent)   : '',
-    pet_deposit:             app.pet_deposit       != null ? fmtMoney(app.pet_deposit)       : '',
-    pet_rent:                app.pet_rent          != null ? fmtMoney(app.pet_rent)          : '',
+    pet_deposit:             '',
+    pet_rent:                '',
     admin_fee:               app.admin_fee         != null ? fmtMoney(app.admin_fee)         : '',
     key_deposit:             app.key_deposit       != null ? fmtMoney(app.key_deposit)       : '',
     parking_fee:             app.parking_fee       != null ? fmtMoney(app.parking_fee)       : '',

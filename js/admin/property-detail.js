@@ -674,12 +674,13 @@
       { label:'Subtype',        value: p.property_subtype || '—' },
       { label:'Year built',     value: p.year_built || '—' },
       { label:'Floors',         value: p.floors || '—' },
-      { label:'Available',      value: fmt(p.available_date) },
       { label:'Source listing date', value: p.listed_at ? fmt(p.listed_at) : (p.imported_at ? 'Fallback import date: ' + fmt(p.imported_at) : '—') },
       { label:'Imported at',    value: p.imported_at ? fmt(p.imported_at) : '—' },
       { label:'Source status',  value: p.source_status ? capitalize(p.source_status) : '—' },
       { label:'Last verified',  value: p.last_verified_at ? fmt(p.last_verified_at) : 'Not yet verified' },
-      { label:'Pets allowed',   value: p.pets_allowed ? 'Yes' : 'No' },
+      { label:'Res. deposit default (admin)', value: p.default_reservation_amount != null ? fmtMoney(p.default_reservation_amount) : '—' },
+      { label:'Res. hold validity (admin)', value: p.default_holding_period_hours ? `${p.default_holding_period_hours}h` : 'Flexible (unset)' },
+      { label:'Res. viewing validity (admin)', value: p.default_viewing_period_hours ? `${p.default_viewing_period_hours}h` : 'Same as hold' },
       { label:'Parking',        value: p.parking || 'No' },
       { label:'Garage spaces',  value: p.garage_spaces || '—' },
       { label:'EV charging',    value: p.ev_charging && p.ev_charging !== 'none' ? capitalize(p.ev_charging) : '—' },
@@ -739,10 +740,6 @@
     if (p.security_deposit != null) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Security Deposit: ${Number(p.security_deposit) === 0 ? '$0 — None required' : '$' + Number(p.security_deposit).toLocaleString()}</div>`);
     if (p.last_months_rent) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Last Month's Rent: $${Number(p.last_months_rent).toLocaleString()}</div>`);
     if (p.admin_fee) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Admin/Move-in Fee: $${Number(p.admin_fee).toLocaleString()}</div>`);
-    if (p.pet_deposit) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Pet Deposit: $${Number(p.pet_deposit).toLocaleString()}</div>`);
-    if (p.pet_types_allowed?.length) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Pet Types: ${p.pet_types_allowed.map(esc).join(', ')}</div>`);
-    if (p.pet_weight_limit) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Pet Weight Limit: ${esc(String(p.pet_weight_limit))} lbs max</div>`);
-    if (p.pet_details) leaseItems.push(`<div class="pd-amenity-item" style="grid-column:1/-1">${ico('dot')}<span><strong>Pet Policy:</strong> ${esc(p.pet_details)}</span></div>`);
     if (p.minimum_income_multiplier) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Min. Income: ${p.minimum_income_multiplier}× rent/mo</div>`);
     if (p.minimum_credit_score) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Min. Credit Score: ${p.minimum_credit_score}</div>`);
     if (p.move_in_special) leaseItems.push(`<div class="pd-amenity-item" style="grid-column:1/-1">${ico('dot')}<strong>Move-in Special:</strong> ${esc(p.move_in_special)}</div>`);
@@ -1267,9 +1264,9 @@
         lease_terms: Array.isArray(p.lease_terms) ? [...p.lease_terms] : [],
         parking: p.parking || null, garage_spaces: p.garage_spaces ?? null, parking_fee: p.parking_fee ?? null,
         laundry_type: p.laundry_type || null, heating_type: p.heating_type || null, cooling_type: p.cooling_type || null,
-        pets_allowed: p.pets_allowed ?? null, pet_deposit: p.pet_deposit ?? null,
-        pet_weight_limit: p.pet_weight_limit ?? null, pet_types_allowed: p.pet_types_allowed ?? [],
-        pet_details: p.pet_details || null, smoking_allowed: p.smoking_allowed ?? null,
+        pets_allowed: null, pet_deposit: null,
+        pet_weight_limit: null, pet_types_allowed: [],
+        pet_details: null, smoking_allowed: null,
         showing_instructions: p.showing_instructions || null,
         lat: p.lat ?? null, lng: p.lng ?? null,
         landlord_id: p.landlord_id || null,
@@ -1624,7 +1621,7 @@
             </div>
 
             <div class="pd-edit-group">
-              <div class="pd-edit-group-title">Pricing & Availability</div>
+              <div class="pd-edit-group-title">Pricing &amp; Terms</div>
               <div class="pd-edit-row">
                 <label class="pd-edit-label">Monthly rent ($)
                   <input class="pd-edit-input" name="monthly_rent" type="number" value="${esc(String(p.monthly_rent || ''))}" placeholder="1500" min="0">
@@ -1702,9 +1699,6 @@
                 </label>
               </div>
               <div class="pd-edit-row">
-                <label class="pd-edit-label">Available date
-                  <input class="pd-edit-input" name="available_date" type="date" value="${esc(p.available_date ? p.available_date.split('T')[0] : '')}">
-                </label>
                 <label class="pd-edit-label">Date listed on source
                   <span class="pd-edit-hint">Original Zillow/Realtor listing date — used for sort order</span>
                   <input class="pd-edit-input" name="listed_at" type="date" value="${esc(p.listed_at ? p.listed_at.split('T')[0] : '')}">
@@ -1829,40 +1823,28 @@
             </div>
 
             <div class="pd-edit-group">
-              <div class="pd-edit-group-title">Pet Policy</div>
+              <div class="pd-edit-group-title">Reservation Defaults <span class="pd-edit-hint" style="font-weight:400;text-transform:none">(Admin-only — never shown publicly)</span></div>
               <div class="pd-edit-row">
-                <label class="pd-edit-label">Pets allowed
-                  <select class="pd-edit-input" name="pets_allowed">
-                    <option value="" ${p.pets_allowed === null ? 'selected' : ''}>—</option>
-                    <option value="true"  ${p.pets_allowed === true  ? 'selected' : ''}>Yes</option>
-                    <option value="false" ${p.pets_allowed === false ? 'selected' : ''}>No</option>
-                  </select>
+                <label class="pd-edit-label">Default reservation deposit ($)
+                  <input class="pd-edit-input" name="default_reservation_amount" type="number" step="0.01" min="0" value="${esc(String(p.default_reservation_amount ?? ''))}" placeholder="Optional default">
                 </label>
-                <label class="pd-edit-label">Pet deposit ($)
-                  <input class="pd-edit-input" name="pet_deposit" type="number" value="${esc(String(p.pet_deposit || ''))}" placeholder="500" min="0">
+                <label class="pd-edit-label">Hold validity time (hours)
+                  <span class="pd-edit-hint">Flexible per property (e.g. 48, 72, 168)</span>
+                  <input class="pd-edit-input" name="default_holding_period_hours" type="number" min="1" step="1" value="${esc(String(p.default_holding_period_hours ?? ''))}" placeholder="Admin flexible">
                 </label>
-                <label class="pd-edit-label">Weight limit (lbs)
-                  <input class="pd-edit-input" name="pet_weight_limit" type="number" value="${esc(String(p.pet_weight_limit || ''))}" placeholder="50" min="0">
+                <label class="pd-edit-label">Viewing window (hours)
+                  <span class="pd-edit-hint">Must be &le; hold validity time</span>
+                  <input class="pd-edit-input" name="default_viewing_period_hours" type="number" min="1" step="1" value="${esc(String(p.default_viewing_period_hours ?? ''))}" placeholder="Optional">
                 </label>
               </div>
-              <label class="pd-edit-label">Pet types allowed <span class="pd-edit-hint">comma-separated</span>
-                <input class="pd-edit-input" name="pet_types_allowed" type="text" value="${esc((Array.isArray(p.pet_types_allowed) ? p.pet_types_allowed : []).join(', '))}" placeholder="Dogs, Cats">
-              </label>
-              <label class="pd-edit-label">Pet policy details
-                <textarea class="pd-edit-input" name="pet_details" rows="2" placeholder="Additional pet policy details…">${esc(p.pet_details || '')}</textarea>
+              <label class="pd-edit-label">Default reservation terms notes
+                <textarea class="pd-edit-input" name="reservation_terms_notes" rows="2" placeholder="Internal / offer template notes for refund, cancellation, or expiration…">${esc(p.reservation_terms_notes || '')}</textarea>
               </label>
             </div>
 
             <div class="pd-edit-group">
               <div class="pd-edit-group-title">Other</div>
               <div class="pd-edit-row">
-                <label class="pd-edit-label">Smoking
-                  <select class="pd-edit-input" name="smoking_allowed">
-                    <option value="" ${p.smoking_allowed === null ? 'selected' : ''}>—</option>
-                    <option value="true"  ${p.smoking_allowed === true  ? 'selected' : ''}>Allowed</option>
-                    <option value="false" ${p.smoking_allowed === false ? 'selected' : ''}>Not allowed</option>
-                  </select>
-                </label>
                 <label class="pd-edit-label">Featured
                   <select class="pd-edit-input" name="featured">
                     <option value="false" ${!p.featured ? 'selected' : ''}>No</option>
@@ -2240,6 +2222,18 @@
       }
     }
 
+    const resHoldHrsVal = getNum('default_holding_period_hours');
+    const resViewHrsVal = getNum('default_viewing_period_hours');
+    if (resHoldHrsVal !== null && (!Number.isInteger(resHoldHrsVal) || resHoldHrsVal < 1)) {
+      S.toast('Hold validity time must be a whole number of hours (at least 1)', 'error'); return;
+    }
+    if (resViewHrsVal !== null && (!Number.isInteger(resViewHrsVal) || resViewHrsVal < 1)) {
+      S.toast('Viewing window must be a whole number of hours (at least 1)', 'error'); return;
+    }
+    if (resHoldHrsVal !== null && resViewHrsVal !== null && resViewHrsVal > resHoldHrsVal) {
+      S.toast('Viewing window hours cannot exceed hold validity hours', 'error'); return;
+    }
+
     const saveBtn = document.getElementById('pd-edit-save');
     if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = ico('spin') + ' Saving…'; }
 
@@ -2335,13 +2329,16 @@
       hoa_fee:            getNum('hoa_fee'),
       hoa_fee_frequency:  get('hoa_fee_frequency') || null,
       tax_annual_amount:  getNum('tax_annual_amount'),
-      available_date:     get('available_date') || null,
       listed_at:          get('listed_at') || null,
       minimum_lease_months:        getNum('minimum_lease_months'),
       minimum_income_multiplier:   getNum('minimum_income_multiplier'),
       minimum_credit_score:        getNum('minimum_credit_score'),
       move_in_special:             get('move_in_special') || null,
       benefit_summary:             get('benefit_summary') || null,
+      default_reservation_amount:  getNum('default_reservation_amount'),
+      default_holding_period_hours: resHoldHrsVal,
+      default_viewing_period_hours: resViewHrsVal,
+      reservation_terms_notes:     get('reservation_terms_notes') || null,
       amenities:          _readTags(form, 'amenities', AMENITY_OPTIONS),
       appliances:         _readTags(form, 'appliances', APPLIANCE_OPTIONS),
       flooring:           _readTags(form, 'flooring', FLOORING_OPTIONS),
@@ -2353,12 +2350,6 @@
       heating_type:       get('heating_type') || null,
       cooling_type:       get('cooling_type') || null,
       lease_terms:        getArr('lease_terms'),
-      pets_allowed:       getBool('pets_allowed'),
-      pet_deposit:        getNum('pet_deposit'),
-      pet_weight_limit:   getNum('pet_weight_limit'),
-      pet_types_allowed:  getArr('pet_types_allowed'),
-      pet_details:        get('pet_details') || null,
-      smoking_allowed:    getBool('smoking_allowed'),
       showing_instructions: get('showing_instructions') || null,
       admin_notes:        get('admin_notes') || null,
       featured:           getBool('featured') ?? false,

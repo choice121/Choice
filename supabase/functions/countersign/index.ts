@@ -99,26 +99,34 @@ Deno.serve(async (req: Request) => {
 
   // Phase 10 -- mirror countersignature into the lease row + transition to 'active'
   let mirroredLeaseId: string | null = null;
+  let appAfter: Record<string, any> | null = null;
   {
-    const { data: appAfter } = await supabase
+    const { data: reloaded } = await supabase
       .from('applications').select('*').eq('app_id', app_id).single();
-    if (appAfter) {
+    if (reloaded) {
+      appAfter = reloaded;
       const mir = await mirrorAppToLease(supabase, appAfter, 'countersigned');
       if (mir.ok) mirroredLeaseId = mir.lease_id;
       else console.error('mirrorAppToLease failed (non-fatal):', mir.error);
     }
   }
 
+  let countersignedPdfPath: string | null = null;
+  const appWithMgmt = {
+    ...(appAfter || app),
+    management_signed:      true,
+    management_signer_name: signer_name,
+    management_signed_at:   now,
+    management_notes:       notes || null,
+    management_cosigned:    true,
+    management_cosigned_by: signer_name,
+    management_cosigned_at: now,
+    lease_status:           'co_signed',
+    _co_applicants:         coApplicantsSafe || [],
+  };
+
   // Versioned PDF re-gen using the pinned template snapshot + Certificate of Completion w/ all signers
   try {
-    const appWithMgmt = {
-      ...app,
-      management_signed:      true,
-      management_signer_name: signer_name,
-      management_signed_at:   now,
-      management_notes:       notes || null,
-      _co_applicants:         coApplicantsSafe || [],
-    };
     const tmpl = await resolveLeaseTemplate(supabase, appWithMgmt);
     if (tmpl) {
       const attachedAddenda = await fetchAttachedAddenda(supabase, app_id);
@@ -201,11 +209,12 @@ Deno.serve(async (req: Request) => {
       if (!fin.ok) {
         console.error('PDF finalize failed:', fin.error);
       } else if (fin.storage_path && fin.sha256) {
-        const execLoc = String(app.negotiation_language || app.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
+        countersignedPdfPath = fin.storage_path;
+        const execLoc = String(appWithMgmt.negotiation_language || appWithMgmt.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
         await registerIssuedDocument(supabase, {
           appId: app_id,
-          applicationId: app.id || null,
-          leaseId: mirroredLeaseId || app.current_lease_id || null,
+          applicationId: appWithMgmt.id || null,
+          leaseId: mirroredLeaseId || appWithMgmt.current_lease_id || null,
           docKind: 'executed_lease',
           docNumber: buildDocNumber('LEASE', app_id),
           title: execLoc === 'es' ? 'Contrato de Arrendamiento Ejecutado' : 'Fully Executed Residential Lease Agreement',
@@ -216,7 +225,7 @@ Deno.serve(async (req: Request) => {
           qrVerifyToken: fin.qr_verify_token || null,
           summary: {
             version_number: fin.version_number || null,
-            property_address: app.property_address || null,
+            property_address: appWithMgmt.property_address || null,
             countersigned_by: signer_name,
             countersigned_at: now,
           },
@@ -234,26 +243,28 @@ Deno.serve(async (req: Request) => {
       app_id, signer_type: 'admin', signer_name, signer_email: auth.userEmail || null,
       ip_address:    (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'admin-console',
       user_agent:    req.headers.get('user-agent') || '',
-      lease_pdf_path: app.lease_pdf_url,
+      lease_pdf_path: countersignedPdfPath || appWithMgmt.lease_pdf_url,
     });
   } catch (e) { console.error('sign_events insert failed (non-fatal):', (e as Error).message); }
 
   // Fully executed email to primary tenant AND all additional adults
   try {
-    const creditNum = app.holding_fee_paid === true
-      ? Math.max(0, Number(app.holding_fee_credit_amount ?? app.holding_fee_amount ?? 0) || 0)
+    const creditNum = appWithMgmt.holding_fee_paid === true
+      ? Math.max(0, Number(appWithMgmt.holding_fee_credit_amount ?? appWithMgmt.holding_fee_amount ?? 0) || 0)
       : 0;
-    const grossMoveIn = Number(app.move_in_costs) || ((Number(app.monthly_rent) || 0) + (Number(app.security_deposit) || 0));
-    const netBalance = grossMoveIn > 0 && creditNum > 0
+    const hasMoveInOverride = appWithMgmt.move_in_costs != null && appWithMgmt.move_in_costs !== '';
+    const calcGrossMoveIn = (Number(appWithMgmt.monthly_rent) || 0) + (appWithMgmt.security_deposit != null && appWithMgmt.security_deposit !== '' ? Number(appWithMgmt.security_deposit) : 0);
+    const grossMoveIn = hasMoveInOverride ? Number(appWithMgmt.move_in_costs) : calcGrossMoveIn;
+    const netBalance = creditNum > 0
       ? Math.max(0, Math.round((grossMoveIn - creditNum) * 100) / 100)
       : undefined;
-    const execLocale = String(app.negotiation_language || app.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
+    const execLocale = String(appWithMgmt.negotiation_language || appWithMgmt.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
     const leaseData = {
-      startDate:         app.lease_start_date || undefined,
-      endDate:           app.lease_end_date   || undefined,
-      rent:              app.monthly_rent     || undefined,
-      deposit:           app.security_deposit || undefined,
-      moveInCost:        app.move_in_costs    || (grossMoveIn > 0 ? grossMoveIn : undefined),
+      startDate:         appWithMgmt.lease_start_date || undefined,
+      endDate:           appWithMgmt.lease_end_date   || undefined,
+      rent:              appWithMgmt.monthly_rent != null && appWithMgmt.monthly_rent !== '' ? Number(appWithMgmt.monthly_rent) : undefined,
+      deposit:           appWithMgmt.security_deposit != null && appWithMgmt.security_deposit !== '' ? Number(appWithMgmt.security_deposit) : undefined,
+      moveInCost:        hasMoveInOverride ? Number(appWithMgmt.move_in_costs) : grossMoveIn,
       reservationCredit: creditNum > 0 ? creditNum : undefined,
       remainingBalance:  netBalance,
       locale:            execLocale,
@@ -279,7 +290,7 @@ Deno.serve(async (req: Request) => {
     }
   } catch (e) { console.error('Fully executed email failed (non-fatal):', (e as Error).message); }
 
-  const smsDispatch = buildSmsDispatchEmail('executed', { app, siteUrl: getSiteUrl() });
+  const smsDispatch = buildSmsDispatchEmail('executed', { app: appWithMgmt, siteUrl: getSiteUrl() });
   for (const adminEmail of getAdminEmails()) {
     try {
       const result = await sendEmail({ to: adminEmail, subject: smsDispatch.subject, html: smsDispatch.html });

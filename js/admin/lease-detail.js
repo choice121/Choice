@@ -34,20 +34,19 @@
   // Falls back gracefully on legacy applications where only `move_in_costs`
   // was set and none of the per-component fields are populated.
   function renderMoneyBreakdownCard(app){
-    const num = (v) => (v == null || v === '') ? null : (Number.isFinite(Number(v)) && Number(v) !== 0 ? Number(v) : null);
+    const numAny = (v) => (v == null || v === '') ? null : (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null);
+    const num = (v) => (v == null || v === '') ? null : (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
     const rows = [];
-    const prorated = num(app.prorated_first_month);
-    const firstMo  = num(app.first_month_rent);
+    const prorated = numAny(app.prorated_first_month);
+    const firstMo  = numAny(app.first_month_rent);
     const monthly  = num(app.monthly_rent);
     if (prorated != null)      rows.push(['First month (prorated)', prorated]);
     else if (firstMo != null)  rows.push(['First month rent',       firstMo]);
     else if (monthly != null)  rows.push(['First month rent',       monthly]);
     const lastMo = num(app.last_month_rent);
     if (lastMo != null)        rows.push(['Last month rent',        lastMo]);
-    const sec = num(app.security_deposit);
+    const sec = numAny(app.security_deposit);
     if (sec != null)           rows.push(['Security deposit (refundable)', sec]);
-    const petDep = num(app.pet_deposit);
-    if (petDep != null)        rows.push(['Pet deposit',            petDep]);
     const adminFee = num(app.admin_fee);
     if (adminFee != null)      rows.push(['Administrative fee',     adminFee]);
     const keyDep = num(app.key_deposit);
@@ -89,10 +88,10 @@
     } else {
       const total = rows.reduce((s, r) => s + r[1], 0);
       const netBalance = resCredit > 0 ? Math.max(0, total - resCredit) : total;
-      const recurring = (num(app.pet_rent) || 0) + (num(app.parking_fee) || 0);
+      const recurring = (num(app.parking_fee) || 0);
       const recurringLine = recurring > 0
         ? '<div class="row-flex between text-xs muted" style="margin-top:8px">'+
-            '<span>Plus recurring (pet rent + parking)</span><span>+ '+fmtMoney(recurring)+' / mo</span>'+
+            '<span>Plus recurring parking</span><span>+ '+fmtMoney(recurring)+' / mo</span>'+
           '</div>'
         : '';
       body = rows.map(([label, amt]) =>

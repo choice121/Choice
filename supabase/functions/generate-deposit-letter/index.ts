@@ -79,7 +79,7 @@ Deno.serve(async (req: Request) => {
   const lateGenerated = todayIso > returnDeadline;
 
   const totalDepositHeld = Math.round(
-    (Number(app.security_deposit || 0) + Number(app.pet_deposit || 0) + Number(app.key_deposit || 0)) * 100,
+    (Number(app.security_deposit || 0) + Number(app.key_deposit || 0)) * 100,
   ) / 100;
 
   const cleanDeds: DepositDeductionLine[] = Array.isArray(body.deductions)

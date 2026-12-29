@@ -60,7 +60,7 @@
     const labelText = isAwaitingCounter ? 'Signed · Awaiting countersign' : leaseBadgeLabel(app.lease_status);
     const sentLine   = app.lease_sent_date   ? `Sent ${S.esc(fmtDate(app.lease_sent_date))}` : '';
     const signedLine = app.lease_signed_date ? `Signed ${S.esc(fmtDate(app.lease_signed_date))}` : '';
-    const generateLabel = ['sent','signed','co_signed'].includes(app.lease_status) ? 'Regenerate & Send' : 'Generate & Send';
+    const generateLabel = ['sent','awaiting_co_sign','signed','co_signed'].includes(app.lease_status) ? 'Regenerate & Send' : 'Generate & Send';
     const coCount = Number(app.co_applicant_count || (app.has_co_applicant ? 1 : 0));
     const sigSum = _signerSummary[app.app_id];
     const sigProgressBadge = (sigSum && sigSum.total > 1)
@@ -108,7 +108,7 @@
           ${(app.lease_status === 'sent' || app.lease_status === 'awaiting_co_sign') ? `<button class="btn btn-ghost btn-sm" data-action="remind" data-app-id="${S.esc(app.app_id||'')}"><svg class="i i-sm"><use href="#i-bell"/></svg> Send reminder</button>` : ''}
           ${(app.lease_status === 'sent' || app.lease_status === 'awaiting_co_sign') ? `<button class="btn btn-ghost btn-sm" data-action="expiry-alert" data-app-id="${S.esc(app.app_id||'')}">&#9888; Expiry alert</button>` : ''}
           ${(app.lease_status === 'signed' || app.lease_status === 'co_signed') && !isCounter ? `<button class="btn btn-ghost btn-sm" data-action="cosign" data-id="${S.esc(app.id)}" data-app-id="${S.esc(app.app_id||'')}"><svg class="i i-sm"><use href="#i-check"/></svg> Countersign</button>` : ''}
-          ${app.lease_status === 'sent' || app.lease_status === 'awaiting_co_sign' ? `<button class="btn btn-danger btn-sm" data-action="void" data-id="${S.esc(app.id)}">Void</button>` : ''}
+          ${app.lease_status === 'sent' || app.lease_status === 'awaiting_co_sign' ? `<button class="btn btn-danger btn-sm" data-action="void" data-id="${S.esc(app.id)}" data-app-id="${S.esc(app.app_id||'')}">Void</button>` : ''}
           <button class="btn btn-ghost btn-sm" data-action="toggle-detail" data-id="${S.esc(app.id)}">Notes</button>
         </div>
 
@@ -242,11 +242,11 @@
 
   async function openGenerateSheet(id, appId){
     const app = findApp(id) || {};
-    // Warn before overwriting a lease the tenant has already signed
-    if(['signed','co_signed'].includes(app.lease_status)){
+    // Warn before overwriting a lease that has already received one or more signatures
+    if(['awaiting_co_sign','signed','co_signed'].includes(app.lease_status)){
       const proceed = await S.confirm({
         title: 'Regenerate signed lease?',
-        message: 'The tenant has already signed this lease. Regenerating will send a new signing link, invalidating their existing signature. This cannot be undone.',
+        message: 'One or more applicants have already signed this lease. Regenerating will send a new signing link, invalidating existing signatures. This cannot be undone.',
         ok: 'Yes, regenerate',
         danger: true
       });
@@ -274,8 +274,6 @@
           placeholder:'(defaults to monthly rent if blank)' },
         { name:'last_month_rent',   label:'Last month rent ($)',   type:'number', value: moneyVal(app.last_month_rent),  placeholder:'optional' },
         { name:'security_deposit',  label:'Security deposit ($)',  type:'number', value: moneyVal(app.security_deposit), placeholder:'1200.00' },
-        { name:'pet_deposit',       label:'Pet deposit ($)',       type:'number', value: moneyVal(app.pet_deposit),      placeholder:'optional' },
-        { name:'pet_rent',          label:'Pet rent ($/month)',    type:'number', value: moneyVal(app.pet_rent),         placeholder:'optional' },
         { name:'admin_fee',         label:'Administrative fee ($)',type:'number', value: moneyVal(app.admin_fee),        placeholder:'optional' },
         { name:'key_deposit',       label:'Key deposit ($)',       type:'number', value: moneyVal(app.key_deposit),      placeholder:'optional' },
         { name:'parking_fee',       label:'Parking fee ($/month)', type:'number', value: moneyVal(app.parking_fee),      placeholder:'optional' },
@@ -306,8 +304,6 @@
         { type:'section', label:'Policies & landlord' },
         { name:'lease_landlord_name',    label:'Landlord name',    value: app.lease_landlord_name    || 'Choice Properties' },
         { name:'lease_landlord_address', label:'Landlord address', value: app.lease_landlord_address || '', placeholder:'Optional' },
-        { name:'lease_pets_policy',      label:'Pets policy',      value: app.lease_pets_policy     || '', placeholder:'No pets allowed.' },
-        { name:'lease_smoking_policy',   label:'Smoking policy',   value: app.lease_smoking_policy  || '', placeholder:'No smoking permitted on premises.' },
         { name:'lease_notes',            label:'Lease notes (internal)', type:'textarea', rows:2, value: app.lease_notes || '' },
         { name:'preview_only', type:'checkbox', label:'Preview only', checkLabel:'Preview PDF without sending email', value:false }
       ]
@@ -350,15 +346,11 @@
       lease_landlord_name:    data.lease_landlord_name    || 'Choice Properties',
       lease_landlord_address: data.lease_landlord_address || '',
       lease_state_code:       (data.lease_state_code      || inferredState || '').toUpperCase(),
-      lease_pets_policy:      data.lease_pets_policy      || null,
-      lease_smoking_policy:   data.lease_smoking_policy   || null,
       lease_notes:            data.lease_notes            || null,
 
       // Phase 07 — itemized financials
       first_month_rent:        num(data.first_month_rent),
       last_month_rent:         num(data.last_month_rent),
-      pet_deposit:             num(data.pet_deposit),
-      pet_rent:                num(data.pet_rent),
       admin_fee:               num(data.admin_fee),
       key_deposit:             num(data.key_deposit),
       parking_fee:             num(data.parking_fee),
@@ -420,14 +412,51 @@
     S.toast('Expiry alert sent to admin.','success');
   }
 
-  async function voidLease(id){
-    const ok = await S.confirm({ title:'Void this lease?', message:'The tenant will no longer be able to sign. This cannot be undone.', ok:'Void lease', danger:true });
+  async function voidLease(id, appId){
+    const app = findApp(id) || {};
+    const ok = await S.confirm({ title:'Void this lease?', message:'All active signing links will be revoked immediately and signers will no longer be able to sign. This cannot be undone.', ok:'Void lease', danger:true });
     if(!ok) return;
-    const { error } = await CP.sb().from('applications')
-      .update({ lease_status:'voided', updated_at: new Date().toISOString() })
+    const targetAppId = appId || app.app_id || '';
+    const sb = CP.sb();
+    const now = new Date().toISOString();
+
+    // Revoke every unconsumed signing token on record so emailed links stop working immediately
+    if(targetAppId){
+      try {
+        const { data: tokRows } = await sb.from('lease_signing_tokens')
+          .select('token')
+          .eq('app_id', targetAppId)
+          .is('used_at', null)
+          .is('revoked_at', null);
+        const tokens = Array.from(new Set([
+          ...(tokRows || []).map(r => r.token).filter(Boolean),
+          app.tenant_sign_token,
+          app.co_applicant_lease_token,
+        ].filter(Boolean)));
+        for(const tok of tokens){
+          await callFn('/revoke-signing-token', { token: tok, reason: 'lease_voided_by_admin' });
+        }
+      } catch(_) {}
+    }
+
+    const { error } = await sb.from('applications')
+      .update({
+        lease_status:'voided',
+        tenant_sign_token: null,
+        co_applicant_lease_token: null,
+        updated_at: now,
+      })
       .eq('id', id);
     if(error){ S.toast('Error: ' + error.message,'error'); return; }
-    S.toast('Lease voided.','success');
+
+    // Keep the leases lifecycle mirror table in sync
+    try {
+      await sb.from('leases')
+        .update({ status:'voided', updated_at: now })
+        .eq('application_id', id);
+    } catch(_) {}
+
+    S.toast('Lease voided and active signing links revoked.','success');
     await load();
   }
 
@@ -467,7 +496,7 @@
     S.on('cosign',        (t) => openCosignSheet(t.dataset.id, t.dataset.appId));
     S.on('remind',        (t) => sendReminder(t.dataset.appId));
     S.on('expiry-alert',  (t) => sendExpiryAlert(t.dataset.appId));
-    S.on('void',          (t) => voidLease(t.dataset.id));
+    S.on('void',          (t) => voidLease(t.dataset.id, t.dataset.appId));
     S.on('download',      (t) => downloadLease(t.dataset.appId));
     S.on('save-notes',    (t) => saveNotes(t.dataset.id));
     S.on('toggle-detail', (t) => toggleDetail(t.dataset.id));

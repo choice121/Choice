@@ -8,7 +8,6 @@ export type ReceiptKind =
   | 'security_deposit'
   | 'monthly_rent'
   | 'late_fee'
-  | 'pet_fee'
   | 'refund';
 
 export interface ReceiptLineItem {
@@ -51,7 +50,6 @@ const RECEIPT_CODE_MAP: Record<ReceiptKind, string> = {
   security_deposit: 'DEP',
   monthly_rent: 'RENT',
   late_fee: 'LATE',
-  pet_fee: 'PET',
   refund: 'REF',
 };
 
@@ -110,14 +108,6 @@ const RECEIPT_META: Record<ReceiptKind, {
     esSub: 'Registrado y liquidado conforme al contrato vigente',
     enRow: 'Contractual Late Rent Assessment',
     esRow: 'Cargo Contractual por Demora',
-  },
-  pet_fee: {
-    enTitle: 'Monthly Pet Fee / Deposit Receipt',
-    esTitle: 'Recibo de Tarifa / Depósito de Mascota',
-    enSub: 'Recorded under resident lease ledger',
-    esSub: 'Registrado en el libro de cuenta del residente',
-    enRow: 'Lease Pet Fee Settlement',
-    esRow: 'Liquidación de Tarifa de Mascota',
   },
   refund: {
     enTitle: 'Official Resident Refund Disbursement',
@@ -424,17 +414,19 @@ export async function buildReceiptPDF(data: ReceiptPDFData): Promise<Uint8Array>
   let ctxTitle = '';
   if (isHolding) {
     ctxTitle = es ? 'RESUMEN DE RESERVA Y CRÉDITO DE MUDANZA' : 'RESERVATION & MOVE-IN CREDIT SUMMARY';
-    const gross = Number(data.moveInCosts || 0) || (Number(data.monthlyRent || 0) + Number(data.securityDeposit || 0));
+    const gross = data.moveInCosts != null
+      ? Number(data.moveInCosts)
+      : (Number(data.monthlyRent ?? 0) + Number(data.securityDeposit ?? 0));
     if (gross > 0) {
       const rem = Math.max(0, Math.round((gross - data.amount) * 100) / 100);
       ctxLines.push(es
         ? `Total estimado de mudanza: ${fmtMoney(gross)}  |  Crédito aplicado: -${fmtMoney(data.amount)}  |  Saldo estimado restante: ${fmtMoney(rem)}`
         : `Estimated move-in total: ${fmtMoney(gross)}  |  Holding credit: -${fmtMoney(data.amount)}  |  Est. remaining balance: ${fmtMoney(rem)}`);
     }
-    const days = data.holdingPeriodDays || 7;
+    const days = data.holdingPeriodDays != null && Number(data.holdingPeriodDays) > 0 ? Number(data.holdingPeriodDays) : null;
     ctxLines.push(es
-      ? `Reserva exclusiva: ${days} días (7-14 días conforme a política). 100% acreditado al contrato.`
-      : `Exclusive hold window: ${days} days (per 7-14 day policy). 100% credited toward move-in upon lease execution.`);
+      ? `Reserva exclusiva: ${days ? `${days} días` : 'Según su acuerdo escrito de reserva'}. 100% acreditado al contrato.`
+      : `Exclusive hold window: ${days ? `${days} days` : 'Per your written reservation agreement'}. 100% credited toward move-in upon lease execution.`);
     ctxLines.push(es
       ? 'Garantía de reembolso: 100% reembolsable por cualquier motivo (incluso si decide no continuar) en cualquier momento antes de firmar el contrato.'
       : 'Pre-lease refund guarantee: 100% fully refundable for any reason (including deciding not to proceed) anytime prior to lease signing.');

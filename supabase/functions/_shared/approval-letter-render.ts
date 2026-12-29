@@ -29,8 +29,8 @@ export async function buildApprovalLetterPDF(input: ApprovalLetterInput) {
   const addr = String(app.property_address || 'Property on File');
   const appId = String(app.app_id || '');
   const rent = Number(app.monthly_rent || 0);
-  const deposit = Number(app.security_deposit || rent || 0);
-  const holdAmt = Number(app.holding_fee_amount || rent || 0);
+  const deposit = app.security_deposit != null && app.security_deposit !== '' ? Number(app.security_deposit) : rent;
+  const holdAmt = app.holding_fee_amount != null && app.holding_fee_amount !== '' ? Number(app.holding_fee_amount) : 0;
   const moveInDate = app.lease_start_date || app.desired_move_in || null;
 
   const c = await createDocSession({
@@ -64,8 +64,8 @@ export async function buildApprovalLetterPDF(input: ApprovalLetterInput) {
     ],
     [
       [es ? 'Renta Mensual Aprobada' : 'Approved Monthly Rent', fmtMoney(rent)],
-      [es ? 'Depósito de Garantía (1x)' : 'Security Deposit (1x)', fmtMoney(deposit)],
-      [es ? 'Reserva / Holding Deposit' : 'Reservation Holding Option', holdAmt > 0 ? fmtMoney(holdAmt) : (es ? 'Según coordinación' : 'Per coordinator')],
+      [es ? 'Depósito de Garantía' : 'Security Deposit', fmtMoney(deposit)],
+      [es ? 'Reserva / Holding Deposit' : 'Reservation Holding Option', holdAmt > 0 ? fmtMoney(holdAmt) : (es ? 'Según oferta de reserva' : 'Set upon reservation offer')],
       [es ? 'Estado Actual' : 'Decision Status', isCond ? (es ? 'Aprobación Condicional' : 'Conditional Approval') : (es ? 'Aprobación Completa' : 'Full Approval')],
     ],
   );

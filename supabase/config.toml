@@ -9,6 +9,9 @@ verify_jwt = false
 [functions.calculate-pricing]
 verify_jwt = false
 
+[functions.check-renewals]
+verify_jwt = false
+
 [functions.check-unsigned-leases]
 verify_jwt = false
 
@@ -19,6 +22,12 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.countersign]
+verify_jwt = true
+
+[functions.create-amendment]
+verify_jwt = true
+
+[functions.download-lease]
 verify_jwt = true
 
 [functions.download-payment-receipt]
@@ -38,6 +47,18 @@ verify_jwt = false
 
 [functions.generate-lease]
 verify_jwt = true
+
+[functions.generate-renewal]
+verify_jwt = true
+
+[functions.generate-rent-increase-letter]
+verify_jwt = true
+
+[functions.generate-termination-notice]
+verify_jwt = true
+
+[functions.get-amendment]
+verify_jwt = false
 
 [functions.get-lease]
 verify_jwt = false
@@ -105,6 +126,9 @@ verify_jwt = true
 [functions.reveal-applicant-ssn]
 verify_jwt = true
 
+[functions.revoke-signing-token]
+verify_jwt = true
+
 [functions.rules-engine]
 verify_jwt = false
 
@@ -123,11 +147,17 @@ verify_jwt = false
 [functions.send-message]
 verify_jwt = false
 
+[functions.sign-amendment]
+verify_jwt = false
+
 [functions.sign-lease]
 verify_jwt = false
 
 [functions.sign-lease-co-applicant]
 verify_jwt = false
+
+[functions.submit-deposit-dispute]
+verify_jwt = true
 
 [functions.tour-respond]
 verify_jwt = false

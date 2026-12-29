@@ -27,33 +27,31 @@ export async function buildMoveInStatementPDF(input: MoveInStatementInput) {
   const addr = String(app.property_address || 'Property on File');
   const appId = String(app.app_id || '');
 
+  const hasProrated = app.prorated_first_month != null && app.prorated_first_month !== '';
   const rent = Number(app.prorated_first_month ?? app.first_month_rent ?? app.monthly_rent ?? 0);
   const lastMonth = Number(app.last_month_rent ?? 0);
-  const secDep = Number(app.security_deposit ?? app.monthly_rent ?? 0);
+  const hasExplicitDeposit = app.security_deposit != null && app.security_deposit !== '';
+  const secDep = hasExplicitDeposit ? Number(app.security_deposit) : Number(app.monthly_rent ?? 0);
   const adminFee = Number(app.admin_fee ?? 0);
   const keyDep = Number(app.key_deposit ?? 0);
   const parkingFee = Number(app.parking_fee ?? 0);
   const cleaningFee = Number(app.cleaning_fee ?? 0);
-  const petDep = Number(app.pet_deposit ?? 0);
-  const petRent = Number(app.pet_rent ?? 0);
 
   const chargeRows: Array<[string, number]> = [];
-  if (rent > 0) {
+  if (hasProrated || rent > 0) {
     chargeRows.push([
-      app.prorated_first_month != null
+      hasProrated
         ? (es ? 'Primer Mes de Renta (Prorrateado)' : 'First Month Rent (Prorated)')
         : (es ? 'Primer Mes de Renta' : 'First Month Rent'),
       rent,
     ]);
   }
   if (lastMonth > 0) chargeRows.push([es ? 'Último Mes de Renta' : 'Last Month Rent', lastMonth]);
-  if (secDep > 0) chargeRows.push([es ? 'Depósito de Garantía (1x Renta)' : 'Security Deposit (1x Monthly Rent)', secDep]);
+  if (hasExplicitDeposit || secDep > 0) chargeRows.push([es ? 'Depósito de Garantía' : 'Security Deposit', secDep]);
   if (adminFee > 0) chargeRows.push([es ? 'Tarifa Administrativa de Arrendamiento' : 'Lease Administrative Fee', adminFee]);
   if (keyDep > 0) chargeRows.push([es ? 'Depósito de Llaves / Acceso' : 'Key / Access Device Deposit', keyDep]);
   if (parkingFee > 0) chargeRows.push([es ? 'Tarifa de Estacionamiento' : 'Monthly / Initial Parking Fee', parkingFee]);
   if (cleaningFee > 0) chargeRows.push([es ? 'Tarifa de Preparación / Limpieza' : 'Turn / Cleaning Fee', cleaningFee]);
-  if (petDep > 0) chargeRows.push([es ? 'Depósito de Mascota' : 'Pet Deposit', petDep]);
-  if (petRent > 0) chargeRows.push([es ? 'Renta Mensual de Mascota' : 'Monthly Pet Rent', petRent]);
 
   let grossTotal = chargeRows.reduce((s, r) => s + r[1], 0);
   if (grossTotal <= 0 && Number(app.move_in_costs || 0) > 0) {

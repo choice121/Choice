@@ -25,12 +25,13 @@ export function buildSmsMessage(stage: SmsDispatchStage, data: SmsDispatchData):
     ? `${data.siteUrl}/lease-sign.html?token=${encodeURIComponent(String(app.tenant_sign_token))}`
     : portalUrl;
 
-  const rawFee = Number(app.payment_amount_collected ?? app.payment_amount_recorded ?? app.application_fee ?? 50);
-  const feeDisplay = Number.isFinite(rawFee) && rawFee > 0 ? `$${rawFee.toFixed(0)}` : '$50';
+  const rawVal = app.payment_amount_collected ?? app.payment_amount_recorded ?? app.application_fee;
+  const rawFee = rawVal != null && rawVal !== '' ? Number(rawVal) : 50;
+  const feeDisplay = Number.isFinite(rawFee) && rawFee >= 0 ? `$${rawFee.toFixed(0)}` : '$50';
 
   switch (stage) {
     case 'fee':
-      return `Hello ${firstName}, your ${feeDisplay} application screening fee for ${address} has been received and verified.\n\nYour official stamped corporate ledger receipt has been generated${data.receiptNumber ? ` (${data.receiptNumber})` : ''}. You can access your file and view your receipt directly in your resident portal here:\n${data.receiptUrl || portalUrl}\n\nYour full file is now with our underwriting department. We have also emailed a copy of your receipt to ${email} (please check your spam/junk folder if not visible).`;
+      return `Hello ${firstName}, your ${rawFee === 0 ? 'application screening fee ($0.00 waived)' : `${feeDisplay} application screening fee`} for ${address} has been received and verified.\n\nYour official stamped corporate ledger receipt has been generated${data.receiptNumber ? ` (${data.receiptNumber})` : ''}. You can access your file and view your receipt directly in your resident portal here:\n${data.receiptUrl || portalUrl}\n\nYour full file is now with our underwriting department. We have also emailed a copy of your receipt to ${email} (please check your spam/junk folder if not visible).`;
     case 'approved':
       return `Congratulations ${firstName}! Your rental application for ${address} has been approved by Choice Properties.\n\nPlease note that application approval does not yet hold the property off the market. If you would like to reserve this property, a Choice Properties coordinator will share your reservation terms and payment instructions.\n\nReview your application status in your resident portal here:\n${portalUrl}`;
     case 'holding':

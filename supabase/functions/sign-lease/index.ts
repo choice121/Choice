@@ -47,6 +47,7 @@ Deno.serve(async (req: Request) => {
     signature_image?: string;
     applicant_email?: string;
     user_agent?: string;
+    acknowledged_addenda?: string[];
   };
   try { body = await req.json(); } catch { return jsonErr(400, 'Invalid JSON body'); }
 
@@ -130,12 +131,16 @@ Deno.serve(async (req: Request) => {
 
   // ----- Phase 04: per-addendum acknowledgment -----
   try {
+    const ackSlugs = Array.isArray(body.acknowledged_addenda)
+      ? body.acknowledged_addenda.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+      : undefined;
     const ackRes = await recordAddendaAcknowledgment(supabase, preApp.app_id, {
       role:       'tenant',
       typed_name: signature,
       ip,
       user_agent: user_agent || '',
       initials:   null,
+      slugs:      ackSlugs,
     });
     if (!ackRes.ok) console.warn('[sign-lease] addenda ack failed:', ackRes.error);
   } catch (e) {

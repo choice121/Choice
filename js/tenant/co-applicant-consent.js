@@ -41,7 +41,7 @@
       methodATitle: 'Details Submitted On Your Behalf',
       methodASub: 'The primary applicant provided your initial profile details below. Review them before authorizing screening.',
       methodBTitle: 'Complete Your Confidential Information',
-      methodBSub: 'Complete your required details privately below. Your Social Security Number is encrypted and never shared with other household members.',
+      methodBSub: 'Complete your required details privately below. We collect only the last 4 digits of your SSN or an alternative ID (never your full 9-digit SSN), encrypted in transit and never shared with other household members.',
       fPhone: 'Phone Number',
       fDob: 'Date of Birth',
       fDobHint: 'Must be at least 18 years of age.',
@@ -87,7 +87,6 @@
       fOtherIncome: 'Additional Monthly Income ($)',
       fSupportNotes: 'Financial Support Notes (Optional)',
       fEvicted: 'Any prior evictions?',
-      fSmoker: 'Do you smoke?',
       fBankruptcy: 'Any bankruptcy filings in the past 7 years?',
       fCriminal: 'Any felony or relevant criminal history?',
       fBankruptcyExplain: 'Bankruptcy Explanation & Discharge Status',
@@ -175,7 +174,7 @@
       methodATitle: 'Datos Enviados en Su Nombre',
       methodASub: 'El solicitante principal proporcionó estos datos iniciales. Revíselos antes de autorizar la verificación.',
       methodBTitle: 'Complete Su Información Confidencial',
-      methodBSub: 'Complete los campos requeridos en privado. Su Número de Seguro Social está cifrado y nunca se comparte con otros miembros del hogar.',
+      methodBSub: 'Complete los campos requeridos en privado. Solo solicitamos los últimos 4 dígitos de su SSN o una ID alternativa (nunca su SSN completo de 9 dígitos), cifrado en tránsito y nunca compartido con otros miembros.',
       fPhone: 'Teléfono',
       fDob: 'Fecha de Nacimiento',
       fDobHint: 'Debe tener al menos 18 años de edad.',
@@ -221,7 +220,6 @@
       fOtherIncome: 'Ingresos Mensuales Adicionales ($)',
       fSupportNotes: 'Notas de Respaldo Financiero (Opcional)',
       fEvicted: '¿Desalojos previos?',
-      fSmoker: '¿Fuma?',
       fBankruptcy: '¿Bancarrota en los últimos 7 años?',
       fCriminal: '¿Delitos graves o antecedentes penales relevantes?',
       fBankruptcyExplain: 'Explicación de Bancarrota y Estado Actual',
@@ -342,19 +340,6 @@
     const m = now.getMonth() - dob.getMonth();
     if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) age--;
     return age;
-  }
-
-  function validateSsnDigits(raw) {
-    const digits = String(raw || '').replace(/\D/g, '');
-    if (digits.length !== 9) return null;
-    if (/^(\d)\1{8}$/.test(digits)) return null;
-    const area = digits.slice(0, 3);
-    const group = digits.slice(3, 5);
-    const serial = digits.slice(5, 9);
-    if (area === '000' || area === '666' || Number(area) >= 900 || group === '00' || serial === '0000') {
-      return null;
-    }
-    return digits;
   }
 
   function escapeHtml(s) {
@@ -931,10 +916,6 @@
     const evictedRadio = document.querySelector(`input[name="mb-ever-evicted"][value="${evictedVal}"]`);
     if (evictedRadio) evictedRadio.checked = true;
 
-    const smokerVal = p.smoker ? 'yes' : 'no';
-    const smokerRadio = document.querySelector(`input[name="mb-smoker"][value="${smokerVal}"]`);
-    if (smokerRadio) smokerRadio.checked = true;
-
     const bankVal = p.has_bankruptcy ? 'yes' : 'no';
     const bankRadio = document.querySelector(`input[name="mb-has-bankruptcy"][value="${bankVal}"]`);
     if (bankRadio) bankRadio.checked = true;
@@ -1058,7 +1039,6 @@
       profile.previous_landlord_name = val('mb-prev-landlord-name');
       profile.previous_landlord_phone = val('mb-prev-landlord-phone');
       profile.ever_evicted = document.querySelector('input[name="mb-ever-evicted"]:checked')?.value === 'yes';
-      profile.smoker = document.querySelector('input[name="mb-smoker"]:checked')?.value === 'yes';
       profile.has_bankruptcy = hasBankruptcy;
       if (hasBankruptcy) profile.bankruptcy_explanation = val('mb-bankruptcy-explain');
       profile.has_criminal_history = hasCriminal;

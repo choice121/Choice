@@ -80,7 +80,13 @@ function fmt(v: unknown): string {
 function numOrNull(v: unknown): number | null {
   if (v == null || v === '') return null;
   const n = Number(v);
-  return Number.isFinite(n) && n !== 0 ? n : null;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function numOrZero(v: unknown): number | null {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 function fmtMoney(v: unknown): string {
@@ -117,10 +123,9 @@ function computeMoveInSummary(app: Record<string, unknown>): {
   netBalance: number | null;
 } {
   const parts = [
-    numOrNull(app.prorated_first_month) ?? numOrNull(app.first_month_rent) ?? numOrNull(app.monthly_rent),
+    numOrZero(app.prorated_first_month) ?? numOrZero(app.first_month_rent) ?? numOrNull(app.monthly_rent),
     numOrNull(app.last_month_rent),
-    numOrNull(app.security_deposit),
-    numOrNull(app.pet_deposit),
+    numOrZero(app.security_deposit),
     numOrNull(app.admin_fee),
     numOrNull(app.key_deposit),
     numOrNull(app.parking_fee),
@@ -129,7 +134,7 @@ function computeMoveInSummary(app: Record<string, unknown>): {
 
   let grossMoveIn: number | null = parts.length > 0
     ? parts.reduce((acc, n) => acc + n, 0)
-    : numOrNull(app.move_in_costs);
+    : numOrZero(app.move_in_costs);
 
   const creditAmount = app.holding_fee_paid === true
     ? Math.max(0, Number(app.holding_fee_credit_amount ?? app.holding_fee_amount ?? 0) || 0)
@@ -165,8 +170,8 @@ const SUMMARY_STRINGS: Record<Locale, Record<string, string>> = {
     notice_body:    "Written notice is required to end the tenancy. Review the full agreement for the exact number of days required under your state's law.",
     late_label:     'Late Fees & Grace Period',
     late_body:      'A late fee may apply if rent is not received by the date specified in the lease. Check the full agreement for the exact grace period and fee schedule.',
-    pets_label:     'Pets & Property Rules',
-    pets_body:      "Any pet must be pre-approved in writing. Unauthorized pets may result in additional fees or lease termination. Review the addenda for your property's pet policy.",
+    care_label:     'Occupancy & Property Care',
+    care_body:      'Only approved residents may occupy the home. Keep the premises clean, maintain basic household upkeep, and obtain written consent before making alterations.',
     footer:         'This summary is provided as a plain-language convenience. The full residential lease agreement on the following pages is the legally binding contract. Contact Choice Properties before signing if you have questions.',
     brand:          'Choice Properties · Residential Leasing',
     page_label:     'Page 1 — Summary',
@@ -191,8 +196,8 @@ const SUMMARY_STRINGS: Record<Locale, Record<string, string>> = {
     notice_body:    'Se requiere aviso por escrito para terminar el arrendamiento. Consulte el contrato completo para el número exacto de días requeridos por la ley de su estado.',
     late_label:     'Cargos por Mora',
     late_body:      'Puede aplicarse un cargo por mora si la renta no se recibe en la fecha especificada en el contrato. Consulte el contrato completo para el período de gracia y el monto.',
-    pets_label:     'Mascotas y Reglas',
-    pets_body:      'Toda mascota debe ser pre-aprobada por escrito. Las mascotas no autorizadas pueden resultar en cargos adicionales o terminación del contrato. Consulte los adendos.',
+    care_label:     'Ocupación y Cuidado',
+    care_body:      'Solo los residentes aprobados pueden habitar la propiedad. Mantenga el inmueble limpio y solicite autorización escrita antes de realizar modificaciones.',
     footer:         'Este resumen se proporciona como conveniencia. El contrato de arrendamiento completo en las páginas siguientes es el documento legalmente vinculante. Si tiene preguntas, contáctenos antes de firmar.',
     brand:          'Choice Properties · Arrendamiento Residencial',
     page_label:     'Página 1 — Resumen',
@@ -435,7 +440,7 @@ export async function buildPlainLanguageSummaryBytes(
 
   y = drawHighlight('1', s(locale, 'notice_label'), s(locale, 'notice_body'), y);
   y = drawHighlight('2', s(locale, 'late_label'),   s(locale, 'late_body'), y);
-  y = drawHighlight('3', s(locale, 'pets_label'),   s(locale, 'pets_body'), y);
+  y = drawHighlight('3', s(locale, 'care_label'),   s(locale, 'care_body'), y);
 
   // ---- Executive Footer ---------------------------------------------------
   const FOOTER_Y = 34;

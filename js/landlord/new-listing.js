@@ -177,15 +177,11 @@
       lastMonthRent: document.getElementById('lastMonthRent').value,
       adminFee:      document.getElementById('adminFee').value,
       moveInSpecial: document.getElementById('moveInSpecial').value,
-      availDate:     document.getElementById('availDate').value,
       appFee:        document.getElementById('appFee').value,
       parking:       document.getElementById('parking').value,
       garageSpaces:  document.getElementById('garageSpaces').value,
       parkingFee:    document.getElementById('parkingFee').value,
       evCharging:    document.getElementById('evCharging').value,
-      petDetails:    document.getElementById('petDetails').value,
-      petWeightLimit:document.getElementById('petWeightLimit').value,
-      petDeposit:    document.getElementById('petDeposit').value,
       laundryType:   document.getElementById('laundryType').value,
       heatingType:   document.getElementById('heatingType').value,
       coolingType:   document.getElementById('coolingType').value,
@@ -193,9 +189,6 @@
       hasBasement:   document.getElementById('hasBasement')?.value || '',
       description:   document.getElementById('description').value,
       showingInstructions: document.getElementById('showingInstructions').value,
-      petsAllowed:   document.querySelector('input[name="pets"]:checked')?.value || 'false',
-      petTypes:      [...document.querySelectorAll('#petTypesGroup input:checked')].map(c => c.value),
-      availType:     document.querySelector('input[name="availType"]:checked')?.value || 'now',
       leaseTerms:    [...document.querySelectorAll('#step2 .checkbox-group input:checked')].map(c => c.value),
       utilities:     [...document.querySelectorAll('#utilitiesGroup input:checked')].map(c => c.value),
       amenities:     [...document.querySelectorAll('#amenitiesGroup input:checked')].map(c => c.value),
@@ -217,11 +210,11 @@
     localStorage.setItem('cp_draft_s1', JSON.stringify(draft));
   }
 
-  ['title','address','unitNumber','city','zip','county','neighborhood','sqft','halfBathrooms','lotSizeSqft','floors','yearBuilt','rent','deposit','availDate','appFee','petDetails','description','showingInstructions','lastMonthRent','adminFee','moveInSpecial','parkingFee','petDeposit']
+  ['title','address','unitNumber','city','zip','county','neighborhood','sqft','halfBathrooms','lotSizeSqft','floors','yearBuilt','rent','deposit','appFee','description','showingInstructions','lastMonthRent','adminFee','moveInSpecial','parkingFee']
     .forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('input', autosaveDraft); });
-  ['propertyType','state','bedrooms','bathrooms','parking','garageSpaces','evCharging','petWeightLimit','laundryType','heatingType','coolingType','hasCentralAir','hasBasement']
+  ['propertyType','state','bedrooms','bathrooms','parking','garageSpaces','evCharging','laundryType','heatingType','coolingType','hasCentralAir','hasBasement']
     .forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('change', autosaveDraft); });
-  document.querySelectorAll('#step2 .checkbox-group input, #utilitiesGroup input, #amenitiesGroup input, #appliancesGroup input, #flooringGroup input, input[name="pets"], #petTypesGroup input')
+  document.querySelectorAll('#step2 .checkbox-group input, #utilitiesGroup input, #amenitiesGroup input, #appliancesGroup input, #flooringGroup input')
     .forEach(el => el.addEventListener('change', autosaveDraft));
 
   window.addEventListener('beforeunload', (e) => {
@@ -251,31 +244,16 @@
     if (s1.lastMonthRent !== undefined) document.getElementById('lastMonthRent').value = s1.lastMonthRent;
     if (s1.adminFee !== undefined)      document.getElementById('adminFee').value = s1.adminFee;
     if (s1.moveInSpecial) document.getElementById('moveInSpecial').value = s1.moveInSpecial;
-    if (s1.availDate)    document.getElementById('availDate').value = s1.availDate;
     if (s1.appFee !== undefined) document.getElementById('appFee').value = s1.appFee;
     if (s1.parking)      document.getElementById('parking').value = s1.parking;
     if (s1.garageSpaces !== undefined) document.getElementById('garageSpaces').value = s1.garageSpaces;
     if (s1.parkingFee !== undefined)   document.getElementById('parkingFee').value = s1.parkingFee;
     if (s1.evCharging)   document.getElementById('evCharging').value = s1.evCharging;
-    if (s1.petDetails)   document.getElementById('petDetails').value = s1.petDetails;
-    if (s1.petWeightLimit !== undefined) document.getElementById('petWeightLimit').value = s1.petWeightLimit;
-    if (s1.petDeposit !== undefined)   document.getElementById('petDeposit').value = s1.petDeposit;
     if (s1.laundryType)  document.getElementById('laundryType').value = s1.laundryType;
     if (s1.heatingType)  document.getElementById('heatingType').value = s1.heatingType;
     if (s1.coolingType)  document.getElementById('coolingType').value = s1.coolingType;
     if (s1.hasCentralAir !== undefined && document.getElementById('hasCentralAir')) document.getElementById('hasCentralAir').value = s1.hasCentralAir;
     if (s1.hasBasement !== undefined && document.getElementById('hasBasement')) document.getElementById('hasBasement').value = s1.hasBasement;
-    if (s1.availType) {
-      const availRadio = document.querySelector(`input[name="availType"][value="${s1.availType}"]`);
-      if (availRadio) { availRadio.checked = true; _setAvailDateVisibility(s1.availType); }
-    }
-    if (s1.petsAllowed) {
-      const petsRadio = document.querySelector(`input[name="pets"][value="${s1.petsAllowed}"]`);
-      if (petsRadio) { petsRadio.checked = true; document.getElementById('petDetailsWrap').style.display = s1.petsAllowed === 'true' ? '' : 'none'; }
-    }
-    if (Array.isArray(s1.petTypes) && s1.petTypes.length) {
-      document.querySelectorAll('#petTypesGroup input').forEach(cb => { cb.checked = s1.petTypes.includes(cb.value); });
-    }
     if (Array.isArray(s1.leaseTerms) && s1.leaseTerms.length) {
       document.querySelectorAll('#step2 .checkbox-group input').forEach(cb => { cb.checked = s1.leaseTerms.includes(cb.value); });
     }
@@ -359,21 +337,6 @@
     }
   } catch(e) {}
 
-  // ── Availability toggle ──
-  function _setAvailDateVisibility(type) {
-    const el = document.getElementById('availDate');
-    if (type === 'future') {
-      el.style.display = '';
-      el.min = new Date().toISOString().split('T')[0];
-    } else {
-      el.style.display = 'none';
-      el.value = '';
-    }
-  }
-  document.querySelectorAll('input[name="availType"]').forEach(r => {
-    r.addEventListener('change', () => { _setAvailDateVisibility(r.value); autosaveDraft(); });
-  });
-
   // ── Navigation ──
   document.getElementById('next1').addEventListener('click', () => validate1() && goTo(2));
   document.getElementById('next2').addEventListener('click', () => validate2() && goTo(3));
@@ -430,13 +393,14 @@
       lot_size_sqft:     v('lotSizeSqft') ? parseInt(v('lotSizeSqft')) : null,
       floors:            v('floors') ? parseInt(v('floors')) : null,
       year_built:        v('yearBuilt') ? parseInt(v('yearBuilt')) : null,
-      monthly_rent:      v('rent') ? parseInt(v('rent')) : 0,
-      security_deposit:  v('deposit') ? parseInt(v('deposit')) : null,
-      available_date:    v('availDate') || null,
-      application_fee:   v('appFee') !== null && v('appFee') !== '' ? parseInt(v('appFee')) : 0,
+      monthly_rent:      v('rent') !== '' ? parseInt(v('rent'), 10) : 0,
+      security_deposit:  v('deposit') !== '' ? parseInt(v('deposit'), 10) : null,
+      available_date:    null,
+      application_fee:   v('appFee') !== null && v('appFee') !== '' ? parseInt(v('appFee'), 10) : 50,
       lease_terms:       leaseTerms,
-      pets_allowed:      document.querySelector('input[name="pets"]:checked')?.value === 'true',
-      pet_details:       v('petDetails') || null,
+      pets_allowed:      null,
+      pet_details:       null,
+      smoking_allowed:   null,
       parking:           v('parking') || null,
       ev_charging:       v('evCharging') || null,
       has_central_air:   v('hasCentralAir') === 'true' ? true : v('hasCentralAir') === 'false' ? false : null,
@@ -459,14 +423,6 @@
       catch (_) { CP.UI.toast('Preview unavailable — your browser storage is full. Try clearing site data.', 'error'); return; }
     }
     window.location.href = '/property.html?preview=true';
-  });
-
-  // Pets toggle
-  document.querySelectorAll('input[name="pets"]').forEach(r => {
-    r.addEventListener('change', () => {
-      document.getElementById('petDetailsWrap').style.display =
-        document.querySelector('input[name="pets"]:checked')?.value === 'true' ? '' : 'none';
-    });
   });
 
   // Description counter
@@ -668,8 +624,6 @@
     return true;
   }
   function validate3() {
-    const petsAllowed = document.querySelector('input[name="pets"]:checked')?.value === 'true';
-    if (petsAllowed && !v('petDetails')) return err('Please describe your pet policy (breeds, weight limits, deposit, etc.).');
     return true;
   }
   function validatePhotos() {
@@ -704,8 +658,7 @@
     const leaseTerms = [...document.querySelectorAll('#step2 .checkbox-group input[type=checkbox]:checked')].map(c => c.value);
     const utilities  = [...document.querySelectorAll('#utilitiesGroup input:checked')].map(c => c.value);
     const amenities  = [...document.querySelectorAll('#amenitiesGroup input:checked')].map(c => c.value);
-    const petsAllowed = document.querySelector('input[name="pets"]:checked')?.value === 'true';
-    const appFee = parseInt(v('appFee')) || 0;
+    const appFee = v('appFee') !== '' && v('appFee') != null ? parseInt(v('appFee'), 10) : 50;
 
     const row = (label, val) => val ? `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--border);font-size:.85rem;gap:var(--sp-3)">
@@ -725,12 +678,10 @@
       ${row('Bathrooms',    v('bathrooms'))}
       ${row('Sq. Footage',  v('sqft') ? `${parseInt(v('sqft')).toLocaleString()} sqft` : null)}
       ${row('Monthly Rent', `$${parseInt(v('rent')).toLocaleString()}`)}
-      ${row('Deposit',      v('deposit') ? `$${parseInt(v('deposit')).toLocaleString()}` : 'Not specified')}
-      ${row('Available',    v('availDate') || 'Immediately')}
+      ${row('Deposit',      v('deposit') !== '' && v('deposit') != null ? `$${parseInt(v('deposit'), 10).toLocaleString()}` : 'Not specified')}
       ${row('Lease Terms',  leaseTerms.length ? leaseTerms.join(', ') : null)}
-      ${row('App. Fee',     appFee > 0 ? `$${appFee}` : '$50')}
+      ${row('App. Fee',     appFee === 0 ? 'Waived ($0)' : `$${appFee}`)}
       ${section('Features & Policies')}
-      ${row('Pets',         petsAllowed ? (v('petDetails') || 'Allowed') : 'No Pets')}
       ${row('Parking',      v('parking') || null)}
       ${row('Utilities',    utilities.length ? utilities.join(', ') : 'None included')}
       ${row('Amenities',    amenities.length ? amenities.join(', ') : null)}
@@ -806,22 +757,21 @@
       lot_size_sqft    : v('lotSizeSqft') ? parseInt(v('lotSizeSqft')) : null,
       floors           : v('floors') ? parseInt(v('floors')) : null,
       year_built       : v('yearBuilt') ? parseInt(v('yearBuilt')) : null,
-      monthly_rent     : parseInt(v('rent')),
-      security_deposit : v('deposit') ? parseInt(v('deposit')) : null,
-      last_months_rent : v('lastMonthRent') ? parseInt(v('lastMonthRent')) : null,
-      admin_fee        : v('adminFee') ? parseInt(v('adminFee')) : null,
+      monthly_rent     : parseInt(v('rent'), 10),
+      security_deposit : v('deposit') !== '' && v('deposit') != null ? parseInt(v('deposit'), 10) : null,
+      last_months_rent : v('lastMonthRent') !== '' && v('lastMonthRent') != null ? parseInt(v('lastMonthRent'), 10) : null,
+      admin_fee        : v('adminFee') !== '' && v('adminFee') != null ? parseInt(v('adminFee'), 10) : null,
       move_in_special  : v('moveInSpecial') || null,
-      available_date   : v('availDate') || null,
-      application_fee  : v('appFee') !== null && v('appFee') !== '' ? parseInt(v('appFee')) : 0,
+      available_date   : null,
+      application_fee  : v('appFee') !== null && v('appFee') !== '' ? parseInt(v('appFee'), 10) : 50,
       minimum_lease_months: null,
       lease_terms      : leaseTerms,
-      pets_allowed     : document.querySelector('input[name="pets"]:checked')?.value === 'true',
-      pet_types_allowed: document.querySelector('input[name="pets"]:checked')?.value === 'true'
-                           ? [...document.querySelectorAll('#petTypesGroup input:checked')].map(c => c.value)
-                           : [],
-      pet_weight_limit : v('petWeightLimit') ? parseInt(v('petWeightLimit')) : null,
-      pet_deposit      : v('petDeposit') ? parseInt(v('petDeposit')) : null,
-      pet_details      : v('petDetails') || null,
+      pets_allowed     : null,
+      pet_types_allowed: null,
+      pet_weight_limit : null,
+      pet_deposit      : null,
+      pet_details      : null,
+      smoking_allowed  : null,
       parking          : v('parking') || null,
       garage_spaces    : v('garageSpaces') ? parseInt(v('garageSpaces')) : null,
       parking_fee      : v('parkingFee') ? parseInt(v('parkingFee')) : null,

@@ -319,10 +319,13 @@ export function applicationConfirmationHtml(
     ? Number(enforcedFee)
     : parseFloat(String(fields?.['Application Fee'] ?? '').replace(/[^0-9.]/g, ''));
   const creditApplied = Boolean(fields?.['_creditApplied'] || fields?.['creditApplied']);
+  const feeIsWaived = !creditApplied && Number.isFinite(feeAmount) && feeAmount === 0;
   const rawRemainingCredits = Number(fields?.['_remainingCredits'] ?? 0);
   const feeText = creditApplied
     ? (es ? '$0.00 (Cubierto por Crédito de Solicitud)' : '$0.00 (Covered by Application Credit)')
-    : (Number.isFinite(feeAmount) && feeAmount > 0 ? formatMoney(feeAmount) : '$50.00 / adult');
+    : (feeIsWaived
+        ? (es ? '$0.00 (Exenta)' : '$0.00 (Waived)')
+        : (Number.isFinite(feeAmount) && feeAmount > 0 ? formatMoney(feeAmount) : '$50.00 / adult'));
   const preferredMethods = [
     fields?.['Primary Payment Method'],
     fields?.['Alternative Payment Method'],
@@ -348,7 +351,8 @@ export function applicationConfirmationHtml(
         ${(() => {
           const rentRaw = Number(String(fields?.['Monthly Rent'] ?? fields?.['Listed Rent'] ?? fields?.['_monthlyRent'] ?? '').replace(/[^0-9.]/g, ''));
           if (!Number.isFinite(rentRaw) || rentRaw <= 0) return '';
-          const depRaw = Number(String(fields?.['Security Deposit'] ?? fields?.['_securityDeposit'] ?? rentRaw).replace(/[^0-9.]/g, '')) || rentRaw;
+          const depStr = String(fields?.['Security Deposit'] ?? fields?.['_securityDeposit'] ?? '').replace(/[^0-9.]/g, '');
+          const depRaw = depStr !== '' && Number.isFinite(Number(depStr)) ? Number(depStr) : rentRaw;
           const estTotal = rentRaw + depRaw;
           return `<tr><td>${es ? 'Renta mensual (ref.)' : 'Listed Monthly Rent'}</td><td>${formatMoney(rentRaw)}/mo</td></tr>` +
                  `<tr><td>${es ? 'Depósito de seguridad (est.)' : 'Security Deposit (est.)'}</td><td>${formatMoney(depRaw)}</td></tr>` +
@@ -366,13 +370,19 @@ export function applicationConfirmationHtml(
         <p>${es
           ? `Se aplicó 1 crédito a esta solicitud y su tarifa queda cubierta.${rawRemainingCredits > 0 ? ` Le queda(n) <strong>${rawRemainingCredits}</strong> crédito(s) disponible(s).` : ''}`
           : `1 application credit has been applied to cover this application fee.${rawRemainingCredits > 0 ? ` You have <strong>${rawRemainingCredits}</strong> credit(s) remaining.` : ''}`}</p>
+      </div>` : (feeIsWaived ? `
+      <div class="callout green">
+        <h4>${es ? 'Tarifa de Solicitud Exenta' : 'Application Fee Waived'}</h4>
+        <p>${es
+          ? 'La tarifa de solicitud para este expediente es de $0.00. Su solicitud avanza directamente a revisión de verificación y evaluación (24 a 48 horas).'
+          : 'No application fee payment is required for this submission ($0.00). Your application proceeds directly into verification and underwriting review (24 to 48 hours).'}</p>
       </div>` : `
       <div class="callout amber">
         <h4>${es ? 'Siguiente Paso: Confirmación de Tarifa de Solicitud' : 'Next Step: Application Fee Arrangement'}</h4>
         <p>${es
           ? 'Un coordinador de arrendamiento de Choice Properties se pondrá en contacto con usted en breve mediante su método de contacto preferido para coordinar el pago de su tarifa de solicitud. La revisión de verificación y evaluación (24 a 48 horas) se activa tan pronto como se confirme el pago.'
           : 'A Choice Properties leasing coordinator will contact you shortly via your preferred contact method to arrange your application fee. Verification and screening review (24 to 48 hours) begins promptly once payment is confirmed.'}</p>
-      </div>`}
+      </div>`)}
 
     ${coApplicantConsentInviteSent ? `
       <div class="callout blue">
@@ -409,10 +419,10 @@ export function applicationConfirmationHtml(
     title: es ? 'Solicitud Recibida' : 'Application Received',
     eyebrow: es ? 'Confirmación Oficial de Expediente' : 'Official File Confirmation',
     appId,
-    statusText: creditApplied
-      ? (es ? 'Estado: Recibida — Tarifa Cubierta por Crédito' : 'Status: Received — Fee Covered by Credit')
+    statusText: (creditApplied || feeIsWaived)
+      ? (es ? 'Estado: Recibida — En Revisión' : 'Status: Received — Fee Cleared')
       : (es ? 'Estado: Recibida — Pendiente de Confirmación de Tarifa' : 'Status: Received — Awaiting Fee Confirmation'),
-    statusClass: creditApplied ? 'st-green' : 'st-amber',
+    statusClass: (creditApplied || feeIsWaived) ? 'st-green' : 'st-amber',
     body,
     locale: loc,
   });
@@ -598,7 +608,7 @@ export function statusUpdateHtml(
         <table class="info-table">
           <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${safeProp}</strong></td></tr>
           ${opts?.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td><strong>${formatMoney(opts.rent)}</strong></td></tr>` : ''}
-          ${opts?.deposit ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.deposit)}</td></tr>` : ''}
+          ${(opts?.deposit !== undefined && opts?.deposit !== null && opts?.deposit !== '') ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.deposit)}</td></tr>` : ''}
           ${opts?.startDate ? `<tr><td>${es ? 'Fecha de inicio objetivo' : 'Target Move-In'}</td><td>${escapeHtml(opts.startDate)}</td></tr>` : ''}
           ${opts?.term ? `<tr><td>${es ? 'Duracion del contrato' : 'Lease Term'}</td><td>${escapeHtml(opts.term)}</td></tr>` : ''}
         </table>
@@ -607,8 +617,8 @@ export function statusUpdateHtml(
       <div class="callout amber">
         <h4>${es ? 'Distinción Importante y Siguiente Paso' : 'Key Distinction &amp; Next Step'}</h4>
         <p>${es
-          ? 'La aprobación confirma que su solicitud califica, pero <strong>aún no retira la propiedad del mercado ni constituye un contrato de arrendamiento</strong>. En breve recibirá instrucciones por separado para su <strong>depósito de reserva</strong> (100% acreditado a sus costos de mudanza al firmar el contrato, con ventana de reserva exclusiva de 7 a 14 días).'
-          : 'Approval confirms your eligibility—it does <strong>not yet remove the property from active availability or create an executed lease</strong>. You will receive separate written instructions regarding your <strong>holding deposit</strong> (credited 100% toward your move-in costs upon lease execution, providing an exclusive 7 to 14 day hold window).'}</p>
+          ? 'La aprobación confirma que su solicitud califica, pero <strong>aún no retira la propiedad del mercado ni constituye un contrato de arrendamiento</strong>. Si se ofrece una reserva, recibirá instrucciones por separado con los términos y el plazo de vigencia asignados por Choice Properties (100% acreditado a sus costos de mudanza al firmar el contrato).'
+          : 'Approval confirms your eligibility—it does <strong>not yet remove the property from active availability or create an executed lease</strong>. If you are offered a reservation, you will receive separate written instructions specifying the holding deposit amount and reservation window (credited 100% toward move-in costs upon lease execution).'}</p>
       </div>
       <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir a Mi Portal' : 'Open Applicant Portal'}</a></div>
       ${renderClosing(loc)}`;
@@ -731,12 +741,12 @@ export function conditionalApprovalHtml(opts: {
       <p>${escapeHtml(opts.conditionText)}</p>
       <p style="margin-top:6px;"><strong>${es ? 'Fecha limite de respuesta' : 'Response Deadline'}:</strong> ${escapeHtml(due)}</p>
     </div>
-    ${(opts.rent || opts.deposit || opts.startDate) ? `
+    ${(opts.rent || (opts.deposit !== undefined && opts.deposit !== null && opts.deposit !== '') || opts.startDate) ? `
     <div class="section">
       <div class="section-label">${es ? 'TERMINOS PROPUESTOS' : 'PROPOSED TERMS'}</div>
       <table class="info-table">
         ${opts.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td><strong>${formatMoney(opts.rent)}</strong></td></tr>` : ''}
-        ${opts.deposit ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.deposit)}</td></tr>` : ''}
+        ${(opts.deposit !== undefined && opts.deposit !== null && opts.deposit !== '') ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.deposit)}</td></tr>` : ''}
         ${opts.startDate ? `<tr><td>${es ? 'Fecha objetivo' : 'Target Move-In'}</td><td>${escapeHtml(opts.startDate)}</td></tr>` : ''}
         ${opts.term ? `<tr><td>${es ? 'Plazo' : 'Lease Term'}</td><td>${escapeHtml(opts.term)}</td></tr>` : ''}
       </table>
@@ -849,20 +859,22 @@ export function holdingFeeRequestHtml(
   message?: string,
   appId?: string,
   _applicantPaymentMethods?: string[],
-  opts?: { locale?: string; holdDays?: number | string; securityDeposit?: number | string },
+  opts?: { locale?: string; holdDays?: number | string; holdHours?: number | string; securityDeposit?: number | string },
 ): string {
   const loc = normalizeLocale(opts?.locale);
   const es = loc === 'es';
   const portal = escapeHtml(getDirectTenantPortalUrl(appId));
-  const amountText = (feeAmount !== undefined && feeAmount !== null && feeAmount !== '' && Number(feeAmount) > 0)
+  const amountText = (feeAmount !== undefined && feeAmount !== null && feeAmount !== '' && Number(feeAmount) >= 0)
     ? formatMoney(feeAmount)
     : (es ? 'Según lo indicado por escrito' : 'As specified in writing');
   const deadlineText = dueDate
     ? formatDate(dueDate, loc)
-    : (es ? '24 a 48 horas desde este correo' : '24 to 48 hours from this notice');
-  const holdText = opts?.holdDays
-    ? (es ? `${opts.holdDays} días exclusivos` : `${opts.holdDays} exclusive days`)
-    : (es ? '7 a 14 días exclusivos (confirmado por escrito)' : '7 to 14 exclusive days (confirmed in writing)');
+    : (es ? 'Según lo indicado por su coordinador' : 'As specified in writing');
+  const holdText = opts?.holdHours && Number(opts.holdHours) > 0 && Number(opts.holdHours) < 48 && Number(opts.holdHours) % 24 !== 0
+    ? (es ? `${opts.holdHours} horas exclusivas` : `${opts.holdHours} exclusive hours`)
+    : (opts?.holdDays
+        ? (es ? `${opts.holdDays} días exclusivos` : `${opts.holdDays} exclusive days`)
+        : (es ? 'Confirmado por escrito en su oferta' : 'Confirmed in writing with this offer'));
 
   const body = `
     ${renderProgressBar(4, loc)}
@@ -1026,6 +1038,7 @@ export function propertyReservedHtml(opts: {
   propertyAddress: string;
   holdingAmount?: number | string;
   holdDays?: number | string;
+  holdHours?: number | string;
   holdUntil?: string;
   leaseEta?: string;
   portalUrl?: string;
@@ -1036,7 +1049,9 @@ export function propertyReservedHtml(opts: {
   const portal = escapeHtml(opts.portalUrl || getDirectTenantPortalUrl(opts.appId));
   const holdText = opts.holdUntil
     ? formatDate(opts.holdUntil, loc)
-    : (opts.holdDays ? `${opts.holdDays} ${es ? 'días' : 'days'}` : (es ? '7 a 14 días' : '7 to 14 days'));
+    : (opts.holdHours && Number(opts.holdHours) > 0 && Number(opts.holdHours) < 48 && Number(opts.holdHours) % 24 !== 0
+        ? `${opts.holdHours} ${es ? 'horas' : 'hours'}`
+        : (opts.holdDays ? `${opts.holdDays} ${es ? 'días' : 'days'}` : (es ? 'Según lo especificado en su acuerdo' : 'Per your written reservation agreement')));
   const body = `
     ${renderProgressBar(4, loc)}
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
@@ -1147,13 +1162,13 @@ export function signingEmailHtml(
         ${leaseData?.startDate ? `<tr><td>${es ? 'Inicio' : 'Lease Start'}</td><td>${escapeHtml(leaseData.startDate)}</td></tr>` : ''}
         ${leaseData?.endDate ? `<tr><td>${es ? 'Fin' : 'Lease End'}</td><td>${escapeHtml(leaseData.endDate)}</td></tr>` : ''}
         ${leaseData?.term ? `<tr><td>${es ? 'Plazo' : 'Term'}</td><td>${escapeHtml(leaseData.term)}</td></tr>` : ''}
-        ${leaseData?.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td><strong>${formatMoney(leaseData.rent)}</strong></td></tr>` : ''}
-        ${leaseData?.deposit ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
+        ${leaseData?.rent != null && leaseData?.rent !== '' ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td><strong>${formatMoney(leaseData.rent)}</strong></td></tr>` : ''}
+        ${leaseData?.deposit != null && leaseData?.deposit !== '' ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
         ${leaseData?.adminFee ? `<tr><td>${es ? 'Cargo administrativo' : 'Admin / Move-In Fee'}</td><td>${formatMoney(leaseData.adminFee)}</td></tr>` : ''}
         ${leaseData?.cleaningFee ? `<tr><td>${es ? 'Cargo de limpieza' : 'Cleaning Fee'}</td><td>${formatMoney(leaseData.cleaningFee)}</td></tr>` : ''}
         ${leaseData?.keyDeposit ? `<tr><td>${es ? 'Depósito de llaves' : 'Key Deposit'}</td><td>${formatMoney(leaseData.keyDeposit)}</td></tr>` : ''}
         ${leaseData?.reservationCredit ? `<tr><td>${es ? 'Crédito de reserva' : 'Holding Deposit Credit'}</td><td>&minus;${formatMoney(leaseData.reservationCredit)}</td></tr>` : ''}
-        ${leaseData?.moveInCosts ? `<tr><td>${es ? 'Total estimado mudanza' : 'Estimated Move-In Total'}</td><td><strong>${formatMoney(leaseData.moveInCosts)}</strong></td></tr>` : ''}
+        ${leaseData?.moveInCosts != null && leaseData?.moveInCosts !== '' ? `<tr><td>${es ? 'Total estimado mudanza' : 'Estimated Move-In Total'}</td><td><strong>${formatMoney(leaseData.moveInCosts)}</strong></td></tr>` : ''}
       </table>
       ${leaseData?.prorationNote ? `<p style="font-size:12px;color:#526579;margin:8px 0 0;line-height:1.5;">${escapeHtml(leaseData.prorationNote)}</p>` : ''}
     </div>
@@ -1275,8 +1290,8 @@ export function leaseFullyExecutedHtml(
         <tr><td>${es ? 'Propiedad' : 'Property'}</td><td><strong>${escapeHtml(propertyAddress)}</strong></td></tr>
         ${leaseData?.startDate ? `<tr><td>${es ? 'Inicio' : 'Start Date'}</td><td>${escapeHtml(leaseData.startDate)}</td></tr>` : ''}
         ${leaseData?.endDate ? `<tr><td>${es ? 'Fin' : 'End Date'}</td><td>${escapeHtml(leaseData.endDate)}</td></tr>` : ''}
-        ${leaseData?.rent ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td>${formatMoney(leaseData.rent)}</td></tr>` : ''}
-        ${leaseData?.deposit ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
+        ${leaseData?.rent != null && leaseData?.rent !== '' ? `<tr><td>${es ? 'Renta mensual' : 'Monthly Rent'}</td><td>${formatMoney(leaseData.rent)}</td></tr>` : ''}
+        ${leaseData?.deposit != null && leaseData?.deposit !== '' ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(leaseData.deposit)}</td></tr>` : ''}
         ${leaseData?.reservationCredit ? `<tr><td>${es ? 'Crédito de reserva aplicado' : 'Holding Deposit Credit'}</td><td>&minus;${formatMoney(leaseData.reservationCredit)}</td></tr>` : ''}
         ${leaseData?.remainingBalance !== undefined ? `<tr><td>${es ? 'Saldo restante de mudanza' : 'Remaining Move-In Balance'}</td><td><strong class="money-total">${formatMoney(leaseData.remainingBalance)}</strong></td></tr>` : ''}
       </table>
@@ -1329,9 +1344,8 @@ export function moveInStatementHtml(opts: {
       ? `Con su contrato ejecutado para <strong>${escapeHtml(opts.propertyAddress)}</strong>, a continuación presentamos su <strong>Estado de Cuenta de Mudanza</strong>:`
       : `With your lease executed for <strong>${escapeHtml(opts.propertyAddress)}</strong>, below is your itemized <strong>Move-In Statement</strong>:`}</p>
     <table class="info-table">
-      ${opts.securityDeposit ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.securityDeposit)}</td></tr>` : ''}
-      ${opts.firstMonthRent ? `<tr><td>${es ? 'Renta primer mes' : 'First Month Rent'}</td><td>${formatMoney(opts.firstMonthRent)}</td></tr>` : ''}
-      ${opts.petDeposit ? `<tr><td>${es ? 'Depósito de mascota' : 'Pet Deposit'}</td><td>${formatMoney(opts.petDeposit)}</td></tr>` : ''}
+      ${opts.securityDeposit !== undefined ? `<tr><td>${es ? 'Depósito de seguridad' : 'Security Deposit'}</td><td>${formatMoney(opts.securityDeposit)}</td></tr>` : ''}
+      ${opts.firstMonthRent !== undefined ? `<tr><td>${es ? 'Renta primer mes' : 'First Month Rent'}</td><td>${formatMoney(opts.firstMonthRent)}</td></tr>` : ''}
       ${opts.otherCharges ? `<tr><td>${es ? 'Otros cargos autorizados' : 'Other Lease Charges'}</td><td>${formatMoney(opts.otherCharges)}</td></tr>` : ''}
       <tr><td><strong>${es ? 'Subtotal' : 'Gross Move-In Total'}</strong></td><td><strong>${formatMoney(opts.grossTotal)}</strong></td></tr>
       <tr><td>${es ? 'Menos: Crédito de reserva' : 'Less: Verified Holding Credit'}</td><td style="color:#166534;"><strong>&minus;${formatMoney(opts.holdingCredit)}</strong></td></tr>

@@ -44,6 +44,7 @@ Deno.serve(async (req: Request) => {
       width?: number | null;
       height?: number | null;
     }>;
+    photo_paths_explicit?: boolean;
   };
   try { body = await req.json(); } catch { return jsonErr(400, 'Invalid JSON body', req); }
 
@@ -116,7 +117,25 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
 
     const qrVerifyToken = existing?.qr_verify_token || generateQrVerifyToken();
-    const mergedRooms = (body.rooms && typeof body.rooms === 'object') ? body.rooms : (existing?.rooms || {});
+    const rawIncomingRooms = (body.rooms && typeof body.rooms === 'object') ? body.rooms : (existing?.rooms || {});
+    const mergedRooms: Record<string, { items?: Array<Record<string, unknown>> }> = JSON.parse(JSON.stringify(rawIncomingRooms));
+    if (!body.photo_paths_explicit && existing?.rooms && typeof existing.rooms === 'object' && body.rooms && typeof body.rooms === 'object') {
+      const priorRooms = existing.rooms as Record<string, { items?: Array<Record<string, unknown>> }>;
+      for (const [rk, rv] of Object.entries(mergedRooms)) {
+        const priorItems = priorRooms[rk]?.items || [];
+        if (Array.isArray(rv?.items)) {
+          rv.items = rv.items.map((it, idx) => {
+            const hasIncoming = Array.isArray(it.photo_paths) && it.photo_paths.length > 0;
+            if (hasIncoming) return it;
+            const prevIt = priorItems.find((p) => p?.name && it?.name && p.name === it.name) || priorItems[idx];
+            if (prevIt && Array.isArray(prevIt.photo_paths) && prevIt.photo_paths.length > 0) {
+              return { ...it, photo_paths: prevIt.photo_paths };
+            }
+            return it;
+          });
+        }
+      }
+    }
 
     const tenantSigImg = body.tenant_sig_image || existing?.tenant_sig_image || null;
     const tenantSignedAt = body.tenant_sig_image ? nowIso : (existing?.tenant_signed_at || null);
@@ -156,15 +175,35 @@ Deno.serve(async (req: Request) => {
       inspectionId = insRow.id;
     }
 
-    // Persist newly uploaded photos idempotently
+    // Persist newly uploaded photos idempotently (and prune removed photos if explicit)
     const incomingPhotos = Array.isArray(body.photos) ? body.photos : [];
-    if (incomingPhotos.length > 0) {
-      const { data: existingPhotos } = await supabase
-        .from('lease_inspection_photos')
-        .select('storage_path')
-        .eq('inspection_id', inspectionId);
-      const existingSet = new Set((existingPhotos || []).map((p: { storage_path: string }) => p.storage_path));
+    const { data: existingPhotos } = await supabase
+      .from('lease_inspection_photos')
+      .select('storage_path')
+      .eq('inspection_id', inspectionId);
+    const existingSet = new Set((existingPhotos || []).map((p: { storage_path: string }) => p.storage_path));
 
+    if (body.photo_paths_explicit) {
+      const keepSet = new Set<string>(incomingPhotos.map((p) => p.storage_path).filter(Boolean));
+      for (const rv of Object.values(mergedRooms)) {
+        for (const it of (rv?.items || [])) {
+          if (Array.isArray(it.photo_paths)) {
+            for (const sp of it.photo_paths) {
+              if (typeof sp === 'string' && sp) keepSet.add(sp);
+            }
+          }
+        }
+      }
+      const removedPaths = [...existingSet].filter((sp) => !keepSet.has(sp));
+      if (removedPaths.length > 0) {
+        await supabase.from('lease_inspection_photos')
+          .delete()
+          .eq('inspection_id', inspectionId)
+          .in('storage_path', removedPaths);
+      }
+    }
+
+    if (incomingPhotos.length > 0) {
       const toInsert = incomingPhotos
         .filter((p) => p.storage_path && !existingSet.has(p.storage_path))
         .map((p) => ({

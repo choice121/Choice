@@ -29,6 +29,7 @@ const FULL_APP_SELECT =
   'tenant_sign_token,has_co_applicant,co_applicant_count,combined_monthly_income,' +
   'household_monthly_income,guarantor_monthly_income,co_signer_monthly_income,total_financial_support,' +
   'occupying_adult_count,guarantor_count,co_signer_count,fee_breakdown,jurisdiction_fee_note,' +
+  'security_deposit,move_in_costs,first_month_rent,prorated_first_month,last_month_rent,admin_fee,cleaning_fee,key_deposit,parking_fee,' +
   'last_contacted_at,credit_applied_id,move_in_status,move_in_date_actual,move_in_notes';
 
 const LEGACY_APP_SELECT =
@@ -41,6 +42,7 @@ const LEGACY_APP_SELECT =
   'first_name,last_name,email,property_address,property_id,preferred_language,' +
   'lease_status,lease_sent_date,lease_signed_date,monthly_rent,monthly_income,other_income,' +
   'tenant_sign_token,has_co_applicant,co_applicant_count,combined_monthly_income,' +
+  'security_deposit,move_in_costs,first_month_rent,prorated_first_month,last_month_rent,admin_fee,cleaning_fee,key_deposit,parking_fee,' +
   'last_contacted_at,credit_applied_id,move_in_status,move_in_date_actual,move_in_notes';
 
 const FULL_APPLICANT_SELECT =
@@ -185,7 +187,9 @@ Deno.serve(async (req: Request) => {
 
   const financials = calculateHouseholdFinancials(normalizedApplicants, app.monthly_rent);
   const feeSummary = calculateHouseholdApplicationFee(normalizedApplicants, {
-    perPersonFee: Number(app.application_fee_per_adult) || 50,
+    perPersonFee: (app.application_fee_per_adult != null && Number.isFinite(Number(app.application_fee_per_adult)))
+      ? Number(app.application_fee_per_adult)
+      : ((app.application_fee != null && Number(app.application_fee) === 0) ? 0 : 50),
     creditApplied: Boolean(app.credit_applied_id),
     stateCode: String(property?.state || ''),
     locale,
@@ -296,9 +300,27 @@ Deno.serve(async (req: Request) => {
 
   const portalDocToken = await mintReceiptAccessToken(appId);
 
-  // Compute running move-in financial ledger summary
+  // Compute running move-in financial ledger summary (respecting $0 security_deposit / $0 prorated_first_month)
   const receiptRows = (receipts || []) as Array<Record<string, unknown>>;
-  const grossMoveIn = Number(app.move_in_costs || 0) || (Number(app.monthly_rent || 0) + Number(app.security_deposit || 0));
+  const numOpt = (v: unknown): number | null => {
+    if (v == null || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+  const firstCharge = numOpt(app.prorated_first_month) ?? numOpt(app.first_month_rent) ?? (numOpt(app.monthly_rent) ?? 0);
+  const secDepVal = numOpt(app.security_deposit) ?? 0;
+  const itemizedGross = Math.round((
+    firstCharge +
+    (numOpt(app.last_month_rent) ?? 0) +
+    secDepVal +
+    (numOpt(app.admin_fee) ?? 0) +
+    (numOpt(app.key_deposit) ?? 0) +
+    (numOpt(app.parking_fee) ?? 0) +
+    (numOpt(app.cleaning_fee) ?? 0)
+  ) * 100) / 100;
+  const grossMoveIn = (app.move_in_costs != null && Number.isFinite(Number(app.move_in_costs)))
+    ? Math.max(0, Number(app.move_in_costs))
+    : itemizedGross;
   const holdingCredit = app.holding_fee_paid === true
     ? Math.max(0, Number(app.holding_fee_credit_amount ?? app.holding_fee_amount ?? 0))
     : 0;

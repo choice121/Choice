@@ -34,7 +34,6 @@ let activeMaxSqft  = '';
 let activeAmenity  = '';
 let activeLaundry  = '';
 let activeHeating  = '';
-let activePetType  = '';
 let sortBy         = 'newest';
 let currentPage    = 1;
 let totalPages     = 1;
@@ -72,7 +71,6 @@ function resetFilterState() {
   activeAmenity  = '';
   activeLaundry  = '';
   activeHeating  = '';
-  activePetType  = '';
   sortBy         = 'newest';
   currentPage    = 1;
 }
@@ -94,8 +92,7 @@ function hasAnyActiveFilter() {
     activeMaxSqft ||
     activeAmenity ||
     activeLaundry ||
-    activeHeating ||
-    activePetType
+    activeHeating
   );
 }
 
@@ -168,7 +165,6 @@ function readURL() {
     activeAmenity  = p.get('amenity')  || '';
     activeLaundry  = p.get('laundry')  || '';
     activeHeating  = p.get('heating')  || '';
-    activePetType  = p.get('pettype')  || '';
     activeType     = p.get('type')     || 'all';
     sortBy         = p.get('sort')     || 'newest';
     currentPage    = parseInt(p.get('page') || '1', 10) || 1;
@@ -225,7 +221,6 @@ function pushURL(replace = false) {
   if (activeAmenity)  p.set('amenity',  activeAmenity);
   if (activeLaundry)  p.set('laundry',  activeLaundry);
   if (activeHeating)  p.set('heating',  activeHeating);
-  if (activePetType)  p.set('pettype',  activePetType);
   if (activeType && activeType !== 'all') p.set('type', activeType);
   if (sortBy && sortBy !== 'newest') p.set('sort', sortBy);
   if (currentPage > 1) p.set('page', currentPage);
@@ -267,11 +262,6 @@ function syncShareFilterUI() {
     dropdown.classList.remove('open');
     try { sessionStorage.removeItem('filters_dropdown_open'); } catch (_) {}
   }
-
-  const petPill = document.querySelector('.filter-pill[data-filter="pets"]');
-  if (petPill) petPill.style.display = isShare ? 'none' : '';
-  const petRow = document.getElementById('advPetTypeRow');
-  if (petRow) petRow.style.display = isShare ? 'none' : '';
 
   const eyebrow = document.querySelector('.mv2-listings-header__eyebrow');
   const titleEl = document.querySelector('.mv2-listings-header__title');
@@ -318,7 +308,6 @@ function syncControls() {
   const aamen  = document.getElementById('advAmenityFilter');
   const alaun  = document.getElementById('advLaundryFilter');
   const aheat  = document.getElementById('advHeatingFilter');
-  const apet   = document.getElementById('advPetTypeFilter');
   if (at)     at.value     = ['apartment','house','condo','townhouse','duplex'].includes(activeType) ? activeType : '';
   if (ab)     ab.value     = activeMinBeds || activeBeds;
   if (abath)  abath.value  = activeMinBaths;
@@ -329,7 +318,6 @@ function syncControls() {
   if (aamen)  aamen.value  = activeAmenity;
   if (alaun)  alaun.value  = activeLaundry;
   if (aheat)  aheat.value  = activeHeating;
-  if (apet)   apet.value   = activePetType;
   const savedBtn = document.getElementById('savedFilterBtn');
   if (savedBtn) {
     savedBtn.classList.toggle('active', !!activeSavedOnly);
@@ -1501,7 +1489,7 @@ async function adminCSVExport() {
     });
     if (!result.ok) throw new Error(result.error);
     const rows = result.data.rows;
-    const headers = ['id','title','status','address','city','state','zip','monthly_rent','bedrooms','bathrooms','property_type','available_date','landlord_id','created_at','views_count','applications_count'];
+    const headers = ['id','title','status','address','city','state','zip','monthly_rent','bedrooms','bathrooms','property_type','landlord_id','created_at','views_count','applications_count'];
     const csvRows = [headers.join(',')];
     rows.forEach(r => {
       csvRows.push(headers.map(h => {
@@ -1686,7 +1674,6 @@ async function fetchAndRender(opts = {}) {
           amenity:      activeAmenity,
           laundry_type: activeLaundry,
           heating_type: activeHeating,
-          pet_type:     activePetType,
           sort:         sortBy,
           page:         currentPage,
           per_page:     PER_PAGE,
@@ -1714,7 +1701,6 @@ async function fetchAndRender(opts = {}) {
           amenity:      activeAmenity,
           laundry_type: activeLaundry,
           heating_type: activeHeating,
-          pet_type:     activePetType,
           sort:         sortBy,
           page:         currentPage,
           per_page:     PER_PAGE,
@@ -2394,7 +2380,7 @@ function setupFilters() {
     // Fix 3: Clear All inside dropdown header (mobile)
     const clearAllMobile = document.getElementById('clearAllMobile');
     if (clearAllMobile) clearAllMobile.addEventListener('click', () => {
-      ['advTypeFilter','advMinBeds','advMinBaths','advMinRent','advMaxRent','advMinSqft','advMaxSqft','advAmenityFilter','advLaundryFilter','advHeatingFilter','advPetTypeFilter'].forEach(id => {
+      ['advTypeFilter','advMinBeds','advMinBaths','advMinRent','advMaxRent','advMinSqft','advMaxSqft','advAmenityFilter','advLaundryFilter','advHeatingFilter'].forEach(id => {
         const el = document.getElementById(id); if (el) el.value = '';
       });
       window.clearAllFilters();
@@ -2421,7 +2407,6 @@ function setupFilters() {
     activeAmenity  = document.getElementById('advAmenityFilter')?.value || '';
     activeLaundry  = document.getElementById('advLaundryFilter')?.value || '';
     activeHeating  = document.getElementById('advHeatingFilter')?.value || '';
-    activePetType  = activeShareToken ? '' : (document.getElementById('advPetTypeFilter')?.value || '');
     const advBeds  = document.getElementById('advMinBeds')?.value || '';
     activeMinBeds  = advBeds;
     if (advBeds !== '') activeBeds = '';
@@ -2433,7 +2418,7 @@ function setupFilters() {
   });
 
   document.getElementById('clearAdvFilters').addEventListener('click', () => {
-    ['advTypeFilter','advMinBeds','advMinBaths','advMinRent','advMaxRent','advMinSqft','advMaxSqft','advAmenityFilter','advLaundryFilter','advHeatingFilter','advPetTypeFilter'].forEach(id => {
+    ['advTypeFilter','advMinBeds','advMinBaths','advMinRent','advMaxRent','advMinSqft','advMaxSqft','advAmenityFilter','advLaundryFilter','advHeatingFilter'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.value = '';
     });
@@ -2474,8 +2459,7 @@ function updateFilterBadge() {
     !!activeAmenity,
     !!activeSearch,
     !!activeLaundry,
-    !!activeHeating,
-    !!activePetType
+    !!activeHeating
   ].filter(Boolean).length;
   if (badge) { badge.textContent = count || ''; badge.style.display = count > 0 ? 'inline-flex' : 'none'; }
   if (clearAllPill) clearAllPill.style.display = count > 0 ? '' : 'none';

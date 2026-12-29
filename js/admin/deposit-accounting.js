@@ -75,7 +75,7 @@
         .select(`id, app_id, first_name, last_name, email,
                  property_address,
                  move_in_date_actual, move_out_date_actual,
-                 lease_state_code, security_deposit, pet_deposit, key_deposit,
+                 lease_state_code, security_deposit, key_deposit,
                  updated_at, created_at`)
         .not('move_out_date_actual', 'is', null)
         .order('move_out_date_actual', { ascending: false })
@@ -184,7 +184,7 @@
     const a = r.app;
     const tenantName = ((a.first_name||'') + ' ' + (a.last_name||'')).trim() || 'Unknown';
     const stateCode = (a.lease_state_code || a.state || '').toUpperCase();
-    const deposit = Number(a.security_deposit||0) + Number(a.pet_deposit||0) + Number(a.key_deposit||0);
+    const deposit = Number(a.security_deposit||0) + Number(a.key_deposit||0);
     const refund = r.acc?.refund_owed_to_tenant != null
       ? fmtMoney(r.acc.refund_owed_to_tenant)
       : '—';
@@ -262,7 +262,7 @@
     // Header grid
     const a = row.app;
     const stateCode = (a.lease_state_code || a.state || '').toUpperCase();
-    const depositHeld = Number(a.security_deposit||0) + Number(a.pet_deposit||0) + Number(a.key_deposit||0);
+    const depositHeld = Number(a.security_deposit||0) + Number(a.key_deposit||0);
     $('#editorGrid').innerHTML = `
       <div class="field"><div class="k">Application ID</div><div class="v" style="font-family:monospace;font-size:.74rem">${esc(a.app_id || a.id)}</div></div>
       <div class="field"><div class="k">State</div><div class="v">${esc(stateCode || '—')}</div></div>
@@ -339,7 +339,7 @@
   function renderTotals(localOnly){
     const a = _editing?.app;
     if (!a) return;
-    const held = Number(a.security_deposit||0) + Number(a.pet_deposit||0) + Number(a.key_deposit||0);
+    const held = Number(a.security_deposit||0) + Number(a.key_deposit||0);
     const withheld = _editingDeds.reduce((s,d) => s + (Number(d.amount)||0), 0);
     const interest = Number(_editingTotals?.interest_accrued || 0);
     const refund   = Math.max(0, held - withheld + interest);

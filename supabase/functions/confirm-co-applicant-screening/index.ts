@@ -46,7 +46,7 @@ const SAFE_APPLICANT_COLS =
   'current_address, residency_duration, current_rent_amount, reason_for_leaving, ' +
   'current_landlord_name, landlord_phone, ' +
   'employment_status, employer, job_title, employment_duration, monthly_income, other_income, ' +
-  'ever_evicted, smoker, screening_consent';
+  'ever_evicted, screening_consent';
 
 async function loadTargetApplicant(tok: { applicant_id?: string | null; application_id: string; recipient_email?: string | null }) {
   if (tok.applicant_id) {
@@ -115,7 +115,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: app } = await supabase
       .from('applications')
-      .select('id, app_id, property_address, first_name, last_name, status, preferred_language, payment_status, credit_applied_id, application_fee_per_adult')
+      .select('id, app_id, property_address, first_name, last_name, status, preferred_language, payment_status, credit_applied_id, application_fee_per_adult, household_payment_mode')
       .eq('id', check.tok.application_id)
       .maybeSingle();
 
@@ -166,7 +166,7 @@ Deno.serve(async (req: Request) => {
       applicant_role_label: getRoleDisplayLabel(appType, locale),
       submission_method: subMethod,
       info_completed: infoCompleted,
-      household_payment_mode: 'centralized',
+      household_payment_mode: app?.household_payment_mode || 'centralized',
       screening_fee_amount: memberFee,
       payment_status: memberPayStatus,
       application_payment_state: applicant?.application_payment_state || 'Awaiting Payment',
@@ -197,7 +197,6 @@ Deno.serve(async (req: Request) => {
         monthly_income: applicant.monthly_income || '',
         other_income: applicant.other_income || '',
         ever_evicted: applicant.ever_evicted === true,
-        smoker: applicant.smoker === true,
         financial_support_notes: applicant.financial_support_notes || '',
       } : null,
       documents,
@@ -312,7 +311,6 @@ Deno.serve(async (req: Request) => {
       if (str('previous_landlord_name')) updatePayload.previous_landlord_name = str('previous_landlord_name');
       if (str('previous_landlord_phone')) updatePayload.previous_landlord_phone = str('previous_landlord_phone');
       if (typeof profile?.ever_evicted === 'boolean') updatePayload.ever_evicted = profile.ever_evicted;
-      if (typeof profile?.smoker === 'boolean') updatePayload.smoker = profile.smoker;
       if (typeof profile?.has_bankruptcy === 'boolean') updatePayload.has_bankruptcy = profile.has_bankruptcy;
       if (str('bankruptcy_explanation')) updatePayload.bankruptcy_explanation = str('bankruptcy_explanation');
       if (typeof profile?.has_criminal_history === 'boolean') updatePayload.has_criminal_history = profile.has_criminal_history;
@@ -361,7 +359,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: appInfo } = await supabase
     .from('applications')
-    .select('app_id, payment_status, credit_applied_id, application_fee_per_adult')
+    .select('app_id, payment_status, credit_applied_id, application_fee_per_adult, household_payment_mode')
     .eq('id', appUuid)
     .maybeSingle();
 
@@ -375,7 +373,7 @@ Deno.serve(async (req: Request) => {
     application_id: appUuid,
     app_id: appInfo?.app_id || '',
     applicant_id: resolvedApplicantId || null,
-    household_payment_mode: 'centralized',
+    household_payment_mode: appInfo?.household_payment_mode || 'centralized',
     screening_fee_amount: memberFee,
     payment_status: memberPayStatus,
     payment_required: false,

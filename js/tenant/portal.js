@@ -917,20 +917,6 @@ function renderPaymentStatus(app){
       </div></div>`);
   }
 
-  if(_portalLedgerSummary && (Number(_portalLedgerSummary.gross_move_in) > 0 || Number(_portalLedgerSummary.holding_credit) > 0 || Number(_portalLedgerSummary.move_in_payments) > 0 || Number(_portalLedgerSummary.total_refunded) > 0)){
-    const ls = _portalLedgerSummary;
-    blocks.push(`<div class="section"><div class="section-label">Financial Ledger Summary</div>
-      <div class="card">
-        <div class="meta-grid">
-          ${Number(ls.gross_move_in) > 0 ? `<div class="meta-item"><span class="meta-label">Gross Move-In Charges</span><span class="meta-val">${fmtMoney(ls.gross_move_in)}</span></div>` : ''}
-          ${Number(ls.holding_credit) > 0 ? `<div class="meta-item"><span class="meta-label">Verified Holding Credit (100%)</span><span class="meta-val" style="color:#15803d">&minus;${fmtMoney(ls.holding_credit)}</span></div>` : ''}
-          ${Number(ls.move_in_payments) > 0 ? `<div class="meta-item"><span class="meta-label">Move-In &amp; Deposit Payments</span><span class="meta-val" style="color:#15803d">&minus;${fmtMoney(ls.move_in_payments)}</span></div>` : ''}
-          ${Number(ls.total_refunded) > 0 ? `<div class="meta-item"><span class="meta-label">Total Refunds Issued</span><span class="meta-val">${fmtMoney(ls.total_refunded)}</span></div>` : ''}
-          ${ls.remaining_balance != null ? `<div class="meta-item"><span class="meta-label">Remaining Balance Due</span><span class="meta-val" style="font-weight:800">${fmtMoney(ls.remaining_balance)}</span></div>` : ''}
-        </div>
-      </div></div>`);
-  }
-
   return blocks.join('');
 }
 
@@ -939,14 +925,21 @@ function computePortalMoveInSummary(app, creditAmt){
     const x = Number(v);
     return Number.isFinite(x) && x > 0 ? x : 0;
   };
-  const firstCharge = n(app.prorated_first_month) || n(app.first_month_rent) || n(app.monthly_rent);
-  const itemized = firstCharge + n(app.last_month_rent) + n(app.security_deposit) + n(app.pet_deposit) + n(app.admin_fee) + n(app.key_deposit) + n(app.parking_fee) + n(app.cleaning_fee);
-  const gross = itemized > 0 ? Math.round(itemized * 100) / 100 : n(app.move_in_costs);
+  const nOpt = (v) => {
+    if (v == null || v === '') return null;
+    const x = Number(v);
+    return Number.isFinite(x) && x >= 0 ? x : null;
+  };
+  const firstCharge = nOpt(app.prorated_first_month) ?? nOpt(app.first_month_rent) ?? n(app.monthly_rent);
+  const secDep = nOpt(app.security_deposit) ?? 0;
+  const itemized = firstCharge + n(app.last_month_rent) + secDep + n(app.admin_fee) + n(app.key_deposit) + n(app.parking_fee) + n(app.cleaning_fee);
+  const hasAnyItemized = app.prorated_first_month != null || app.first_month_rent != null || app.last_month_rent != null || app.security_deposit != null || app.admin_fee != null || app.key_deposit != null || app.parking_fee != null || app.cleaning_fee != null;
+  const gross = hasAnyItemized ? Math.round(itemized * 100) / 100 : (itemized > 0 ? Math.round(itemized * 100) / 100 : nOpt(app.move_in_costs));
   const credit = n(creditAmt);
   return {
-    gross: gross > 0 ? gross : null,
+    gross: gross != null ? gross : null,
     credit,
-    remaining: gross > 0 ? Math.max(0, Math.round((gross - credit) * 100) / 100) : null,
+    remaining: gross != null ? Math.max(0, Math.round((gross - credit) * 100) / 100) : null,
   };
 }
 
@@ -2635,7 +2628,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
 
   const sb=getSB();
   const urlParams=new URLSearchParams(window.location.search);
-  const requestedAppId=getRequestedAppId();
+  let requestedAppId=getRequestedAppId();
   const requestedApplicantId=(urlParams.get('applicant_id')||'').trim();
   const requestedEmail=(urlParams.get('email')||'').trim().toLowerCase();
   const requestedReceiptId=(urlParams.get('receipt_id')||'').trim();

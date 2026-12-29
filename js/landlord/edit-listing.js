@@ -210,26 +210,23 @@
         </div>
         <div class="form-group">
           <label class="form-label" for="deposit">Security Deposit</label>
-          <div style="position:relative"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)">$</span><input type="number" class="form-input" id="deposit" value="${prop.security_deposit||''}" style="padding-left:28px"></div>
+          <div style="position:relative"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)">$</span><input type="number" class="form-input" id="deposit" value="${prop.security_deposit ?? ''}" min="0" style="padding-left:28px"></div>
         </div>
       </div>
-      <div class="form-grid-2">
-        <div class="form-group"><label class="form-label" for="availDate">Available Date</label><input type="date" class="form-input" id="availDate" value="${prop.available_date||''}"></div>
-        <div class="form-group">
-          <label class="form-label" for="appFee">Application Fee</label>
-          <div style="position:relative"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)">$</span><input type="number" class="form-input" id="appFee" value="${prop.application_fee ?? 50}" style="padding-left:28px" min="0" placeholder="50"></div>
-          <div class="form-hint">Standard application fee is $50.</div>
-        </div>
+      <div class="form-group">
+        <label class="form-label" for="appFee">Application Fee</label>
+        <div style="position:relative"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)">$</span><input type="number" class="form-input" id="appFee" value="${prop.application_fee ?? 50}" style="padding-left:28px" min="0" placeholder="50"></div>
+        <div class="form-hint">Standard application fee is $50.</div>
       </div>
       <div class="form-grid-2">
         <div class="form-group">
           <label class="form-label" for="lastMonthRent">Last Month's Rent</label>
-          <div style="position:relative"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)">$</span><input type="number" class="form-input" id="lastMonthRent" value="${prop.last_months_rent||''}" style="padding-left:28px" min="0" placeholder="0"></div>
+          <div style="position:relative"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)">$</span><input type="number" class="form-input" id="lastMonthRent" value="${prop.last_months_rent ?? ''}" style="padding-left:28px" min="0" placeholder="0"></div>
           <div class="form-hint">Enter 0 if not required.</div>
         </div>
         <div class="form-group">
           <label class="form-label" for="adminFee">Admin / Move-in Fee</label>
-          <div style="position:relative"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)">$</span><input type="number" class="form-input" id="adminFee" value="${prop.admin_fee||''}" style="padding-left:28px" min="0" placeholder="0"></div>
+          <div style="position:relative"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)">$</span><input type="number" class="form-input" id="adminFee" value="${prop.admin_fee ?? ''}" style="padding-left:28px" min="0" placeholder="0"></div>
           <div class="form-hint">One-time fee at move-in. Enter 0 if none.</div>
         </div>
       </div>
@@ -276,39 +273,6 @@
 
       <hr style="border:none;border-top:1px solid var(--border);margin:var(--sp-5) 0">
       <div class="form-section-title">Features &amp; Policies</div>
-
-      <div class="form-group">
-        <label class="form-label">Pets</label>
-        <div style="display:flex;gap:var(--sp-2)">
-          <label class="checkbox-pill" style="flex:1;justify-content:center"><input type="radio" name="pets" value="true" ${prop.pets_allowed?'checked':''}> Pets Allowed</label>
-          <label class="checkbox-pill" style="flex:1;justify-content:center"><input type="radio" name="pets" value="false" ${!prop.pets_allowed?'checked':''}> No Pets</label>
-        </div>
-        <div id="petDetailsWrap" style="${prop.pets_allowed?'':'display:none'};margin-top:var(--sp-3)">
-          <div class="form-group">
-            <label class="form-label" style="font-size:.78rem">Pet Types Allowed</label>
-            <div class="checkbox-group" id="petTypesGroup">
-              ${['Dogs','Cats','Birds','Small Animals','Reptiles'].map(t=>`<label class="checkbox-pill"><input type="checkbox" name="petTypes" value="${t}" ${chk(prop.pet_types_allowed,t)}> ${t}</label>`).join('')}
-            </div>
-          </div>
-          <div class="form-grid-2">
-            <div class="form-group">
-              <label class="form-label" style="font-size:.78rem">Dog Weight Limit</label>
-              <select class="form-select" id="petWeightLimit">
-                <option value="">No limit</option>
-                ${[15,25,50,75,100].map(w=>`<option value="${w}" ${prop.pet_weight_limit==w?'selected':''}>Under ${w} lbs</option>`).join('')}
-              </select>
-            </div>
-            <div class="form-group">
-              <label class="form-label" style="font-size:.78rem">Pet Deposit</label>
-              <div style="position:relative"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)">$</span><input type="number" class="form-input" id="petDeposit" value="${prop.pet_deposit||''}" style="padding-left:28px" min="0" placeholder="0"></div>
-            </div>
-          </div>
-          <div class="form-group">
-            <label class="form-label" style="font-size:.78rem">Additional Pet Notes</label>
-            <input type="text" class="form-input" id="petDetails" value="${esc(prop.pet_details||'')}" placeholder="e.g. Max 2 pets, breed restrictions apply">
-          </div>
-        </div>
-      </div>
 
       <div class="form-group">
         <label class="form-label" for="parking">Parking Type</label>
@@ -502,14 +466,6 @@
 
     </div>`;
 
-  // Pet details toggle
-  document.querySelectorAll('input[name="pets"]').forEach(r => {
-    r.addEventListener('change', () => {
-      document.getElementById('petDetailsWrap').style.display =
-        document.querySelector('input[name="pets"]:checked')?.value === 'true' ? '' : 'none';
-    });
-  });
-
   // ── Photos ──────────────────────────────────────────────
   function renderExistingPhotos() {
     const grid = document.getElementById('existingPhotosGrid');
@@ -528,10 +484,6 @@
       </div>`).join('');
   }
   renderExistingPhotos();
-
-  // Set min available date to today
-  const _availEl = document.getElementById('availDate');
-  if (_availEl) _availEl.min = new Date().toISOString().split('T')[0];
 
   // Delegated photo actions
   document.getElementById('existingPhotosGrid').addEventListener('click', (e) => {
@@ -782,20 +734,19 @@
           floors              : v('floors') ? parseInt(v('floors')) : null,
           year_built          : v('yearBuilt') ? parseInt(v('yearBuilt')) : null,
           monthly_rent        : parseInt(v('rent')),
-          security_deposit    : parseInt(v('deposit')) || null,
-          last_months_rent    : v('lastMonthRent') ? parseInt(v('lastMonthRent')) : null,
-          admin_fee           : v('adminFee') ? parseInt(v('adminFee')) : null,
+          security_deposit    : v('deposit') !== '' && v('deposit') != null ? parseInt(v('deposit'), 10) : null,
+          last_months_rent    : v('lastMonthRent') !== '' && v('lastMonthRent') != null ? parseInt(v('lastMonthRent'), 10) : null,
+          admin_fee           : v('adminFee') !== '' && v('adminFee') != null ? parseInt(v('adminFee'), 10) : null,
           move_in_special     : v('moveInSpecial') || null,
-          available_date      : v('availDate') || null,
-          application_fee     : parseInt(v('appFee')) || 0,
+          available_date      : null,
+          application_fee     : v('appFee') !== '' && v('appFee') != null ? parseInt(v('appFee'), 10) : 50,
           status              : v('status'),
-          pets_allowed        : document.querySelector('input[name="pets"]:checked')?.value === 'true',
-          pet_types_allowed   : document.querySelector('input[name="pets"]:checked')?.value === 'true'
-                                  ? [...document.querySelectorAll('#petTypesGroup input:checked')].map(c => c.value)
-                                  : [],
-          pet_weight_limit    : v('petWeightLimit') ? parseInt(v('petWeightLimit')) : null,
-          pet_deposit         : v('petDeposit') ? parseInt(v('petDeposit')) : null,
-          pet_details         : v('petDetails') || null,
+          pets_allowed        : null,
+          pet_types_allowed   : null,
+          pet_weight_limit    : null,
+          pet_deposit         : null,
+          pet_details         : null,
+          smoking_allowed     : null,
           parking             : v('parking') || null,
           garage_spaces       : v('garageSpaces') ? parseInt(v('garageSpaces')) : null,
           parking_fee         : v('parkingFee') ? parseInt(v('parkingFee')) : null,

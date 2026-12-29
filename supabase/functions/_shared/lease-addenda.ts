@@ -160,12 +160,6 @@
     candidates.add('choice/late-payment-policy');
     candidates.add('choice/tenant-promises');
 
-    const hasPets = !!app.has_pets || /allow|yes|with deposit/i.test(app.lease_pets_policy || '');
-    if (hasPets) {
-      candidates.add('common/pet-addendum');
-      hardRequired.add('common/pet-addendum');
-    }
-
     if (stateRequiresInventory) {
       candidates.add('common/move-in-inventory');
       hardRequired.add('common/move-in-inventory');
@@ -216,7 +210,7 @@
     const evalCtx = {
       property_year_built: app.property_year_built ?? null,
       property_type:       app.property_type ?? null,
-      has_pets:            !!app.has_pets || /allow|yes|with deposit/i.test(app.lease_pets_policy || ''),
+      has_pets:            false,
       state_requires_move_in_inventory: stateRequiresInventory,
     };
 
@@ -329,9 +323,10 @@
       ip:         string;
       user_agent: string;
       initials:   string | null;
+      slugs?:     string[] | null;
     },
   ): Promise<{ ok: boolean; updated: number; error?: string }> {
-    const { data, error } = await supabase
+    let query = supabase
       .from('lease_addenda_attached')
       .update({
         acknowledged_by:         ack.typed_name,
@@ -343,8 +338,13 @@
         initials_text:           ack.initials,
       })
       .eq('app_id', appId)
-      .is('acknowledged_at', null)
-      .select('id');
+      .is('acknowledged_at', null);
+
+    if (Array.isArray(ack.slugs) && ack.slugs.length > 0) {
+      query = query.in('addendum_slug', ack.slugs);
+    }
+
+    const { data, error } = await query.select('id');
 
     if (error) return { ok: false, updated: 0, error: error.message };
     return { ok: true, updated: (data ?? []).length };

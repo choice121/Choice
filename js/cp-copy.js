@@ -51,7 +51,7 @@
     holdingNoHoldRisk:
       'Without a holding fee, the property remains available to other approved applicants.',
     holdingUrgency:
-      'Holding requests are time-sensitive and typically must be completed within 24 to 48 hours.',
+      'Holding requests are time-sensitive and must be completed within the payment timeframe stated in your written offer.',
     holdingTrust:
       'This fee is fully credited toward your move-in costs and is not an additional charge.',
 
@@ -112,7 +112,7 @@
     holdingNoHoldRisk:
       'Sin un cargo de reserva, la propiedad permanece disponible para otros solicitantes aprobados.',
     holdingUrgency:
-      'Las solicitudes de reserva son sensibles al tiempo y normalmente deben completarse dentro de 24 a 48 horas.',
+      'Las solicitudes de reserva son sensibles al tiempo y deben completarse dentro del plazo indicado por escrito en su oferta.',
     holdingTrust:
       'Este cargo se acredita en su totalidad a sus costos de entrada y no es un cargo adicional.',
 

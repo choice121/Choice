@@ -26,7 +26,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1798410089822"></script>
+  <script src="/js/cp-error-reporter.js?v=1798571048557"></script>
     <meta charset="UTF-8">
       <meta name="description" content="Apply to rent a Choice Properties unit. Complete your rental application online in minutes.">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -35,7 +35,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="css/style.css?v=1798410089822_apply">
+    <link rel="stylesheet" href="css/style.css?v=1798571048557_apply">
 </head>
 <body>
 
@@ -269,15 +269,8 @@
                   <input type="hidden" id="hiddenApplicationFee"    name="Application Fee">
                   <input type="hidden" id="hiddenBedrooms"          name="Bedrooms">
                   <input type="hidden" id="hiddenBathrooms"         name="Bathrooms">
-                  <input type="hidden" id="hiddenAvailableDate"     name="Available Date">
                   <input type="hidden" id="hiddenLeaseTerms"        name="Lease Terms">
                   <input type="hidden" id="hiddenMinLeaseMonths"    name="Min Lease Months">
-                  <input type="hidden" id="hiddenPetsAllowed"       name="Pets Allowed">
-                  <input type="hidden" id="hiddenPetTypes"          name="Pet Types Allowed">
-                  <input type="hidden" id="hiddenPetWeightLimit"    name="Pet Weight Limit">
-                  <input type="hidden" id="hiddenPetDeposit"        name="Pet Deposit">
-                  <input type="hidden" id="hiddenPetDetails"        name="Pet Details">
-                  <input type="hidden" id="hiddenSmokingAllowed"    name="Smoking Allowed">
                   <input type="hidden" id="hiddenUtilities"         name="Utilities Included">
                   <input type="hidden" id="hiddenParking"           name="Parking">
                   <input type="hidden" id="hiddenParkingFee"        name="Parking Fee">
@@ -474,7 +467,7 @@
                     </div>
                 </div>
 
-                <h3 data-i18n="occupantsPets">Occupants &amp; Pets</h3>
+                <h3 data-i18n="occupantsHeader">Occupants</h3>
                 <div class="form-group">
                     <label for="totalOccupants" data-i18n="totalOccupantsLabel">Number of total occupants (including children)</label>
                     <input type="number" id="totalOccupants" name="Total Occupants" min="1" value="1">
@@ -486,26 +479,6 @@
                     <textarea id="occupantNames" name="Additional Occupants" rows="2"
                               placeholder="List names, ages, and relationship (e.g., Jane Doe, 7, daughter)" data-i18n="occupantNamesPlaceholder"></textarea>
                     <div id="occupantNamesHint" class="field-hint" style="display:none;"></div>
-                </div>
-
-                <div class="form-group">
-                    <label data-i18n="hasPetsLabel">Do you have any pets?</label>
-                    <div class="checkbox-group">
-                        <div class="checkbox-item">
-                            <input type="radio" id="petsYes" name="Has Pets" value="Yes">
-                            <label for="petsYes" data-i18n="yes">Yes</label>
-                        </div>
-                        <div class="checkbox-item">
-                            <input type="radio" id="petsNo" name="Has Pets" value="No" checked>
-                            <label for="petsNo" data-i18n="no">No</label>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="form-group" id="petDetailsGroup" style="display: none;">
-                    <label for="petDetails" data-i18n="petDetailsLabel">Pet details (type, breed, weight)</label>
-<textarea id="petDetails" name="Pet Details" rows="2" placeholder="Describe your pets..." data-i18n="petDetailsPlaceholder"></textarea>
-                    <div class="error-message" id="petDetailsError"></div>
                 </div>
 
                 <!-- Vehicle Information -->
@@ -775,21 +748,6 @@
                                     <div class="checkbox-item">
                                         <input type="radio" id="evictedNo" name="Ever Evicted" value="No" checked>
                                         <label for="evictedNo" data-i18n="no">No</label>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="form-col">
-                            <div class="form-group">
-                                <label data-i18n="smokerLabel">Do you or any household members smoke?</label>
-                                <div class="checkbox-group">
-                                    <div class="checkbox-item">
-                                        <input type="radio" id="smokeYes" name="Smoker" value="Yes">
-                                        <label for="smokeYes" data-i18n="yes">Yes</label>
-                                    </div>
-                                    <div class="checkbox-item">
-                                        <input type="radio" id="smokeNo" name="Smoker" value="No" checked>
-                                        <label for="smokeNo" data-i18n="no">No</label>
                                     </div>
                                 </div>
                             </div>
@@ -1259,8 +1217,8 @@
     </div>
 
     <script src="config.js"></script>
-    <script src="js/tracker.js?v=1798410089822_track1"></script>
-    <script src="js/script.js?v=1798410089822_track1"></script>
+    <script src="js/tracker.js?v=1798571048557_track1"></script>
+    <script src="js/script.js?v=1798571048557_track1"></script>
 
     <style>
         #devTestFillBtn {

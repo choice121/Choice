@@ -90,7 +90,8 @@ test('Frontend HouseholdRules calculates $50 Primary, $50 Co-Applicant, $50 addi
 
 test('Backend _shared/application-rules.ts matches $50 per adult fee rules', () => {
   const rulesTs = read('supabase/functions/_shared/application-rules.ts');
-  assert.match(rulesTs, /Occupying co-applicant screening \(\$50\)/);
+  assert.match(rulesTs, /Occupying co-applicant screening \$\{feeTag\}/);
+  assert.match(rulesTs, /: 50\);/);
 });
 
 test('Application form preserves manual payment dropdowns AND Nov 15-16 non-payment improvements', () => {
@@ -103,7 +104,7 @@ test('Application form preserves manual payment dropdowns AND Nov 15-16 non-paym
   assert.match(applyHtml, /PayPal/);
   assert.match(applyHtml, /Apple Pay/);
   assert.match(applyHtml, /Chime/);
-  assert.match(applyHtml, /Credit \/ Debit Card/);
+  assert.match(applyHtml, /(?:Debit \/ Credit Card|Credit \/ Debit Card)/);
   assert.ok(!/\bZelle\b/i.test(applyHtml), 'apply/index.html must not contain Zelle');
   const paySection = applyHtml.slice(applyHtml.indexOf('id="paymentPreferencesSection"'), applyHtml.indexOf('id="paymentDuplicateWarning"'));
   assert.ok(paySection.length > 0, 'paymentPreferencesSection must exist');

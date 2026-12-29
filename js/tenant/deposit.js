@@ -176,7 +176,7 @@
       .select(`id, app_id, first_name, last_name, email,
                property_address, city, state, zip,
                move_in_date_actual, move_out_date_actual,
-               lease_state_code, security_deposit, pet_deposit, key_deposit`)
+               lease_state_code, security_deposit, key_deposit`)
       .ilike('email', email)
       .not('move_out_date_actual', 'is', null)
       .order('move_out_date_actual', { ascending: false })

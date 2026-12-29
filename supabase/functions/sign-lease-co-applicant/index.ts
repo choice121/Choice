@@ -13,7 +13,7 @@ import { coApplicantSignedHtml } from '../_shared/email.ts';
 import { getAdminEmails, getAdminUrl, getSiteUrl } from '../_shared/config.ts';
 
 import { resolveLeaseTemplate, finalizeAndStorePdf } from '../_shared/lease-render.ts';
-import { fetchAttachedAddenda } from '../_shared/lease-addenda.ts';
+import { fetchAttachedAddenda, recordAddendaAcknowledgment } from '../_shared/lease-addenda.ts';
 import { isDbRateLimited } from '../_shared/rate-limit.ts';
 import { ESIGN_DISCLOSURE_VERSION } from '../_shared/esign-consent.ts';
 import { mirrorAppToLease } from '../_shared/lease-mirror.ts';
@@ -49,6 +49,7 @@ Deno.serve(async (req: Request) => {
     signature_image?: string;
     applicant_email?: string;
     user_agent?: string;
+    acknowledged_addenda?: string[];
   };
   try { body = await req.json(); } catch { return jsonErr(400, 'Invalid JSON body'); }
 
@@ -150,6 +151,24 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ error: m.body, already_signed: true }), { status: 409, headers });
     }
     return jsonErr(m.status, m.body);
+  }
+
+  // Record per-addendum acknowledgment for any unacknowledged addenda signed off by this co-applicant
+  try {
+    const ackSlugs = Array.isArray(body.acknowledged_addenda)
+      ? body.acknowledged_addenda.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+      : undefined;
+    const ackRes = await recordAddendaAcknowledgment(supabase, preApp.app_id, {
+      role:       'co_applicant',
+      typed_name: signature,
+      ip,
+      user_agent: user_agent || '',
+      initials:   null,
+      slugs:      ackSlugs,
+    });
+    if (!ackRes.ok) console.warn('[sign-lease-co-applicant] addenda ack failed:', ackRes.error);
+  } catch (e) {
+    console.warn('[sign-lease-co-applicant] addenda ack threw:', (e as Error).message);
   }
 
   const { data: appSigned } = await supabase

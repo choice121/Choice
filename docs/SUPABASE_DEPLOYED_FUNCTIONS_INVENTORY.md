@@ -1,8 +1,8 @@
 # Choice Properties — Supabase Deployed Edge Functions Inventory
 
 > **Supabase Project:** `tlfmwetmhthpyrytrcfo` (`us-east-1`)  
-> **Total Deployed Edge Functions:** `65` (`46` git-tracked in `supabase/functions/` + `19` actively referenced live-only)  
-> **Updated:** `2026-12-27` (Removed 10 unreferenced orphaned remote Edge Functions including `run-migration` and `extract-listing-ai`)
+> **Total Deployed Edge Functions:** `65` (`56` git-tracked in `supabase/functions/` + `9` actively referenced live-only)  
+> **Updated:** `2026-12-29` (Ported 10 lease/amendment/renewal/dispute Edge Functions and shared legal/state-law helpers into `supabase/functions/`)
 
 ---
 
@@ -15,22 +15,29 @@
 
 ---
 
-## 2. Git-Tracked Edge Functions (`46`)
+## 2. Git-Tracked Edge Functions (`56`)
 
 | Function Slug | Live Version | `verify_jwt` | Status |
 |---|---:|:---:|---|
 | `apify-scrape-worker` | v105 | `false` | ACTIVE |
 | `calculate-pricing` | v83 | `false` | ACTIVE |
+| `check-renewals` | v163 | `false` | ACTIVE |
 | `check-unsigned-leases` | v112 | `false` | ACTIVE |
 | `cleanup-expired-drafts` | v126 | `false` | ACTIVE |
 | `confirm-co-applicant-screening` | v105 | `false` | ACTIVE |
 | `countersign` | v241 | `true` | ACTIVE |
+| `create-amendment` | v174 | `true` | ACTIVE |
+| `download-lease` | v146 | `true` | ACTIVE |
 | `download-payment-receipt` | v108 | `false` | ACTIVE |
 | `enrich-description` | v90 | `false` | ACTIVE |
 | `generate-client-message` | v51 | `false` | ACTIVE |
 | `generate-deposit-letter` | v150 | `false` | ACTIVE |
 | `generate-document` | v20 | `false` | ACTIVE |
 | `generate-lease` | v243 | `true` | ACTIVE |
+| `generate-renewal` | v134 | `true` | ACTIVE |
+| `generate-rent-increase-letter` | v157 | `true` | ACTIVE |
+| `generate-termination-notice` | v157 | `true` | ACTIVE |
+| `get-amendment` | v141 | `false` | ACTIVE |
 | `get-lease` | v192 | `false` | ACTIVE |
 | `get-tenant-portal-app` | v118 | `false` | ACTIVE |
 | `import-from-url` | v202 | `false` | ACTIVE |
@@ -53,14 +60,17 @@
 | `request-upload-url` | v169 | `false` | ACTIVE |
 | `resend-signing-link` | v198 | `true` | ACTIVE |
 | `reveal-applicant-ssn` | v92 | `true` | ACTIVE |
+| `revoke-signing-token` | v130 | `true` | ACTIVE |
 | `rules-engine` | v83 | `false` | ACTIVE |
 | `save-draft` | v186 | `false` | ACTIVE |
 | `send-co-applicant-consent` | v121 | `false` | ACTIVE |
 | `send-email` | v237 | `true` | ACTIVE |
 | `send-inquiry` | v189 | `false` | ACTIVE |
 | `send-message` | v204 | `false` | ACTIVE |
+| `sign-amendment` | v177 | `false` | ACTIVE |
 | `sign-lease` | v246 | `false` | ACTIVE |
 | `sign-lease-co-applicant` | v223 | `false` | ACTIVE |
+| `submit-deposit-dispute` | v151 | `true` | ACTIVE |
 | `tour-respond` | v39 | `false` | ACTIVE |
 | `track-application-event` | v17 | `false` | ACTIVE |
 | `verify-batch-publication` | v94 | `false` | ACTIVE |
@@ -68,26 +78,16 @@
 
 ---
 
-## 3. Live-Only Actively Referenced Edge Functions (`19`)
+## 3. Live-Only Actively Referenced Edge Functions (`9`)
 
 | Function Slug | Live Version | `verify_jwt` | Status |
 |---|---:|:---:|---|
-| `check-renewals` | v163 | `false` | ACTIVE |
 | `confirm-card-payment` | v72 | `true` | ACTIVE |
-| `create-amendment` | v174 | `true` | ACTIVE |
-| `download-lease` | v146 | `true` | ACTIVE |
-| `generate-renewal` | v134 | `true` | ACTIVE |
-| `generate-rent-increase-letter` | v157 | `true` | ACTIVE |
-| `generate-termination-notice` | v157 | `true` | ACTIVE |
-| `get-amendment` | v141 | `false` | ACTIVE |
 | `imagekit-delete` | v154 | `false` | ACTIVE |
 | `imagekit-upload` | v151 | `false` | ACTIVE |
 | `imagekit-watermark` | v104 | `true` | ACTIVE |
 | `import-pipeline-photos` | v135 | `false` | ACTIVE |
 | `proxy-image` | v105 | `false` | ACTIVE |
 | `record-esign-consent` | v137 | `false` | ACTIVE |
-| `revoke-signing-token` | v130 | `true` | ACTIVE |
 | `send-magic-link` | v152 | `false` | ACTIVE |
-| `sign-amendment` | v177 | `true` | ACTIVE |
 | `store-credentials` | v88 | `false` | ACTIVE |
-| `submit-deposit-dispute` | v151 | `true` | ACTIVE |

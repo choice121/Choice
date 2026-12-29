@@ -17,7 +17,6 @@ export const ALL_RECEIPT_TYPES: ReceiptType[] = [
   'security_deposit',
   'monthly_rent',
   'late_fee',
-  'pet_fee',
   'refund',
 ];
 
@@ -28,7 +27,6 @@ const RECEIPT_CODE_MAP: Record<ReceiptType, string> = {
   security_deposit: 'DEP',
   monthly_rent: 'RENT',
   late_fee: 'LATE',
-  pet_fee: 'PET',
   refund: 'REF',
 };
 
@@ -39,7 +37,6 @@ const RECEIPT_TITLE_EN: Record<ReceiptType, string> = {
   security_deposit: 'Security Deposit Receipt',
   monthly_rent: 'Monthly Rent Payment Receipt',
   late_fee: 'Late Fee Payment Receipt',
-  pet_fee: 'Pet Fee Payment Receipt',
   refund: 'Official Refund Disbursement Receipt',
 };
 
@@ -50,7 +47,6 @@ const RECEIPT_TITLE_ES: Record<ReceiptType, string> = {
   security_deposit: 'Recibo de Depósito de Garantía',
   monthly_rent: 'Recibo de Renta Mensual',
   late_fee: 'Recibo de Cargo por Demora',
-  pet_fee: 'Recibo de Tarifa de Mascota',
   refund: 'Comprobante Oficial de Reembolso',
 };
 
@@ -98,7 +94,7 @@ export async function issuePaymentReceipt(
         ? app.holding_fee_amount
         : app.payment_amount_collected ?? app.payment_amount_recorded ?? app.application_fee);
   const amount = Number(rawAmount);
-  if (!Number.isFinite(amount) || amount <= 0) throw new Error('Payment amount is missing or invalid.');
+  if (!Number.isFinite(amount) || amount < 0) throw new Error('Payment amount is missing or invalid.');
 
   let lineItems: ReceiptLineItem[] | undefined;
   let jurisdictionNote: string | null = app.jurisdiction_fee_note ? String(app.jurisdiction_fee_note) : null;
@@ -127,7 +123,7 @@ export async function issuePaymentReceipt(
         .order('applicant_index', { ascending: true });
       if (applicants && applicants.length > 0) {
         const feeSummary = calculateHouseholdApplicationFee(applicants, {
-          perPersonFee: Number(app.application_fee_per_adult) || 50,
+          perPersonFee: app.application_fee_per_adult != null ? Number(app.application_fee_per_adult) : 50,
           creditApplied: Boolean(app.credit_applied_id),
           stateCode: String(app.lease_state_code || app.property_state_code || ''),
         });
@@ -223,7 +219,9 @@ export async function issuePaymentReceipt(
     ? ([targetApplicant.first_name, targetApplicant.last_name].filter(Boolean).join(' ') || 'Applicant')
     : ([app.first_name, app.last_name].filter(Boolean).join(' ') || 'Resident');
   const arrangementNote = receiptType === 'application_fee'
-    ? 'Household Application Screening Fee ($50 per adult applicant, co-applicant, guarantor, or co-signer)'
+    ? (amount === 0
+        ? 'Household Application Screening Fee (Waived / Covered by Credit)'
+        : 'Household Application Screening Fee (per adult applicant, co-applicant, guarantor, or co-signer)')
     : undefined;
 
   const receiptLocale: 'en' | 'es' = String(app.negotiation_language || app.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
@@ -248,7 +246,7 @@ export async function issuePaymentReceipt(
     monthlyRent: app.monthly_rent != null ? Number(app.monthly_rent) : null,
     securityDeposit: app.security_deposit != null ? Number(app.security_deposit) : null,
     moveInCosts: app.move_in_costs != null ? Number(app.move_in_costs) : null,
-    holdingPeriodDays: app.holding_period_days != null ? Number(app.holding_period_days) : 7,
+    holdingPeriodDays: app.holding_period_days != null ? Number(app.holding_period_days) : null,
     creditApplied: Boolean(app.credit_applied_id),
     siteUrl: 'https://choice-properties-site.pages.dev',
   });
@@ -326,8 +324,8 @@ export async function issueManualPaymentReceipt(
     throw new Error(`Unsupported receipt type: ${params.receiptType}`);
   }
   const amount = Number(params.amount);
-  if (!Number.isFinite(amount) || amount <= 0) {
-    throw new Error('Payment amount must be greater than $0.00.');
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new Error('Payment amount must be $0.00 or greater.');
   }
 
   const paidAt = params.paidAt ? new Date(params.paidAt).toISOString() : new Date().toISOString();
@@ -402,7 +400,7 @@ export async function issueManualPaymentReceipt(
     monthlyRent: app.monthly_rent != null ? Number(app.monthly_rent) : null,
     securityDeposit: app.security_deposit != null ? Number(app.security_deposit) : null,
     moveInCosts: app.move_in_costs != null ? Number(app.move_in_costs) : null,
-    holdingPeriodDays: app.holding_period_days != null ? Number(app.holding_period_days) : 7,
+    holdingPeriodDays: app.holding_period_days != null ? Number(app.holding_period_days) : null,
     creditApplied: Boolean(app.credit_applied_id),
     siteUrl: 'https://choice-properties-site.pages.dev',
   });

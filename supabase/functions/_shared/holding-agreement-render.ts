@@ -31,11 +31,23 @@ export async function buildHoldingAgreementPDF(input: HoldingAgreementInput) {
   const addr = String(app.property_address || 'Property on File');
   const appId = String(app.app_id || '');
   const rent = Number(app.monthly_rent || 0);
-  const deposit = Number(app.security_deposit || rent || 0);
+  const deposit = app.security_deposit != null && app.security_deposit !== '' ? Number(app.security_deposit) : rent;
   const holdAmt = Number(input.holdingAmountOverride ?? res.amount ?? app.holding_fee_amount ?? rent ?? 0);
-  const holdDays = Number(input.holdDaysOverride ?? app.holding_period_days ?? (res.holding_period_hours ? Math.round(Number(res.holding_period_hours) / 24) : 7)) || 7;
+  const rawHours = res.holding_period_hours != null && Number(res.holding_period_hours) > 0
+    ? Number(res.holding_period_hours)
+    : null;
+  const holdDaysVal = input.holdDaysOverride != null
+    ? Number(input.holdDaysOverride)
+    : (app.holding_period_days != null && Number(app.holding_period_days) > 0
+        ? Number(app.holding_period_days)
+        : (rawHours != null ? Math.round((rawHours / 24) * 10) / 10 : null));
+  const holdWindowLabel = rawHours != null && rawHours < 48 && rawHours % 24 !== 0
+    ? `${rawHours} ${es ? 'horas' : 'hours'}`
+    : (holdDaysVal != null
+        ? `${holdDaysVal} ${holdDaysVal === 1 ? (es ? 'día' : 'day') : (es ? 'días' : 'days')}`
+        : (es ? 'Según coordinación por escrito' : 'Per written reservation terms'));
   const dueDate = input.dueDateOverride || res.payment_due_at || app.holding_fee_due_date || null;
-  const grossMoveIn = Number(app.move_in_costs || 0) || (rent + deposit);
+  const grossMoveIn = app.move_in_costs != null && app.move_in_costs !== '' ? Number(app.move_in_costs) : (rent + deposit);
   const creditAmt = Number(app.holding_fee_credit_amount ?? holdAmt);
   const estRemaining = Math.max(0, Math.round((grossMoveIn - creditAmt) * 100) / 100);
 
@@ -66,9 +78,9 @@ export async function buildHoldingAgreementPDF(input: HoldingAgreementInput) {
     ],
     [
       [es ? 'Renta Mensual Acordada' : 'Monthly Rent', fmtMoney(rent)],
-      [es ? 'Depósito de Seguridad (1x)' : 'Security Deposit (1x)', fmtMoney(deposit)],
+      [es ? 'Depósito de Seguridad' : 'Security Deposit', fmtMoney(deposit)],
       [es ? 'Depósito de Reserva' : 'Holding Deposit Amount', fmtMoney(holdAmt)],
-      [es ? 'Ventana de Reserva' : 'Hold Window / Deadline', `${holdDays} ${es ? 'días' : 'days'}${dueDate ? ` (Due ${fmtDate(dueDate, es ? 'es' : 'en')})` : ''}`],
+      [es ? 'Ventana de Reserva' : 'Hold Window / Deadline', `${holdWindowLabel}${dueDate ? ` (Due ${fmtDate(dueDate, es ? 'es' : 'en')})` : ''}`],
     ],
   );
 

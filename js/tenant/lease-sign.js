@@ -277,7 +277,6 @@
       numOrNull(app.prorated_first_month) ?? numOrNull(app.first_month_rent) ?? numOrNull(app.monthly_rent),
       numOrNull(app.last_month_rent),
       numOrNull(app.security_deposit),
-      numOrNull(app.pet_deposit),
       numOrNull(app.admin_fee),
       numOrNull(app.key_deposit),
       numOrNull(app.parking_fee),

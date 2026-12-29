@@ -357,7 +357,12 @@ Deno.serve(async (req: Request) => {
       app.status = 'waitlisted';
     }
   } else if (type === 'holding_fee_request') {
-    const holdDays = body.hold_days || app.holding_period_days || undefined;
+    const rawHours = Number(body.hold_hours ?? body.holding_period_hours ?? 0);
+    const holdHours = Number.isFinite(rawHours) && rawHours > 0 ? Math.round(rawHours) : undefined;
+    const rawDays = Number(body.hold_days ?? app.holding_period_days ?? 0);
+    const holdDays = Number.isFinite(rawDays) && rawDays > 0
+      ? rawDays
+      : (holdHours && holdHours % 24 === 0 ? holdHours / 24 : undefined);
     subject = es
       ? `Instrucciones para Depósito de Reserva — ${propShort} (Ref: ${app_id})`
       : `Holding Deposit & Reservation Instructions — ${propShort} (Ref: ${app_id})`;
@@ -369,7 +374,7 @@ Deno.serve(async (req: Request) => {
       message,
       app_id,
       undefined,
-      { locale, holdDays },
+      { locale, holdDays, holdHours },
     );
     const update: Record<string, unknown> = {
       holding_fee_requested: true,
@@ -378,7 +383,7 @@ Deno.serve(async (req: Request) => {
     };
     if (body.fee_amount != null) update.holding_fee_amount = body.fee_amount;
     if (body.due_date) update.holding_fee_due_date = body.due_date;
-    if (holdDays) update.holding_period_days = holdDays;
+    if (holdDays && holdDays > 0) update.holding_period_days = holdDays;
     await safeUpdateApp(app_id, update);
   } else if (type === 'holding_payment_reminder') {
     const out = holdingPaymentReminderHtml({
@@ -444,12 +449,19 @@ Deno.serve(async (req: Request) => {
     adminReviewSubject = `Reservation Verified — Prepare Lease for ${fullName} (Ref: ${app_id})`;
     adminReviewHtml = adminReviewSummaryHtml(app.first_name || '', app.last_name || '', app.email || '', app.phone || '', prop, app_id, paidAmount, appWithApplicants);
   } else if (type === 'property_reserved') {
+    const rawHours = Number(body.hold_hours ?? body.holding_period_hours ?? 0);
+    const holdHours = Number.isFinite(rawHours) && rawHours > 0 ? Math.round(rawHours) : undefined;
+    const rawDays = Number(body.hold_days ?? app.holding_period_days ?? 0);
+    const holdDays = Number.isFinite(rawDays) && rawDays > 0
+      ? rawDays
+      : (holdHours && holdHours % 24 === 0 ? holdHours / 24 : undefined);
     const out = propertyReservedHtml({
       appId: app_id,
       firstName: name,
       propertyAddress: prop,
       holdingAmount: body.fee_amount ?? app.holding_fee_amount,
-      holdDays: body.hold_days || app.holding_period_days || undefined,
+      holdDays,
+      holdHours,
       holdUntil: body.due_date,
       portalUrl: portalLink,
       locale,

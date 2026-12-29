@@ -3353,7 +3353,6 @@ function buildAdminEditDrawer(prop) {
   const laundryOpts = _buildPreservingOptions(LAUNDRY, p.laundry_type || '', '— None —');
   const heatingOpts = _buildPreservingOptions(HEATING, p.heating_type || '', '— None —');
   const coolingOpts = _buildPreservingOptions(COOLING, p.cooling_type || '', '— None —');
-  const availDate   = p.available_date ? p.available_date.split('T')[0] : '';
 
   drawer.innerHTML = `
     <div class="adw-header">
@@ -3424,10 +3423,6 @@ function buildAdminEditDrawer(prop) {
           </div>
         </div>
         <div class="adw-row">
-          <div class="adw-field">
-            <label class="adw-label" for="adwAvailDate">Available Date</label>
-            <input class="adw-input" id="adwAvailDate" type="date" value="${esc(availDate)}">
-          </div>
           <div class="adw-field">
             <label class="adw-label" for="adwMinLease">Min Lease (months)</label>
             <input class="adw-input" id="adwMinLease" type="number" min="1" value="${p.minimum_lease_months??''}">
@@ -3659,7 +3654,6 @@ function buildAdminEditDrawer(prop) {
     ['adwAppliances', 'appliances'],
     ['adwFlooring', 'flooring'],
     ['adwUtilities', 'utilities_included'],
-    ['adwAvailDate', 'available_date'],
     ['adwDesc', 'description'],
     ['adwAdminNotes', 'admin_notes'],
     ['adwFeatured', 'featured'],
@@ -4036,7 +4030,6 @@ function buildAdminEditDrawer(prop) {
       appliances:           csvArr('adwAppliances'),
       flooring:             csvArr('adwFlooring'),
       utilities_included:   csvArr('adwUtilities'),
-      available_date:       document.getElementById('adwAvailDate')?.value || null,
       description:          str('adwDesc'),
       admin_notes:          str('adwAdminNotes'),
       featured:             document.getElementById('adwFeatured')?.checked ?? false,

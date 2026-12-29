@@ -25,6 +25,7 @@
   import type { RenderedAddendum } from './lease-addenda.ts';
   import type { PartialResolver } from './template-engine.ts';
   import { prependSummaryPage } from './plain-summary.ts';
+  import { sha256Hex } from './audit-certificate.ts';
 
   const PROP_HYDRATE_SELECT = [
     'id', 'year_built', 'property_type', 'state', 'monthly_rent', 'security_deposit',
@@ -493,9 +494,11 @@
     // Phase 12 — prepend plain-language summary page (default on)
     if (args.includeSummary !== false) {
       try {
+        const withSummaryBytes = await prependSummaryPage(finalized.bytes, hydratedApp);
         finalized = {
           ...finalized,
-          bytes: await prependSummaryPage(finalized.bytes, hydratedApp),
+          bytes:  withSummaryBytes,
+          sha256: await sha256Hex(withSummaryBytes),
         };
       } catch (e) {
         // Non-fatal: log the error and continue with the unsummarised PDF.

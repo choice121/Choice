@@ -50,7 +50,6 @@
     'security_deposit',
     'monthly_rent',
     'late_fee',
-    'pet_fee',
     'refund',
   ]);
   const RECEIPT_SERIAL_CODE = {
@@ -60,7 +59,6 @@
     security_deposit: 'SEC',
     monthly_rent: 'RNT',
     late_fee: 'LATE',
-    pet_fee: 'PET',
     refund: 'REF',
   };
   function formatDisplayReceiptNumber(raw, receiptType, refAppId) {
@@ -157,7 +155,7 @@
       ? app.holding_fee_amount
       : (memberOverride ? (memberOverride.payment_amount ?? memberOverride.screening_fee_amount ?? 50) : (app.payment_amount_collected ?? app.payment_amount_recorded ?? app.application_fee));
     const amountNumber = Number(amount);
-    if (!Number.isFinite(amountNumber) || amountNumber <= 0) {
+    if (!Number.isFinite(amountNumber) || amountNumber < 0) {
       showError(es ? 'El registro de pago no contiene un monto válido.' : 'The payment record does not contain a valid amount.');
       return;
     }
@@ -198,7 +196,6 @@
       security_deposit: { en: 'Refundable Security Deposit Receipt', es: 'Recibo de Depósito de Garantía Reembolsable' },
       monthly_rent:     { en: 'Monthly Residential Rent Receipt', es: 'Recibo Oficial de Renta Mensual' },
       late_fee:         { en: 'Late Payment Fee Receipt', es: 'Recibo de Cargo por Pago Tardío' },
-      pet_fee:          { en: 'Pet Fee / Deposit Receipt', es: 'Recibo de Tarifa / Depósito de Mascota' },
       refund:           { en: 'Official Refund Issued Receipt', es: 'Recibo Oficial de Reembolso Emitido' },
     };
     const SUB_MAP = {
@@ -208,7 +205,6 @@
       security_deposit: { en: 'Held per statutory lease terms and itemized at move-out.', es: 'Resguardado conforme a la ley estatal y liquidado al finalizar el contrato.' },
       monthly_rent:     { en: 'Recorded as satisfied rental installment on resident ledger.', es: 'Registrado como pago de renta mensual completado.' },
       late_fee:         { en: 'Recorded late charge assessment on resident account.', es: 'Cargo por mora registrado en la cuenta del residente.' },
-      pet_fee:          { en: 'Recorded pet charge / deposit on lease ledger.', es: 'Cargo o depósito de mascota registrado en el contrato.' },
       refund:           { en: '100% refund confirmed and logged by Choice Properties.', es: 'Reembolso confirmado y registrado por Choice Properties.' },
     };
     const kindTitle = (TITLE_MAP[receiptType]?.[es ? 'es' : 'en']) || TITLE_MAP.application_fee[es ? 'es' : 'en'];
@@ -226,7 +222,7 @@
           const note = row.note ? ` — ${row.note}` : '';
           return `<tr>
             <td><strong>${esc(lbl)}</strong>${role && role !== lbl ? ` <span style="color:#5e7184">(${esc(role)})</span>` : ''}<span style="color:#5e7184;font-size:12px">${esc(note)}</span></td>
-            <td class="amt">${esc(money(row.fee ?? 50))}</td>
+            <td class="amt">${esc(money(row.fee ?? 0))}</td>
           </tr>`;
         }).join('')
       : `<tr>
@@ -243,9 +239,14 @@
 
     let contextHtml = '';
     if (isHolding) {
-      const gross = Number(app.move_in_costs || 0) || (Number(app.monthly_rent || 0) + Number(app.security_deposit || 0));
+      const gross = app.move_in_costs != null && app.move_in_costs !== ''
+        ? Number(app.move_in_costs)
+        : (Number(app.monthly_rent || 0) + Number(app.security_deposit ?? app.monthly_rent ?? 0));
       const rem = gross > 0 ? Math.max(0, Math.round((gross - amountNumber) * 100) / 100) : null;
-      const holdDays = Number(app.holding_period_days || 7);
+      const holdDays = app.holding_period_days != null && Number(app.holding_period_days) > 0 ? Number(app.holding_period_days) : null;
+      const holdWindowText = holdDays
+        ? (es ? `${holdDays} días (según su acuerdo de reserva)` : `${holdDays} days (per your written reservation offer)`)
+        : (es ? 'Según su acuerdo escrito de reserva' : 'Per your written reservation agreement');
       const mathGrid = gross > 0
         ? `<div class="movein-grid">
             <div class="movein-tile"><span>${es ? 'Total estimado mudanza' : 'Est. Move-In Total'}</span><strong>${esc(money(gross))}</strong></div>
@@ -257,7 +258,7 @@
         <div class="context-title">${es ? 'Resumen de Reserva y Crédito de Mudanza' : 'Reservation &amp; Move-In Credit Summary'}</div>
         ${mathGrid}
         <ul class="context-list">
-          <li>${es ? `<strong>Período de reserva exclusiva:</strong> ${holdDays} días (política publicada de 7 a 14 días).` : `<strong>Exclusive hold window:</strong> ${holdDays} days (per published 7–14 day policy).`}</li>
+          <li>${es ? `<strong>Período de reserva exclusiva:</strong> ${esc(holdWindowText)}.` : `<strong>Exclusive hold window:</strong> ${esc(holdWindowText)}.`}</li>
           <li>${es ? '<strong>Garantía de reembolso:</strong> 100% reembolsable por cualquier motivo &mdash; incluso si decide no continuar &mdash; en cualquier momento antes de firmar el contrato.' : '<strong>Pre-lease refund guarantee:</strong> 100% fully refundable for any reason &mdash; including deciding not to proceed &mdash; anytime prior to lease signing.'}</li>
         </ul>
       </section>`;

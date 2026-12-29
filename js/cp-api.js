@@ -655,18 +655,6 @@ function _applyHeatingFilter(q, filterSlug) {
   return q.ilike('heating_type', `%${filterSlug}%`);
 }
 
-function _petTypeMatches(arr, filterPet) {
-  if (!filterPet) return true;
-  const needle = String(filterPet).toLowerCase().trim();
-  const list = Array.isArray(arr) ? arr : (typeof arr === 'string' ? [arr] : []);
-  return list.some(item => String(item || '').toLowerCase().includes(needle));
-}
-function _applyPetTypeFilter(q, filterPet) {
-  const raw = String(filterPet || '').trim();
-  if (!raw) return q;
-  const variants = [...new Set([raw, raw.toLowerCase(), raw.replace(/\s+/g, '_').toLowerCase()])];
-  return q.or(variants.map(v => `pet_types_allowed.cs.${JSON.stringify([v])}`).join(','));
-}
 
 const _AMENITY_VARIANTS = {
   garage:       { tags: ['garage', 'attached_garage', 'detached_garage', 'Attached Garage', 'Detached Garage', 'Garage'], extra: ['garage_spaces.gt.0', 'parking.ilike.%garage%'] },
@@ -909,16 +897,13 @@ const Properties = {
           const maxS = parseInt(filters.max_sqft, 10);
           if (Number.isFinite(maxS)) rows = rows.filter(r => r.square_footage != null && Number(r.square_footage) <= maxS);
         }
-        if (filters.type && filters.type !== 'all' && !['pets','parking','available'].includes(filters.type)) {
+        if (filters.type && filters.type !== 'all' && !['parking','available'].includes(filters.type)) {
           const typeVariants = (_TYPE_FILTER_MAP[filters.type] || [filters.type]).map(v => String(v).toLowerCase());
           const targetNorm = _normalizePropertyType(filters.type);
           rows = rows.filter(r => {
             const rawLower = String(r.property_type || '').toLowerCase();
             return typeVariants.includes(rawLower) || _normalizePropertyType(r.property_type) === targetNorm;
           });
-        }
-        if (filters.type === 'pets') {
-          rows = rows.filter(r => r.pets_allowed === true);
         }
         if (filters.type === 'parking') {
           rows = rows.filter(r => r.parking && String(r.parking).trim() !== '' && !/^none$/i.test(String(r.parking).trim()));
@@ -928,9 +913,6 @@ const Properties = {
         }
         if (filters.heating_type) {
           rows = rows.filter(r => _heatingMatches(r.heating_type, filters.heating_type));
-        }
-        if (filters.pet_type) {
-          rows = rows.filter(r => _petTypeMatches(r.pet_types_allowed, filters.pet_type));
         }
         if (filters.amenity) {
           rows = rows.filter(r => _amenityMatches(r, filters.amenity));
@@ -991,17 +973,16 @@ const Properties = {
     // Property type pill (apartment / house / condo / townhouse)
     // Normalizes the canonical filter value to match ALL DB variants
     // (e.g. "house" matches "house", "SINGLE_FAMILY", "single_family").
-    if (filters.type && filters.type !== 'all' && !['pets','parking','available'].includes(filters.type)) {
+    if (filters.type && filters.type !== 'all' && filters.type !== 'parking') {
       const typeOr = _typeFilterOr(filters.type);
       if (typeOr) q = q.or(typeOr);
       else        q = q.eq('property_type', filters.type);
     }
     // Special pills
-    if (filters.type === 'pets')      q = q.eq('pets_allowed', true);
     if (filters.type === 'parking')   q = q.not('parking', 'is', null).neq('parking', '').neq('parking', 'None');
     // C1 FIX: "Move-in Ready" must also match properties where available_date IS NULL
     // (those are immediately available - landlords who didn't set a date).
-    if (filters.type === 'available') q = q.or(`available_date.is.null,available_date.lte.${new Date().toISOString().slice(0,10)}`);
+
 
     // Bedrooms - exact match from quick filter, gte from advanced min_beds
     if (filters.beds !== undefined && filters.beds !== '') {
@@ -1041,10 +1022,9 @@ const Properties = {
     if (filters.min_lng !== undefined) q = q.gte('lng', parseFloat(filters.min_lng));
     if (filters.max_lng !== undefined) q = q.lte('lng', parseFloat(filters.max_lng));
 
-    // Laundry, heating, pet type, and amenity filters (normalized against scraped DB labels)
+    // Laundry, heating, and amenity filters (normalized against scraped DB labels)
     if (filters.laundry_type) q = _applyLaundryFilter(q, filters.laundry_type);
     if (filters.heating_type) q = _applyHeatingFilter(q, filters.heating_type);
-    if (filters.pet_type)     q = _applyPetTypeFilter(q, filters.pet_type);
     if (filters.amenity)      q = _applyAmenityFilter(q, filters.amenity);
 
     // Sort
@@ -1111,14 +1091,12 @@ const Properties = {
       if (safeForTs) q = q.textSearch('search_tsv', term, { type: 'websearch', config: 'english' });
       else           q = q.ilike('title', `%${term}%`);
     }
-    if (filters.type && filters.type !== 'all' && !['pets','parking','available'].includes(filters.type)) {
+    if (filters.type && filters.type !== 'all' && !['parking','available'].includes(filters.type)) {
       const typeOr = _typeFilterOr(filters.type);
       if (typeOr) q = q.or(typeOr);
       else        q = q.eq('property_type', filters.type);
     }
-    if (filters.type === 'pets')      q = q.eq('pets_allowed', true);
     if (filters.type === 'parking')   q = q.not('parking', 'is', null).neq('parking', '').neq('parking', 'None');
-    if (filters.type === 'available') q = q.or(`available_date.is.null,available_date.lte.${new Date().toISOString().slice(0,10)}`);
 
     if (filters.beds !== undefined && filters.beds !== '') {
       const beds = parseInt(filters.beds);
@@ -1134,7 +1112,6 @@ const Properties = {
     if (filters.max_sqft) q = q.lte('square_footage', parseInt(filters.max_sqft));
     if (filters.laundry_type) q = _applyLaundryFilter(q, filters.laundry_type);
     if (filters.heating_type) q = _applyHeatingFilter(q, filters.heating_type);
-    if (filters.pet_type)     q = _applyPetTypeFilter(q, filters.pet_type);
     if (filters.amenity)      q = _applyAmenityFilter(q, filters.amenity);
 
     switch (filters.sort) {
@@ -1647,6 +1624,10 @@ function buildApplyURL(property, shareToken = '') {
   // cannot read sessionStorage - they rely entirely on the URL params below.
   // landlord_id is included here only - never in the URL.
   try {
+    const appFeeDisplay = property.application_fee_display || null;
+    const resolvedAppFee = appFeeDisplay === 'waived'
+      ? 0
+      : (property.application_fee != null && property.application_fee !== '' ? Number(property.application_fee) : 50);
     sessionStorage.setItem('cp_property_context', JSON.stringify({
       id:               property.id,
       title:            property.title,
@@ -1654,33 +1635,27 @@ function buildApplyURL(property, shareToken = '') {
       city:             property.city,
       state:            property.state,
       zip:              property.zip              || '',
-      monthly_rent:     property.monthly_rent     || null,
-      security_deposit: property.security_deposit || null,
-      application_fee:  property.application_fee  != null ? property.application_fee  : 50,
-      available_date:   property.available_date   || null,
+      monthly_rent:     property.monthly_rent     ?? null,
+      security_deposit: property.security_deposit ?? null,
+      application_fee:  resolvedAppFee,
+      application_fee_display: appFeeDisplay,
       landlord_id:      property.landlord_id      || null,
-      bedrooms:         property.bedrooms         || null,
-      bathrooms:        property.bathrooms        || null,
+      bedrooms:         property.bedrooms         ?? null,
+      bathrooms:        property.bathrooms        ?? null,
       lease_terms:      property.lease_terms      || [],
       minimum_lease_months: property.minimum_lease_months || null,
-      pets_allowed:     property.pets_allowed     ?? false,
-      pet_types_allowed:property.pet_types_allowed|| [],
-      pet_weight_limit: property.pet_weight_limit || null,
-      pet_deposit:      property.pet_deposit      || null,
-      pet_details:      property.pet_details      || null,
-      smoking_allowed:  property.smoking_allowed  ?? false,
       utilities_included: property.utilities_included || [],
       parking:          property.parking          || null,
-      parking_fee:      property.parking_fee      || null,
-      garage_spaces:    property.garage_spaces    || null,
+      parking_fee:      property.parking_fee      ?? null,
+      garage_spaces:    property.garage_spaces    ?? null,
       ev_charging:      property.ev_charging      || null,
       laundry_type:     property.laundry_type     || null,
       heating_type:     property.heating_type     || null,
       cooling_type:     property.cooling_type     || null,
-      last_months_rent: property.last_months_rent || null,
-      admin_fee:        property.admin_fee        || null,
-      cleaning_fee:     property.cleaning_fee     || null,
-      key_deposit:      property.key_deposit      || null,
+      last_months_rent: property.last_months_rent ?? null,
+      admin_fee:        property.admin_fee        ?? null,
+      cleaning_fee:     property.cleaning_fee     ?? null,
+      key_deposit:      property.key_deposit      ?? null,
       minimum_income_multiplier: property.minimum_income_multiplier || null,
       minimum_credit_score: property.minimum_credit_score || null,
       default_rent_due_day: property.default_rent_due_day || 1,
@@ -1713,9 +1688,13 @@ function buildApplyURL(property, shareToken = '') {
   if (property.zip)     p.set('zip',   property.zip);
 
   // -- Financials ------------------------------------------------------------
-  if (property.monthly_rent)     p.set('rent',    property.monthly_rent);
-  if (property.security_deposit) p.set('deposit', property.security_deposit);
-  p.set('fee', (property.application_fee != null && Number(property.application_fee) > 0) ? property.application_fee : 50); // Choice Properties standard: always $50
+  if (property.monthly_rent != null && property.monthly_rent !== '') p.set('rent', property.monthly_rent);
+  if (property.security_deposit != null && property.security_deposit !== '') p.set('deposit', property.security_deposit);
+  const _appFee = property.application_fee_display === 'waived'
+    ? 0
+    : (property.application_fee != null && property.application_fee !== '' ? Number(property.application_fee) : 50);
+  p.set('fee', Number.isFinite(_appFee) && _appFee >= 0 ? _appFee : 50);
+  if (property.application_fee_display) p.set('fee_display', property.application_fee_display);
 
   // -- Unit details ----------------------------------------------------------
   if (property.bedrooms  != null) p.set('beds',  property.bedrooms);
@@ -1726,7 +1705,7 @@ function buildApplyURL(property, shareToken = '') {
   // terms: pipe-separated list of allowed lease term options - the form builds a
   //        constrained dropdown/radio group from this, hiding disallowed options.
   // min_months: numeric minimum - fallback when lease_terms array is empty.
-  if (property.available_date) p.set('avail', property.available_date);
+
 
   if (property.lease_terms && property.lease_terms.length) {
     const terms = Array.isArray(property.lease_terms)
@@ -1744,22 +1723,11 @@ function buildApplyURL(property, shareToken = '') {
   // pet_types: pipe-separated allowed pet types - used for form validation.
   // pet_weight: numeric max weight in lbs - validated on the form.
   // pet_deposit: numeric - displayed as expected cost in the pet section.
-  p.set('pets', property.pets_allowed ? 'true' : 'false');
-  if (property.pets_allowed) {
-    if (property.pet_types_allowed && property.pet_types_allowed.length) {
-      const types = Array.isArray(property.pet_types_allowed)
-        ? property.pet_types_allowed.join('|')
-        : property.pet_types_allowed;
-      p.set('pet_types', types);
-    }
-    if (property.pet_weight_limit) p.set('pet_weight',  property.pet_weight_limit);
-    if (property.pet_deposit)      p.set('pet_deposit', property.pet_deposit);
-    if (property.pet_details)      p.set('pet_details', property.pet_details.substring(0, 200));
-  }
+
 
   // -- Smoking policy --------------------------------------------------------
   // smoking: boolean string "true"/"false" - pre-sets and locks the field.
-  p.set('smoking', property.smoking_allowed ? 'true' : 'false');
+
 
   // -- Utilities & parking ---------------------------------------------------
   // utilities: pipe-separated list - displayed as included utilities context.
@@ -1810,7 +1778,7 @@ function buildApplyURL(property, shareToken = '') {
       let _finalUrl = `${base}?${p.toString()}`;
       if (_finalUrl.length > 7000) {
         console.warn('[buildApplyURL] URL length ' + _finalUrl.length + ' chars — dropping optional params to reduce size');
-        ['pet_details', 'move_in_special', 'utilities', 'parking', 'laundry_type', 'heating_type', 'cooling_type'].forEach(k => p.delete(k));
+        ['move_in_special', 'utilities', 'parking', 'laundry_type', 'heating_type', 'cooling_type'].forEach(k => p.delete(k));
         _finalUrl = `${base}?${p.toString()}`;
         if (_finalUrl.length > 7000) {
           console.warn('[buildApplyURL] URL still ' + _finalUrl.length + ' chars after reduction — may truncate on some browsers');

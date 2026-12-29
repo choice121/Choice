@@ -356,17 +356,21 @@ async function pickType(type) {
     t.setAttribute('aria-pressed', String(on));
   });
 
+  state.photos = [];
+  state._photosHydrated = true;
+
   // Try to load existing inspection for this app + type so user can resume.
   $('#step1-existing').style.display = 'none';
   try {
-    const { data: rows } = await getSB().from('lease_inspections')
+    const sb = getSB();
+    const { data: rows } = await sb.from('lease_inspections')
       .select('id, rooms, notes, tenant_sig_image, tenant_signed_at, completed_at, photos_count')
       .eq('app_id', state.app.id).eq('inspection_type', type)
       .order('updated_at', { ascending: false }).limit(1);
     const existing = rows && rows[0];
     if (existing) {
       state.existing_id = existing.id;
-      // Hydrate
+      // Hydrate rooms & items
       try {
         if (existing.rooms && typeof existing.rooms === 'object') {
           state.rooms = JSON.parse(JSON.stringify(existing.rooms));
@@ -378,6 +382,89 @@ async function pickType(type) {
       } catch { buildDefaultRooms(); }
       state.notes               = existing.notes || '';
       state.signaturePngDataUrl = existing.tenant_sig_image || null;
+
+      // Hydrate previously uploaded photos so resuming doesn't drop photo_paths
+      try {
+        const { data: dbPhotos, error: phErr } = await sb.from('lease_inspection_photos')
+          .select('id, storage_path, room_key, item_key, taken_at_exif, byte_size, width, height')
+          .eq('inspection_id', existing.id)
+          .order('created_at', { ascending: true });
+        if (phErr) {
+          state._photosHydrated = false;
+        } else {
+          const dbByPath = new Map((dbPhotos || []).map(p => [p.storage_path, p]));
+          const allPaths = new Set();
+          const hydrated = [];
+
+          // 1) Map item-level photo_paths first for exact item_index matching
+          for (const roomKey of state.enabledRooms) {
+            const items = state.rooms[roomKey]?.items || [];
+            items.forEach((it, idx) => {
+              const paths = Array.isArray(it.photo_paths) ? it.photo_paths : [];
+              paths.forEach((sp) => {
+                if (!sp || allPaths.has(sp)) return;
+                allPaths.add(sp);
+                const meta = dbByPath.get(sp) || {};
+                hydrated.push({
+                  id: meta.id || cryptoRandomId(),
+                  room_key: roomKey,
+                  item_index: idx,
+                  storage_path: sp,
+                  status: 'uploaded',
+                  error: null,
+                  taken_at_exif: meta.taken_at_exif || null,
+                  byte_size: meta.byte_size || null,
+                  width: meta.width || null,
+                  height: meta.height || null,
+                  thumbDataUrl: null,
+                  _existing: true,
+                });
+              });
+            });
+          }
+
+          // 2) Fallback: match any remaining lease_inspection_photos by room_key + item_key
+          for (const p of (dbPhotos || [])) {
+            if (!p.storage_path || allPaths.has(p.storage_path)) continue;
+            const rk = p.room_key && state.rooms[p.room_key] ? p.room_key : null;
+            if (!rk) continue;
+            const items = state.rooms[rk].items || [];
+            let idx = items.findIndex(it => it.name && p.item_key && it.name === p.item_key);
+            if (idx < 0 && items.length > 0) idx = 0;
+            if (idx < 0) continue;
+            allPaths.add(p.storage_path);
+            hydrated.push({
+              id: p.id || cryptoRandomId(),
+              room_key: rk,
+              item_index: idx,
+              storage_path: p.storage_path,
+              status: 'uploaded',
+              error: null,
+              taken_at_exif: p.taken_at_exif || null,
+              byte_size: p.byte_size || null,
+              width: p.width || null,
+              height: p.height || null,
+              thumbDataUrl: null,
+              _existing: true,
+            });
+          }
+
+          // Fetch short-lived signed thumbnail URLs so tiles render visually on resume
+          const spList = hydrated.map(h => h.storage_path);
+          if (spList.length) {
+            try {
+              const { data: signedList } = await sb.storage.from(PHOTO_BUCKET).createSignedUrls(spList, 3600);
+              if (Array.isArray(signedList)) {
+                const urlMap = new Map(signedList.map(s => [s.path, s.signedUrl]));
+                hydrated.forEach(h => { h.thumbDataUrl = urlMap.get(h.storage_path) || null; });
+              }
+            } catch (_) {}
+          }
+          state.photos = hydrated;
+        }
+      } catch (_) {
+        state._photosHydrated = false;
+      }
 
       const isComplete = !!existing.completed_at;
       const pic = existing.photos_count ? ` (${existing.photos_count} photos on file)` : '';
@@ -895,9 +982,12 @@ async function submitInspection() {
     const room = state.rooms[key];
     roomsPayload[key] = {
       items: (room.items || []).map((it, idx) => {
-        const photo_paths = state.photos
+        const livePaths = state.photos
           .filter(p => p.room_key === key && p.item_index === idx && p.storage_path)
           .map(p => p.storage_path);
+        const photo_paths = state._photosHydrated === false && Array.isArray(it.photo_paths)
+          ? Array.from(new Set([...it.photo_paths, ...livePaths]))
+          : livePaths;
         const out = { name: it.name || 'Item' };
         if (it.condition) out.condition = it.condition;
         if (it.notes)      out.notes      = it.notes;
@@ -927,6 +1017,7 @@ async function submitInspection() {
     notes:              state.notes || null,
     tenant_sig_image:   state.signaturePngDataUrl,
     photos:             photosPayload,
+    photo_paths_explicit: state._photosHydrated !== false,
   };
 
   state.submitting = true;

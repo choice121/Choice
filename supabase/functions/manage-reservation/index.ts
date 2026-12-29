@@ -29,21 +29,32 @@ function numVal(v: unknown): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+function numOpt(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 function computeFinancialLedger(app: Record<string, unknown>, reservation: Record<string, unknown> | null) {
   const firstCharge =
-    numVal(app.prorated_first_month) ||
-    numVal(app.first_month_rent) ||
-    numVal(app.monthly_rent);
+    numOpt(app.prorated_first_month) ??
+    numOpt(app.first_month_rent) ??
+    numOpt(app.monthly_rent) ??
+    0;
+  const secDepOpt = numOpt(app.security_deposit);
+  const secDep = secDepOpt ?? 0;
   const itemizedGross =
     firstCharge +
     numVal(app.last_month_rent) +
-    numVal(app.security_deposit) +
-    numVal(app.pet_deposit) +
+    secDep +
     numVal(app.admin_fee) +
     numVal(app.key_deposit) +
     numVal(app.parking_fee) +
     numVal(app.cleaning_fee);
-  const grossMoveIn = itemizedGross > 0 ? Math.round(itemizedGross * 100) / 100 : numVal(app.move_in_costs);
+  const explicitMoveIn = numOpt(app.move_in_costs);
+  const grossMoveIn = itemizedGross > 0
+    ? Math.round(itemizedGross * 100) / 100
+    : (explicitMoveIn !== null ? explicitMoveIn : 0);
 
   const isVerified =
     app.holding_fee_paid === true ||
@@ -61,12 +72,12 @@ function computeFinancialLedger(app: Record<string, unknown>, reservation: Recor
     : 0;
   const remainingMoveInBalance = grossMoveIn > 0
     ? Math.max(0, Math.round((grossMoveIn - creditedTowardMoveIn) * 100) / 100)
-    : null;
+    : (explicitMoveIn === 0 ? 0 : null);
 
   return {
-    monthly_rent: numVal(app.monthly_rent) || null,
-    security_deposit: numVal(app.security_deposit) || null,
-    gross_move_in: grossMoveIn > 0 ? grossMoveIn : null,
+    monthly_rent: numOpt(app.monthly_rent),
+    security_deposit: secDepOpt,
+    gross_move_in: grossMoveIn > 0 ? grossMoveIn : (explicitMoveIn === 0 ? 0 : null),
     reservation_collected: reservationCollected,
     credited_toward_move_in: creditedTowardMoveIn,
     remaining_move_in_balance: remainingMoveInBalance,
@@ -105,7 +116,7 @@ async function loadState(appId: string) {
   if (app.property_id) {
     const { data: prop } = await supabase
       .from('properties')
-      .select('id, address, city, state, zip, status, monthly_rent, security_deposit, default_reservation_amount, reservation_terms_notes')
+      .select('id, address, city, state, zip, status, monthly_rent, security_deposit, default_reservation_amount, default_holding_period_hours, default_viewing_period_hours, reservation_terms_notes')
       .eq('id', app.property_id)
       .maybeSingle();
     property = prop || null;
@@ -200,8 +211,6 @@ Deno.serve(async (req: Request) => {
         return jsonErr(400, 'Reservation amount must be greater than zero');
       }
       const paymentDueAt = String(body.payment_due_at || '').trim();
-      const holdingHours = Math.round(Number(body.holding_period_hours || 168));
-      const viewingHours = Math.round(Number(body.viewing_period_hours || 48));
       if (!paymentDueAt) return jsonErr(400, 'Payment deadline is required');
 
       const { data: appRow } = await supabase
@@ -209,6 +218,37 @@ Deno.serve(async (req: Request) => {
         .select('property_id')
         .eq('app_id', appId)
         .maybeSingle();
+
+      let propDefaults: { default_holding_period_hours?: number | null; default_viewing_period_hours?: number | null } | null = null;
+      if (appRow?.property_id) {
+        const { data: propRow } = await supabase
+          .from('properties')
+          .select('default_holding_period_hours, default_viewing_period_hours')
+          .eq('id', appRow.property_id)
+          .maybeSingle();
+        propDefaults = propRow || null;
+      }
+
+      const explicitHoldRaw = body.holding_period_hours;
+      const holdingHours = (explicitHoldRaw !== undefined && explicitHoldRaw !== null && explicitHoldRaw !== '')
+        ? Math.round(Number(explicitHoldRaw))
+        : (Number(propDefaults?.default_holding_period_hours) > 0
+            ? Math.round(Number(propDefaults!.default_holding_period_hours))
+            : 48);
+      if (!Number.isFinite(holdingHours) || holdingHours < 1) {
+        return jsonErr(400, 'Holding validity period must be at least 1 hour');
+      }
+
+      const explicitViewRaw = body.viewing_period_hours;
+      const rawViewingHours = (explicitViewRaw !== undefined && explicitViewRaw !== null && explicitViewRaw !== '')
+        ? Math.round(Number(explicitViewRaw))
+        : (Number(propDefaults?.default_viewing_period_hours) > 0
+            ? Math.round(Number(propDefaults!.default_viewing_period_hours))
+            : holdingHours);
+      if (!Number.isFinite(rawViewingHours) || rawViewingHours < 1) {
+        return jsonErr(400, 'Viewing validity period must be at least 1 hour');
+      }
+      const viewingHours = Math.min(holdingHours, rawViewingHours);
 
       const { data: resRow, error: rpcErr } = await supabase.rpc('admin_create_property_reservation_offer', {
         p_app_id: appId,
@@ -232,6 +272,8 @@ Deno.serve(async (req: Request) => {
         ].filter(Boolean).join('\n');
         await supabase.from('properties').update({
           default_reservation_amount: amount,
+          default_holding_period_hours: holdingHours,
+          default_viewing_period_hours: viewingHours,
           ...(termsNote ? { reservation_terms_notes: termsNote } : {}),
         }).eq('id', appRow.property_id);
       }
