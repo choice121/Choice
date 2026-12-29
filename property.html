@@ -352,7 +352,6 @@
     #mobile-apply-bar .mob-price{color:var(--m-muted);font-size:.75rem;line-height:1.2}
     #mobile-apply-bar .mob-price strong{display:block;font-size:1.15rem;font-weight:800;color:var(--m-ink);letter-spacing:-.02em}
     #mobile-apply-bar .mob-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
-    #mobile-apply-bar .mob-msg-btn{width:44px;height:44px;border-radius:9px;border:1.5px solid var(--m-border);background:transparent;color:var(--m-muted);font-size:18px;display:flex;align-items:center;justify-content:center;cursor:pointer}
     #mobile-apply-bar .mob-btn{background:var(--m-brand);color:#fff;border:none;border-radius:9px;padding:12px 22px;font-size:.875rem;font-weight:800;text-decoration:none;white-space:nowrap;cursor:pointer;box-shadow:0 4px 16px rgba(0,106,255,.35)}
     @media(max-width:900px){#mobile-apply-bar.active{display:flex}body.mob-bar-active{padding-bottom:calc(72px + env(safe-area-inset-bottom))}}
 
@@ -1265,21 +1264,9 @@
         gap: 6px !important;
         box-shadow: var(--m-shadow-blue) !important;
       }
-      /* Single sticky bottom bar on mobile: hide duplicate inline Apply CTAs & restore Message btn */
+      /* Single sticky bottom bar on mobile: hide duplicate inline Apply CTAs */
       .cs-card-apply-btn { display: none !important; }
       .prop-apply-strip { display: none !important; }
-      #mobile-apply-bar .mob-msg-btn {
-        display: inline-flex !important;
-        width: 44px !important;
-        height: 44px !important;
-        border-radius: 10px !important;
-        border: 1.5px solid var(--m-border) !important;
-        background: var(--m-surface-2) !important;
-        color: var(--m-ink) !important;
-        font-size: 17px !important;
-        align-items: center !important;
-        justify-content: center !important;
-      }
       #mobile-apply-bar .mob-actions { gap: 8px !important; }
 
       /* Compact mobile header: inline Save/Share row, tight breadcrumb */
@@ -2071,9 +2058,6 @@
     <strong id="mobBarRent">—</strong>
   </div>
   <div class="mob-actions">
-    <button class="mob-msg-btn" id="mobMsgBtn" aria-label="Message landlord">
-      <i class="fas fa-comment-dots"></i>
-    </button>
     <a href="#" id="mobApplyBtn" class="mob-btn">Apply Now</a>
   </div>
 </div>

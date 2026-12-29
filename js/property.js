@@ -2607,21 +2607,14 @@ document.getElementById('detailTabs')?.addEventListener('click', e => {
 (function() {
   const contactCard     = document.getElementById('contactCard');
   const drawerOverlay   = document.getElementById('contactDrawerOverlay');
-  const mobMsgBtn       = document.getElementById('mobMsgBtn');
   const drawerCloseBtn  = document.getElementById('contactDrawerCloseBtn');
 
-  function openContactDrawer() {
-    contactCard?.classList.add('drawer-open');
-    drawerOverlay?.classList.add('active');
-    document.body.style.overflow = 'hidden';
-  }
   function closeContactDrawer() {
     contactCard?.classList.remove('drawer-open');
     drawerOverlay?.classList.remove('active');
     document.body.style.overflow = '';
   }
 
-  mobMsgBtn?.addEventListener('click', openContactDrawer);
   drawerOverlay?.addEventListener('click', closeContactDrawer);
   drawerCloseBtn?.addEventListener('click', closeContactDrawer);
 })();
