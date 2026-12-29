@@ -4723,132 +4723,35 @@ function renderMoveInEstimator(p) {
   if (dateInput) dateInput.addEventListener('change', (e) => renderEstBody(e.target.value || defIso));
 }
 
-/* ── Renter Requirements & How to Qualify Card ───────────────────────────── */
+/* ── Application Fee Display ─────────────────────────────────────────────── */
 function renderRenterRequirements(p) {
   const section = document.getElementById('renterReqsSection');
   if (!section) return;
   injectEnrichmentStyles();
 
-  const scrPol = (p.screening_policy && typeof p.screening_policy === 'object') ? p.screening_policy : {};
-  const monthlyRent = Number(p.monthly_rent) || 0;
-  const incomeFlex = scrPol.income_policy === 'flexible';
-  const incomeMult = scrPol.minimum_income_multiplier != null
-    ? Number(scrPol.minimum_income_multiplier)
-    : (p.minimum_income_multiplier != null ? Number(p.minimum_income_multiplier) : (incomeFlex ? null : 2.5));
-  const incomeTarget = (monthlyRent > 0 && incomeMult) ? Math.round(monthlyRent * incomeMult).toLocaleString() : null;
-  const incomeHeadline = incomeMult ? `${incomeMult}× rent` : 'Flexible income';
-
-  const creditScore = scrPol.minimum_credit_score ?? p.minimum_credit_score;
-  let creditLabel = creditScore ? 'Min. credit score' : 'Credit screening';
-  let creditVal = creditScore ? `${Number(creditScore).toLocaleString()}+` : 'Holistic review (income & rental history considered)';
-  if (scrPol.credit_policy === 'no_credit_check') {
-    creditLabel = 'Credit policy';
-    creditVal = 'No credit check required';
-  } else if (scrPol.credit_policy === 'no_minimum_score') {
-    creditLabel = 'Credit policy';
-    creditVal = 'No minimum score required';
-  } else if (scrPol.credit_policy === 'alternative_credit') {
-    creditLabel = 'Credit policy';
-    creditVal = 'Alternative credit history welcome';
-  } else if (scrPol.credit_policy === 'flexible_score' && !creditScore) {
-    creditVal = 'Flexible credit review';
+  const feeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
+  if (feeDisp === 'hidden') {
+    section.innerHTML = '';
+    section.style.display = 'none';
+    return;
   }
 
-  const evictionMap = {
-    eviction_friendly: 'Eviction-friendly review',
-    case_by_case: 'Past evictions reviewed case by case',
-    older_than_12mo: 'Evictions older than 12 months considered',
-    older_than_2yr: 'Evictions older than 2 years considered',
-    none_recent_5yr: 'No recent evictions (last 5 years)',
-  };
-  const evictionText = scrPol.eviction_policy ? (evictionMap[scrPol.eviction_policy] || '') : '';
-
-  const docs = (Array.isArray(scrPol.required_documents) && scrPol.required_documents.length)
-    ? scrPol.required_documents
-    : ((Array.isArray(p.required_documents) && p.required_documents.length)
-        ? p.required_documents
-        : [
-            'Valid government-issued photo ID (front/back)',
-            'Last 4 digits of SSN (or accepted alternative ID / ITIN / passport)',
-            'Recent income proof (pay stubs, offer letter, or bank statements)',
-            'Current & prior landlord contact info (last 24 months)',
-          ]);
-  const feeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
   const appFee = feeDisp === 'waived' ? 0 : ((p.application_fee != null && Number(p.application_fee) >= 0) ? Number(p.application_fee) : 50);
-  const feeChipHtml = feeDisp === 'hidden'
-    ? ''
-    : `<div class="req-chip" style="border-color:rgba(16,185,129,.35)">
-          <i class="fas fa-receipt" style="color:#059669"></i>
-          <div>
-            <div class="req-chip-label">Application fee</div>
-            <div class="req-chip-value">${feeDisp === 'waived' ? 'Waived ($0)' : (feeDisp === 'coordinator_disclosed' ? 'Confirmed by coordinator' : `$${appFee}/adult · 30-day credit protection`)}</div>
-          </div>
-        </div>`;
-
-  const flexBadges = [];
-  if (scrPol.co_signers_accepted !== false) flexBadges.push('Co-signers');
-  if (scrPol.guarantors_accepted !== false) flexBadges.push('Guarantors');
-  if (scrPol.housing_vouchers_accepted !== false) flexBadges.push('Housing vouchers');
-  if (scrPol.alternative_id_accepted !== false) flexBadges.push('Alternative ID');
-  if (scrPol.self_employed_income_accepted !== false) flexBadges.push('Self-employed income');
-
-  const suppOpts = Array.isArray(scrPol.supplemental_options) ? scrPol.supplemental_options.filter(Boolean) : [];
-  const leaseOpts = Array.isArray(p.lease_term_options) ? p.lease_term_options.filter(Boolean) : [];
+  const feeValue = feeDisp === 'waived'
+    ? 'Waived ($0)'
+    : (feeDisp === 'coordinator_disclosed'
+        ? 'Confirmed by coordinator'
+        : `$${appFee}/adult · 30-day credit protection`);
 
   section.style.display = '';
   section.innerHTML = `
-    <details class="cp-reqs-accordion" open>
-      <summary>
-        <div>
-          <div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--m-gold,#b8924a);margin-bottom:2px">Requirements &amp; How to Qualify</div>
-          <div style="font-size:15.5px;font-weight:700;color:var(--m-text,#0f2b46)">${esc(incomeHeadline)}, credit &amp; checklist</div>
-        </div>
-        <i class="fas fa-chevron-down reqs-chevron" aria-hidden="true"></i>
-      </summary>
-      <div class="cp-reqs-body">
-      ${p.benefit_summary ? `<div style="margin-bottom:12px;padding:9px 12px;border-radius:8px;background:rgba(16,185,129,.09);border:1px solid rgba(16,185,129,.25);font-size:13px;color:#065f46;font-weight:600"><i class="fas fa-check-circle" style="margin-right:6px"></i>${esc(String(p.benefit_summary))}</div>` : ''}
-      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-        <div class="req-chip req-amber">
-          <i class="fas fa-coins"></i>
-          <div>
-            <div class="req-chip-label">${incomeMult ? 'Income guideline' : 'Income review'}</div>
-            <div class="req-chip-value">${incomeMult ? `${incomeMult}× rent${incomeTarget ? ` ($${incomeTarget}/mo)` : ''}` : 'Flexible verified income'}</div>
-          </div>
-        </div>
-        <div class="req-chip req-blue">
-          <i class="fas fa-chart-line"></i>
-          <div>
-            <div class="req-chip-label">${esc(creditLabel)}</div>
-            <div class="req-chip-value">${esc(creditVal)}</div>
-          </div>
-        </div>
-        ${evictionText ? `<div class="req-chip" style="border-color:rgba(99,102,241,.3)"><i class="fas fa-shield-heart" style="color:#4f46e5"></i><div><div class="req-chip-label">Rental history</div><div class="req-chip-value">${esc(evictionText)}</div></div></div>` : ''}
-        ${feeChipHtml}
+    <div class="req-chip" style="border-color:rgba(16,185,129,.35)">
+      <i class="fas fa-receipt" style="color:#059669"></i>
+      <div>
+        <div class="req-chip-label">Application fee</div>
+        <div class="req-chip-value">${esc(feeValue)}</div>
       </div>
-      ${leaseOpts.length ? `<div style="margin-bottom:12px;font-size:12.5px;color:var(--m-text,#0f2b46)"><strong>Lease term options:</strong> ${esc(leaseOpts.join(' · '))}</div>` : ''}
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;font-size:12.5px;color:var(--m-muted);line-height:1.55">
-        <div>
-          <div style="font-weight:700;color:var(--m-text,#0f2b46);margin-bottom:5px"><i class="fas fa-file-lines" style="color:var(--m-gold,#b8924a);margin-right:6px"></i>Helpful Documents</div>
-          <ul style="margin:0;padding-left:16px">
-            ${docs.map(d => `<li style="margin-bottom:2px">${esc(String(d))}</li>`).join('')}
-          </ul>
-          ${flexBadges.length ? `<div style="margin-top:6px;font-size:11.5px">Accepted: ${esc(flexBadges.join(', '))}.</div>` : ''}
-          ${suppOpts.length ? `<ul style="margin:6px 0 0;padding-left:16px;font-size:11.5px;color:#065f46">${suppOpts.map(s => `<li>${esc(String(s))}</li>`).join('')}</ul>` : ''}
-        </div>
-        <div>
-          <div style="font-weight:700;color:var(--m-text,#0f2b46);margin-bottom:5px"><i class="fas fa-route" style="color:var(--m-gold,#b8924a);margin-right:6px"></i>How the Process Works</div>
-          <ol style="margin:0;padding-left:16px">
-            <li style="margin-bottom:2px"><strong>Apply online</strong> (no payment collected in the form)</li>
-            <li style="margin-bottom:2px"><strong>${feeDisp === 'waived' ? 'Application review (fee waived)' : (feeDisp === 'hidden' || feeDisp === 'coordinator_disclosed' ? 'Coordinator follow-up &amp; review' : `Fee coordination &amp; receipt ($${appFee}/adult via your preferred method)`)}</strong></li>
-            <li style="margin-bottom:2px"><strong>Review &amp; decision</strong> (typically 24–48 hours after receipt)</li>
-            <li><strong>Written lease &amp; move-in</strong> (review exact total before signing)</li>
-          </ol>
-        </div>
-      </div>
-      ${scrPol.background_check_note ? `<div style="margin-top:10px;font-size:11.5px;color:var(--m-muted)">${esc(String(scrPol.background_check_note))}</div>` : ''}
-      ${p.client_note ? `<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(184,146,74,.08);border:1px solid rgba(184,146,74,.25);font-size:12.5px;color:var(--m-text,#0f2b46);line-height:1.5"><strong>Additional note:</strong> ${esc(String(p.client_note))}</div>` : ''}
-    </div>
-    </details>`;
+    </div>`;
 }
 
 /* ── Expanded Property Facts ─────────────────────────────────────────────── */
