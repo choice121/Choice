@@ -1907,20 +1907,6 @@ function renderProperties(props) {
   }
 
   grid.innerHTML = props.map((p, idx) => buildCard(p, idx < 2)).join('');
-  props.forEach(p => {
-    const cardEl = document.getElementById('card-' + p.id);
-    if (!cardEl) return;
-    _allSeenProps.set(String(p.id), p);
-    const imgWrap = cardEl.querySelector('.property-card-img');
-    if (imgWrap && !imgWrap.querySelector('.cp-compare-card-btn')) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'cp-compare-card-btn' + (_compareIds.has(String(p.id)) ? ' selected' : '');
-      btn.dataset.id = String(p.id);
-      btn.innerHTML = _compareIds.has(String(p.id)) ? '<i class="fas fa-check"></i> Comparing' : '<i class="fas fa-scale-balanced"></i> Compare';
-      imgWrap.appendChild(btn);
-    }
-  });
 
   // Mark saved state only — click events handled by delegated listeners (P1-A)
   grid.querySelectorAll('.property-card-save').forEach(btn => {
@@ -2012,12 +1998,6 @@ function setupGridDelegation() {
 
   // City badge — navigate to the city-specific listing page
   grid.addEventListener('click', e => {
-    const cmpBtn = e.target.closest('.cp-compare-card-btn');
-    if (cmpBtn) {
-      e.preventDefault(); e.stopPropagation();
-      toggleCompareProperty(cmpBtn.dataset.id);
-      return;
-    }
     const btn = e.target.closest('.prop-city-badge');
     if (!btn || !btn.dataset.cityUrl) return;
     e.preventDefault(); e.stopPropagation();
@@ -2276,9 +2256,7 @@ document.getElementById('savedFilterBtn')?.addEventListener('click', () => {
   refreshResults();
 });
 
-/* ─── Curated Summary Bar (no catalog counts) + Active Filter Chips + Compare ─── */
-const _compareIds = new Set();
-const _allSeenProps = new Map();
+/* ─── Curated Summary Bar (no catalog counts) + Active Filter Chips ─── */
 
 function renderCuratedSummaryBar(props) {
   const bar = document.getElementById('curatedSummaryBar');
@@ -2366,88 +2344,6 @@ function renderActiveFilterChips() {
   });
   wrap.querySelector('#chipsClearAllBtn')?.addEventListener('click', () => window.clearAllFilters());
 }
-
-function toggleCompareProperty(id) {
-  const key = String(id || '');
-  if (!key) return;
-  if (_compareIds.has(key)) {
-    _compareIds.delete(key);
-  } else {
-    if (_compareIds.size >= 3) {
-      showToast('You can compare up to 3 properties at once.', 'info');
-      return;
-    }
-    _compareIds.add(key);
-  }
-  document.querySelectorAll('.cp-compare-card-btn').forEach(b => {
-    const sel = _compareIds.has(b.dataset.id);
-    b.classList.toggle('selected', sel);
-    b.innerHTML = sel ? '<i class="fas fa-check"></i> Comparing' : '<i class="fas fa-scale-balanced"></i> Compare';
-  });
-  syncCompareBar();
-}
-
-function syncCompareBar() {
-  const bar = document.getElementById('compareBar');
-  const lbl = document.getElementById('compareBarLabel');
-  const btn = document.getElementById('openCompareBtn');
-  if (!bar || !lbl || !btn) return;
-  const n = _compareIds.size;
-  bar.classList.toggle('visible', n > 0);
-  lbl.textContent = n === 1 ? '1 home selected — pick 1 more to compare' : `${n} homes ready to compare`;
-  btn.disabled = n < 2;
-}
-
-function openCompareModal() {
-  const modal = document.getElementById('compareModal');
-  const body  = document.getElementById('compareModalBody');
-  if (!modal || !body) return;
-  const items = [..._compareIds].map(id => _allSeenProps.get(id)).filter(Boolean);
-  if (items.length < 2) return;
-  const shareSuffix = activeShareToken ? `#share=${encodeURIComponent(activeShareToken)}` : '';
-  const rows = [
-    ['Monthly Rent', p => p.monthly_rent ? `<strong>$${Number(p.monthly_rent).toLocaleString()}/mo</strong>` : 'TBD'],
-    ['Security Deposit', p => { const hasDep = p.security_deposit !== null && p.security_deposit !== undefined && p.security_deposit !== '' && Number(p.security_deposit) >= 0; const d = hasDep ? Number(p.security_deposit) : p.monthly_rent; return d === 0 ? '$0 (none required)' : (d != null ? `$${Number(d).toLocaleString()}` : 'Confirmed in lease'); }],
-    ['Application Fee', p => p.application_fee_display === 'waived' ? 'Waived ($0)' : (p.application_fee_display === 'hidden' || p.application_fee_display === 'coordinator_disclosed' ? 'Per coordinator' : `$${Number(p.application_fee ?? 50).toLocaleString()} / adult`)],
-    ['Bedrooms / Baths', p => `${p.bedrooms === 0 ? 'Studio' : (p.bedrooms ?? '—') + ' bd'} · ${p.bathrooms ?? '—'} ba`],
-    ['Approx. Size', p => p.square_footage ? `~${(Math.round(Number(p.square_footage)/25)*25).toLocaleString()} sqft` : '—'],
-    ['Neighborhood', p => esc(p.neighborhood || p.city || '—')],
-    ['School District', p => esc((p.location_details && p.location_details.school_district) || '—')],
-    ['Parking', p => esc(p.parking || '—')],
-    ['Laundry', p => esc(p.laundry_type || '—')],
-    ['Heating / Cooling', p => esc([p.heating_type, p.cooling_type].filter(Boolean).join(' / ') || '—')],
-  ];
-  const headerCells = items.map(p => {
-    const img = (Array.isArray(p.photo_urls) && p.photo_urls[0]) || (Array.isArray(p.property_photos) && p.property_photos[0]?.url) || '/assets/placeholder-property.jpg';
-    const href = `/property.html?id=${encodeURIComponent(p.id)}${shareSuffix}`;
-    return `<td>
-      <a href="${esc(href)}" style="text-decoration:none;color:inherit;display:block">
-        <img src="${esc(CONFIG.img(img, 'card'))}" alt="${esc(p.title || 'Home')}" style="width:100%;height:110px;object-fit:cover;border-radius:8px;margin-bottom:8px">
-        <div style="font-weight:700;font-size:13.5px;line-height:1.3">${esc(p.title || p.address || 'Property')}</div>
-      </a>
-    </td>`;
-  }).join('');
-  const bodyRows = rows.map(([lbl, fn]) =>
-    `<tr><th>${esc(lbl)}</th>${items.map(p => `<td>${fn(p)}</td>`).join('')}</tr>`
-  ).join('');
-  const actionRow = `<tr><th>Next Step</th>${items.map(p => {
-    const href = `/property.html?id=${encodeURIComponent(p.id)}${shareSuffix}`;
-    return `<td><a href="${esc(href)}" style="display:inline-block;padding:7px 14px;border-radius:8px;background:#006aff;color:#fff;font-weight:700;font-size:12.5px;text-decoration:none">View Home</a></td>`;
-  }).join('')}</tr>`;
-  body.innerHTML = `<table class="cp-compare-table"><thead><tr><th>Home</th>${headerCells}</tr></thead><tbody>${bodyRows}${actionRow}</tbody></table>`;
-  modal.classList.add('open');
-}
-document.getElementById('openCompareBtn')?.addEventListener('click', openCompareModal);
-document.getElementById('clearCompareBtn')?.addEventListener('click', () => {
-  _compareIds.clear();
-  document.querySelectorAll('.cp-compare-card-btn').forEach(b => {
-    b.classList.remove('selected');
-    b.innerHTML = '<i class="fas fa-scale-balanced"></i> Compare';
-  });
-  syncCompareBar();
-});
-document.getElementById('closeCompareBtn')?.addEventListener('click', () => document.getElementById('compareModal')?.classList.remove('open'));
-document.getElementById('compareModal')?.addEventListener('click', e => { if (e.target.id === 'compareModal') e.currentTarget.classList.remove('open'); });
 
 /* ─── Filters ─── */
 function setupFilters() {

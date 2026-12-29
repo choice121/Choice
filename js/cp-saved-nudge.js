@@ -72,8 +72,8 @@
           '<i class="fas fa-heart"></i>' +
         '</span>' +
         '<div class="cp-saved-nudge__text">' +
-          '<strong>Compare your saved homes?</strong>' +
-          '<span>View and compare all your shortlisted properties side by side.</span>' +
+          '<strong>View your saved homes?</strong>' +
+          '<span>Review all your shortlisted properties together in one place.</span>' +
         '</div>' +
         '<a class="cp-saved-nudge__cta" href="/listings.html?view=saved">View Saved</a>' +
         '<button type="button" class="cp-saved-nudge__close" aria-label="Dismiss">' +

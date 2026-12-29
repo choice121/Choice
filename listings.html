@@ -172,55 +172,6 @@
       background: #0f2b46 !important; color: #fff !important; transform: scale(1.12);
       z-index: 900 !important; box-shadow: 0 6px 16px rgba(15,43,70,.4);
     }
-    .cp-compare-card-btn {
-      display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px;
-      border-radius: 0; border: 1px solid rgba(15,23,42,.18); background: rgba(255,255,255,.94);
-      color: #334155; font-size: 11.5px; font-weight: 700; cursor: pointer;
-      position: absolute; bottom: 10px; left: 10px; z-index: 5; backdrop-filter: blur(4px);
-    }
-    .cp-compare-card-btn.selected {
-      background: #0f2b46; color: #fff; border-color: #0f2b46;
-    }
-    .cp-compare-bar {
-      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%) translateY(120%);
-      z-index: 1200; background: #0f172a; color: #fff; border-radius: 14px;
-      padding: 10px 14px; box-shadow: 0 14px 36px rgba(15,23,42,.35);
-      display: flex; align-items: center; gap: 12px; flex-wrap: wrap; max-width: calc(100vw - 28px);
-      transition: transform .22s ease;
-    }
-    .cp-compare-bar.visible { transform: translateX(-50%) translateY(0); }
-    .cp-compare-bar-btn {
-      background: #006aff; color: #fff; border: none; border-radius: 8px;
-      padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
-    }
-    .cp-compare-bar-btn:disabled { opacity: .45; cursor: not-allowed; }
-    .cp-compare-bar-clear {
-      background: transparent; color: #cbd5e1; border: 1px solid rgba(255,255,255,.22);
-      border-radius: 8px; padding: 7px 11px; font-size: 12px; font-weight: 600; cursor: pointer;
-    }
-    .cp-compare-modal {
-      display: none; position: fixed; inset: 0; z-index: 9999;
-      background: rgba(15,23,42,.65); backdrop-filter: blur(4px);
-      align-items: center; justify-content: center; padding: 16px;
-    }
-    .cp-compare-modal.open { display: flex; }
-    .cp-compare-dialog {
-      background: #fff; color: #0f172a; border-radius: 16px; width: 100%; max-width: 960px;
-      max-height: 88vh; display: flex; flex-direction: column; overflow: hidden;
-      box-shadow: 0 24px 60px rgba(15,23,42,.35);
-    }
-    .cp-compare-head {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 14px 20px; border-bottom: 1px solid #e2e8f0;
-    }
-    .cp-compare-body { overflow: auto; padding: 16px 20px; }
-    .cp-compare-table { width: 100%; border-collapse: collapse; min-width: 560px; font-size: 13.5px; }
-    .cp-compare-table th, .cp-compare-table td {
-      padding: 10px 12px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top;
-    }
-    .cp-compare-table th { width: 160px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
-    [data-theme="dark"] .cp-compare-dialog { background: #0f172a; color: #f8fafc; }
-    [data-theme="dark"] .cp-compare-head, [data-theme="dark"] .cp-compare-table th, [data-theme="dark"] .cp-compare-table td { border-color: #1e293b; }
     [data-theme="dark"] .cp-curated-summary, [data-theme="dark"] .cp-saved-filter-btn, [data-theme="dark"] .cp-filter-chip {
       background: #1e293b; color: #f8fafc; border-color: #334155;
     }
@@ -606,22 +557,6 @@
       </div>
     </div>
     </div><!-- /.listings-workspace -->
-
-    <!-- Side-by-Side Compare Bar & Modal -->
-    <div class="cp-compare-bar" id="compareBar" role="region" aria-label="Compare selected properties">
-      <span id="compareBarLabel" style="font-size:13px;font-weight:600">Select 2–3 homes to compare</span>
-      <button type="button" class="cp-compare-bar-btn" id="openCompareBtn" disabled>Compare Homes</button>
-      <button type="button" class="cp-compare-bar-clear" id="clearCompareBtn">Clear</button>
-    </div>
-    <div class="cp-compare-modal" id="compareModal" role="dialog" aria-modal="true" aria-labelledby="compareModalTitle">
-      <div class="cp-compare-dialog">
-        <div class="cp-compare-head">
-          <h3 id="compareModalTitle" style="margin:0;font-size:17px;font-weight:700">Compare Properties</h3>
-          <button type="button" id="closeCompareBtn" aria-label="Close comparison" style="background:none;border:none;font-size:18px;cursor:pointer;color:inherit"><i class="fas fa-times"></i></button>
-        </div>
-        <div class="cp-compare-body" id="compareModalBody"></div>
-      </div>
-    </div>
 
     <!-- Pagination -->
     <div id="paginationBar" style="margin: 32px 0 8px; display:flex; justify-content:center;"></div>
