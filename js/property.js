@@ -1251,6 +1251,19 @@ function renderProperty(p) {
   } else if (creditScoreVal) {
     leaseItems.push(`<div class="amenity-item"><i class="fas fa-chart-line icon-sky"></i>Min. Credit Score: ${creditScoreVal}+</div>`);
   }
+  if (scrPol.background_check_note) {
+    leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-user-check icon-sky"></i><span><strong>Review Process:</strong> ${esc(scrPol.background_check_note)}</span></div>`);
+  }
+  if (Array.isArray(scrPol.supplemental_options) && scrPol.supplemental_options.length) {
+    leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-check-circle icon-green"></i><span><strong>Accepted Options:</strong> ${esc(scrPol.supplemental_options.join(' · '))}</span></div>`);
+  }
+  if (scrPol.conditional_approval_note) {
+    leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-info-circle"></i><span><strong>Approval Note:</strong> ${esc(scrPol.conditional_approval_note)}</span></div>`);
+  }
+  if (Number(scrPol.holding_deposit_window_hours) > 0) {
+    const _hdHrs = Number(scrPol.holding_deposit_window_hours);
+    leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-shield-alt icon-green"></i><span><strong>Reservation Hold:</strong> If approved, a refundable holding deposit may be required within ${_hdHrs} hours to hold the home exclusively (100% credited to move-in costs upon signing; 100% refundable anytime before lease signing — <a href="/holding-deposit-policy.html" style="text-decoration:underline;color:inherit">Holding Deposit Policy</a>).</span></div>`);
+  }
   if (leaseItems.length) {
     hasLease = true;
     document.getElementById('leaseGrid').innerHTML = leaseItems.join('');

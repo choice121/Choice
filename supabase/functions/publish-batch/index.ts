@@ -402,6 +402,7 @@ Deno.serve(async (req) => {
         admin_fee: e.admin_fee != null ? Number(e.admin_fee) : null,
         monthly_rent: e.monthly_rent != null ? Number(e.monthly_rent) : null,
         hoa_min_12mo: sf.mentions_min_12mo_hoa_lease === true,
+        source_no_evictions: sf.mentions_no_evictions === true,
       };
     }),
     batchClientCue,

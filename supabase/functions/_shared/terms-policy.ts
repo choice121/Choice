@@ -92,11 +92,13 @@ export interface ScreeningPolicy {
   supplemental_options?: string[];
   required_documents?: string[];
   background_check_note?: string | null;
+  conditional_approval_note?: string | null;
+  holding_deposit_window_hours?: number | null;
 }
 
 export const STANDARD_APPLICATION_FEE = 50;
 
-export const POLICY_REGISTRY_VERSION = '2026-12-29.v1';
+export const POLICY_REGISTRY_VERSION = '2026-12-29.v2';
 
 export type BatchClientCue =
   | 'default'
@@ -239,16 +241,18 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
       alternative_id_accepted: true,
       self_employed_income_accepted: true,
       supplemental_options: [
-        'Past evictions and broken leases reviewed individually with current income proof',
-        'Current/prior landlord reference or rent ledger welcome',
-        'Co-signer or split-deposit options available',
+        'Individualized second-chance review — past rental history is evaluated alongside current income stability',
+        'Current/prior landlord reference, rent ledger, or 3 months bank statements accepted',
+        'Co-signers, guarantors, and split refundable deposit options available',
       ],
-      background_check_note: 'Individualized, case-by-case assessment applied uniformly to all applicants.',
+      background_check_note: 'Welcoming individualized review focused on current income stability and forward rental readiness — applied uniformly to all applicants.',
+      conditional_approval_note: 'Conditional approval may be required depending on individualized review (income proof, rent ledger, co-signer, or adjusted refundable deposit terms confirmed in writing before signing).',
+      holding_deposit_window_hours: 24,
     },
     lease_term_options: ['6 months', '12 months', 'Flexible — confirmed in lease'],
     minimum_lease_months: 6,
     application_fee_display: 'structured_only',
-    benefit_summary: 'Holistic second-chance review with split-deposit flexibility available.',
+    benefit_summary: 'Individualized second-chance review with split refundable deposit and alternative income proof accepted.',
   },
   {
     slug: 'low_move_in',
@@ -308,9 +312,9 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
 ];
 
 export const WORD_COUNT_BANDS = [
-  { id: 'tight', min: 95, max: 125 },
-  { id: 'balanced', min: 135, max: 170 },
-  { id: 'rich', min: 175, max: 210 },
+  { id: 'tight', min: 135, max: 165 },
+  { id: 'balanced', min: 170, max: 210 },
+  { id: 'rich', min: 215, max: 255 },
 ] as const;
 
 export const POLICY_REGISTRY = {
@@ -480,6 +484,13 @@ export function sanitizeScreeningPolicy(raw: unknown): ScreeningPolicy | null {
   if (typeof o.background_check_note === 'string' && o.background_check_note.trim()) {
     out.background_check_note = o.background_check_note.trim().slice(0, 300);
   }
+  if (typeof o.conditional_approval_note === 'string' && o.conditional_approval_note.trim()) {
+    out.conditional_approval_note = o.conditional_approval_note.trim().slice(0, 320);
+  }
+  if (o.holding_deposit_window_hours != null && o.holding_deposit_window_hours !== '') {
+    const hrs = Math.round(Number(o.holding_deposit_window_hours));
+    if (Number.isInteger(hrs) && hrs >= 12 && hrs <= 168) out.holding_deposit_window_hours = hrs;
+  }
   return Object.keys(out).length > 0 ? out : null;
 }
 
@@ -494,6 +505,7 @@ export interface BatchRotationPropertyInput {
   admin_fee?: number | null;
   monthly_rent?: number | null;
   hoa_min_12mo?: boolean;
+  source_no_evictions?: boolean;
 }
 
 export interface BatchRotationAssignment {
@@ -510,6 +522,9 @@ export interface BatchRotationAssignment {
   benefit_summary: string;
   description_archetype: string;
   word_count_band: { id: string; min: number; max: number };
+  source_conflict?: boolean;
+  recommended_action?: 'ready' | 'confirm_authorization_or_swap';
+  holding_deposit_note?: string | null;
 }
 
 export interface BatchPolicySnapshot {
@@ -560,14 +575,20 @@ export function assignBatchRotation(
     if (cue === 'eviction_friendly') {
       if (slot % 3 === 0) {
         depositPolicy = { mode: 'installment_split', amount: 1000, installments: 2, refundable: true };
-        benefitSummary = 'Holistic second-chance review with split refundable deposit available.';
-      } else if (slot % 3 === 1 && hasAdminFee) {
+        benefitSummary = 'Individualized second-chance review with split refundable deposit available.';
+      } else if (slot % 3 === 1) {
         depositPolicy = { mode: 'fixed_amount', amount: 750, refundable: true };
-        moveInSpecial = { type: 'waived_admin_fee', label: 'Admin fee waived upon lease execution' };
-        benefitSummary = 'Reduced $750 refundable deposit with admin fee waived.';
+        moveInSpecial = hasAdminFee
+          ? { type: 'waived_admin_fee', label: 'Admin fee waived upon lease execution' }
+          : { type: 'utility_credit', amount: 200, label: '$200 move-in utility setup credit' };
+        benefitSummary = hasAdminFee
+          ? 'Reduced $750 refundable deposit with admin fee waived and individualized review.'
+          : 'Reduced $750 refundable deposit with $200 move-in utility setup credit.';
       } else {
-        depositPolicy = { mode: 'fixed_amount', amount: 500, refundable: true };
-        benefitSummary = 'Reduced $500 refundable deposit with individualized review.';
+        depositPolicy = rent && rent >= 1500
+          ? { mode: 'half_month_rent', amount: Math.round(rent * 0.5), refundable: true }
+          : { mode: 'fixed_amount', amount: 500, refundable: true };
+        benefitSummary = 'Flexible refundable deposit option with individualized second-chance review.';
       }
     } else if (cue === 'low_upfront') {
       if (slot === 0) {
@@ -626,7 +647,11 @@ export function assignBatchRotation(
     if (!evictionOptedIn) {
       delete screeningPolicy.eviction_policy;
       delete screeningPolicy.broken_lease_policy;
+      delete screeningPolicy.conditional_approval_note;
+      delete screeningPolicy.holding_deposit_window_hours;
     }
+
+    const sourceConflict = evictionOptedIn && item.source_no_evictions === true;
 
     const minLeaseMonths = item.hoa_min_12mo
       ? Math.max(12, basePreset.minimum_lease_months ?? 12)
@@ -652,6 +677,11 @@ export function assignBatchRotation(
       benefit_summary: benefitSummary,
       description_archetype: arch.id,
       word_count_band: { id: band.id, min: band.min, max: band.max },
+      source_conflict: sourceConflict,
+      recommended_action: sourceConflict ? 'confirm_authorization_or_swap' : 'ready',
+      holding_deposit_note: evictionOptedIn
+        ? 'If approved, a refundable holding deposit may be required within 24 hours to hold the home exclusively. 100% credited toward move-in costs upon signing and 100% refundable anytime before lease signing.'
+        : null,
     };
   });
 
@@ -781,7 +811,7 @@ export function extractSourceCommercialFacts(record: Record<string, unknown>): S
     mentions_valet_trash: /\bvalet\s+trash\b/i.test(combined),
     mentions_min_12mo_hoa_lease: /\bhoa\b.*\b(?:12[- ]?month|one[- ]?year|annual)\s+minimum\b/i.test(desc),
     mentions_deposit_amount: depAmt && Number.isFinite(depAmt) ? depAmt : null,
-    mentions_no_evictions: /\bno\s+(?:prior\s+|recent\s+)?evictions?\b/i.test(desc),
+    mentions_no_evictions: /\bno\s+(?:prior\s+|recent\s+)?evictions?\b|\bno\s+broken\s+leases?\b|\bevictions?\s+(?:history\s+)?not\s+accepted\b/i.test(desc),
     mentions_all_utilities_included: /\ball\s+utilities?\s+included\b/i.test(desc),
     source_notes: Array.from(new Set(notes)).slice(0, 12),
   };
@@ -880,10 +910,10 @@ export function checkTermsConflicts(input: {
     }
     if (sf.mentions_no_evictions && (input.screeningPolicy?.eviction_policy === 'eviction_friendly' || input.screeningPolicy?.eviction_policy === 'case_by_case')) {
       conflicts.push({
-        code: 'eviction_policy_differs_from_source',
-        severity: 'warn',
+        code: 'eviction_source_conflict_review_required',
+        severity: 'block',
         field: 'screening_policy.eviction_policy',
-        message: 'Source description states no evictions; ensure this batch uses an authorized flexible-review placement.',
+        message: 'Original Zillow listing states no evictions or broken leases. Do NOT disguise or rephrase around this rule — confirm an authorized exception or swap this property out of the second-chance batch.',
       });
     }
   }
@@ -980,9 +1010,21 @@ export function validateManualDescription(input: {
     blockers.push('application_fee_in_description: Remove application fee wording from the description; the standard $50/applicant fee displays cleanly in structured UI only and is never waived.');
   }
 
-  // Screening / eviction / second-chance wording stays OUT of descriptions (opt-in only in structured policy UI)
-  if (/\b(?:eviction(?:s|[- ]friendly)?|second[- ]chance|broken\s+leases?)\b/i.test(text)) {
-    blockers.push('eviction_or_second_chance_in_description: Keep eviction/second-chance wording out of descriptions; it is only used in structured terms when explicitly requested for a batch.');
+  // Never put "conditional approval" wording inside descriptions (belongs strictly in structured Requirements UI)
+  if (/\bconditional\s+approval\b/i.test(text)) {
+    blockers.push('conditional_approval_in_description: Keep conditional approval notices out of descriptions; they display cleanly in the structured Requirements card on opted-in batches.');
+  }
+
+  // Never make false approval guarantees
+  if (/\b(?:guaranteed\s+approval|100%\s+approved|everyone\s+(?:is\s+)?approved|instant\s+approval)\b/i.test(text)) {
+    blockers.push('guaranteed_approval_claim: Avoid claiming guaranteed approval; describe individualized flexible review honestly.');
+  }
+
+  // Screening / eviction / second-chance wording stays OUT of descriptions on default batches;
+  // on explicitly opted-in eviction_friendly batches, welcoming honest phrasing is allowed.
+  const isEvictionOptIn = sanitizeClientCue(input.clientCue) === 'eviction_friendly';
+  if (!isEvictionOptIn && /\b(?:eviction(?:s|[- ]friendly)?|second[- ]chance|broken\s+leases?)\b/i.test(text)) {
+    blockers.push('eviction_or_second_chance_in_description: Keep eviction/second-chance wording out of descriptions unless this batch explicitly uses client_cue: "eviction_friendly".');
   }
 
   // Contradiction checks

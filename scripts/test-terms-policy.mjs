@@ -180,18 +180,38 @@ test('rotation: default cue enforces $50 fee, omits eviction, respects HOA and a
   assert.ok(zeroDepCount <= 2, 'Expected $0 deposit to remain sparse in a 10-home batch');
 });
 
-test('rotation: eviction_friendly cue opts in and still respects HOA 12mo minimum', () => {
+test('rotation: eviction_friendly cue opts in, flags source no-evictions conflict, keeps HOA 12mo', () => {
   assert.equal(sanitizeClientCue('second-chance'), 'eviction_friendly');
   const snap = assignBatchRotation([
-    { id: 'hoa-1', admin_fee: 0, monthly_rent: 1500, hoa_min_12mo: true },
-    { id: 'free-1', admin_fee: 175, monthly_rent: 1500, hoa_min_12mo: false },
+    { id: 'hoa-1', admin_fee: 0, monthly_rent: 1500, hoa_min_12mo: true, source_no_evictions: true },
+    { id: 'free-1', admin_fee: 175, monthly_rent: 1500, hoa_min_12mo: false, source_no_evictions: false },
   ], 'eviction-friendly');
   assert.equal(snap.eviction_opted_in, true);
   assert.equal(snap.assignments[0].screening_policy.eviction_policy, 'case_by_case');
+  assert.equal(snap.assignments[0].screening_policy.holding_deposit_window_hours, 24);
+  assert.ok(snap.assignments[0].screening_policy.conditional_approval_note);
+  assert.equal(snap.assignments[0].source_conflict, true);
+  assert.equal(snap.assignments[0].recommended_action, 'confirm_authorization_or_swap');
   assert.equal(snap.assignments[0].minimum_lease_months, 12, 'HOA 12mo minimum must be preserved');
+  assert.equal(snap.assignments[1].source_conflict, false);
+  assert.equal(snap.assignments[1].recommended_action, 'ready');
   assert.equal(snap.assignments[1].minimum_lease_months, 6);
   assert.equal(snap.assignments[1].move_in_special_config?.type, 'waived_admin_fee');
   assert.equal(snap.assignments[1].application_fee, 50);
+  assert.ok(snap.assignments[0].word_count_band.min >= 135, 'Expected richer word-count bands');
+});
+
+test('conflicts: blocks Zillow no-evictions / no-broken-leases during eviction_friendly batch', () => {
+  const sf = extractSourceCommercialFacts({
+    original_description: 'Clean duplex with driveway parking. No broken leases accepted.',
+  });
+  assert.equal(sf.mentions_no_evictions, true);
+  const conflicts = checkTermsConflicts({
+    sourceFacts: sf,
+    clientCue: 'eviction_friendly',
+    screeningPolicy: { eviction_policy: 'case_by_case' },
+  });
+  assert.ok(conflicts.some((c) => c.code === 'eviction_source_conflict_review_required' && c.severity === 'block'));
 });
 
 // ── 4. validateManualDescription ─────────────────────────────────────────────
@@ -208,12 +228,30 @@ test('description: blocks $50 and waived application fee leaks in prose', () => 
   assert.ok(resWaived.blockers.some((b) => b.startsWith('application_fee_in_description')));
 });
 
-test('description: blocks eviction and second-chance wording in prose', () => {
-  const res = validateManualDescription({
-    description: 'Clean three-bedroom house featuring a wide living room, fenced backyard, and driveway parking near local schools and grocery stores. Second-chance friendly and eviction friendly options make moving easier for every household.',
+test('description: blocks conditional approval and guaranteed approval prose everywhere', () => {
+  const cond = validateManualDescription({
+    clientCue: 'eviction_friendly',
+    description: 'Clean three-bedroom home with a wide driveway, fenced backyard, and functional kitchen layout near neighborhood parks and groceries. Conditional approval may apply following review of current income proof.',
   });
-  assert.equal(res.ok, false);
-  assert.ok(res.blockers.some((b) => b.startsWith('eviction_or_second_chance_in_description')));
+  assert.equal(cond.ok, false);
+  assert.ok(cond.blockers.some((b) => b.startsWith('conditional_approval_in_description')));
+
+  const guar = validateManualDescription({
+    clientCue: 'eviction_friendly',
+    description: 'Updated two-bedroom duplex featuring tile floors, stainless appliances, and private yard space close to shopping. Guaranteed approval is available for applicants looking for a fresh start.',
+  });
+  assert.equal(guar.ok, false);
+  assert.ok(guar.blockers.some((b) => b.startsWith('guaranteed_approval_claim')));
+});
+
+test('description: blocks eviction/second-chance on default batch, allows welcoming phrasing on opt-in batch', () => {
+  const prose = 'Clean three-bedroom house featuring a wide living room, fenced backyard, and driveway parking near local schools and grocery stores. Second-chance individualized review welcomes applicants looking to focus on current stability.';
+  const defRes = validateManualDescription({ description: prose, clientCue: 'default' });
+  assert.equal(defRes.ok, false);
+  assert.ok(defRes.blockers.some((b) => b.startsWith('eviction_or_second_chance_in_description')));
+
+  const optRes = validateManualDescription({ description: prose, clientCue: 'eviction_friendly' });
+  assert.equal(optRes.ok, true, `Expected opt-in description to pass: ${optRes.blockers.join(', ')}`);
 });
 
 test('description: blocks duplicate opening phrase with batch peer', () => {

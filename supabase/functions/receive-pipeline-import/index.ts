@@ -1239,6 +1239,7 @@ Deno.serve(async (req) => {
         admin_fee: b.admin_fee != null ? Number(b.admin_fee) : null,
         monthly_rent: b.monthly_rent != null ? Number(b.monthly_rent) : null,
         hoa_min_12mo: Boolean((b.source_commercial_facts as Record<string, unknown> | null)?.mentions_min_12mo_hoa_lease),
+        source_no_evictions: Boolean((b.source_commercial_facts as Record<string, unknown> | null)?.mentions_no_evictions),
       })),
       batchCue,
     );
