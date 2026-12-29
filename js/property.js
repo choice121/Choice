@@ -5311,8 +5311,7 @@ async function loadPropertyLocationIntelligence(p) {
 
       panel.innerHTML = `
         <div class="nearby-tabs" role="tablist" aria-label="Nearby place categories">${tabsHtml}</div>
-        <ul class="nearby-list">${listPlaces.map((pl) => renderRow(pl, activeTab === 'highlights')).join('')}</ul>
-        <div style="margin-top:8px;font-size:11px;color:var(--m-muted);opacity:.85">Approximate straight-line distance · ${esc(data.attribution || '© Geoapify · © OpenStreetMap contributors')}</div>`;
+        <ul class="nearby-list">${listPlaces.map((pl) => renderRow(pl, activeTab === 'highlights')).join('')}</ul>`;
     };
 
     renderExplorer();
