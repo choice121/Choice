@@ -1,6 +1,6 @@
 # Authenticated Browser Scraping & End-to-End Data Distribution Architecture
 
-> **Version:** Extension `v42.2.0` • Migration `20261227000004_browser_companion_queue.sql`  
+> **Version:** Extension `v42.3.0` • Migration `20261227000004_browser_companion_queue.sql`  
 > **Scope:** Zillow, Redfin, Realtor.com, Apartments.com, Opendoor, Progress Residential, CJ Real Estate/AppFolio, Invitation Homes
 
 ---
@@ -21,16 +21,18 @@ Choice Properties solves this by running authenticated captures **inside the rea
   - Full authenticated JSON/GraphQL detail payloads (`ForRentDoubleScroll`, `ForSaleDoubleScroll`, `FullRenderQuery`, `Hdp`, `floorPlans`, `buildingAttributes`, `specialOffers`, `feesAndDues`) cached directly into `hdpCache` for instant zero-tab saves.
   - Cross-portal JSON endpoints (Redfin stingray HDP, Realtor v1 HDP, Apartments.com property service, Opendoor API).
   - Current persisted GraphQL `queryId` / `sha256Hash` values posted to `pipeline.portal_query_hashes` via `receive-pipeline-import` (`action: "upsert_portal_query_hash"`).
-- **Hard boundary:** Never captures, transmits, or stores cookies or `Authorization` headers.
+  - Verified Zillow unsave request templates (`looksLikeUnsaveRequest` + `isConfirmedUnsaveJson`) — rejecting read-only queries, list-picker ops, and add/save-on mutations.
+- **Hard boundary:** Never captures, transmits, or stores cookies or `Authorization` headers. **No Auto-Save on Heart/Favorite** — saving stays strictly intentional via property-card **`+ Save`** and Favorites **`Save All`**.
 
-### Layer 2 — Admin-to-Browser Companion Queue
-- **Schema:** `pipeline.browser_companion_jobs` (RLS enabled, `service_role` only; unique active index on `(job_type, target_url)` while `queued`/`claimed`).
+### Layer 2 — Admin-to-Browser Companion Queue & Scoped Server Auto-Queue
+- **Schema:** `pipeline.browser_companion_jobs` (RLS enabled, `service_role` only; unique active index `uq_browser_companion_active_job` on `(job_type, target_url)` while `queued`/`claimed`).
+- **Automatic Import Queueing (Strictly Scoped):** Inside `receive-pipeline-import/index.ts`, `maybeAutoQueueCompanionJob()` runs non-blockingly after single and batch imports **only** for Zillow rows flagged `missing_detail_stage` (`hydrate_missing_detail`) or `is_dual_listed` (`verify_dual_listed`). It never alters rents, never overwrites `operator_verified` slots, and never auto-publishes; maintenance enrichment (`apply_verified_enrichment`) and batch pricing (`pricing_rules`) remain strictly manual/opt-in.
 - **Edge Function actions (`receive-pipeline-import`):**
   - `queue_missing_detail_jobs` (`mode`: `missing_detail` | `dual_listed` | `both` | `freshness_active`)
   - `enqueue_companion_jobs`, `list_companion_jobs`, `claim_companion_job` (auto-releases stale claims >10 min), `complete_companion_job`, `fail_companion_job` (retries up to `max_attempts`)
   - `upsert_portal_query_hash`, `get_portal_query_hashes`
 - **Admin UI:** `/admin/pipeline.html` → **⚡ Companion** button opens the live queue modal to queue missing-detail hydrations, dual-listed rent verifications, or active-listing freshness rechecks and inspect job status/results.
-- **Extension worker:** Toggle **Companion queue worker** in the extension popup (default `ON` on desktop Chrome, `OFF` on mobile Orion). On wakeups/manual polls, the service worker claims one job at a time (60s throttle), fetches using the real residential session, parses via `CP_Extractors.extractZillowFromHtml`, skips bot-challenge pages for retry, and posts lossless updates back.
+- **Extension worker (`"alarms"` permission):** Toggle **Companion queue worker** in the extension popup (default `ON` on desktop Chrome, `OFF` on mobile Orion). A repeating 3-minute desktop `chrome.alarms` timer (`cp_companion_tick`) automatically drains the offline save queue, background jobs, pending unhearts, and Companion Queue jobs (one job at a time, 60s throttle) using the real residential browser session — zero configuration or local home worker required.
 
 ### Layer 3 — Optional 24/7 Local Persistent-Profile Playwright Worker
 - **File:** `scripts/local-browser-worker.mjs`

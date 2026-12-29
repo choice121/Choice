@@ -15,14 +15,8 @@
     if (!url) return false;
     var u = String(url).toLowerCase();
     var m = String(method || 'POST').toUpperCase();
+    if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return false;
     var b = String(bodyStr || '');
-    if (u.indexOf('zillow.com') !== -1 &&
-      u.indexOf('/graphql') === -1 &&
-      u.indexOf('favorite') === -1 &&
-      u.indexOf('saved') === -1 &&
-      u.indexOf('unsave') === -1) {
-      return false;
-    }
     if (u.indexOf('/graphql') === -1 &&
       u.indexOf('favorite') === -1 &&
       u.indexOf('saved') === -1 &&
@@ -31,13 +25,65 @@
     }
     var hasZpid = /\bzpid\b|"zpid"|propertyId|homeId/i.test(b) || /\bzpid=/i.test(u);
     if (!hasZpid) return false;
-    if (m === 'DELETE' && /favorite|saved/i.test(u)) return true;
-    var isMut = /remove|unsave|unfavorite|deletefavorite|delete_favorite|savedhome|favorite/i.test(u + ' ' + b);
-    var isExplicitAddOnly = /"operationName"\s*:\s*"(?:Add|Create|Save)SavedHome/i.test(b) ||
+    if (m === 'DELETE' && /favorite|saved|unsave/i.test(u)) return true;
+
+    var combined = u + ' ' + b;
+    // Reject read-only GraphQL queries, list-picker ops, and explicit add/save-on mutations
+    var isExplicitAddOrList = /"operationName"\s*:\s*"(?:Add|Create|Save|Update|Get|Fetch|List|Read)(?:SavedHome|Favorite|List)/i.test(b) ||
+      /SaveToList|AddToList|ListPicker|SavedHomesList|GetSavedHomes/i.test(combined) ||
       /"isFavorite"\s*:\s*true\b/i.test(b) ||
+      /"isSaved"\s*:\s*true\b/i.test(b) ||
       /"saved"\s*:\s*true\b/i.test(b) ||
-      /"shouldSave"\s*:\s*true\b/i.test(b);
-    return isMut && !isExplicitAddOnly;
+      /"shouldSave"\s*:\s*true\b/i.test(b) ||
+      (/"query"\s*:\s*"\s*query\b/i.test(b) && !/remove|unsave|unfavorite|delete/i.test(b));
+    if (isExplicitAddOrList) return false;
+
+    // Require explicit remove/unsave/unfavorite/delete mutation cue or explicit false flag
+    var hasExplicitUnsaveCue = /removeSavedHome|deleteFavorite|delete_favorite|removeFavorite|remove_favorite|unsaveHome|unsave|unfavorite|removeFromFavorites/i.test(combined) ||
+      /"isFavorite"\s*:\s*false\b/i.test(b) ||
+      /"isSaved"\s*:\s*false\b/i.test(b) ||
+      /"saved"\s*:\s*false\b/i.test(b) ||
+      /"shouldSave"\s*:\s*false\b/i.test(b);
+    return hasExplicitUnsaveCue;
+  }
+
+  function isConfirmedUnsaveJson(json) {
+    if (json == null) return true;
+    if (typeof json !== 'object') return false;
+    if (json.ok === false || json.success === false || json.removed === false || json.deleted === false || json.unhearted === false) {
+      return false;
+    }
+    if (json.isFavorite === true || json.isSaved === true || json.saved === true) {
+      return false;
+    }
+    var hasErrors = Array.isArray(json.errors) && json.errors.length > 0;
+    if (json.data && typeof json.data === 'object') {
+      var vals = Object.keys(json.data);
+      for (var i = 0; i < vals.length; i++) {
+        var v = json.data[vals[i]];
+        if (v === false) return false;
+        if (v && typeof v === 'object') {
+          if (v.success === false || v.ok === false || v.removed === false || v.deleted === false) return false;
+          if (v.isFavorite === true || v.isSaved === true || v.saved === true) return false;
+        }
+      }
+      if (hasErrors && vals.length === 0) return false;
+      if (hasErrors) {
+        // Reject when errors exist unless an explicit removal key returned truthy
+        var hasPositive = vals.some(function (k) {
+          var v = json.data[k];
+          if (v === true) return true;
+          if (v && typeof v === 'object') {
+            return v.success === true || v.removed === true || v.deleted === true || v.isFavorite === false || v.isSaved === false;
+          }
+          return false;
+        });
+        if (!hasPositive) return false;
+      }
+      return true;
+    }
+    if (hasErrors) return false;
+    return true;
   }
 
   function extractCapturedZpid(url, bodyStr) {
@@ -133,14 +179,28 @@
 
         promise.then(function (res) {
           if (!res || !res.ok) return;
-          if (bodyStr) {
-            checkAndPublish(bodyStr);
-          } else if (clonedReq && typeof clonedReq.text === 'function') {
-            clonedReq.text().then(function (txt) {
-              checkAndPublish(txt || '');
-            }).catch(function () {});
-          } else if (method === 'DELETE') {
-            checkAndPublish('');
+          var proceed = function (resolvedBody) {
+            if (resolvedBody) {
+              checkAndPublish(resolvedBody);
+            } else if (clonedReq && typeof clonedReq.text === 'function') {
+              clonedReq.text().then(function (txt) {
+                checkAndPublish(txt || '');
+              }).catch(function () {});
+            } else if (method === 'DELETE') {
+              checkAndPublish('');
+            }
+          };
+          var ct = '';
+          try { ct = String(res.headers.get('content-type') || '').toLowerCase(); } catch (_) {}
+          if (ct.indexOf('json') !== -1 && typeof res.clone === 'function') {
+            res.clone().json().then(function (json) {
+              if (!isConfirmedUnsaveJson(json)) return;
+              proceed(bodyStr);
+            }).catch(function () {
+              proceed(bodyStr);
+            });
+          } else {
+            proceed(bodyStr);
           }
         }).catch(function () {});
       }
@@ -306,6 +366,11 @@
         if (method !== 'GET' && method !== 'HEAD' && looksLikeUnsaveRequest(url, bodyStr, method)) {
           xhr.addEventListener('load', function () {
             if (xhr.status >= 200 && xhr.status < 300) {
+              if (typeof xhr.responseText === 'string' && xhr.responseText.trim().charAt(0) === '{') {
+                try {
+                  if (!isConfirmedUnsaveJson(JSON.parse(xhr.responseText))) return;
+                } catch (_) {}
+              }
               var capturedZpid = extractCapturedZpid(url, bodyStr);
               if (capturedZpid) {
                 publishCapturedTemplate({

@@ -1937,6 +1937,40 @@ Deno.serve(async (req) => {
   ]);
   const companionSchema = () => adminClient.schema('pipeline');
 
+  async function maybeAutoQueueCompanionJob(row: Record<string, unknown> | null | undefined) {
+    try {
+      if (!row || !row.id) return false;
+      const isDualListed = row.is_dual_listed === true;
+      const isMissingDetail = row.missing_detail_stage === true;
+      if (!isDualListed && !isMissingDetail) return false;
+      const src = normalizeSource(row.source) || 'zillow';
+      if (src !== 'zillow') return false;
+      const targetUrl = safeStr(row.source_url);
+      if (!targetUrl || !/^https:\/\/(?:www|m)\.zillow\.com\//i.test(targetUrl)) return false;
+
+      const jobType = isDualListed ? 'verify_dual_listed' : 'hydrate_missing_detail';
+      const { error } = await companionSchema()
+        .from('browser_companion_jobs')
+        .insert({
+          job_type: jobType,
+          source: src,
+          source_listing_id: safeStr(row.source_listing_id),
+          target_url: targetUrl,
+          pipeline_id: String(row.id),
+          batch_id: safeStr(row.batch_id),
+          folder_id: safeStr(row.folder_id),
+          priority: isDualListed ? 20 : 30,
+          status: 'queued',
+          created_by: 'server_auto_import',
+        });
+      // Unique index uq_browser_companion_active_job deduplicates concurrent/active jobs cleanly
+      if (error && error.code !== '23505') return false;
+      return !error;
+    } catch (_) {
+      return false;
+    }
+  }
+
   if (action === 'upsert_portal_query_hash') {
     if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
     const portal = safeStr(body.portal)?.toLowerCase().slice(0, 40) || '';
@@ -2698,6 +2732,8 @@ Deno.serve(async (req) => {
               .upload(fileName, JSON.stringify(e.item), { contentType: 'application/json' });
           } catch (_) {}
 
+          void maybeAutoQueueCompanionJob(e.record as Record<string, unknown>);
+
           results[e.index] = {
             index: e.index,
             source_listing_id: e.sourceListingId,
@@ -2721,6 +2757,7 @@ Deno.serve(async (req) => {
             .from('pipeline_properties')
             .insert(e.record);
           if (!singleErr) {
+            void maybeAutoQueueCompanionJob(e.record as Record<string, unknown>);
             results[e.index] = {
               index: e.index,
               source_listing_id: e.sourceListingId,
@@ -3292,6 +3329,8 @@ Deno.serve(async (req) => {
     console.error('Insert error:', insertErr);
     return permissiveJsonErr(500, 'Database insert failed: ' + insertErr.message, req);
   }
+
+  void maybeAutoQueueCompanionJob(record as Record<string, unknown>);
 
   const folderResult = targetFolderId ? {
     folder_id: targetFolderId,

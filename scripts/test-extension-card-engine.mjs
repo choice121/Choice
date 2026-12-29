@@ -307,5 +307,42 @@ test('v42: buildSubmitPayload forwards dual-listed/leasing/maintenance fields an
   assert.ok(sDual.label.includes('Dual-Listed'));
 });
 
+test('v42.3: isConfirmedUnsaveResponse rejects false/errors/isFavorite:true payloads and accepts confirmed removals', () => {
+  const engine = createEngine();
+  const check = engine._testHooks.isConfirmedUnsaveResponse;
+
+  assert.strictEqual(check(null), true);
+  assert.strictEqual(check({ data: { removeSavedHome: true } }), true);
+  assert.strictEqual(check({ data: { removeSavedHome: { success: true, isFavorite: false } } }), true);
+  assert.strictEqual(check({ ok: true, removed: true }), true);
+
+  assert.strictEqual(check({ success: false }), false);
+  assert.strictEqual(check({ ok: false }), false);
+  assert.strictEqual(check({ removed: false }), false);
+  assert.strictEqual(check({ isFavorite: true }), false);
+  assert.strictEqual(check({ saved: true }), false);
+  assert.strictEqual(check({ errors: [{ message: 'Unauthorized' }] }), false);
+  assert.strictEqual(check({ data: { removeSavedHome: false } }), false);
+  assert.strictEqual(check({ data: { removeSavedHome: { success: false } } }), false);
+  assert.strictEqual(check({ data: { removeSavedHome: { isFavorite: true } } }), false);
+  assert.strictEqual(check({ data: {}, errors: [{ message: 'Bad query' }] }), false);
+});
+
+test('v42.3: applySubmissionResult queues auto-unheart only on confirmed server save (never on queued/failed)', () => {
+  const engine = createEngine();
+  engine._testHooks.setFavoritesState({ isFavoritesMode: true, reportedTotal: 3 });
+  engine._testHooks.clearPendingUnheartZpids();
+
+  const rec = { zpid: '990011', card: { zpid: '990011', address: '123 Test St' }, wrapEl: null };
+  engine._testHooks.applySubmissionResult({ zpid: '990011', rec }, { ok: false, queued: true });
+  assert.deepStrictEqual(engine._testHooks.getPendingUnheartZpids(), []);
+
+  engine._testHooks.applySubmissionResult({ zpid: '990011', rec }, { ok: false, error: 'Server 500' });
+  assert.deepStrictEqual(engine._testHooks.getPendingUnheartZpids(), []);
+
+  engine._testHooks.applySubmissionResult({ zpid: '990011', rec }, { ok: true, id: 'pipe-1', status: 'scraped' });
+  assert.deepStrictEqual(engine._testHooks.getPendingUnheartZpids(), ['990011']);
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail > 0 ? 1 : 0);

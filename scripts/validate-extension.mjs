@@ -85,8 +85,8 @@ for (const [name, manifest] of [['Chromium', chromeManifest], ['Orion', orionMan
 
 for (const [name, manifest] of [['Chromium', chromeManifest], ['Orion', orionManifest]]) {
   if (!manifest) continue;
-  if ((manifest.permissions || []).some(permission => ['downloads', 'alarms'].includes(permission))) {
-    failures.push(`${name}: retired downloads/alarms permission is still present`);
+  if ((manifest.permissions || []).includes('downloads')) {
+    failures.push(`${name}: retired downloads permission is still present`);
   }
 }
 

@@ -60,7 +60,7 @@
     var last429Until = 0;
     var adaptiveConcurrency = 4;
     var cleanSuccessStreak = 0;
-    var stats = { totalQueued: 0, completed: 0, saved: 0, skipped: 0, failed: 0, dualListed: 0, missingDetail: 0 };
+    var stats = { totalQueued: 0, completed: 0, saved: 0, skipped: 0, failed: 0, cleared: 0, failedUnheart: 0, dualListed: 0, missingDetail: 0 };
     var hudEl = null;
     var hudMinimized = true;
     var hudActiveMode = 'saver';
@@ -89,6 +89,7 @@
     // Favorites discovery & unheart state
     var isFavoritesMode = false;
     var reportedFavoritesTotal = null;
+    var verifiedFavoritesRemaining = null;
     var favoritesTotalPages = 1;
     var favoritesDiscovering = false;
     var favoritesDiscoveryPromise = null;
@@ -98,6 +99,7 @@
     var capturedUnheartTemplate = null;
     var unheartTemplateWaiters = [];
     var pendingUnheartSet = new Set();
+    var failedUnheartRecords = new Map(); // zpid -> { zpid, title, reason }
     var unheartedRecently = new Map(); // zpid -> expiresAt
     var isClearingFavorites = false;
     var clearProgressDone = 0;
@@ -751,7 +753,8 @@
           other_batches: []
         };
         selectedZpids.delete(zpid);
-        if (isFavoritesMode && settings.autoUnheartAfterSave !== false) {
+        // Only queue auto-unheart after a confirmed server save (never on queued/failed items)
+        if (isFavoritesMode && settings.autoUnheartAfterSave !== false && (resp.ok || resp.duplicate)) {
           pendingUnheartSet.add(String(zpid));
         }
         updateCardPill(
@@ -1649,6 +1652,86 @@
       return fallback;
     }
 
+    function isConfirmedUnsaveResponse(bodyJson) {
+      if (bodyJson == null) return true;
+      if (typeof bodyJson !== 'object') return false;
+      if (bodyJson.ok === false || bodyJson.success === false || bodyJson.removed === false || bodyJson.deleted === false || bodyJson.unhearted === false) {
+        return false;
+      }
+      if (bodyJson.isFavorite === true || bodyJson.isSaved === true || bodyJson.saved === true) {
+        return false;
+      }
+      var hasErrors = Array.isArray(bodyJson.errors) && bodyJson.errors.length > 0;
+      if (bodyJson.data && typeof bodyJson.data === 'object') {
+        var keys = Object.keys(bodyJson.data);
+        for (var i = 0; i < keys.length; i++) {
+          var val = bodyJson.data[keys[i]];
+          if (val === false) return false;
+          if (val && typeof val === 'object') {
+            if (val.success === false || val.ok === false || val.removed === false || val.deleted === false) return false;
+            if (val.isFavorite === true || val.isSaved === true || val.saved === true) return false;
+          }
+        }
+        if (hasErrors && keys.length === 0) return false;
+        if (hasErrors) {
+          var hasPositive = keys.some(function (k) {
+            var val = bodyJson.data[k];
+            if (val === true) return true;
+            if (val && typeof val === 'object') {
+              return val.success === true || val.removed === true || val.deleted === true || val.isFavorite === false || val.isSaved === false;
+            }
+            return false;
+          });
+          if (!hasPositive) return false;
+        }
+        return true;
+      }
+      if (hasErrors) return false;
+      return true;
+    }
+
+    function snapshotHeartButtonState(btn) {
+      if (!btn) return null;
+      var svg = btn.querySelector ? btn.querySelector('svg') : null;
+      var svgPath = svg && svg.querySelector ? svg.querySelector('path') : null;
+      return {
+        ariaPressed: btn.getAttribute ? (btn.getAttribute('aria-pressed') || '') : '',
+        ariaLabel: btn.getAttribute ? (btn.getAttribute('aria-label') || '') : '',
+        title: btn.getAttribute ? (btn.getAttribute('title') || '') : '',
+        fill: svgPath && svgPath.getAttribute ? (svgPath.getAttribute('fill') || '') : (svg && svg.getAttribute ? (svg.getAttribute('fill') || '') : ''),
+        className: typeof btn.className === 'string' ? btn.className : ''
+      };
+    }
+
+    function countVisibleBlockingDialogs() {
+      if (typeof document === 'undefined' || !document.querySelectorAll) return 0;
+      var nodes = document.querySelectorAll('[role="dialog"], [aria-modal="true"], [data-testid*="list-picker"], [data-testid*="save-to-list"]');
+      var count = 0;
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        if (!el || (el.closest && (el.closest('#cp-search-hud') || el.closest('#cp-widget-container')))) continue;
+        var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+        if (!rect || (rect.width > 0 && rect.height > 0)) count++;
+      }
+      return count;
+    }
+
+    function isModalBlockingUnsave(baselineCount) {
+      if (typeof document === 'undefined') return false;
+      var currentCount = countVisibleBlockingDialogs();
+      if (currentCount <= baselineCount) return false;
+      var dialogs = document.querySelectorAll('[role="dialog"], [aria-modal="true"], [data-testid*="list-picker"], [data-testid*="save-to-list"]');
+      for (var i = 0; i < dialogs.length; i++) {
+        var d = dialogs[i];
+        if (!d || (d.closest && (d.closest('#cp-search-hud') || d.closest('#cp-widget-container')))) continue;
+        var txt = (d.textContent || '').toLowerCase();
+        if (/save to list|add to list|choose a list|sign in|log in|verify you are|captcha|human/i.test(txt)) {
+          return true;
+        }
+      }
+      return currentCount > baselineCount;
+    }
+
     async function unheartZpidViaApi(zpid, tpl) {
       var req = substituteZpidInTemplate(tpl, zpid);
       if (!req || !req.url) return { ok: false, error: 'No unheart template' };
@@ -1665,12 +1748,15 @@
           if (res.status === 429 || res.status === 403) {
             registerRateLimitBackoff(6500);
             if (attempt === 0) continue;
-            return { ok: false, status: res.status };
+            return { ok: false, status: res.status, error: 'HTTP ' + res.status };
           }
-          if (!res.ok) return { ok: false, status: res.status };
+          if (!res.ok) return { ok: false, status: res.status, error: 'HTTP ' + res.status };
           var bodyJson = await res.json().catch(function () { return null; });
-          if (bodyJson && Array.isArray(bodyJson.errors) && bodyJson.errors.length > 0 && !bodyJson.data) {
-            return { ok: false, error: bodyJson.errors[0].message || 'GraphQL error' };
+          if (!isConfirmedUnsaveResponse(bodyJson)) {
+            var errMsg = (bodyJson && Array.isArray(bodyJson.errors) && bodyJson.errors[0] && bodyJson.errors[0].message)
+              ? bodyJson.errors[0].message
+              : 'Zillow did not confirm unsave';
+            return { ok: false, error: errMsg };
           }
           return { ok: true };
         } catch (err) {
@@ -1678,18 +1764,44 @@
           await sleep(200);
         }
       }
-      return { ok: false };
+      return { ok: false, error: 'Request failed' };
     }
 
     async function unheartZpidViaDom(zpid) {
       var btn = findZillowCardHeartButton(zpid);
-      if (!btn) return false;
+      if (!btn) return { ok: false, reason: 'Heart button not found on card' };
+      var before = snapshotHeartButtonState(btn);
+      var beforeDialogs = countVisibleBlockingDialogs();
       try {
         btn.click();
-        await sleep(160);
-        return true;
-      } catch (_) {
-        return false;
+        await sleep(420);
+        // Bail cleanly if clicking opened a Save-to-List / login / CAPTCHA modal
+        if (isModalBlockingUnsave(beforeDialogs)) {
+          return { ok: false, reason: 'Modal opened (list picker or sign-in)' };
+        }
+        var root = findZillowCardRootByZpid(zpid);
+        if (!root || !root.isConnected || !btn.isConnected) {
+          return { ok: true, reason: 'Card removed from DOM' };
+        }
+        var afterBtn = findZillowCardHeartButton(zpid) || btn;
+        var after = snapshotHeartButtonState(afterBtn);
+        if (!after) return { ok: true, reason: 'Heart removed from DOM' };
+        var pressedFlipped = before && before.ariaPressed === 'true' && after.ariaPressed === 'false';
+        var beforeLabel = ((before && before.ariaLabel) || '') + ' ' + ((before && before.title) || '');
+        var afterLabel = (after.ariaLabel || '') + ' ' + (after.title || '');
+        var labelFlipped = /remove|unsave|unfavorite|saved/i.test(beforeLabel) &&
+          !/remove|unsave|unfavorite|\bsaved\b/i.test(afterLabel) &&
+          /save|favorite|heart/i.test(afterLabel);
+        var beforeFill = String((before && before.fill) || '').trim().toLowerCase();
+        var afterFill = String(after.fill || '').trim().toLowerCase();
+        var fillCleared = Boolean(beforeFill && beforeFill !== 'none' && beforeFill !== 'transparent' &&
+          (!afterFill || afterFill === 'none' || afterFill === 'transparent'));
+        if (pressedFlipped || labelFlipped || fillCleared) {
+          return { ok: true, reason: 'Verified DOM heart state flipped' };
+        }
+        return { ok: false, reason: 'Heart button state did not change' };
+      } catch (err) {
+        return { ok: false, reason: (err && err.message) ? err.message : 'DOM click failed' };
       }
     }
 
@@ -1713,7 +1825,7 @@
     async function bootstrapUnheartTemplate(targetZpids) {
       ensureZillowNetTap();
       var existing = loadUnheartTemplate();
-      if (existing) return { template: existing, bootstrappedZpid: null };
+      if (existing) return { template: existing, bootstrappedZpid: null, bootstrappedVerified: false };
 
       var candidateZpid = null;
       for (var i = 0; i < targetZpids.length; i++) {
@@ -1722,13 +1834,18 @@
           break;
         }
       }
-      if (!candidateZpid) return { template: null, bootstrappedZpid: null };
+      if (!candidateZpid) return { template: null, bootstrappedZpid: null, bootstrappedVerified: false };
 
       var waitPromise = waitForUnheartTemplate(1600);
-      var clicked = await unheartZpidViaDom(candidateZpid);
-      if (!clicked) return { template: null, bootstrappedZpid: null };
+      var domRes = await unheartZpidViaDom(candidateZpid);
       var tpl = await waitPromise;
-      return { template: tpl, bootstrappedZpid: candidateZpid };
+      var verified = Boolean(domRes && domRes.ok);
+      return {
+        template: tpl,
+        bootstrappedZpid: verified ? candidateZpid : null,
+        bootstrappedVerified: verified,
+        bootstrappedReason: (domRes && domRes.reason) || null
+      };
     }
 
     function updateVisibleFavoritesCountInDom(remainingCount) {
@@ -1751,36 +1868,61 @@
     function syncFavoritesClearedBanner() {
       if (!isFavoritesMode || typeof document === 'undefined') return;
       var existingBanner = document.getElementById('cp-fav-cleared-banner');
-      if (cardRecords.size === 0) {
-        if (!existingBanner) {
-          var anchor = document.querySelector('#search-page-list-container ul, [data-testid*="saved-home"], main ul, main');
-          if (anchor && anchor.parentNode) {
-            var banner = document.createElement('div');
-            banner.id = 'cp-fav-cleared-banner';
-            banner.className = 'cp-fav-cleared-banner';
-            banner.innerHTML =
-              '<div class="cp-fav-cleared-icon">✓</div>' +
-              '<div class="cp-fav-cleared-text">' +
-                '<strong>All Zillow Favorites imported &amp; cleared</strong>' +
-                '<span>Your Zillow Favorites list is now empty so you can browse and favorite new properties immediately.</span>' +
-              '</div>';
-            try {
-              if (anchor.tagName === 'MAIN') {
-                anchor.insertBefore(banner, anchor.firstChild);
-              } else {
-                anchor.parentNode.insertBefore(banner, anchor);
-              }
-            } catch (_) {}
-          }
+      var shouldShowServerCleared = verifiedFavoritesRemaining === 0 && cardRecords.size === 0 && failedUnheartRecords.size === 0;
+      var shouldShowPendingVerify = cardRecords.size === 0 && !shouldShowServerCleared;
+
+      if (!shouldShowServerCleared && !shouldShowPendingVerify) {
+        if (existingBanner) {
+          try { existingBanner.remove(); } catch (_) {}
         }
-      } else if (existingBanner) {
-        try { existingBanner.remove(); } catch (_) {}
+        return;
+      }
+
+      var banner = existingBanner;
+      if (!banner) {
+        var anchor = document.querySelector('#search-page-list-container ul, [data-testid*="saved-home"], main ul, main');
+        if (!anchor || !anchor.parentNode) return;
+        banner = document.createElement('div');
+        banner.id = 'cp-fav-cleared-banner';
+        banner.className = 'cp-fav-cleared-banner';
+        try {
+          if (anchor.tagName === 'MAIN') {
+            anchor.insertBefore(banner, anchor.firstChild);
+          } else {
+            anchor.parentNode.insertBefore(banner, anchor);
+          }
+        } catch (_) { return; }
+      }
+
+      if (shouldShowServerCleared) {
+        banner.innerHTML =
+          '<div class="cp-fav-cleared-icon">✓</div>' +
+          '<div class="cp-fav-cleared-text">' +
+            '<strong>All Zillow Favorites imported &amp; cleared</strong>' +
+            '<span>Verified 0 remaining on Zillow — ready for new favorites.</span>' +
+          '</div>';
+      } else if (typeof verifiedFavoritesRemaining === 'number' && verifiedFavoritesRemaining > 0) {
+        banner.innerHTML =
+          '<div class="cp-fav-cleared-icon">!</div>' +
+          '<div class="cp-fav-cleared-text">' +
+            '<strong>' + verifiedFavoritesRemaining + ' favorite(s) still on Zillow</strong>' +
+            '<span>Local view updated, but Zillow has not confirmed 0 remaining yet. Refresh or use Retry Clear.</span>' +
+          '</div>';
+      } else {
+        banner.innerHTML =
+          '<div class="cp-fav-cleared-icon">…</div>' +
+          '<div class="cp-fav-cleared-text">' +
+            '<strong>Local favorites cleared — awaiting Zillow verification</strong>' +
+            '<span>Refresh Zillow Favorites to confirm the server count reached 0.</span>' +
+          '</div>';
       }
     }
 
     function removeCardRecordAfterUnheart(zpid) {
       var id = String(zpid);
       unheartedRecently.set(id, Date.now() + 90000);
+      failedUnheartRecords.delete(id);
+      stats.failedUnheart = failedUnheartRecords.size;
       var rec = cardRecords.get(id);
       var domCard = (rec && rec.card && rec.card.cardEl && rec.card.cardEl.isConnected)
         ? rec.card.cardEl
@@ -1830,6 +1972,7 @@
           ? favData.totalCount
           : (Array.isArray(favData.list) ? favData.list.length : null);
         if (typeof remaining === 'number') {
+          verifiedFavoritesRemaining = remaining;
           reportedFavoritesTotal = remaining;
           updateVisibleFavoritesCountInDom(remaining);
         }
@@ -1837,6 +1980,14 @@
       } catch (_) {
         return null;
       }
+    }
+
+    function recordUnheartFailure(zpid, reason) {
+      var id = String(zpid);
+      var rec = cardRecords.get(id);
+      var title = (rec && rec.card && (rec.card.address || rec.card.title)) || ('ZPID ' + id);
+      failedUnheartRecords.set(id, { zpid: id, title: String(title), reason: String(reason || 'Could not confirm unsave on Zillow') });
+      stats.failedUnheart = failedUnheartRecords.size;
     }
 
     async function clearFavoritesZpids(zpids, opts) {
@@ -1858,10 +2009,11 @@
       try {
         var boot = await bootstrapUnheartTemplate(unique);
         var tpl = boot.template;
-        var skippedBoot = boot.bootstrappedZpid;
+        var skippedBoot = boot.bootstrappedVerified ? boot.bootstrappedZpid : null;
         if (skippedBoot) {
           removeCardRecordAfterUnheart(skippedBoot);
           removed += 1;
+          stats.cleared += 1;
           clearProgressDone += 1;
           updateHudSummary();
         }
@@ -1870,24 +2022,30 @@
           var id = unique[i];
           if (id === skippedBoot) continue;
           var ok = false;
+          var failReason = 'Could not confirm unsave on Zillow';
           if (tpl) {
             var apiRes = await unheartZpidViaApi(id, tpl);
             ok = Boolean(apiRes && apiRes.ok);
+            if (!ok && apiRes && apiRes.error) failReason = apiRes.error;
           }
           if (!ok) {
-            ok = await unheartZpidViaDom(id);
+            var domRes = await unheartZpidViaDom(id);
+            ok = Boolean(domRes && domRes.ok);
+            if (!ok && domRes && domRes.reason) failReason = domRes.reason;
           }
           if (ok) {
             removeCardRecordAfterUnheart(id);
             removed += 1;
+            stats.cleared += 1;
           } else {
             failed += 1;
             failedIds.push(id);
+            recordUnheartFailure(id, failReason);
           }
           clearProgressDone += 1;
           updateHudSummary();
           if (i < unique.length - 1) {
-            await sleep(jitterMs(130, 220));
+            await sleep(jitterMs(140, 240));
           }
         }
 
@@ -1899,18 +2057,25 @@
         syncFavoritesClearedBanner();
         if (options.isAuto) {
           if (removed > 0) {
-            showHudToast('Saved & unhearted ' + removed + ' from Zillow Favorites' + (failed > 0 ? (' (' + failed + ' queued)') : ' — ready for new favorites.'), failed > 0);
+            var remAuto = verified === 0
+              ? ' — verified 0 left on Zillow!'
+              : (failed > 0 ? (' (' + failed + ' pending clear)') : (typeof verified === 'number' ? (' (' + verified + ' left)') : '.'));
+            showHudToast('Saved & unhearted ' + removed + ' from Zillow Favorites' + remAuto, failed > 0);
+          } else if (failed > 0) {
+            showHudToast('Saved cleanly, but ' + failed + ' unheart(s) could not be confirmed — use Retry Clear.', true, 6000);
           }
         } else {
-          if (removed > 0 && failed === 0) {
-            var remText = verified === 0
-              ? ' — 0 left on Zillow!'
-              : (typeof verified === 'number' ? (' (' + verified + ' remaining)') : '.');
-            showHudToast('Cleared ' + removed + ' from Zillow Favorites' + remText, false);
+          if (removed > 0 && failed === 0 && verified === 0) {
+            showHudToast('Cleared ' + removed + ' from Zillow Favorites — verified 0 left on Zillow!', false);
+          } else if (removed > 0 && failed === 0) {
+            var remText = typeof verified === 'number'
+              ? (' (' + verified + ' still reported by Zillow)')
+              : ' (refresh to verify 0 remaining).';
+            showHudToast('Cleared ' + removed + ' from Zillow Favorites' + remText, typeof verified === 'number' && verified > 0);
           } else if (removed > 0) {
-            showHudToast('Cleared ' + removed + ' favorite(s); ' + failed + ' could not be removed — tap Clear again or refresh.', true);
+            showHudToast('Cleared ' + removed + ' favorite(s); ' + failed + ' unverified — use Retry Clear.', true, 6500);
           } else {
-            showHudToast('Could not capture Zillow unsave request yet — tap one heart icon on Zillow once, then retry Clear.', true, 6500);
+            showHudToast('Unheart not confirmed by Zillow — tap one heart icon on Zillow manually once (or dismiss list picker), then tap Retry Clear.', true, 7000);
           }
         }
         return { removed: removed, failed: failed, verifiedRemaining: verified };
@@ -2178,28 +2343,59 @@
 
       if (failedRecords.size === 0) {
         panel.style.display = 'none';
-        return;
+      } else {
+        panel.style.display = 'flex';
+        if (summaryEl) {
+          summaryEl.textContent = failedRecords.size + ' listing' + (failedRecords.size === 1 ? '' : 's') + ' failed (zero silent drops):';
+        }
+        if (retryBtn) {
+          retryBtn.textContent = 'Retry Failed (' + failedRecords.size + ')';
+        }
+        if (listEl) {
+          var entries = Array.from(failedRecords.values());
+          var rowsHtml = entries.slice(0, 3).map(function (item) {
+            return '<div class="cp-hud-failed-item">' +
+              '<strong>' + escapeHtml(String(item.title).slice(0, 28)) + ':</strong> ' +
+              escapeHtml(String(item.reason).slice(0, 64)) +
+            '</div>';
+          }).join('');
+          if (entries.length > 3) {
+            rowsHtml += '<div class="cp-hud-failed-more">+ ' + (entries.length - 3) + ' more — click Retry Failed</div>';
+          }
+          listEl.innerHTML = rowsHtml;
+        }
       }
 
-      panel.style.display = 'flex';
-      if (summaryEl) {
-        summaryEl.textContent = failedRecords.size + ' listing' + (failedRecords.size === 1 ? '' : 's') + ' failed (zero silent drops):';
-      }
-      if (retryBtn) {
-        retryBtn.textContent = 'Retry Failed (' + failedRecords.size + ')';
-      }
-      if (listEl) {
-        var entries = Array.from(failedRecords.values());
-        var rowsHtml = entries.slice(0, 3).map(function (item) {
-          return '<div class="cp-hud-failed-item">' +
-            '<strong>' + escapeHtml(String(item.title).slice(0, 28)) + ':</strong> ' +
-            escapeHtml(String(item.reason).slice(0, 64)) +
-          '</div>';
-        }).join('');
-        if (entries.length > 3) {
-          rowsHtml += '<div class="cp-hud-failed-more">+ ' + (entries.length - 3) + ' more — click Retry Failed</div>';
+      var uPanel = hudEl.querySelector('#cp-hud-failed-unheart-panel');
+      var uSummary = hudEl.querySelector('#cp-hud-failed-unheart-summary');
+      var uList = hudEl.querySelector('#cp-hud-failed-unheart-list');
+      var uRetry = hudEl.querySelector('#cp-hud-retry-unheart');
+      if (uPanel) {
+        if (failedUnheartRecords.size === 0) {
+          uPanel.style.display = 'none';
+        } else {
+          uPanel.style.display = 'flex';
+          if (uSummary) {
+            uSummary.textContent = failedUnheartRecords.size + ' favorite' + (failedUnheartRecords.size === 1 ? '' : 's') + ' not yet cleared on Zillow:';
+          }
+          if (uRetry) {
+            uRetry.textContent = 'Retry Clear (' + failedUnheartRecords.size + ')';
+            uRetry.disabled = isClearingFavorites;
+          }
+          if (uList) {
+            var uEntries = Array.from(failedUnheartRecords.values());
+            var uHtml = uEntries.slice(0, 3).map(function (item) {
+              return '<div class="cp-hud-failed-item">' +
+                '<strong>' + escapeHtml(String(item.title).slice(0, 28)) + ':</strong> ' +
+                escapeHtml(String(item.reason).slice(0, 64)) +
+              '</div>';
+            }).join('');
+            if (uEntries.length > 3) {
+              uHtml += '<div class="cp-hud-failed-more">+ ' + (uEntries.length - 3) + ' more — click Retry Clear</div>';
+            }
+            uList.innerHTML = uHtml;
+          }
         }
-        listEl.innerHTML = rowsHtml;
       }
     }
 
@@ -2268,7 +2464,9 @@
         var extraStats =
           (stats.dualListed > 0 ? ' • ' + stats.dualListed + ' dual' : '') +
           (stats.missingDetail > 0 ? ' • ' + stats.missingDetail + ' needs detail' : '') +
-          (stats.failed > 0 ? ' • ' + stats.failed + ' failed' : '');
+          (stats.failed > 0 ? ' • ' + stats.failed + ' failed save' : '') +
+          (stats.cleared > 0 ? ' • ' + stats.cleared + ' cleared' : '') +
+          ((pendingUnheartSet.size + failedUnheartRecords.size) > 0 ? ' • ' + (pendingUnheartSet.size + failedUnheartRecords.size) + ' pending clear' : '');
         if (isFavoritesMode) {
           var statusNote = favoritesDiscovering ? ' (scanning pages…)' : '';
           countEl.textContent = '★ Favorites: ' + displayTotal + ' total • ' + unsaved.length + ' unsaved' +
@@ -2333,7 +2531,7 @@
       }
       updateHudFavoritesControls(detectedTotal, activeCount);
       renderFailedPanel();
-      if (failedRecords.size > 0 && activeCount === 0 && hudMinimized) {
+      if ((failedRecords.size > 0 || failedUnheartRecords.size > 0) && activeCount === 0 && !isClearingFavorites && hudMinimized) {
         setHudExpandedMode('saver', true);
       }
       if (hudActiveMode === 'sniper' && sniperMounted) {
@@ -3064,6 +3262,14 @@
                 '<div class="cp-hud-failed-list" id="cp-hud-failed-list"></div>' +
                 '<button type="button" class="cp-hud-btn-retry" id="cp-hud-retry-failed">Retry Failed (0)</button>' +
               '</div>' +
+              '<div class="cp-hud-failed-panel" id="cp-hud-failed-unheart-panel" style="display:none">' +
+                '<div class="cp-hud-failed-header">' +
+                  '<span id="cp-hud-failed-unheart-summary">Some favorites were not cleared</span>' +
+                  '<button type="button" class="cp-hud-btn-dismiss" id="cp-hud-clear-failed-unheart">Dismiss</button>' +
+                '</div>' +
+                '<div class="cp-hud-failed-list" id="cp-hud-failed-unheart-list"></div>' +
+                '<button type="button" class="cp-hud-btn-retry" id="cp-hud-retry-unheart">Retry Clear (0)</button>' +
+              '</div>' +
               '<div class="cp-hud-actions">' +
                 '<button type="button" class="cp-hud-btn-primary" id="cp-hud-save-visible">Save Unsaved (0)</button>' +
                 '<button type="button" class="cp-hud-btn-secondary" id="cp-hud-save-selected" style="display:none">Save Selected (0)</button>' +
@@ -3174,6 +3380,18 @@
       el.querySelector('#cp-hud-clear-failed').addEventListener('click', function () {
         failedRecords.clear();
         stats.failed = 0;
+        updateHudSummary();
+      });
+      el.querySelector('#cp-hud-retry-unheart').addEventListener('click', async function () {
+        if (isClearingFavorites) return;
+        var retryIds = Array.from(failedUnheartRecords.keys());
+        if (retryIds.length > 0) {
+          await clearFavoritesZpids(retryIds, { isAuto: false });
+        }
+      });
+      el.querySelector('#cp-hud-clear-failed-unheart').addEventListener('click', function () {
+        failedUnheartRecords.clear();
+        stats.failedUnheart = 0;
         updateHudSummary();
       });
       el.querySelector('#cp-hud-stop').addEventListener('click', function () {
@@ -3435,6 +3653,8 @@
       queue = [];
       pendingBatch = [];
       pendingUnheartSet.clear();
+      failedUnheartRecords.clear();
+      verifiedFavoritesRemaining = null;
       unheartedRecently.clear();
       activeBgJobMap.clear();
       detachBgLifecycleHandoff();
@@ -3511,6 +3731,16 @@
         applySubmissionResult: applySubmissionResult,
         getPendingUnheartZpids: function () { return Array.from(pendingUnheartSet); },
         clearPendingUnheartZpids: function () { pendingUnheartSet.clear(); },
+        isConfirmedUnsaveResponse: isConfirmedUnsaveResponse,
+        getFailedUnheartRecords: function () { return Array.from(failedUnheartRecords.values()); },
+        getUnheartStats: function () {
+          return {
+            cleared: stats.cleared,
+            failedUnheart: failedUnheartRecords.size,
+            pendingClear: pendingUnheartSet.size,
+            verifiedRemaining: verifiedFavoritesRemaining
+          };
+        },
         substituteZpidInTemplate: substituteZpidInTemplate,
         isSniperMounted: function () { return sniperMounted; },
         isLiteMode: isLiteMode,
@@ -3520,6 +3750,7 @@
           if (!opts) return;
           if ('isFavoritesMode' in opts) isFavoritesMode = Boolean(opts.isFavoritesMode);
           if ('reportedTotal' in opts) reportedFavoritesTotal = opts.reportedTotal;
+          if ('verifiedRemaining' in opts) verifiedFavoritesRemaining = opts.verifiedRemaining;
         },
         setProhibitedProfiles: function (list) { prohibitedProfiles = list || []; prohibitedFetchedAt = Date.now(); },
         setBatchCheckCache: function (map) { batchCheckCache = map || {}; },

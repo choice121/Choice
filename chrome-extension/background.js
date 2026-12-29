@@ -35,7 +35,9 @@ const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
 const BG_JOBS_KEY = 'cp_bg_jobs';
 const PENDING_UNHEARTS_KEY = 'cp_pending_unhearts';
+const FAILED_UNHEARTS_KEY = 'cp_failed_unhearts';
 const UNHEART_TEMPLATE_KEY = 'cp_zillow_unheart_tpl_v1';
+const COMPANION_ALARM_NAME = 'cp_companion_tick';
 
 const IS_MOBILE = typeof navigator !== 'undefined' && (
   /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
@@ -184,6 +186,21 @@ async function getPendingUnhearts() {
 async function setPendingUnhearts(items) {
   try {
     await chrome.storage.local.set({ [PENDING_UNHEARTS_KEY]: (items || []).slice(-MAX_BG_JOBS) });
+  } catch (_) {}
+}
+
+async function getFailedUnhearts() {
+  try {
+    const data = await chrome.storage.local.get({ [FAILED_UNHEARTS_KEY]: [] });
+    return Array.isArray(data[FAILED_UNHEARTS_KEY]) ? data[FAILED_UNHEARTS_KEY] : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+async function setFailedUnhearts(items) {
+  try {
+    await chrome.storage.local.set({ [FAILED_UNHEARTS_KEY]: (items || []).slice(-MAX_BG_JOBS) });
   } catch (_) {}
 }
 
@@ -402,9 +419,47 @@ function substituteZpidInTemplate(tpl, targetZpid) {
   };
 }
 
+function isConfirmedUnsaveResponseBg(bodyJson) {
+  if (bodyJson == null) return true;
+  if (typeof bodyJson !== 'object') return false;
+  if (bodyJson.ok === false || bodyJson.success === false || bodyJson.removed === false || bodyJson.deleted === false || bodyJson.unhearted === false) {
+    return false;
+  }
+  if (bodyJson.isFavorite === true || bodyJson.isSaved === true || bodyJson.saved === true) {
+    return false;
+  }
+  const hasErrors = Array.isArray(bodyJson.errors) && bodyJson.errors.length > 0;
+  if (bodyJson.data && typeof bodyJson.data === 'object') {
+    const keys = Object.keys(bodyJson.data);
+    for (let i = 0; i < keys.length; i++) {
+      const val = bodyJson.data[keys[i]];
+      if (val === false) return false;
+      if (val && typeof val === 'object') {
+        if (val.success === false || val.ok === false || val.removed === false || val.deleted === false) return false;
+        if (val.isFavorite === true || val.isSaved === true || val.saved === true) return false;
+      }
+    }
+    if (hasErrors && keys.length === 0) return false;
+    if (hasErrors) {
+      const hasPositive = keys.some(k => {
+        const val = bodyJson.data[k];
+        if (val === true) return true;
+        if (val && typeof val === 'object') {
+          return val.success === true || val.removed === true || val.deleted === true || val.isFavorite === false || val.isSaved === false;
+        }
+        return false;
+      });
+      if (!hasPositive) return false;
+    }
+    return true;
+  }
+  if (hasErrors) return false;
+  return true;
+}
+
 async function unheartZpidInBg(zpid, tpl) {
   const req = substituteZpidInTemplate(tpl, zpid);
-  if (!req || !req.url) return { ok: false, transient: true };
+  if (!req || !req.url) return { ok: false, transient: true, reason: 'No unheart template' };
   try {
     const res = await fetch(req.url, {
       method: req.method,
@@ -414,16 +469,19 @@ async function unheartZpidInBg(zpid, tpl) {
       signal: AbortSignal.timeout(12000),
     });
     if (res.status === 429 || res.status === 403 || res.status >= 500) {
-      return { ok: false, transient: true, status: res.status };
+      return { ok: false, transient: true, status: res.status, reason: `HTTP ${res.status}` };
     }
-    if (!res.ok) return { ok: false, transient: false, status: res.status };
+    if (!res.ok) return { ok: false, transient: false, status: res.status, reason: `HTTP ${res.status}` };
     const bodyJson = await res.json().catch(() => null);
-    if (bodyJson && Array.isArray(bodyJson.errors) && bodyJson.errors.length > 0 && !bodyJson.data) {
-      return { ok: false, transient: false };
+    if (!isConfirmedUnsaveResponseBg(bodyJson)) {
+      const errMsg = (bodyJson && Array.isArray(bodyJson.errors) && bodyJson.errors[0] && bodyJson.errors[0].message)
+        ? bodyJson.errors[0].message
+        : 'Zillow did not confirm unsave';
+      return { ok: false, transient: false, reason: errMsg };
     }
     return { ok: true };
-  } catch (_) {
-    return { ok: false, transient: true };
+  } catch (err) {
+    return { ok: false, transient: true, reason: err && err.message ? err.message : 'Network error' };
   }
 }
 
@@ -474,7 +532,7 @@ async function flushPendingUnheartsInternal() {
 
   let flushed = 0;
   const succeeded = new Set();
-  const dropped = new Set();
+  const failedPermanent = new Map();
   const retriesMap = new Map();
 
   for (let i = 0; i < pending.length; i++) {
@@ -487,8 +545,13 @@ async function flushPendingUnheartsInternal() {
       flushed++;
     } else {
       const nextAttempts = (entry.attempts || 0) + 1;
-      if (!res.transient || nextAttempts >= 4) {
-        dropped.add(zpid);
+      if (!res.transient || nextAttempts >= 6) {
+        failedPermanent.set(zpid, {
+          zpid,
+          attempts: nextAttempts,
+          reason: res.reason || (res.transient ? 'Retry limit reached' : 'Rejected by Zillow'),
+          failedAt: Date.now(),
+        });
       } else {
         retriesMap.set(zpid, nextAttempts);
       }
@@ -500,17 +563,22 @@ async function flushPendingUnheartsInternal() {
 
   let remainingCount = 0;
   await withStorageLock(async () => {
-    const latest = await getPendingUnhearts();
+    const [latest, existingFailed] = await Promise.all([getPendingUnhearts(), getFailedUnhearts()]);
     const next = latest
-      .filter(item => item && !succeeded.has(String(item.zpid)) && !dropped.has(String(item.zpid)))
+      .filter(item => item && !succeeded.has(String(item.zpid)) && !failedPermanent.has(String(item.zpid)))
       .map(item => retriesMap.has(String(item.zpid))
         ? Object.assign({}, item, { attempts: retriesMap.get(String(item.zpid)) })
         : item);
     remainingCount = next.length;
     await setPendingUnhearts(next);
+
+    const failedMap = new Map(existingFailed.filter(Boolean).map(item => [String(item.zpid), item]));
+    succeeded.forEach(id => failedMap.delete(id));
+    failedPermanent.forEach((info, id) => failedMap.set(id, info));
+    await setFailedUnhearts(Array.from(failedMap.values()));
   });
   await updateBadge();
-  return { flushed, remaining: remainingCount };
+  return { flushed, remaining: remainingCount, failed: failedPermanent.size };
 }
 
 // ── Durable Background Job Rescue Engine ─────────────────────
@@ -1090,6 +1158,31 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === 'GET_FAILED_UNHEARTS') {
+    (async () => {
+      const [pending, failed] = await Promise.all([getPendingUnhearts(), getFailedUnhearts()]);
+      sendResponse({ ok: true, pendingUnhearts: pending, failedUnhearts: failed });
+    })();
+    return true;
+  }
+
+  if (msg.type === 'RETRY_FAILED_UNHEARTS') {
+    (async () => {
+      const failed = await getFailedUnhearts();
+      const ids = Array.isArray(msg.zpids) && msg.zpids.length
+        ? msg.zpids.map(z => String(z || '').trim()).filter(Boolean)
+        : failed.map(f => f && String(f.zpid)).filter(Boolean);
+      await withStorageLock(async () => {
+        const dropSet = new Set(ids);
+        await setFailedUnhearts(failed.filter(f => f && !dropSet.has(String(f.zpid))));
+      });
+      const count = await queueUnheartZpids(ids);
+      const res = await flushPendingUnheartsViaTemplate();
+      sendResponse({ ok: true, requeued: ids.length, pendingCount: count, ...res });
+    })();
+    return true;
+  }
+
   if (msg.type === 'GET_BG_STATUS') {
     (async () => {
       const [queue, jobs, unhearts] = await Promise.all([
@@ -1644,22 +1737,48 @@ async function runCompanionQueueTick(manual = false) {
   }
 }
 
-// Resume durable background jobs, offline queue & pending unhearts on wakeups
+// Resume durable background jobs, offline queue, pending unhearts & Companion Queue on wakeups
 function wakeBackgroundSync() {
   Promise.all([
     flushQueue().catch(() => {}),
     pumpBgJobs().catch(() => {}),
+    flushPendingUnheartsViaTemplate().catch(() => {}),
     runCompanionQueueTick(false).catch(() => {})
   ]).catch(() => {});
 }
 
+function ensureCompanionAlarm() {
+  try {
+    if (IS_MOBILE || !chrome.alarms || !chrome.alarms.create) return;
+    chrome.alarms.get(COMPANION_ALARM_NAME, (existing) => {
+      if (!existing) {
+        chrome.alarms.create(COMPANION_ALARM_NAME, { periodInMinutes: 3 });
+      }
+    });
+  } catch (_) {}
+}
+
 try {
+  if (chrome.alarms && chrome.alarms.onAlarm) {
+    chrome.alarms.onAlarm.addListener((alarm) => {
+      if (alarm && alarm.name === COMPANION_ALARM_NAME) {
+        wakeBackgroundSync();
+      }
+    });
+  }
   if (chrome.runtime && chrome.runtime.onStartup) {
-    chrome.runtime.onStartup.addListener(wakeBackgroundSync);
+    chrome.runtime.onStartup.addListener(() => {
+      ensureCompanionAlarm();
+      wakeBackgroundSync();
+    });
   }
   if (chrome.runtime && chrome.runtime.onInstalled) {
-    chrome.runtime.onInstalled.addListener(wakeBackgroundSync);
+    chrome.runtime.onInstalled.addListener(() => {
+      ensureCompanionAlarm();
+      wakeBackgroundSync();
+    });
   }
+  ensureCompanionAlarm();
   if (chrome.tabs && chrome.tabs.onUpdated) {
     let lastTabWake = 0;
     chrome.tabs.onUpdated.addListener((_id, changeInfo) => {

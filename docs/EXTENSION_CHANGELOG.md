@@ -4,6 +4,23 @@ All modifications, extractor enhancements, and UI upgrades to the Choice Propert
 
 ---
 
+## [v42.3.0] - 2026-12-29
+### Verified Clear Favorites, Strict Unsave Capture, Background Alarm Timer & Scoped Server Auto-Queue
+- **No Auto-Save on Heart/Favorite**: Explicitly excluded per owner preference; primary save workflow remains property-card **`+ Save`** and Favorites **`Save All`**.
+- **Verified Clear Favorites & Unhearting (`src/extractors/shared-card-engine.js`, `zillow-net-tap.js`, `background.js`)**:
+  - Tightened `looksLikeUnsaveRequest()` to reject `GET`/`HEAD`/read-only GraphQL queries, list-picker calls, and explicit add/save-on mutations, requiring real remove/unsave/delete cues.
+  - Added strict `isConfirmedUnsaveResponse()` / `isConfirmedUnsaveJson()` validation rejecting HTTP 200 payloads with `success: false`, `removed: false`, `isFavorite: true`, or GraphQL `errors`.
+  - Replaced blind DOM click success in `unheartZpidViaDom()` with before/after heart button state verification (`aria-pressed`, `aria-label`/`title`, SVG fill, or card detach) plus modal/list-picker/sign-in bailout.
+  - Stopped optimistic removal in `bootstrapUnheartTemplate()` unless DOM state actually flipped.
+  - Fixed `syncFavoritesClearedBanner()` so `"All Zillow Favorites imported & cleared"` only displays when `verifyFavoritesRemainingCount()` confirms `0` remaining on Zillow's server.
+  - Added separate HUD counters (`saved`, `failed save`, `cleared`, `pending clear`), dedicated `#cp-hud-failed-unheart-panel` with **`Retry Clear`**, and persisted failed background unhearts in `cp_failed_unhearts` (retry cap raised `4` → `6`, never silently dropped) with `GET_FAILED_UNHEARTS` / `RETRY_FAILED_UNHEARTS`.
+- **Zero-Config Background Alarm (`manifest.json`, `background.js` — Chrome & Orion)**:
+  - Added `"alarms"` permission and repeating 3-minute desktop `chrome.alarms` timer (`cp_companion_tick`) draining offline save queue, background jobs, pending unhearts, and the Companion Queue automatically (no local home worker required).
+- **Scoped Server-Side Auto-Queue (`supabase/functions/receive-pipeline-import/index.ts`)**:
+  - Added non-blocking `maybeAutoQueueCompanionJob()` after single and batch imports **only** for Zillow rows flagged `missing_detail_stage` (`hydrate_missing_detail`) or `is_dual_listed` (`verify_dual_listed`), deduplicated via `uq_browser_companion_active_job`. Never alters rents, never overwrites `operator_verified`, never auto-publishes; maintenance enrichment and batch pricing stay strictly opt-in.
+
+---
+
 ## [v42.2.0] - 2026-12-27
 ### Authenticated Network Tap Query-Hash Auto-Learning & Browser Companion Queue Worker
 - **Passive GraphQL Query-Hash Capture (`zillow-net-tap.js`, `src/extractors/shared-card-engine.js`)**:
