@@ -1906,7 +1906,7 @@ function renderProperties(props) {
     return;
   }
 
-  grid.innerHTML = props.map(p => buildCard(p)).join('');
+  grid.innerHTML = props.map((p, idx) => buildCard(p, idx < 2)).join('');
   props.forEach(p => {
     const cardEl = document.getElementById('card-' + p.id);
     if (!cardEl) return;
@@ -1968,9 +1968,10 @@ function renderPagination() {
 
 /* ─── Build card ─── */
 // Delegates to the unified card builder in /js/card-builder.js
-function buildCard(p) {
+function buildCard(p, priority = false) {
   return buildPropertyCard(p, {
-    imgSizes: '(max-width: 599px) calc(100vw - 32px), 300px',
+    imgSizes: '(max-width: 639px) calc(100vw - 32px), (max-width: 1023px) calc(50vw - 28px), calc(33vw - 32px)',
+    priority: Boolean(priority),
   });
 }
 
@@ -2070,12 +2071,10 @@ function setupGridDelegation() {
     if (!card) return;
     if (!card._preloaded) {
       card._preloaded = true;
-      const lazyImgs = card.querySelectorAll('.property-card-slide img[loading="lazy"]');
-      const isSlow = window.CP?.Net?.isSlow?.();
-      if (isSlow) {
-        if (lazyImgs[0]) lazyImgs[0].loading = 'eager';
-      } else {
-        lazyImgs.forEach(img => { img.loading = 'eager'; });
+      const deferred = card.querySelectorAll('.property-card-slide img[data-src]');
+      const limit = window.CP?.Net?.isSlow?.() ? 1 : 2;
+      for (let i = 0; i < Math.min(limit, deferred.length); i++) {
+        if (window.hydrateCardSlide) window.hydrateCardSlide(deferred[i]);
       }
     }
     const id = card.dataset.id;
