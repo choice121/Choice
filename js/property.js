@@ -5362,21 +5362,10 @@ async function loadSimilarListings(p) {
       }
     }
     if (collectionRows && collectionRows.length > 1) {
-      const idxInCol = collectionRows.findIndex(s => String(s.id).toLowerCase() === String(p.id).toLowerCase());
       const pagerEl = document.getElementById('collectionPager');
-      if (pagerEl && idxInCol !== -1) {
-        const prevItem = idxInCol > 0 ? collectionRows[idxInCol - 1] : null;
-        const nextItem = idxInCol < collectionRows.length - 1 ? collectionRows[idxInCol + 1] : null;
-        const sh = activeShareToken ? `#share=${encodeURIComponent(activeShareToken)}` : '';
-        pagerEl.style.display = 'flex';
-        pagerEl.innerHTML = `
-          <a href="${prevItem ? `/property.html?id=${encodeURIComponent(prevItem.id)}${sh}` : '#'}" class="cp-collection-pager-btn${prevItem ? '' : ' disabled'}">
-            <i class="fas fa-chevron-left"></i> Prev Home
-          </a>
-          <span>Selected Homes</span>
-          <a href="${nextItem ? `/property.html?id=${encodeURIComponent(nextItem.id)}${sh}` : '#'}" class="cp-collection-pager-btn${nextItem ? '' : ' disabled'}">
-            Next Home <i class="fas fa-chevron-right"></i>
-          </a>`;
+      if (pagerEl) {
+        pagerEl.innerHTML = '';
+        pagerEl.style.display = 'none';
       }
       similar = collectionRows
         .filter(s => String(s.id).toLowerCase() !== String(p.id).toLowerCase())
