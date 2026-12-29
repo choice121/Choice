@@ -34,6 +34,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#006aff">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="format-detection" content="address=no">
   <link rel="manifest" href="/manifest.json">
   <title>Property — Choice Properties</title>
   <meta name="description" content="View property details and apply online.">
@@ -1034,6 +1035,16 @@
         font-size: 13px !important;
         color: var(--m-muted) !important;
         margin-bottom: 14px !important;
+      }
+      a[x-apple-data-detectors],
+      #detailTitle a,
+      #detailAddress a {
+        color: inherit !important;
+        text-decoration: none !important;
+        font-size: inherit !important;
+        font-family: inherit !important;
+        font-weight: inherit !important;
+        line-height: inherit !important;
       }
       /* ── Stat cards: 3-column grid, value + label stacked vertically ── */
       .prop-meta-grid {
