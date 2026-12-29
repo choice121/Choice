@@ -19,7 +19,8 @@ SET screening_policy = screening_policy
          'Co-signers, guarantors, and split refundable deposit options available'
        )
      ),
-    benefit_summary = 'Individualized second-chance review with split refundable deposit and alternative income proof accepted.'
+    default_benefit_template = 'Individualized second-chance review with split refundable deposit and alternative income proof accepted.',
+    updated_at = now()
 WHERE slug = 'second_chance_eviction';
 
 UPDATE public.client_terms_profiles
