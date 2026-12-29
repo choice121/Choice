@@ -575,13 +575,49 @@ function amenityIconColor(text) {
   return '';
 }
 
+function _formatFullPropertyAddress(p) {
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const escapeRe = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const streetRaw = String(p?.address || '').trim();
+  const unitRaw = String(p?.unit_number || '').trim();
+  const hasUnitInStreet = unitRaw && new RegExp(`(?:^|[\\s,#-])${escapeRe(unitRaw)}(?:$|[\\s,])`, 'i').test(streetRaw);
+  const street = unitRaw && !hasUnitInStreet ? `${streetRaw} ${unitRaw}`.trim() : streetRaw;
+  const cityName = String(p?.city || '').trim();
+  const stateZip = [String(p?.state || '').trim(), String(p?.zip || '').trim()].filter(Boolean).join(' ');
+  const cityLine = [cityName, stateZip].filter(Boolean).join(', ');
+  const alreadyHasCity = cityName && norm(street).includes(norm(cityName));
+  const full = alreadyHasCity ? street : [street, cityLine].filter(Boolean).join(', ');
+  const mapsUrl = full ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(full)}` : '';
+  return { streetRaw, street, cityLine, full, mapsUrl };
+}
+
+function _isAddressTitle(title, addrInfo) {
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const t = norm(title);
+  if (!t) return true;
+  const f = norm(addrInfo?.full);
+  const s2 = norm(addrInfo?.street);
+  const s1 = norm(addrInfo?.streetRaw);
+  const s1Base = norm(String(addrInfo?.streetRaw || '').split(',')[0]);
+  return Boolean(
+    (f && (t === f || t.startsWith(f) || (f.startsWith(t) && t.length >= 6))) ||
+    (s2 && (t === s2 || t.startsWith(s2))) ||
+    (s1 && (t === s1 || t.startsWith(s1))) ||
+    (s1Base && (t === s1Base || t.startsWith(s1Base)))
+  );
+}
+
 function renderProperty(p) {
   if (_propLoadTimer) {
     clearTimeout(_propLoadTimer);
     _propLoadTimer = null;
   }
+  const _addrInfo = _formatFullPropertyAddress(p);
+  const _displayTitle = _isAddressTitle(p.title, _addrInfo) && _addrInfo.full
+    ? _addrInfo.full
+    : (p.title || _addrInfo.full || '');
   document.getElementById('gallery')?.classList.remove('skeleton-loading');
-  document.title = `${p.title} — Choice Properties`;
+  document.title = `${_displayTitle} — Choice Properties`;
 
 
   // Build apply URL early — used by both the structured data potentialAction
@@ -590,8 +626,8 @@ function renderProperty(p) {
 
   // OG meta
   const ogImg  = CONFIG.img(p.photo_urls?.[0] || '', 'og') || '/assets/placeholder-property.jpg';
-  const ogDesc = `${p.bedrooms === 0 ? 'Studio' : (p.bedrooms + ' bed')} · ${p.bathrooms} bath · ${p.monthly_rent != null ? '$' + Number(p.monthly_rent).toLocaleString() + '/mo' : 'Rent TBD'} · ${p.address}, ${p.city}, ${p.state}`;
-  ['ogTitle','twTitle'].forEach(id => setMeta(id, `${p.title} — Choice Properties`));
+  const ogDesc = `${p.bedrooms === 0 ? 'Studio' : (p.bedrooms + ' bed')} · ${p.bathrooms} bath · ${p.monthly_rent != null ? '$' + Number(p.monthly_rent).toLocaleString() + '/mo' : 'Rent TBD'}${_addrInfo.full ? ' · ' + _addrInfo.full : ''}`;
+  ['ogTitle','twTitle'].forEach(id => setMeta(id, `${_displayTitle} — Choice Properties`));
   ['ogDescription','twDescription'].forEach(id => setMeta(id, ogDesc));
   ['ogImage','twImage'].forEach(id => setMeta(id, ogImg));
   document.querySelector('meta[name="description"]')?.setAttribute('content', ogDesc);
@@ -786,15 +822,28 @@ function renderProperty(p) {
   if (existingPpBadge) existingPpBadge.remove();
 
   document.getElementById('detailPrice').innerHTML = `${p.monthly_rent != null ? '$' + Number(p.monthly_rent).toLocaleString() : 'TBD'}<span>/month</span>`;
-  const _addrUnitRaw = p.unit_number ? ` ${String(p.unit_number).trim()}` : '';
-  const _streetLine = `${String(p.address || '').trim()}${_addrUnitRaw}`;
-  const _cityLine = [p.city, [p.state, p.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-  const _normCmp = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const _titleDupesAddr = !p.title || (_streetLine && _normCmp(p.title).startsWith(_normCmp(_streetLine)) && _normCmp(p.title).includes(_normCmp(p.city)));
-  document.getElementById('detailTitle').textContent = _titleDupesAddr ? (_streetLine || p.title || '') : p.title;
-  document.getElementById('detailAddress').innerHTML = _titleDupesAddr
-    ? `<i class="fas fa-map-marker-alt"></i> ${esc(_cityLine)}`
-    : `<i class="fas fa-map-marker-alt"></i> ${esc(_streetLine)}${_cityLine ? ', ' + esc(_cityLine) : ''}`;
+  const _titleDupesAddr = _isAddressTitle(p.title, _addrInfo);
+  const _fullAddr = _addrInfo.full;
+  const _mapsUrl = _addrInfo.mapsUrl;
+  const _titleEl = document.getElementById('detailTitle');
+  const _addrEl = document.getElementById('detailAddress');
+  if (_titleDupesAddr && _fullAddr) {
+    _titleEl.classList.add('is-solo-address');
+    _titleEl.innerHTML = `<a class="prop-address-link" href="${esc(_mapsUrl)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-map-marker-alt prop-address-pin" aria-hidden="true"></i><span>${esc(_fullAddr)}</span></a>`;
+    if (_addrEl) {
+      _addrEl.innerHTML = '';
+      _addrEl.style.display = 'none';
+    }
+  } else {
+    _titleEl.classList.remove('is-solo-address');
+    _titleEl.textContent = p.title || _fullAddr || '';
+    if (_addrEl) {
+      _addrEl.style.display = _fullAddr ? '' : 'none';
+      _addrEl.innerHTML = _fullAddr
+        ? `<a class="prop-address-link" href="${esc(_mapsUrl)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-map-marker-alt prop-address-pin" aria-hidden="true"></i><span>${esc(_fullAddr)}</span></a>`
+        : '';
+    }
+  }
 
   const existingChipRow = document.getElementById('detailHeaderChips');
   if (existingChipRow) existingChipRow.remove();
@@ -1252,13 +1301,8 @@ function renderProperty(p) {
 
   // Open in Maps button
   const mapOpenBtn = document.getElementById('mapOpenBtn');
-  if (mapOpenBtn) {
-    const mapAddr = encodeURIComponent(`${p.address}, ${p.city}, ${p.state} ${p.zip || ''}`);
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-                  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    mapOpenBtn.href = isIOS
-      ? `maps://maps.apple.com/?q=${mapAddr}`
-      : `https://maps.google.com/maps?q=${mapAddr}`;
+  if (mapOpenBtn && _addrInfo.mapsUrl) {
+    mapOpenBtn.href = _addrInfo.mapsUrl;
     mapOpenBtn.style.display = '';
   }
 
@@ -1551,7 +1595,7 @@ function openVirtualTourModal(p) {
   if (!modal || !body) return;
 
   const url = String(p.virtual_tour_url).trim();
-  if (addrEl) addrEl.textContent = `${p.address || ''}${p.city ? ', ' + p.city : ''}`;
+  if (addrEl) addrEl.textContent = _formatFullPropertyAddress(p).full;
 
   let playerHtml = '';
   // Check provider
@@ -1660,10 +1704,12 @@ function _initLeafletMap(p) {
 
   const icon = _buildPropertyMarkerIcon(p, isDark);
 
+  const _popupAddrInfo = _formatFullPropertyAddress(p);
+  const _popupIsAddr = _isAddressTitle(p.title, _popupAddrInfo);
   const popupHtml = `
     <div class="cp-map-popup">
-      <div class="cp-map-popup-title">${esc(p.title || p.address)}</div>
-      <div class="cp-map-popup-sub">${esc(p.address)}, ${esc(p.city)}, ${esc(p.state)}</div>
+      <div class="cp-map-popup-title">${esc(_popupIsAddr ? _popupAddrInfo.full : (p.title || _popupAddrInfo.full))}</div>
+      ${_popupIsAddr ? '' : `<div class="cp-map-popup-sub">${esc(_popupAddrInfo.full)}</div>`}
       <div class="cp-map-popup-meta">
         <span class="cp-map-popup-tag">Map location</span>
         ${p.monthly_rent ? `<span class="cp-map-popup-price">$${Number(p.monthly_rent).toLocaleString()}/mo</span>` : ''}
@@ -1682,15 +1728,9 @@ function _initLeafletMap(p) {
     }
   }
 
-  // Wire up "Open in Maps" button with OS-aware deep link
-  const mapAddr = encodeURIComponent(`${p.address}, ${p.city}, ${p.state} ${p.zip || ''}`);
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const mapsUrl = isIOS
-    ? `maps://maps.apple.com/?q=${mapAddr}`
-    : `https://maps.google.com/maps?q=${mapAddr}`;
+  // Wire up "Open in Maps" button
   const openBtn = document.getElementById('mapOpenBtn');
-  if (openBtn) { openBtn.href = mapsUrl; openBtn.style.display = 'inline-flex'; }
+  if (openBtn && _popupAddrInfo.mapsUrl) { openBtn.href = _popupAddrInfo.mapsUrl; openBtn.style.display = 'inline-flex'; }
 
 }
 
@@ -1788,17 +1828,18 @@ function _formatStraightLineDistance(distanceMeters) {
     : `${miles.toFixed(1)} mi`;
 }
 
-function _mapAddressCard(p, addr) {
+function _mapAddressCard(p) {
+  const info = _formatFullPropertyAddress(p);
   return `
     <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:14px;background:var(--m-surface-2,#f8f9fa);padding:32px 20px;text-align:center">
       <div style="width:52px;height:52px;background:var(--m-brand-pale);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--m-brand)">
         <i class="fas fa-map-marker-alt"></i>
       </div>
       <div>
-        <div style="font-weight:700;font-size:1rem;color:var(--m-ink);margin-bottom:4px">${esc(p.address)}</div>
-        <div style="color:var(--m-muted);font-size:.875rem">${esc(p.city)}, ${esc(p.state)} ${esc(p.zip||'')}</div>
+        <div style="font-weight:700;font-size:1rem;color:var(--m-ink);margin-bottom:4px">${esc(info.street)}</div>
+        ${info.cityLine ? `<div style="color:var(--m-muted);font-size:.875rem">${esc(info.cityLine)}</div>` : ''}
       </div>
-      <a href="https://maps.google.com/maps?q=${addr}" target="_blank" rel="noopener noreferrer"
+      <a href="${esc(info.mapsUrl)}" target="_blank" rel="noopener noreferrer"
          style="display:inline-flex;align-items:center;gap:6px;padding:8px 18px;background:var(--m-brand);color:#fff;border-radius:6px;font-size:.82rem;font-weight:600;text-decoration:none">
         <i class="fas fa-map"></i> Open in Google Maps
       </a>
@@ -1820,8 +1861,7 @@ function renderMap(p) {
           .then(() => _initLeafletMap(p))
           .catch((error) => {
             console.warn('[property] Interactive map failed to initialize; showing address card.', error);
-            const _errAddr = encodeURIComponent(`${p.address}, ${p.city}, ${p.state} ${p.zip || ''}`);
-            container.innerHTML = _mapAddressCard(p, _errAddr);
+            container.innerHTML = _mapAddressCard(p);
           });
       }, { rootMargin: '200px' });
       observer.observe(container);
@@ -1829,9 +1869,9 @@ function renderMap(p) {
     }
   }
   // No lat/lng — show address card
-  document.getElementById('mapAddressLabel').textContent = `${p.address}, ${p.city}`;
-  const _fbAddr = encodeURIComponent(`${p.address}, ${p.city}, ${p.state} ${p.zip || ''}`);
-  container.innerHTML = _mapAddressCard(p, _fbAddr);
+  const _fbLabel = document.getElementById('mapAddressLabel');
+  if (_fbLabel) _fbLabel.textContent = _formatFullPropertyAddress(p).full;
+  container.innerHTML = _mapAddressCard(p);
 }
 
 /* ── Gallery Mosaic ── */
@@ -4148,11 +4188,38 @@ function buildAdminEditDrawer(prop) {
 
       // ── Live property page DOM patch (no refresh needed) ──
       const _esc2 = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-      // Title
-      if (payload.title) {
+      // Title & Address (complete clickable format)
+      if (payload.title || payload.address || payload.unit_number !== undefined || payload.city || payload.state || payload.zip) {
+        const nextInfo = _formatFullPropertyAddress({
+          address: payload.address !== undefined ? payload.address : prop.address,
+          unit_number: payload.unit_number !== undefined ? payload.unit_number : prop.unit_number,
+          city: payload.city !== undefined ? payload.city : prop.city,
+          state: payload.state !== undefined ? payload.state : prop.state,
+          zip: payload.zip !== undefined ? payload.zip : prop.zip,
+        });
+        const nextFull = nextInfo.full;
+        const nextTitle = payload.title || prop.title || nextFull;
+        const nextMaps = nextInfo.mapsUrl;
+        const dupes = _isAddressTitle(nextTitle, nextInfo);
         const el = document.getElementById('detailTitle');
-        if (el) el.textContent = payload.title;
-        document.title = payload.title + ' — Choice Properties';
+        const ae = document.getElementById('detailAddress');
+        if (dupes && nextFull) {
+          if (el) {
+            el.classList.add('is-solo-address');
+            el.innerHTML = `<a class="prop-address-link" href="${_esc2(nextMaps)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-map-marker-alt prop-address-pin" aria-hidden="true"></i><span>${_esc2(nextFull)}</span></a>`;
+          }
+          if (ae) { ae.innerHTML = ''; ae.style.display = 'none'; }
+        } else {
+          if (el) {
+            el.classList.remove('is-solo-address');
+            el.textContent = nextTitle;
+          }
+          if (ae) {
+            ae.style.display = nextFull ? '' : 'none';
+            ae.innerHTML = nextFull ? `<a class="prop-address-link" href="${_esc2(nextMaps)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-map-marker-alt prop-address-pin" aria-hidden="true"></i><span>${_esc2(nextFull)}</span></a>` : '';
+          }
+        }
+        document.title = ((dupes && nextFull) ? nextFull : (nextTitle || nextFull)) + ' — Choice Properties';
       }
       // Price — every occurrence on the page
       if (payload.monthly_rent != null) {
@@ -4165,16 +4232,6 @@ function buildAdminEditDrawer(prop) {
         if (sr) sr.textContent = rentFmt;
         const mb = document.getElementById('mobBarRent');
         if (mb) mb.textContent = rentFmt + '/mo';
-      }
-      // Address
-      if (payload.address || payload.unit_number !== undefined || payload.city || payload.state || payload.zip) {
-        const ae = document.getElementById('detailAddress');
-        const unitSeg = payload.unit_number ? ' ' + _esc2(payload.unit_number) : '';
-        if (ae) ae.innerHTML = '<i class="fas fa-map-marker-alt"></i> '
-          + _esc2(payload.address||prop.address||'') + unitSeg + ', '
-          + _esc2(payload.city||prop.city||'') + ', '
-          + _esc2(payload.state||prop.state||'') + ' '
-          + _esc2(payload.zip||prop.zip||'');
       }
       // Description — re-render paragraphs + truncation
       if (payload.description != null) {
@@ -4944,7 +5001,7 @@ function renderPropFacts(p) {
     maintenanceCard = card('Home Systems &amp; Maintenance', 'fa-screwdriver-wrench', maintRows);
   }
 
-  // Location metadata (county, neighborhood, school district, FEMA flood zone) is rendered inside the unified Location & Neighborhood section below
+  // Location metadata (county, neighborhood, school district) is rendered inside the unified Location & Neighborhood section below
   const locationCard = '';
 
   // Parking & outdoor (lot_size_sqft excluded — already shown in meta strip)
@@ -5035,18 +5092,9 @@ function renderNeighborhoodIntelligence(p) {
   const neighborhoodName = /^\d{5}$/.test(rawNbr) ? '' : rawNbr;
   const countyName = (p.county || '').trim();
   const ld = (p.location_details && typeof p.location_details === 'object') ? p.location_details : {};
-  const pubCtx = (p.public_context && typeof p.public_context === 'object') ? p.public_context : {};
   const schoolDistrict = (ld.school_district || '').trim();
-  const femaZone = (pubCtx.fema_flood_zone || '').trim();
-  const femaSfha = pubCtx.fema_sfha === true;
 
-  const femaBadge = femaZone
-    ? (femaSfha
-        ? `<span class="nb-flood-tag warn"><i class="fas fa-water" style="margin-right:4px"></i>FEMA Flood Zone ${esc(femaZone)} (High Risk)</span>`
-        : `<span class="nb-flood-tag"><i class="fas fa-shield-halved" style="margin-right:4px"></i>FEMA Zone ${esc(femaZone)} · Minimal Flood Risk</span>`)
-    : '';
-
-  const hasBannerData = Boolean(neighborhoodName || countyName || schoolDistrict || femaBadge || qualifiedLocationCtx);
+  const hasBannerData = Boolean(neighborhoodName || countyName || schoolDistrict || qualifiedLocationCtx);
   const neighborhoodBannerHtml = hasBannerData ? `
     <div class="neighborhood-banner" id="neighborhoodSummaryBanner">
       <div class="nb-icon-box">
@@ -5057,7 +5105,6 @@ function renderNeighborhoodIntelligence(p) {
           ${neighborhoodName ? `<span class="nb-title" id="nbTitleText">${esc(neighborhoodName)}</span>` : '<span class="nb-title" id="nbTitleText" style="display:none"></span>'}
           ${countyName ? `<span class="nb-county-tag">${esc(countyName)}</span>` : ''}
           ${schoolDistrict ? `<span class="nb-district-tag"><i class="fas fa-graduation-cap" style="margin-right:4px"></i>${esc(schoolDistrict)}</span>` : ''}
-          ${femaBadge}
         </div>
         ${qualifiedLocationCtx ? `<div class="nb-desc">${esc(qualifiedLocationCtx)}</div>` : ''}
       </div>
