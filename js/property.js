@@ -4668,10 +4668,6 @@ function renderMoveInEstimator(p) {
           <div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--m-gold,#b8924a)">Interactive Estimate</div>
           <div style="font-size:15px;font-weight:700;color:var(--m-text,#0f2b46)">Move-In &amp; Monthly Estimator</div>
         </div>
-        <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--m-muted)">
-          <span>Est. start date</span>
-          <input type="date" id="cpEstMoveInDate" value="${defIso}" style="padding:5px 8px;border:1px solid var(--m-border,rgba(0,0,0,.18));border-radius:6px;font-size:12px;background:var(--m-bg,#fff);color:var(--m-text,#0f2b46)">
-        </label>
       </div>
       <div id="cpEstBody"></div>
     </div>`;
@@ -4704,8 +4700,6 @@ function renderMoveInEstimator(p) {
       </div>`;
   };
   renderEstBody(defIso);
-  const dateInput = document.getElementById('cpEstMoveInDate');
-  if (dateInput) dateInput.addEventListener('change', (e) => renderEstBody(e.target.value || defIso));
 }
 
 /* ── Application Fee Display ─────────────────────────────────────────────── */
