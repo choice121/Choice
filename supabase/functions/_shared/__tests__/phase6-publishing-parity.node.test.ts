@@ -304,7 +304,7 @@ test('CLIENT_SAFE property column lists stay synchronized across backend project
     );
   }
 
-  // Ensure card/UI promo & screening clutter fields stay excluded from client-safe projection
+  // Ensure card/UI promo, credit-score, & screening clutter fields stay excluded from client-safe projection
   for (const excludedField of [
     'benefit_summary',
     'screening_policy',
@@ -314,6 +314,7 @@ test('CLIENT_SAFE property column lists stay synchronized across backend project
     'lease_terms',
     'minimum_lease_months',
     'lease_term_options',
+    'minimum_credit_score',
   ]) {
     assert.equal(backendFields.includes(excludedField), false, `CLIENT_SAFE_PROPERTY_FIELDS must omit ${excludedField}`);
   }

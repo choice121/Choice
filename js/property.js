@@ -248,7 +248,7 @@ async function loadProperty(id) {
       'appliances', 'utilities_included', 'utility_details', 'structural_details',
       'location_details', 'flooring', 'heating_type', 'cooling_type',
       'laundry_type', 'has_basement', 'has_central_air', 'floor_plans',
-      'minimum_income_multiplier', 'minimum_credit_score', 'required_documents', 'default_rent_due_day',
+      'minimum_income_multiplier', 'required_documents', 'default_rent_due_day',
       'default_proration_method', 'default_late_fee_flat', 'default_late_fee_daily', 'maintenance_profile',
       'maintenance_facts_raw', 'application_fee_display', 'public_context', 'featured',
       'created_at', 'updated_at',
@@ -1113,11 +1113,10 @@ function renderProperty(p) {
   const matrixRowsHtml = [];
   const respBadge = (r, billing) => {
     if (billing === 'hoa_covered') return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(16,185,129,.14);color:#047857">Covered via HOA</span>';
-    if (billing === 'confirm_in_lease') return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;color:var(--m-muted)">Confirm in lease</span>';
     if (r === 'landlord') return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(16,185,129,.14);color:#047857">Included (Landlord)</span>';
     if (r === 'tenant')   return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(59,130,246,.14);color:#1d4ed8">Tenant</span>';
     if (r === 'shared')   return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(245,158,11,.16);color:#b45309">Shared</span>';
-    return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;color:var(--m-muted)">Confirm in lease</span>';
+    return '<span style="display:inline-block;padding:2px 8px;font-size:12px;color:var(--m-muted)">—</span>';
   };
   const billingLabelMap = {
     flat_monthly_fee: 'Flat monthly fee',
@@ -1140,9 +1139,7 @@ function renderProperty(p) {
         noteParts.push(billingLabelMap[entry.billing_method]);
       }
       if (entry.notes) noteParts.push(entry.notes);
-      const tierTag = entry.verification_tier === 'standard_default'
-        ? ' <span style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:3px;font-size:10px;background:rgba(15,43,70,.06);color:var(--m-muted)">Typical · confirm in lease</span>'
-        : '';
+      const tierTag = '';
       matrixRowsHtml.push(
         `<tr>` +
           `<td style="padding:8px 10px;border-bottom:1px solid var(--m-border,rgba(0,0,0,.08));font-weight:600;font-size:13px">${esc(label)}</td>` +
@@ -1219,9 +1216,6 @@ function renderProperty(p) {
     leaseItems.push(`<div class="amenity-item"><i class="fas fa-building"></i>HOA Fee: $${Number(p.hoa_fee).toLocaleString()}${hoaFreq}</div>`);
   }
   if (p.showing_instructions && !isPrivateView) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-key"></i><span><strong>Showings:</strong> ${esc(p.showing_instructions)}</span></div>`);
-  if (p.minimum_credit_score) {
-    leaseItems.push(`<div class="amenity-item"><i class="fas fa-chart-line icon-sky"></i>Min. Credit Score: ${Number(p.minimum_credit_score)}+</div>`);
-  }
   if (leaseItems.length) {
     hasLease = true;
     document.getElementById('leaseGrid').innerHTML = leaseItems.join('');
@@ -4846,16 +4840,13 @@ function renderPropFacts(p) {
       const map = { tenant: 'Tenant', landlord: 'Landlord', shared: 'Shared', hoa: 'HOA', program: 'Service Plan', mixed: 'Mixed' };
       return map[String(party || '').toLowerCase()] || null;
     };
-    const maintBadge = (status) => status === 'unknown_confirm_in_lease'
-      ? '<span style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:4px;font-size:10.5px;font-weight:700;background:rgba(245,158,11,.15);color:#b45309">Confirm in lease</span>'
-      : '';
     const mRow = (label, rawText, status) => {
       const txt = String(rawText ?? '').trim();
       if (!txt && status !== 'unknown_confirm_in_lease') return '';
       const displayTxt = status === 'unknown_confirm_in_lease' ? 'Confirmed in written lease' : txt;
       return `<div class="pf-row">
         <span class="pf-row-label">${esc(label)}</span>
-        <span class="pf-row-value">${esc(displayTxt)}${maintBadge(status)}</span>
+        <span class="pf-row-value">${esc(displayTxt)}</span>
       </div>`;
     };
     const upkText = (item) => {

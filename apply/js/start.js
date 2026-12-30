@@ -124,7 +124,6 @@
     var keyDeposit = (stored && stored.key_deposit) || '';
     var lastMonth = params.get('last_months_rent') || (stored && stored.last_months_rent) || '';
     var minIncomeMult = (stored && stored.minimum_income_multiplier) || '';
-    var minCredit = (stored && stored.minimum_credit_score) || '';
 
     return {
       params: params,
@@ -138,7 +137,6 @@
       keyDeposit: keyDeposit,
       lastMonth: lastMonth,
       minIncomeMult: minIncomeMult,
-      minCredit: minCredit,
       fee: fee,
       beds: beds,
       baths: baths,
@@ -251,10 +249,6 @@
           chips.push((isEs ? 'Ingreso mín. ' : 'Income guide: ') + mult + '× ($' + Math.round(rentNum * mult).toLocaleString() + (isEs ? '/mes)' : '/mo)'));
         }
       }
-      if (ctx.minCredit) {
-        chips.push((isEs ? 'Crédito mín. ' : 'Credit: ') + ctx.minCredit + '+');
-      }
-
       metaEl.innerHTML = chips.map(function (c) {
         var span = document.createElement('span');
         span.className = 'meta-chip';

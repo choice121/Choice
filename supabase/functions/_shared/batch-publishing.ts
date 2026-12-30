@@ -128,7 +128,6 @@ export const CLIENT_SAFE_PROPERTY_FIELDS = [
   'has_central_air',
   'floor_plans',
   'minimum_income_multiplier',
-  'minimum_credit_score',
   'required_documents',
   'default_rent_due_day',
   'default_proration_method',
@@ -713,7 +712,6 @@ export function projectClientSafeProperty(
     if (co.last_months_rent !== undefined) safe.last_months_rent = co.last_months_rent;
     if (co.parking_fee !== undefined) safe.parking_fee = co.parking_fee;
     if (co.minimum_income_multiplier !== undefined) safe.minimum_income_multiplier = co.minimum_income_multiplier;
-    if (co.minimum_credit_score !== undefined) safe.minimum_credit_score = co.minimum_credit_score;
     if (co.required_documents !== undefined) safe.required_documents = co.required_documents;
     if (co.default_rent_due_day !== undefined) safe.default_rent_due_day = co.default_rent_due_day;
     if (co.default_proration_method !== undefined) safe.default_proration_method = co.default_proration_method;
@@ -761,6 +759,7 @@ export function projectClientSafeProperty(
     'minimum_lease_months',
     'lease_term_options',
     'description_mode',
+    'minimum_credit_score',
   ]) {
     delete safe[hiddenKey];
   }
