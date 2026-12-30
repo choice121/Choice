@@ -3,10 +3,29 @@
 
   const STR = {
     en: {
+      errRequired: 'Required',
+      personalInfoHeading: 'Applicant Information',
+      identityVerificationHeading: 'Identity Verification',
+      fPhoneHint: 'Used for application-related contact and status updates.',
+      managedBy: 'Managed by',
+      feeCoordBadge: 'Application Fee Coordination',
+      uploadOptional: '(Optional Now — Upload Here or Later in Portal)',
+      trustLine: 'Application data is encrypted in transit via HTTPS; only the last 4 digits of SSN are collected (never full 9-digit SSNs).',
+      submitDisclaimer: 'By submitting, you authorize Choice Properties to process this portion of the application in accordance with its Privacy Policy and Terms of Service.',
+      immediateNextSteps: 'Immediate Next Steps',
+      succStep1Title: 'Household Portion Recorded',
+      succStep2Title: 'Screening Review (24–48 Hours)',
+      succStep2Desc: 'Once application fee coordination and household authorizations are complete, screening begins right away.',
+      succStep3Title: 'Watch Your Inbox & Track Anytime',
+      roleTitles: {
+        co_applicant: 'Co-Applicant Application',
+        guarantor: 'Guarantor Participation',
+        co_signer: 'Co-Signer Participation',
+      },
       skip: 'Skip to main content',
       confidentialStamp: 'CONFIDENTIAL & SECURE',
       trustIndicator: 'Your information is encrypted and protected',
-      timeEstimate: 'Estimated time: 5–8 minutes',
+      timeEstimate: 'Estimated time: 5-8 minutes',
       loadingTitle: 'Verifying your private application link…',
       loadingSub: 'Please wait a moment while we retrieve your household application details.',
       goPortal: 'Go to Resident Portal →',
@@ -15,28 +34,28 @@
       successTitleMethodA: 'Screening Consent Confirmed',
       successSub: 'Thank you! Your information and authorization have been recorded for application',
       successSubMethodA: 'Thank you! Your authorization has been recorded for application',
-      copyRef: 'Copy',
+      copyRef: 'Copy ID',
       copiedRef: 'Copied!',
       inboxTip: 'Can\'t find our email? Check your Spam or Junk folder and mark it <strong>Not spam</strong> so status and lease updates arrive smoothly.',
-      signInPortal: 'Open Resident Portal →',
-      questionsLine: 'Questions?',
+      signInPortal: 'Open Resident Portal',
+      questionsLine: 'Need help?',
       textUsNow: 'Text Us Now',
-      contactUs: 'Contact Us',
+      contactUs: 'Contact Support',
       lblName: 'Applicant',
       lblEmail: 'Email',
-      lblProperty: 'Applying For',
+      lblProperty: 'Applying for',
       lblPrimary: 'Primary Applicant',
-      lblAppId: 'Application Reference',
-      lblExpires: 'Link Expires',
-      formTitleMethodA: 'Screening Authorization',
-      formTitleMethodB: 'Complete Your Portion & Authorize Screening',
+      lblAppId: 'Reference',
+      lblExpires: 'Expires',
+      formTitleMethodA: 'Review the details submitted for your screening and sign your authorization below.',
+      formTitleMethodB: 'Verify your details, attach supporting documents if helpful, and sign your screening consent below.',
       formSubMethodA: 'Review the details submitted for your screening and confirm authorization below.',
-      formSubMethodB: 'Follow the steps below to complete your household portion privately and authorize screening.',
+      formSubMethodB: 'Verify your details, attach supporting documents if helpful, and sign your screening consent below.',
       stepLabel1: 'Identity & Info',
       stepLabel2: 'Residency & Disclosures',
       stepLabel2Supporter: 'Housing Details',
       stepLabel3: 'Employment & Income',
-      stepLabel4: 'Docs, Review & Submit',
+      stepLabel4: 'Documents, Review & Submit',
       stepTitles: [
         'Identity & Personal Info',
         'Residency & Disclosures',
@@ -66,7 +85,7 @@
       privacyNoteShort: 'Encrypted & never shared with other household members',
       roleLabels: {
         co_applicant: 'Co-Applicant (Occupying Adult)',
-        guarantor: 'Guarantor (Non-Occupying Financial Support)',
+        guarantor: 'Guarantor (Financial Support)',
         co_signer: 'Co-Signer',
       },
       roleBanners: {
@@ -77,70 +96,72 @@
       methodATitle: 'Details Submitted On Your Behalf',
       methodASub: 'The primary applicant provided your initial profile details below. Review them before authorizing screening.',
       reviewHeading: 'Review Your Entered Details',
-      editStep1: 'Edit Identity',
-      editStep2: 'Edit Residency',
-      editStep3: 'Edit Income',
+      summaryGroup1: 'Personal & Identity Info',
+      summaryGroup2: 'Residency & Disclosures',
+      summaryGroup3: 'Employment & Income',
+      summarySubmitted: 'Applicant Profile Details',
+      summaryEdit: 'Edit',
       fFirstName: 'First Name',
       fLastName: 'Last Name',
       fPhone: 'Phone Number',
-      fDob: 'Date of Birth',
+      fDob: 'Date of Birth (18+)',
       fDobHint: 'Must be at least 18 years of age.',
-      fSsnMode: 'Identity Verification Method',
-      ssnModeLast4: 'Last 4 Digits of SSN',
-      ssnModeLast4Desc: 'Standard identity verification',
-      ssnModeAlt: 'No SSN — Alternative ID',
-      ssnModeAltDesc: 'Passport / ITIN / Gov ID',
+      fSsnMode: 'Select Verification Method',
+      ssnModeLast4: 'Last 4 Digits of SSN (Recommended)',
+      ssnModeLast4Desc: 'Enter only the last 4 digits of your Social Security Number (XXXX) for identity verification.',
+      ssnModeAlt: 'Alternative Verification (No SSN)',
+      ssnModeAltDesc: 'Use ITIN, Passport, Driver\'s License, or Visa documentation instead of an SSN.',
       fSsn: 'Social Security Number (Last 4 Digits)',
       fSsnLast4: 'Social Security Number (Last 4 Digits)',
-      fSsnHint: 'Last 4 digits only (XXXX) — encrypted in transit and never shared with other household members.',
-      fSsnHintLast4: 'Last 4 digits only (XXXX) — encrypted in transit and never shared with other household members.',
+      fSsnHint: 'Last 4 digits only (XXXX) — never stored in browser or server drafts',
+      fSsnHintLast4: 'Last 4 digits only (XXXX) — never stored in browser or server drafts',
       fIdType: 'Government ID Type (Optional)',
       fIdTypeReq: 'Government ID Type',
       fIdNum: 'Government ID Number (Optional)',
       fIdNumReq: 'Government ID Number',
-      fAddress: 'Current Residential Address',
+      fAddress: 'Current Address',
       fHousingStatus: 'Current Housing Status',
-      optSelectHousing: 'Select housing status…',
+      optSelectHousing: 'Select status...',
       optHousingRent: 'Rent',
       optHousingOwn: 'Own (No Mortgage)',
       optHousingMortgage: 'Own (With Mortgage)',
       optHousingFamily: 'Living with Family / Friends',
-      optHousingFirstTime: 'First-Time Renter',
+      optHousingFirstTime: 'First-Time Renter (No Prior Rental History)',
       optHousingOther: 'Other',
       fPrevHousingStatus: 'Previous Housing Status',
-      fResDuration: 'Time at Current Address',
-      fCurrentRent: 'Current Monthly Rent',
-      fLandlordName: 'Current Landlord / Property Name',
-      fLandlordPhone: 'Landlord Phone',
-      fReasonLeaving: 'Reason for Moving',
+      fResDuration: 'How long at this address?',
+      fCurrentRent: 'Current Rent/Mortgage Amount',
+      fLandlordName: 'Current Landlord/Property Manager Name',
+      fLandlordPhone: 'Landlord/Property Manager Phone',
+      fReasonLeaving: 'Reason for leaving',
       togglePriorRes: 'I have lived at my current address for less than 24 months (add previous address)',
       fPriorTitle: 'Previous Residence (Less Than 24 Months at Current Address)',
       fPrevAddress: 'Previous Street Address',
       fPrevDuration: 'Time at Previous Address',
       fPrevLandlordName: 'Previous Landlord Name',
       fPrevLandlordPhone: 'Previous Landlord Phone',
-      disclosuresHeading: 'Rental & Background Disclosures',
+      disclosuresHeading: 'Background Disclosures',
       disclosuresSub: 'Answer accurately — prior issues are reviewed individually and do not automatically disqualify you.',
-      fEmpStatus: 'Employment / Income Status',
-      fEmployer: 'Employer or Income Source',
-      fEmployerAddress: 'Employer / Work Address',
-      fJobTitle: 'Job Title / Occupation',
-      fEmpStartDate: 'Employment Start Date',
-      fEmpDuration: 'Time with Employer',
-      fSupervisorName: 'Supervisor / HR Contact (Optional)',
-      fSupervisorPhone: 'Supervisor / HR Phone (Optional)',
-      fMonthlyIncome: 'Monthly Gross Income ($)',
-      fOtherIncome: 'Additional Monthly Income ($)',
+      fEmpStatus: 'Employment Status',
+      fEmployer: 'Employer',
+      fEmployerAddress: 'Employer / Business Address (Optional)',
+      fJobTitle: 'Job Title',
+      fEmpStartDate: 'Start Date (Optional)',
+      fEmpDuration: 'How long at this job?',
+      fSupervisorName: 'Supervisor Name (Optional)',
+      fSupervisorPhone: 'Supervisor Phone (Optional)',
+      fMonthlyIncome: 'Gross Monthly Income ($)',
+      fOtherIncome: 'Additional Monthly Income (Optional)',
       fSupportNotes: 'Financial Support Notes (Optional)',
-      contactsTitle: 'Personal Reference & Emergency Contact (Optional)',
+      contactsTitle: 'Personal References & Emergency Contact (Optional)',
       contactsSub: 'Helpful if we cannot reach you directly during verification or lease coordination.',
       fRefName: 'Personal Reference Name',
       fRefPhone: 'Reference Phone',
       fRefRel: 'Relationship',
       fEmergName: 'Emergency Contact Name',
       fEmergPhone: 'Emergency Contact Phone',
-      fEmergRel: 'Relationship',
-      fEvicted: 'Any prior evictions?',
+      fEmergRel: 'Relationship to you',
+      fEvicted: 'Have you ever been evicted or asked to vacate?',
       fBankruptcy: 'Any bankruptcy filings in the past 7 years?',
       fCriminal: 'Any felony or relevant criminal history?',
       fBankruptcyExplain: 'Bankruptcy Explanation & Discharge Status',
@@ -148,9 +169,14 @@
       optYes: 'Yes',
       optNo: 'No',
       docsTitle: 'Supporting Documents',
-      docsSub: 'Upload front and back of your government photo ID and proof of income or financial support (PDF, JPG, PNG, or WEBP).',
-      docsSubMethodB: 'Upload front and back of your government photo ID and proof of income or financial support (PDF, JPG, PNG, or WEBP).',
-      docsSubMethodA: 'Optional: Upload additional supporting documents (ID front/back, pay stubs, or proof of financial support) directly to your profile.',
+      docsSub: 'Attach photos or PDFs below to speed up screening, or submit now and upload anytime in the Resident Portal without losing your place. Accepted: PDF, JPG, PNG, WebP · Up to 10 MB per file. Stored privately via HTTPS.',
+      docsSubMethodB: 'Attach photos or PDFs below to speed up screening, or submit now and upload anytime in the Resident Portal without losing your place. Accepted: PDF, JPG, PNG, WebP · Up to 10 MB per file. Stored privately via HTTPS.',
+      docsSubMethodA: 'Optional: Attach supporting documents (government ID, pay stubs, or proof of financial support) to your profile now or upload anytime in the Resident Portal.',
+      optBadge: 'Optional',
+      attachedCount: 'attached',
+      browseFile: 'Browse File',
+      addMoreFile: 'Add Another',
+      takePhoto: 'Take Photo',
       uploading: 'Compressing & uploading…',
       uploadOk: 'Document uploaded and attached to your profile.',
       fcraTitle: 'Authorization & Disclosure (FCRA Compliance)',
@@ -159,19 +185,19 @@
       fcraP2: 'You certify that all information provided on your portion of the application is true, accurate, and complete. Knowingly providing false or misleading information is grounds for denial or lease termination.',
       chk1Title: '1. Identity & Application Accuracy',
       chk2Title: '2. Background & Credit Screening Consent',
-      chk2Occupant: 'I authorize Choice Properties to perform credit, background, eviction, and landlord/employer reference checks for this rental application and to communicate status updates electronically.',
-      chk2Supporter: 'I authorize Choice Properties to perform credit, background, and income/employment verification checks for my role on this rental application and to communicate status updates electronically.',
+      chk2Occupant: 'I authorize Choice Properties to perform credit, background, eviction, and landlord/employer reference checks for this rental application and to communicate status updates to me electronically.',
+      chk2Supporter: 'I authorize Choice Properties to perform credit, background, and income/employment verification checks for my role on this rental application and to communicate status updates to me electronically.',
       btnSubmit: 'Confirm Screening Consent',
       btnSubmitMethodA: 'Confirm Screening Consent',
       btnSubmitMethodB: 'Submit My Details & Confirm Consent',
       submitting: 'Submitting & Recording Consent…',
-      btnPrev: 'Previous',
-      btnNext: 'Next Step',
-      reappTitle: '30-Day Reapplication Credit Protection',
-      reappText: 'Paid applications include reusable application credits if your household is not approved or withdraws prior to review.',
+      btnPrev: 'Back',
+      btnNext: 'Continue',
+      reappTitle: 'Reapplication Protection',
+      reappText: 'If your household application is not approved after payment (or withdrawn before review begins), you receive 2 reusable application credits valid for 30 days (max 2 active).',
       creditPolicy: 'Credit Policy',
       holdPolicy: 'Holding Deposit Policy',
-      appPolicy: 'Application Policy',
+      appPolicy: 'Rental Application Policy',
       errMissingToken: 'Missing Consent Link',
       errMissingTokenDesc: 'This page requires a valid private link from your email or SMS.',
       errMissingFirstName: 'Please enter your first name.',
@@ -198,14 +224,34 @@
       summaryMonthly: 'Monthly Gross Income',
       summaryOther: 'Additional Income',
       summaryLandlord: 'Current Landlord',
+      summaryReason: 'Reason for Moving',
       summaryDocs: 'Attached Documents',
       providedOnFile: 'Encrypted on file',
     },
     es: {
+      errRequired: 'Requerido',
+      personalInfoHeading: 'Información del Solicitante',
+      identityVerificationHeading: 'Verificación de Identidad',
+      fPhoneHint: 'Se usa para contacto y actualizaciones de su solicitud.',
+      managedBy: 'Administrado por',
+      feeCoordBadge: 'Coordinación de Tarifa',
+      uploadOptional: '(Opcional ahora — suba aquí o luego en el portal)',
+      trustLine: 'Sus datos se cifran en tránsito por HTTPS; solo solicitamos los últimos 4 dígitos del SSN (nunca los 9 dígitos).',
+      submitDisclaimer: 'Al enviar, autoriza a Choice Properties a procesar su parte de la solicitud conforme a la Política de Privacidad y los Términos de Servicio.',
+      immediateNextSteps: 'Próximos Pasos Inmediatos',
+      succStep1Title: 'Parte del Hogar Registrada',
+      succStep2Title: 'Revisión de Antecedentes (24–48 Horas)',
+      succStep2Desc: 'Una vez coordinada la tarifa y completadas las autorizaciones del hogar, la evaluación inicia de inmediato.',
+      succStep3Title: 'Revise su Correo y Siga su Estado',
+      roleTitles: {
+        co_applicant: 'Solicitud de Co-Solicitante',
+        guarantor: 'Participación de Garante',
+        co_signer: 'Participación de Co-Firmante',
+      },
       skip: 'Ir al contenido principal',
       confidentialStamp: 'CONFIDENCIAL Y SEGURO',
       trustIndicator: 'Su información está cifrada y protegida',
-      timeEstimate: 'Tiempo estimado: 5–8 minutos',
+      timeEstimate: 'Tiempo estimado: 5-8 minutos',
       loadingTitle: 'Verificando su enlace privado…',
       loadingSub: 'Espere un momento mientras recuperamos los detalles de su solicitud.',
       goPortal: 'Ir al Portal del Residente →',
@@ -214,28 +260,28 @@
       successTitleMethodA: 'Consentimiento Confirmado',
       successSub: '¡Gracias! Su información y autorización han sido registradas para la solicitud',
       successSubMethodA: '¡Gracias! Su autorización ha sido registrada para la solicitud',
-      copyRef: 'Copiar',
+      copyRef: 'Copiar ID',
       copiedRef: '¡Copiado!',
       inboxTip: '¿No encuentra nuestro correo? Revise su carpeta de Spam o Correo no deseado y márquelo como <strong>No es spam</strong> para recibir actualizaciones sin problema.',
-      signInPortal: 'Abrir Portal del Residente →',
-      questionsLine: '¿Preguntas?',
+      signInPortal: 'Abrir Portal del Residente',
+      questionsLine: '¿Necesita ayuda?',
       textUsNow: 'Envíenos un Texto',
-      contactUs: 'Contáctenos',
+      contactUs: 'Soporte',
       lblName: 'Solicitante',
       lblEmail: 'Correo Electrónico',
-      lblProperty: 'Propiedad',
+      lblProperty: 'Aplicando para',
       lblPrimary: 'Solicitante Principal',
-      lblAppId: 'Referencia de Solicitud',
-      lblExpires: 'El Enlace Expira',
-      formTitleMethodA: 'Autorización de Verificación',
-      formTitleMethodB: 'Complete Su Parte y Autorice la Verificación',
+      lblAppId: 'Referencia',
+      lblExpires: 'Expira',
+      formTitleMethodA: 'Revise los datos enviados en su nombre y firme su autorización abajo.',
+      formTitleMethodB: 'Verifique sus datos, adjunte documentos de respaldo si lo necesita y firme abajo.',
       formSubMethodA: 'Revise los datos enviados en su nombre y confirme su autorización abajo.',
-      formSubMethodB: 'Siga los pasos abajo para completar su parte de forma privada y autorizar la verificación.',
+      formSubMethodB: 'Verifique sus datos, adjunte documentos de respaldo si lo necesita y firme abajo.',
       stepLabel1: 'Identidad e Info',
       stepLabel2: 'Residencia y Declaraciones',
       stepLabel2Supporter: 'Vivienda Actual',
       stepLabel3: 'Empleo e Ingresos',
-      stepLabel4: 'Docs, Revisión y Envío',
+      stepLabel4: 'Documentos, Revisión y Envío',
       stepTitles: [
         'Identidad e Información Personal',
         'Residencia y Declaraciones',
@@ -265,7 +311,7 @@
       privacyNoteShort: 'Cifrado y nunca compartido con otros miembros del hogar',
       roleLabels: {
         co_applicant: 'Co-Solicitante (Adulto Ocupante)',
-        guarantor: 'Garante (Respaldo Financiero No Ocupante)',
+        guarantor: 'Garante (Respaldo Financiero)',
         co_signer: 'Co-Firmante',
       },
       roleBanners: {
@@ -276,28 +322,30 @@
       methodATitle: 'Datos Enviados en Su Nombre',
       methodASub: 'El solicitante principal proporcionó estos datos iniciales. Revíselos antes de autorizar la verificación.',
       reviewHeading: 'Revise Sus Datos Ingresados',
-      editStep1: 'Editar Identidad',
-      editStep2: 'Editar Residencia',
-      editStep3: 'Editar Ingresos',
+      summaryGroup1: 'Identidad e Información Personal',
+      summaryGroup2: 'Residencia y Declaraciones',
+      summaryGroup3: 'Empleo e Ingresos',
+      summarySubmitted: 'Detalles del Perfil del Solicitante',
+      summaryEdit: 'Editar',
       fFirstName: 'Nombre',
       fLastName: 'Apellido',
       fPhone: 'Teléfono',
-      fDob: 'Fecha de Nacimiento',
+      fDob: 'Fecha de Nacimiento (18+)',
       fDobHint: 'Debe tener al menos 18 años de edad.',
       fSsnMode: 'Método de Verificación de Identidad',
-      ssnModeLast4: 'Últimos 4 Dígitos del SSN',
-      ssnModeLast4Desc: 'Verificación estándar de identidad',
-      ssnModeAlt: 'Sin SSN — ID Alternativa',
-      ssnModeAltDesc: 'Pasaporte / ITIN / Licencia',
+      ssnModeLast4: 'Últimos 4 Dígitos del SSN (Recomendado)',
+      ssnModeLast4Desc: 'Ingrese solo los últimos 4 dígitos de su Número de Seguro Social (XXXX) para verificación.',
+      ssnModeAlt: 'Verificación Alternativa (Sin SSN)',
+      ssnModeAltDesc: 'Use ITIN, Pasaporte, Licencia de Conducir o Visa en lugar del SSN.',
       fSsn: 'Número de Seguro Social (Últimos 4 Dígitos)',
       fSsnLast4: 'Número de Seguro Social (Últimos 4 Dígitos)',
-      fSsnHint: 'Últimos 4 dígitos únicamente (XXXX) — cifrado en tránsito y nunca compartido con otros miembros.',
-      fSsnHintLast4: 'Últimos 4 dígitos únicamente (XXXX) — cifrado en tránsito y nunca compartido con otros miembros.',
+      fSsnHint: 'Últimos 4 dígitos únicamente (XXXX) — nunca almacenado en borradores',
+      fSsnHintLast4: 'Últimos 4 dígitos únicamente (XXXX) — nunca almacenado en borradores',
       fIdType: 'Tipo de Identificación Oficial (Opcional)',
       fIdTypeReq: 'Tipo de Identificación Oficial',
       fIdNum: 'Número de Identificación (Opcional)',
       fIdNumReq: 'Número de Identificación Oficial',
-      fAddress: 'Dirección Residencial Actual',
+      fAddress: 'Dirección Actual',
       fHousingStatus: 'Situación Actual de Vivienda',
       optSelectHousing: 'Seleccionar situación…',
       optHousingRent: 'Renta',
@@ -308,7 +356,7 @@
       optHousingOther: 'Otro',
       fPrevHousingStatus: 'Situación de Vivienda Anterior',
       fResDuration: 'Tiempo en la Dirección Actual',
-      fCurrentRent: 'Renta Mensual Actual',
+      fCurrentRent: 'Renta o Hipoteca Mensual Actual',
       fLandlordName: 'Arrendador o Propiedad Actual',
       fLandlordPhone: 'Teléfono del Arrendador',
       fReasonLeaving: 'Motivo de Mudanza',
@@ -318,18 +366,18 @@
       fPrevDuration: 'Tiempo en la Dirección Anterior',
       fPrevLandlordName: 'Arrendador Anterior',
       fPrevLandlordPhone: 'Teléfono del Arrendador Anterior',
-      disclosuresHeading: 'Declaraciones de Alquiler y Antecedentes',
+      disclosuresHeading: 'Declaraciones de Antecedentes',
       disclosuresSub: 'Responda con precisión — cada situación se evalúa individualmente.',
-      fEmpStatus: 'Situación Laboral / Ingresos',
-      fEmployer: 'Empleador o Fuente de Ingresos',
-      fEmployerAddress: 'Dirección del Empleador / Trabajo',
+      fEmpStatus: 'Situación Laboral',
+      fEmployer: 'Empleador',
+      fEmployerAddress: 'Dirección del Empleador / Negocio (Opcional)',
       fJobTitle: 'Puesto u Ocupación',
-      fEmpStartDate: 'Fecha de Inicio de Empleo',
+      fEmpStartDate: 'Fecha de Inicio (Opcional)',
       fEmpDuration: 'Antigüedad Laboral',
-      fSupervisorName: 'Supervisor / Contacto de RR.HH. (Opcional)',
-      fSupervisorPhone: 'Teléfono del Supervisor / RR.HH. (Opcional)',
+      fSupervisorName: 'Nombre del Supervisor (Opcional)',
+      fSupervisorPhone: 'Teléfono del Supervisor (Opcional)',
       fMonthlyIncome: 'Ingreso Bruto Mensual ($)',
-      fOtherIncome: 'Ingresos Mensuales Adicionales ($)',
+      fOtherIncome: 'Ingresos Mensuales Adicionales (Opcional)',
       fSupportNotes: 'Notas de Respaldo Financiero (Opcional)',
       contactsTitle: 'Referencia Personal y Contacto de Emergencia (Opcional)',
       contactsSub: 'Útil si no podemos localizarle directamente durante la verificación o firma.',
@@ -347,9 +395,14 @@
       optYes: 'Sí',
       optNo: 'No',
       docsTitle: 'Documentos de Respaldo',
-      docsSub: 'Suba el frente y reverso de su identificación oficial y comprobante de ingresos o respaldo financiero (PDF, JPG, PNG o WEBP).',
-      docsSubMethodB: 'Suba el frente y reverso de su identificación oficial y comprobante de ingresos o respaldo financiero (PDF, JPG, PNG o WEBP).',
-      docsSubMethodA: 'Opcional: Suba documentos adicionales (frente/reverso de ID, recibos de pago o respaldo financiero) directamente a su perfil.',
+      docsSub: 'Adjunte fotos o PDFs abajo para agilizar la revisión, o envíe ahora y suba en cualquier momento desde el Portal del Residente. Aceptados: PDF, JPG, PNG, WebP · Hasta 10 MB por archivo.',
+      docsSubMethodB: 'Adjunte fotos o PDFs abajo para agilizar la revisión, o envíe ahora y suba en cualquier momento desde el Portal del Residente. Aceptados: PDF, JPG, PNG, WebP · Hasta 10 MB por archivo.',
+      docsSubMethodA: 'Opcional: Adjunte documentos de respaldo (identificación oficial, recibos de pago o respaldo financiero) ahora o luego en el Portal del Residente.',
+      optBadge: 'Opcional',
+      attachedCount: 'adjunto(s)',
+      browseFile: 'Elegir Archivo',
+      addMoreFile: 'Agregar Otro',
+      takePhoto: 'Tomar Foto',
       uploading: 'Comprimiendo y subiendo…',
       uploadOk: 'Documento subido y adjuntado a su perfil.',
       fcraTitle: 'Autorización y Divulgación (Cumplimiento FCRA)',
@@ -364,10 +417,10 @@
       btnSubmitMethodA: 'Confirmar Consentimiento',
       btnSubmitMethodB: 'Enviar Mis Datos y Confirmar Consentimiento',
       submitting: 'Enviando y Registrando Consentimiento…',
-      btnPrev: 'Anterior',
-      btnNext: 'Siguiente Paso',
-      reappTitle: 'Protección de Crédito de Reaplicación por 30 Días',
-      reappText: 'Las solicitudes pagadas incluyen créditos reutilizables si su hogar no es aprobado o retira la solicitud antes de revisión.',
+      btnPrev: 'Atrás',
+      btnNext: 'Continuar',
+      reappTitle: 'Protección de Reaplicación',
+      reappText: 'Si la solicitud del hogar no es aprobada tras el pago (o se retira antes de la revisión), recibe 2 créditos reutilizables válidos por 30 días.',
       creditPolicy: 'Política de Crédito',
       holdPolicy: 'Depósito de Reserva',
       appPolicy: 'Política de Solicitud',
@@ -397,6 +450,7 @@
       summaryMonthly: 'Ingreso Bruto Mensual',
       summaryOther: 'Ingresos Adicionales',
       summaryLandlord: 'Arrendador Actual',
+      summaryReason: 'Motivo de Mudanza',
       summaryDocs: 'Documentos Adjuntos',
       providedOnFile: 'Cifrado en archivo',
     },
@@ -589,38 +643,24 @@
   }
 
   function updateConsentProgress() {
+    const wrap = document.getElementById('consent-progress-wrap');
     const fill = document.getElementById('consent-progress-fill');
     const pctEl = document.getElementById('consent-progress-pct');
     const textEl = document.getElementById('consent-progress-text');
     const isSupporter = applicantRole === 'guarantor' || applicantRole === 'co_signer';
+    const titles = isSupporter ? STR[currentLang].stepTitlesSupporter : STR[currentLang].stepTitles;
+    const activeStep = isMethodB ? Math.max(1, Math.min(4, currentStep)) : 4;
+    const stepLabel = titles[activeStep - 1] || '';
+    const stepStr = currentLang === 'es'
+      ? `Paso ${activeStep} de 4: ${stepLabel}`
+      : `Step ${activeStep} of 4: ${stepLabel}`;
 
-    if (textEl) {
-      const titles = isSupporter ? STR[currentLang].stepTitlesSupporter : STR[currentLang].stepTitles;
-      const stepLabel = titles[Math.max(0, Math.min(3, currentStep - 1))] || '';
-      textEl.textContent = currentLang === 'es'
-        ? `Paso ${currentStep} de 4: ${stepLabel}`
-        : `Step ${currentStep} of 4: ${stepLabel}`;
-    }
+    if (wrap) wrap.setAttribute('data-progress-text', stepStr);
+    if (textEl) textEl.textContent = stepStr;
 
-    if (!fill || !pctEl) return;
-    const checks = [];
-    if (isMethodB) {
-      checks.push(Boolean(document.getElementById('mb-first-name')?.value.trim()));
-      checks.push(Boolean(document.getElementById('mb-last-name')?.value.trim()));
-      checks.push(Boolean(document.getElementById('mb-dob')?.value));
-      checks.push(Boolean(pageData?.has_ssn) || getSelectedSsnMode() === 'alternative_id'
-        ? (Boolean(pageData?.has_ssn) || Boolean(document.getElementById('mb-id-number')?.value.trim()))
-        : /^\d{4}$/.test((document.getElementById('mb-ssn')?.value || '').trim()));
-      checks.push(Boolean(document.getElementById('mb-address')?.value.trim()));
-      checks.push(Boolean(document.getElementById('mb-housing-status')?.value));
-      checks.push(Boolean(document.getElementById('mb-emp-status')?.value));
-      checks.push(document.getElementById('mb-monthly-income')?.value !== '');
-    }
-    checks.push(Boolean(document.getElementById('chk-identity')?.checked));
-    checks.push(Boolean(document.getElementById('chk-screening')?.checked));
-    const pct = checks.length ? Math.round((checks.filter(Boolean).length / checks.length) * 100) : 0;
-    fill.style.width = pct + '%';
-    pctEl.textContent = pct + '%';
+    const progressPct = isMethodB ? ((activeStep - 1) / 3) * 100 : 100;
+    if (fill) fill.style.width = `${progressPct}%`;
+    if (pctEl) pctEl.textContent = `${Math.round(progressPct)}%`;
   }
 
   function saveDraft(tok) {
@@ -670,6 +710,14 @@
       const el = document.getElementById('state-' + s);
       if (el) el.style.display = s === state ? '' : 'none';
     });
+    const banner = document.getElementById('propertyContextBanner');
+    if (banner) {
+      banner.style.display = (state === 'form' || state === 'success') && pageData ? '' : 'none';
+    }
+    const progressWrap = document.getElementById('consent-progress-wrap');
+    if (progressWrap) {
+      progressWrap.style.display = state === 'form' && isMethodB ? '' : 'none';
+    }
   }
 
   function fmtDate(d) {
@@ -711,12 +759,12 @@
   }
 
   const DOC_SLOTS = [
-    { key: 'gov_id_front', docType: 'government_id', side: 'front', title: 'Government ID (Front)', titleEs: 'ID Oficial (Frente)', sub: 'Photo side of license/passport', subEs: 'Frente de licencia/pasaporte', capture: 'environment' },
-    { key: 'gov_id_back', docType: 'government_id', side: 'back', title: 'Government ID (Back)', titleEs: 'ID Oficial (Reverso)', sub: 'Barcode / back side', subEs: 'Reverso / código', capture: 'environment' },
-    { key: 'pay_stub', docType: 'pay_stub', side: null, title: 'Recent Pay Stub(s)', titleEs: 'Recibos de Pago', sub: 'Last 30–60 days', subEs: 'Últimos 30–60 días', capture: '' },
-    { key: 'bank_statement', docType: 'bank_statement', side: null, title: 'Bank Statement', titleEs: 'Estado de Cuenta', sub: 'Most recent statement', subEs: 'Estado de cuenta reciente', capture: '' },
-    { key: 'guarantor_support', docType: 'guarantor_support', side: null, title: 'Proof of Income / Support', titleEs: 'Comprobante de Apoyo / Ingresos', sub: 'Tax return, benefit letter, or reserves', subEs: 'Declaración fiscal o reservas', capture: '' },
-    { key: 'other', docType: 'applicant_upload', side: null, title: 'Other Supporting Document', titleEs: 'Otro Documento', sub: 'PDF, JPG, PNG, or WEBP', subEs: 'PDF, JPG, PNG o WEBP', capture: '' },
+    { key: 'gov_id_front', docType: 'government_id', side: 'front', icon: 'fa-id-card', title: 'Government ID (Front)', titleEs: 'ID Oficial (Frente)', sub: 'Photo side of driver\'s license or passport', subEs: 'Frente con foto de licencia o pasaporte', capture: 'environment' },
+    { key: 'gov_id_back', docType: 'government_id', side: 'back', icon: 'fa-address-card', title: 'Government ID (Back)', titleEs: 'ID Oficial (Reverso)', sub: 'Back side / barcode of your ID', subEs: 'Reverso / código de barras', capture: 'environment' },
+    { key: 'pay_stub', docType: 'pay_stub', side: null, icon: 'fa-money-check-dollar', title: 'Recent Pay Stub(s)', titleEs: 'Recibos de Pago', sub: 'Last 30–60 days of earnings', subEs: 'Últimos 30–60 días de ingresos', capture: '' },
+    { key: 'bank_statement', docType: 'bank_statement', side: null, icon: 'fa-landmark', title: 'Bank Statement', titleEs: 'Estado de Cuenta', sub: 'Most recent full monthly statement', subEs: 'Estado de cuenta mensual reciente', capture: '' },
+    { key: 'guarantor_support', docType: 'guarantor_support', side: null, icon: 'fa-file-invoice-dollar', title: 'Proof of Income / Support', titleEs: 'Comprobante de Apoyo / Ingresos', sub: 'Tax return, benefit letter, or reserves', subEs: 'Declaración fiscal, beneficios o reservas', capture: '' },
+    { key: 'other', docType: 'applicant_upload', side: null, icon: 'fa-paperclip', title: 'Other Supporting Document', titleEs: 'Otro Documento', sub: 'PDF, JPG, PNG, or WEBP', subEs: 'PDF, JPG, PNG o WEBP', capture: '' },
   ];
 
   function getSelectedSsnMode() {
@@ -726,47 +774,66 @@
 
   function syncSsnModeUi() {
     const mode = getSelectedSsnMode();
-    document.querySelectorAll('.ssn-mode-pill').forEach((lbl) => {
+    document.querySelectorAll('#mb-ssn-mode-row .method-option-card').forEach((lbl) => {
       const inp = lbl.querySelector('input[type="radio"]');
       lbl.classList.toggle('active', Boolean(inp && inp.checked));
     });
     const ssnGroup = document.getElementById('mb-ssn-group');
     const ssnInput = document.getElementById('mb-ssn');
-    const ssnLabelSpan = document.querySelector('#mb-ssn-label span[data-i18n]');
-    const ssnHintEl = document.getElementById('mb-ssn-hint');
+    const ssnLabelEl = document.getElementById('mb-ssn-label');
+    const ssnHintText = document.getElementById('mb-ssn-hint-text');
     const idTypeLabel = document.getElementById('mb-id-type-label');
-    const idTypeStar = document.getElementById('mb-id-type-star');
     const idNumLabel = document.getElementById('mb-id-num-label');
-    const idNumStar = document.getElementById('mb-id-num-star');
 
     if (pageData && pageData.has_ssn) {
       if (ssnGroup) ssnGroup.style.display = '';
-      if (idTypeStar) idTypeStar.style.display = 'none';
-      if (idNumStar) idNumStar.style.display = 'none';
+      if (ssnLabelEl) {
+        ssnLabelEl.textContent = t('fSsnLast4');
+        ssnLabelEl.classList.remove('required');
+      }
+      if (idTypeLabel) {
+        idTypeLabel.textContent = t('fIdType');
+        idTypeLabel.classList.remove('required');
+      }
+      if (idNumLabel) {
+        idNumLabel.textContent = t('fIdNum');
+        idNumLabel.classList.remove('required');
+      }
       return;
     }
 
     if (mode === 'alternative_id') {
       if (ssnGroup) ssnGroup.style.display = 'none';
       if (ssnInput) ssnInput.value = '';
-      if (idTypeLabel) idTypeLabel.textContent = t('fIdTypeReq');
-      if (idTypeStar) idTypeStar.style.display = 'inline';
-      if (idNumLabel) idNumLabel.textContent = t('fIdNumReq');
-      if (idNumStar) idNumStar.style.display = 'inline';
+      if (idTypeLabel) {
+        idTypeLabel.textContent = t('fIdTypeReq');
+        idTypeLabel.classList.add('required');
+      }
+      if (idNumLabel) {
+        idNumLabel.textContent = t('fIdNumReq');
+        idNumLabel.classList.add('required');
+      }
     } else {
       if (ssnGroup) ssnGroup.style.display = '';
-      if (idTypeLabel) idTypeLabel.textContent = t('fIdType');
-      if (idTypeStar) idTypeStar.style.display = 'none';
-      if (idNumLabel) idNumLabel.textContent = t('fIdNum');
-      if (idNumStar) idNumStar.style.display = 'none';
+      if (idTypeLabel) {
+        idTypeLabel.textContent = t('fIdType');
+        idTypeLabel.classList.remove('required');
+      }
+      if (idNumLabel) {
+        idNumLabel.textContent = t('fIdNum');
+        idNumLabel.classList.remove('required');
+      }
       if (ssnInput) {
         ssnInput.maxLength = 4;
         ssnInput.placeholder = '1234';
         const d = String(ssnInput.value || '').replace(/\D/g, '');
         if (d.length > 4) ssnInput.value = d.slice(-4);
-        if (ssnLabelSpan) ssnLabelSpan.textContent = t('fSsnLast4');
-        if (ssnHintEl) ssnHintEl.textContent = t('fSsnHintLast4');
       }
+      if (ssnLabelEl) {
+        ssnLabelEl.textContent = t('fSsnLast4');
+        ssnLabelEl.classList.add('required');
+      }
+      if (ssnHintText) ssnHintText.textContent = t('fSsnHintLast4');
     }
   }
 
@@ -1099,65 +1166,80 @@
     });
   }
 
-  function renderDocsList() {
-    const ul = document.getElementById('doc-uploaded-list');
-    if (ul) {
-      if (!uploadedDocs.length) {
-        ul.innerHTML = '';
-      } else {
-        ul.innerHTML = uploadedDocs.map((d) => {
-          const name = escapeHtml(d.original_file_name || d.name || 'Document');
-          const sideTag = (d.metadata && d.metadata.doc_side) || d.doc_side ? ` · ${(d.metadata && d.metadata.doc_side) || d.doc_side}` : '';
-          const kind = escapeHtml(String(d.doc_type || '').replace(/_/g, ' ') + sideTag);
-          const thumbHtml = d.previewUrl
-            ? `<img src="${escapeHtml(d.previewUrl)}" alt="" class="doc-slot-thumb">`
-            : '';
-          return `<li class="doc-item"><div style="display:flex;align-items:center;gap:10px;min-width:0;">${thumbHtml}<span class="doc-item-name">${name} <small style="color:var(--text-muted);font-weight:500">(${kind})</small></span></div><span class="doc-item-badge">✓</span></li>`;
-        }).join('');
-      }
-    }
+  function formatFileSize(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
 
+  function renderDocsList() {
     const grid = document.getElementById('doc-slots-grid');
-    if (grid) {
-      grid.innerHTML = '';
-      DOC_SLOTS.forEach((slot) => {
-        const matched = uploadedDocs.filter((d) => {
-          const dSide = (d.metadata && d.metadata.doc_side) || d.doc_side || null;
-          if (slot.side) return d.doc_type === slot.docType && dSide === slot.side;
-          return d.doc_type === slot.docType && !dSide;
-        });
-        const card = document.createElement('div');
-        card.className = 'doc-slot-card' + (matched.length ? ' is-filled' : '');
-        const label = currentLang === 'es' ? slot.titleEs : slot.title;
-        const sub = currentLang === 'es' ? slot.subEs : slot.sub;
-        const btnLabel = matched.length
-          ? (currentLang === 'es' ? 'Reemplazar / Agregar otro' : 'Replace / Add Another')
-          : (slot.capture
-              ? (currentLang === 'es' ? 'Tomar Foto / Subir' : 'Take Photo / Upload')
-              : (currentLang === 'es' ? 'Elegir Archivo' : 'Choose File'));
-        card.innerHTML = `
-          <div class="doc-slot-head">
-            <span class="doc-slot-title">${escapeHtml(label)}</span>
-            ${matched.length ? `<span class="doc-item-badge">✓ ${matched.length}</span>` : ''}
-          </div>
-          <div class="doc-slot-sub">${matched.length ? escapeHtml(matched[0].original_file_name || 'Uploaded') : escapeHtml(sub)}</div>
-          <button type="button" class="btn-upload" data-slot-key="${slot.key}">${escapeHtml(btnLabel)}</button>
-        `;
-        grid.appendChild(card);
+    if (!grid) return;
+    grid.innerHTML = '';
+    DOC_SLOTS.forEach((slot) => {
+      const matched = uploadedDocs.filter((d) => {
+        const dSide = (d.metadata && d.metadata.doc_side) || d.doc_side || null;
+        if (slot.side) return d.doc_type === slot.docType && dSide === slot.side;
+        return d.doc_type === slot.docType && !dSide;
       });
-    }
+      const card = document.createElement('div');
+      card.className = 'doc-slot-card' + (matched.length ? ' has-files' : '');
+      const label = currentLang === 'es' ? slot.titleEs : slot.title;
+      const sub = currentLang === 'es' ? slot.subEs : slot.sub;
+      const badgeText = matched.length ? `${matched.length} ${t('attachedCount')}` : t('optBadge');
+      const browseLabel = matched.length ? t('addMoreFile') : t('browseFile');
+
+      const filesHtml = matched.length
+        ? `<div class="doc-slot-files">${matched.map((d) => {
+            const fname = escapeHtml(d.original_file_name || d.name || 'Document');
+            const sizeBytes = d.file_size || d.file_size_bytes || d.size;
+            const kindLabel = escapeHtml(String(d.doc_type || '').replace(/_/g, ' '));
+            const metaSub = sizeBytes ? formatFileSize(sizeBytes) : kindLabel;
+            const thumb = d.previewUrl
+              ? `<img src="${escapeHtml(d.previewUrl)}" alt="" class="doc-slot-thumb">`
+              : `<div class="doc-slot-pdf-icon"><i class="fas fa-file-alt"></i></div>`;
+            return `<div class="doc-slot-file-row">${thumb}<div class="doc-slot-file-meta"><div class="doc-slot-file-name">${fname}</div><div class="doc-slot-file-size">${escapeHtml(metaSub)}</div></div><i class="fas fa-check-circle" style="color:var(--success);font-size:15px;flex-shrink:0;" aria-hidden="true"></i></div>`;
+          }).join('')}</div>`
+        : '';
+
+      card.innerHTML = `
+        <div class="doc-slot-head">
+          <div>
+            <div class="doc-slot-title"><i class="fas ${slot.icon}"></i> <span>${escapeHtml(label)}</span></div>
+            <div class="doc-slot-sub">${escapeHtml(sub)}</div>
+          </div>
+          <span class="doc-slot-badge">${escapeHtml(badgeText)}</span>
+        </div>
+        ${filesHtml}
+        <div class="doc-slot-actions">
+          <button type="button" class="doc-slot-btn" data-slot-key="${slot.key}" data-mode="browse"><i class="fas fa-folder-open"></i> ${escapeHtml(browseLabel)}</button>
+          <button type="button" class="doc-slot-btn doc-slot-btn--cam" data-slot-key="${slot.key}" data-mode="camera"><i class="fas fa-camera"></i> ${escapeHtml(t('takePhoto'))}</button>
+        </div>
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  function renderSummaryItemsHtml(items) {
+    return items.map((it) =>
+      `<div class="summary-item"><div class="summary-label">${escapeHtml(it.l)}</div><div class="summary-value">${escapeHtml(it.v)}</div></div>`
+    ).join('');
   }
 
   function renderMethodASummary(profile) {
     const grid = document.getElementById('method-a-grid');
     if (!grid) return;
     const p = profile || {};
+    const isSupporter = applicantRole === 'guarantor' || applicantRole === 'co_signer';
     const items = [
+      { l: t('summaryName'), v: (pageData && pageData.applicant_name) || '—' },
       { l: t('summaryDob'), v: p.dob || '—' },
       { l: t('summarySsn'), v: pageData && pageData.has_ssn ? `${t('providedOnFile')} (•••-••-${pageData.ssn_last4 || '****'})` : '—' },
       { l: t('summaryAddress'), v: p.current_address || '—' },
     ];
-    if (applicantRole === 'guarantor' || applicantRole === 'co_signer') {
+    if (isSupporter) {
       if (p.housing_status) items.push({ l: t('summaryHousing'), v: p.housing_status });
     } else if (p.current_landlord_name) {
       items.push({ l: t('summaryLandlord'), v: p.current_landlord_name });
@@ -1170,15 +1252,21 @@
       items.push({ l: t('summaryOther'), v: '$' + Number(String(p.other_income).replace(/[^0-9.]/g, '')).toLocaleString() });
     }
 
-    grid.innerHTML = items.map((it) =>
-      `<div class="info-item"><span class="info-label">${escapeHtml(it.l)}</span><span class="info-val">${escapeHtml(it.v)}</span></div>`
-    ).join('');
+    grid.innerHTML = `
+      <div class="summary-group summary-group--full" style="cursor:default;">
+        <div class="summary-header">
+          <span><i class="fas fa-user-check"></i> ${escapeHtml(t('summarySubmitted'))}</span>
+        </div>
+        <div class="summary-content">${renderSummaryItemsHtml(items)}</div>
+      </div>
+    `;
   }
 
   function renderMethodBReview() {
     const grid = document.getElementById('mb-review-grid');
     if (!grid) return;
     const val = (id) => (document.getElementById(id)?.value || '').trim();
+    const isSupporter = applicantRole === 'guarantor' || applicantRole === 'co_signer';
     const fullName = [val('mb-first-name'), val('mb-last-name')].filter(Boolean).join(' ') || pageData?.applicant_name || '—';
     const ssnMode = getSelectedSsnMode();
     let idStatus = '—';
@@ -1192,30 +1280,63 @@
 
     const monthlyNum = Number(String(val('mb-monthly-income')).replace(/[^0-9.]/g, '') || 0);
     const otherNum = Number(String(val('mb-other-income')).replace(/[^0-9.]/g, '') || 0);
+    const editTxt = escapeHtml(t('summaryEdit'));
 
-    const items = [
+    const step1Items = [
       { l: t('summaryName'), v: fullName },
       { l: t('summaryPhone'), v: val('mb-phone') || '—' },
       { l: t('summaryDob'), v: val('mb-dob') || '—' },
       { l: t('summarySsn'), v: idStatus },
+    ];
+
+    const step2Items = [
       { l: t('summaryAddress'), v: val('mb-address') || '—' },
       { l: t('summaryHousing'), v: val('mb-housing-status') || '—' },
+    ];
+    if (!isSupporter && val('mb-landlord-name')) {
+      step2Items.push({ l: t('summaryLandlord'), v: val('mb-landlord-name') });
+    }
+    if (!isSupporter && val('mb-reason-leaving')) {
+      step2Items.push({ l: t('summaryReason'), v: val('mb-reason-leaving') });
+    }
+
+    const step3Items = [
       { l: t('summaryEmp'), v: [val('mb-emp-status'), val('mb-employer')].filter(Boolean).join(' — ') || '—' },
       { l: t('summaryMonthly'), v: val('mb-monthly-income') !== '' ? '$' + monthlyNum.toLocaleString() : '—' },
     ];
     if (otherNum > 0) {
-      items.push({ l: t('summaryOther'), v: '$' + otherNum.toLocaleString() });
+      step3Items.push({ l: t('summaryOther'), v: '$' + otherNum.toLocaleString() });
     }
-    items.push({
+    step3Items.push({
       l: t('summaryDocs'),
       v: uploadedDocs.length
         ? (currentLang === 'es' ? `${uploadedDocs.length} archivo(s) adjunto(s)` : `${uploadedDocs.length} file(s) attached`)
         : (currentLang === 'es' ? 'Ninguno adjunto aún' : 'None uploaded yet'),
     });
 
-    grid.innerHTML = items.map((it) =>
-      `<div class="info-item"><span class="info-label">${escapeHtml(it.l)}</span><span class="info-val">${escapeHtml(it.v)}</span></div>`
-    ).join('');
+    grid.innerHTML = `
+      <div class="summary-group" data-jump-step="1" role="button" tabindex="0">
+        <div class="summary-header">
+          <span><i class="fas fa-user"></i> ${escapeHtml(t('summaryGroup1'))}</span>
+          <span class="summary-edit-btn"><i class="fas fa-pencil-alt"></i> ${editTxt}</span>
+        </div>
+        <div class="summary-content">${renderSummaryItemsHtml(step1Items)}</div>
+      </div>
+      <div class="summary-group" data-jump-step="2" role="button" tabindex="0">
+        <div class="summary-header">
+          <span><i class="fas fa-map-marker-alt"></i> ${escapeHtml(t('summaryGroup2'))}</span>
+          <span class="summary-edit-btn"><i class="fas fa-pencil-alt"></i> ${editTxt}</span>
+        </div>
+        <div class="summary-content">${renderSummaryItemsHtml(step2Items)}</div>
+      </div>
+      <div class="summary-group summary-group--full" data-jump-step="3" role="button" tabindex="0">
+        <div class="summary-header">
+          <span><i class="fas fa-briefcase"></i> ${escapeHtml(t('summaryGroup3'))}</span>
+          <span class="summary-edit-btn"><i class="fas fa-pencil-alt"></i> ${editTxt}</span>
+        </div>
+        <div class="summary-content">${renderSummaryItemsHtml(step3Items)}</div>
+      </div>
+    `;
   }
 
   function applyTranslations() {
@@ -1245,17 +1366,17 @@
     }
 
     const pill = document.getElementById('applicant-role-pill');
-    const banner = document.getElementById('role-banner');
+    const bannerTitle = document.getElementById('role-banner-title');
+    const bannerDesc = document.getElementById('role-banner-desc');
     const roleDict = STR[currentLang].roleLabels;
+    const roleTitleDict = STR[currentLang].roleTitles;
     const bannerDict = STR[currentLang].roleBanners;
     if (pill) {
       pill.textContent = roleDict[applicantRole] || roleDict.co_applicant;
-      pill.className = 'role-pill' + (applicantRole === 'guarantor' ? ' role-pill--guarantor' : applicantRole === 'co_signer' ? ' role-pill--cosigner' : '');
+      pill.className = 'pcb-role-pill' + (applicantRole === 'guarantor' ? ' pcb-role-pill--guarantor' : applicantRole === 'co_signer' ? ' pcb-role-pill--cosigner' : '');
     }
-    if (banner) {
-      banner.textContent = bannerDict[applicantRole] || bannerDict.co_applicant;
-      banner.className = 'role-banner' + (applicantRole === 'guarantor' ? ' role-banner--guarantor' : applicantRole === 'co_signer' ? ' role-banner--cosigner' : '');
-    }
+    if (bannerTitle) bannerTitle.textContent = roleTitleDict[applicantRole] || roleTitleDict.co_applicant;
+    if (bannerDesc) bannerDesc.textContent = bannerDict[applicantRole] || bannerDict.co_applicant;
 
     const titleEl = document.getElementById('form-main-title');
     const subEl = document.getElementById('form-main-sub');
@@ -1280,15 +1401,20 @@
       }
     }
 
+    const btnLabel = document.getElementById('btn-confirm-label');
     const btn = document.getElementById('btn-confirm-consent');
-    if (btn && !btn.dataset.submitting) {
-      btn.textContent = isMethodB ? t('btnSubmitMethodB') : t('btnSubmitMethodA');
+    if (btn && !btn.dataset.submitting && btnLabel) {
+      btnLabel.textContent = isMethodB ? t('btnSubmitMethodB') : t('btnSubmitMethodA');
     }
 
     const ssnToggle = document.getElementById('mb-ssn-toggle');
     const ssnInput = document.getElementById('mb-ssn');
     if (ssnToggle && ssnInput) {
-      ssnToggle.textContent = ssnInput.type === 'text' ? t('hide') : t('show');
+      const shown = ssnInput.type === 'text';
+      const icon = ssnToggle.querySelector('i');
+      if (icon) icon.className = shown ? 'fas fa-eye-slash' : 'fas fa-eye';
+      ssnToggle.setAttribute('aria-label', shown ? t('hide') : t('show'));
+      ssnToggle.title = shown ? t('hide') : t('show');
     }
 
     const ssnOnFile = document.getElementById('mb-ssn-onfile-text');
@@ -1433,14 +1559,32 @@
   }
 
   function clearInvalidMarks() {
-    document.querySelectorAll('.input-invalid').forEach((el) => el.classList.remove('input-invalid'));
+    document.querySelectorAll('.input-invalid, .is-invalid, .error').forEach((el) => {
+      el.classList.remove('input-invalid', 'is-invalid', 'error');
+    });
+    document.querySelectorAll('.form-group .error-message').forEach((el) => {
+      el.style.display = 'none';
+    });
+    ['step-error-1', 'step-error-2', 'step-error-3', 'step-error', 'consent-error'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
   }
 
   function markInvalidField(id, msg) {
     const el = document.getElementById(id);
     if (el) {
-      el.classList.add('input-invalid');
-      el.focus();
+      el.classList.add('input-invalid', 'is-invalid', 'error');
+      const grp = el.closest('.form-group');
+      const errMsg = grp ? grp.querySelector('.error-message') : null;
+      if (errMsg) {
+        if (errMsg.id === 'mb-ssn-err' && msg) errMsg.textContent = msg;
+        errMsg.style.display = 'block';
+      }
+      if (typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      el.focus({ preventScroll: true });
     }
     return msg;
   }
@@ -1571,34 +1715,50 @@
     return { profile };
   }
 
+  function showStepAlert(stepNum, msg) {
+    const box = document.getElementById(`step-error-${stepNum}`) || document.getElementById('step-error');
+    if (box && msg) {
+      box.textContent = msg;
+      box.style.display = 'block';
+    }
+  }
+
   function goToStep(stepNum, options) {
     const opts = options || {};
+    const prevStep = currentStep;
     const target = isMethodB ? Math.max(1, Math.min(4, Number(stepNum) || 1)) : 4;
     currentStep = target;
 
-    const stepErr = document.getElementById('step-error');
-    const consentErr = document.getElementById('consent-error');
-    if (stepErr) stepErr.style.display = 'none';
-    if (consentErr) consentErr.style.display = 'none';
+    ['step-error-1', 'step-error-2', 'step-error-3', 'step-error', 'consent-error'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
 
     for (let s = 1; s <= 4; s++) {
       const pane = document.getElementById('pane-step-' + s);
-      if (pane) pane.classList.toggle('active', s === target);
+      if (pane) {
+        pane.classList.toggle('active', s === target);
+        pane.classList.toggle('slide-back', s === target && target < prevStep);
+      }
 
       const pill = document.getElementById('pstep-' + s);
       if (pill) {
+        const clickable = isMethodB && s !== target;
         pill.classList.toggle('active', s === target);
         pill.classList.toggle('completed', isMethodB && s < target);
-        pill.disabled = !isMethodB && s < 4;
+        pill.classList.toggle('clickable-step', clickable);
+        if (clickable) {
+          pill.setAttribute('role', 'button');
+          pill.setAttribute('tabindex', '0');
+        } else {
+          pill.removeAttribute('role');
+          pill.removeAttribute('tabindex');
+        }
       }
     }
 
-    const nav = document.getElementById('wizard-nav');
-    const prevBtn = document.getElementById('btn-step-prev');
-    const nextBtn = document.getElementById('btn-step-next');
-    if (nav) nav.style.display = isMethodB ? 'flex' : 'none';
-    if (prevBtn) prevBtn.style.display = (isMethodB && target > 1) ? 'inline-flex' : 'none';
-    if (nextBtn) nextBtn.style.display = (isMethodB && target < 4) ? 'inline-flex' : 'none';
+    const prevBtn4 = document.getElementById('btn-step-prev');
+    if (prevBtn4) prevBtn4.style.display = isMethodB ? 'inline-flex' : 'none';
 
     if (target === 4) {
       if (isMethodB) {
@@ -1611,9 +1771,9 @@
     updateConsentProgress();
 
     if (opts.scroll) {
-      const shell = document.getElementById('main-content');
-      if (shell && typeof shell.scrollIntoView === 'function') {
-        shell.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const anchor = (isMethodB && document.getElementById('consent-progress-wrap')) || document.getElementById('main-content');
+      if (anchor && typeof anchor.scrollIntoView === 'function') {
+        anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }
   }
@@ -1648,16 +1808,28 @@
           features.forEach((f) => {
             const addr = f?.properties?.formatted || '';
             if (!addr) return;
-            const item = document.createElement('button');
-            item.type = 'button';
+            const item = document.createElement('div');
             item.className = 'addr-opt';
+            item.setAttribute('role', 'option');
+            item.tabIndex = 0;
             item.textContent = addr;
-            item.addEventListener('click', () => {
+            const pickAddr = () => {
               input.value = addr;
+              input.classList.remove('input-invalid', 'is-invalid', 'error');
+              const grp = input.closest('.form-group');
+              const errMsg = grp ? grp.querySelector('.error-message') : null;
+              if (errMsg) errMsg.style.display = 'none';
               dropdown.style.display = 'none';
               dropdown.innerHTML = '';
               saveDraft(consentToken);
               updateConsentProgress();
+            };
+            item.addEventListener('click', pickAddr);
+            item.addEventListener('keydown', (ev) => {
+              if (ev.key === 'Enter' || ev.key === ' ') {
+                ev.preventDefault();
+                pickAddr();
+              }
             });
             dropdown.appendChild(item);
           });
@@ -1688,8 +1860,13 @@
       const found = DOC_SLOTS.find((s) => s.key === btn.dataset.slotKey);
       if (!found) return;
       activeSlot = found;
-      if (found.capture) fileInput.setAttribute('capture', found.capture);
-      else fileInput.removeAttribute('capture');
+      if (btn.dataset.mode === 'camera') {
+        fileInput.setAttribute('accept', 'image/*');
+        fileInput.setAttribute('capture', 'environment');
+      } else {
+        fileInput.setAttribute('accept', '.pdf,.jpg,.jpeg,.png,.webp,image/*,application/pdf');
+        fileInput.removeAttribute('capture');
+      }
       fileInput.value = '';
       fileInput.click();
     });
@@ -1700,14 +1877,14 @@
 
       const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
       if (!allowed.includes(rawFile.type)) {
-        statusEl.className = 'upload-status upload-status--err';
+        statusEl.className = 'co-doc-upload-status co-doc-upload-status--err';
         statusEl.textContent = currentLang === 'es'
           ? 'Tipo de archivo no compatible. Suba PDF, JPG, PNG o WEBP.'
           : 'Unsupported file type. Please upload PDF, JPG, PNG, or WEBP.';
         return;
       }
       if (rawFile.size > 15 * 1024 * 1024) {
-        statusEl.className = 'upload-status upload-status--err';
+        statusEl.className = 'co-doc-upload-status co-doc-upload-status--err';
         statusEl.textContent = currentLang === 'es'
           ? 'El archivo supera el límite de 15 MB.'
           : 'File exceeds 15 MB raw size limit.';
@@ -1715,7 +1892,7 @@
       }
 
       grid.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-      statusEl.className = 'upload-status';
+      statusEl.className = 'co-doc-upload-status';
       statusEl.textContent = t('uploading');
 
       try {
@@ -1766,16 +1943,17 @@
         uploadedDocs.unshift({
           id: reqJson.document_id,
           original_file_name: file.name,
+          file_size: file.size,
           doc_type: slot.docType,
           doc_side: slot.side || null,
           previewUrl,
         });
         renderDocsList();
         if (currentStep === 4 && isMethodB) renderMethodBReview();
-        statusEl.className = 'upload-status upload-status--ok';
+        statusEl.className = 'co-doc-upload-status co-doc-upload-status--ok';
         statusEl.textContent = t('uploadOk');
       } catch (err) {
-        statusEl.className = 'upload-status upload-status--err';
+        statusEl.className = 'co-doc-upload-status co-doc-upload-status--err';
         statusEl.textContent = err.message || 'Upload failed.';
       } finally {
         grid.querySelectorAll('button').forEach((b) => { b.disabled = false; });
@@ -1911,7 +2089,7 @@
       }
       if (propPill && propText && data.property_address) {
         propText.textContent = data.property_address;
-        propPill.hidden = false;
+        propPill.style.display = 'inline-flex';
       }
 
       if (successMsg) {
@@ -1978,8 +2156,7 @@
         const retBtn = document.createElement('button');
         retBtn.type = 'button';
         retBtn.id = 'handoff-return-btn';
-        retBtn.className = 'btn-link';
-        retBtn.style.marginTop = '0';
+        retBtn.className = 'btn-new';
         retBtn.textContent = currentLang === 'es'
           ? 'Volver al Solicitante Principal (Datos Borrados)'
           : 'Return to Primary Applicant (Privacy Cleared)';
@@ -1990,9 +2167,6 @@
         });
         actionsWrap.prepend(retBtn);
       }
-
-      const progressWrap = document.getElementById('consent-progress-wrap');
-      if (progressWrap) progressWrap.style.display = 'none';
 
       showState('success');
     }
@@ -2032,11 +2206,18 @@
     if (ssnInput && ssnToggle) {
       ssnInput.addEventListener('input', () => {
         ssnInput.value = ssnInput.value.replace(/\D/g, '').slice(0, 4);
+        ssnInput.classList.remove('input-invalid', 'is-invalid', 'error');
+        const ssnErr = document.getElementById('mb-ssn-err');
+        if (ssnErr) ssnErr.style.display = 'none';
         updateConsentProgress();
       });
       ssnToggle.addEventListener('click', () => {
         ssnInput.type = ssnInput.type === 'password' ? 'text' : 'password';
-        ssnToggle.textContent = ssnInput.type === 'text' ? t('hide') : t('show');
+        const shown = ssnInput.type === 'text';
+        const icon = ssnToggle.querySelector('i');
+        if (icon) icon.className = shown ? 'fas fa-eye-slash' : 'fas fa-eye';
+        ssnToggle.setAttribute('aria-label', shown ? t('hide') : t('show'));
+        ssnToggle.title = shown ? t('hide') : t('show');
       });
     }
 
@@ -2078,70 +2259,103 @@
     DRAFT_FIELD_IDS.forEach((id) => {
       const el = document.getElementById(id);
       if (el) {
-        el.addEventListener('input', () => { saveDraft(activeToken); updateConsentProgress(); });
-        el.addEventListener('change', () => { saveDraft(activeToken); updateConsentProgress(); });
+        el.addEventListener('input', () => {
+          el.classList.remove('input-invalid', 'is-invalid', 'error');
+          const grp = el.closest('.form-group');
+          const errMsg = grp ? grp.querySelector('.error-message') : null;
+          if (errMsg) errMsg.style.display = 'none';
+          saveDraft(activeToken);
+          updateConsentProgress();
+        });
+        el.addEventListener('change', () => {
+          el.classList.remove('input-invalid', 'is-invalid', 'error');
+          const grp = el.closest('.form-group');
+          const errMsg = grp ? grp.querySelector('.error-message') : null;
+          if (errMsg) errMsg.style.display = 'none';
+          saveDraft(activeToken);
+          updateConsentProgress();
+        });
       }
     });
 
-    // Multi-step navigation buttons
-    const stepErrEl = document.getElementById('step-error');
-    document.getElementById('btn-step-next')?.addEventListener('click', () => {
-      if (!isMethodB || currentStep >= 4) return;
-      const err = validateWizardStep(currentStep);
-      if (err) {
-        if (stepErrEl) {
-          stepErrEl.textContent = err;
-          stepErrEl.style.display = 'block';
-        }
-        return;
-      }
-      goToStep(currentStep + 1, { scroll: true });
-    });
-
-    document.getElementById('btn-step-prev')?.addEventListener('click', () => {
-      if (!isMethodB || currentStep <= 1) return;
-      goToStep(currentStep - 1, { scroll: true });
-    });
-
-    for (let s = 1; s <= 4; s++) {
-      document.getElementById('pstep-' + s)?.addEventListener('click', () => {
-        if (!isMethodB || s === currentStep) return;
-        if (s < currentStep) {
-          goToStep(s, { scroll: true });
+    // Multi-step navigation buttons (matches /apply/ per-step btn-next / btn-prev)
+    document.querySelectorAll('.js-step-next').forEach((nextBtnEl) => {
+      nextBtnEl.addEventListener('click', () => {
+        if (!isMethodB || currentStep >= 4) return;
+        const err = validateWizardStep(currentStep);
+        if (err) {
+          showStepAlert(currentStep, err);
           return;
         }
-        for (let k = currentStep; k < s; k++) {
-          const err = validateWizardStep(k);
-          if (err) {
-            goToStep(k, { scroll: true });
-            if (stepErrEl) {
-              stepErrEl.textContent = err;
-              stepErrEl.style.display = 'block';
-            }
-            return;
-          }
-        }
-        goToStep(s, { scroll: true });
-      });
-    }
-
-    document.querySelectorAll('[data-jump-step]').forEach((jb) => {
-      jb.addEventListener('click', () => {
-        if (!isMethodB) return;
-        const step = Number(jb.getAttribute('data-jump-step')) || 1;
-        goToStep(step, { scroll: true });
+        goToStep(currentStep + 1, { scroll: true });
       });
     });
+
+    document.querySelectorAll('.js-step-prev').forEach((prevBtnEl) => {
+      prevBtnEl.addEventListener('click', () => {
+        if (!isMethodB || currentStep <= 1) return;
+        goToStep(currentStep - 1, { scroll: true });
+      });
+    });
+
+    function handleStepPillJump(s) {
+      if (!isMethodB || s === currentStep) return;
+      if (s < currentStep) {
+        goToStep(s, { scroll: true });
+        return;
+      }
+      for (let k = currentStep; k < s; k++) {
+        const err = validateWizardStep(k);
+        if (err) {
+          goToStep(k, { scroll: true });
+          showStepAlert(k, err);
+          return;
+        }
+      }
+      goToStep(s, { scroll: true });
+    }
+
+    for (let s = 1; s <= 4; s++) {
+      const pstepEl = document.getElementById('pstep-' + s);
+      if (pstepEl) {
+        pstepEl.addEventListener('click', () => handleStepPillJump(s));
+        pstepEl.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            handleStepPillJump(s);
+          }
+        });
+      }
+    }
+
+    const mbReviewGrid = document.getElementById('mb-review-grid');
+    if (mbReviewGrid) {
+      mbReviewGrid.addEventListener('click', (e) => {
+        const jumpEl = e.target.closest('[data-jump-step]');
+        if (!jumpEl || !isMethodB) return;
+        const step = Number(jumpEl.getAttribute('data-jump-step')) || 1;
+        goToStep(step, { scroll: true });
+      });
+      mbReviewGrid.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const jumpEl = e.target.closest('[data-jump-step]');
+        if (!jumpEl || !isMethodB) return;
+        e.preventDefault();
+        const step = Number(jumpEl.getAttribute('data-jump-step')) || 1;
+        goToStep(step, { scroll: true });
+      });
+    }
 
     const chk1 = document.getElementById('chk-identity');
     const chk2 = document.getElementById('chk-screening');
     const btn = document.getElementById('btn-confirm-consent');
+    const btnLabel = document.getElementById('btn-confirm-label');
     const errEl = document.getElementById('consent-error');
 
     function syncBtn() {
       [chk1, chk2].forEach((c) => {
-        const card = c.closest('.consent-check-card');
-        if (card) card.classList.toggle('checked', c.checked);
+        const card = c.closest('.custom-checkbox');
+        if (card) card.classList.toggle('consent-check-active', c.checked);
       });
       const ready = chk1.checked && chk2.checked;
       btn.disabled = !ready;
@@ -2165,10 +2379,7 @@
         if (check.error) {
           if (check.invalidStep && check.invalidStep !== currentStep) {
             goToStep(check.invalidStep, { scroll: true });
-            if (stepErrEl) {
-              stepErrEl.textContent = check.error;
-              stepErrEl.style.display = 'block';
-            }
+            showStepAlert(check.invalidStep, check.error);
           } else {
             errEl.textContent = check.error;
             errEl.style.display = 'block';
@@ -2182,7 +2393,8 @@
       btn.disabled = true;
       btn.dataset.submitting = '1';
       btn.setAttribute('aria-disabled', 'true');
-      btn.textContent = t('submitting');
+      btn.classList.add('loading');
+      if (btnLabel) btnLabel.textContent = t('submitting');
 
       try {
         let postResp;
@@ -2229,8 +2441,9 @@
         errEl.style.display = 'block';
         delete btn.dataset.submitting;
         btn.disabled = false;
+        btn.classList.remove('loading');
         btn.setAttribute('aria-disabled', 'false');
-        btn.textContent = isMethodB ? t('btnSubmitMethodB') : t('btnSubmitMethodA');
+        if (btnLabel) btnLabel.textContent = isMethodB ? t('btnSubmitMethodB') : t('btnSubmitMethodA');
       }
     });
 
