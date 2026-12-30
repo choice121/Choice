@@ -39,15 +39,20 @@ function ageInYears(dobStr: string): number | null {
 }
 
 const SAFE_APPLICANT_COLS =
-  'id, applicant_index, is_primary, first_name, last_name, email, phone, role, applicant_type, ' +
+  'id, applicant_index, member_uid, is_primary, first_name, last_name, email, phone, role, applicant_type, ' +
   'submission_method, info_completed, info_completed_at, housing_status, is_occupant, financial_support_notes, ' +
   'screening_fee_amount, payment_status, application_payment_state, payment_amount, payment_confirmed_at, payment_transaction_ref, ' +
   'dob, ssn_last4, government_id_type, government_id_number, ' +
   'current_address, residency_duration, current_rent_amount, reason_for_leaving, ' +
   'current_landlord_name, landlord_phone, ' +
-  'employment_status, employer, job_title, employment_duration, monthly_income, other_income, ' +
+  'previous_address, previous_residency_duration, previous_landlord_name, previous_landlord_phone, ' +
+  'employment_status, employer, employer_address, job_title, employment_start_date, employment_duration, ' +
+  'supervisor_name, supervisor_phone, monthly_income, other_income, ' +
+  'reference_1_name, reference_1_phone, reference_1_relationship, ' +
+  'emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, ' +
   'selected_payment_method, alternative_payment_method, third_choice_payment_method, ' +
-  'invite_opened_at, invite_open_count, ever_evicted, screening_consent';
+  'invite_opened_at, invite_open_count, ever_evicted, has_bankruptcy, bankruptcy_explanation, ' +
+  'has_criminal_history, criminal_history_explanation, screening_consent';
 
 async function loadTargetApplicant(tok: { applicant_id?: string | null; application_id: string; recipient_email?: string | null }) {
   if (tok.applicant_id) {
@@ -151,7 +156,15 @@ Deno.serve(async (req: Request) => {
     }
 
     if (check.alreadyConsented) {
-      return response(req, 410, { valid: false, already_consented: true, error: 'Your screening authorization has already been recorded.' });
+      return response(req, 410, {
+        valid: false,
+        already_consented: true,
+        app_id: app?.app_id || '',
+        property_address: app?.property_address || 'Rental Property',
+        applicant_id: String(applicant?.id || check.tok.applicant_id || '') || null,
+        applicant_email: String(applicant?.email || check.tok.recipient_email || ''),
+        error: 'Your screening authorization has already been recorded.',
+      });
     }
 
     const appType = normalizeApplicantType(applicant?.applicant_type || applicant?.role, false);
@@ -182,6 +195,7 @@ Deno.serve(async (req: Request) => {
       preferred_language: locale,
       primary_name: `${app?.first_name || ''} ${app?.last_name || ''}`.trim() || 'Primary Applicant',
       applicant_id: applicantId || null,
+      member_uid: applicant?.member_uid || (applicant?.applicant_index ? `member-${applicant.applicant_index}` : null),
       applicant_index: applicant?.applicant_index ?? null,
       applicant_name: applicant
         ? `${applicant.first_name || ''} ${applicant.last_name || ''}`.trim()
@@ -224,13 +238,31 @@ Deno.serve(async (req: Request) => {
         reason_for_leaving: applicant.reason_for_leaving || '',
         current_landlord_name: applicant.current_landlord_name || '',
         landlord_phone: applicant.landlord_phone || '',
+        previous_address: applicant.previous_address || '',
+        previous_residency_duration: applicant.previous_residency_duration || '',
+        previous_landlord_name: applicant.previous_landlord_name || '',
+        previous_landlord_phone: applicant.previous_landlord_phone || '',
         employment_status: applicant.employment_status || '',
         employer: applicant.employer || '',
+        employer_address: applicant.employer_address || '',
         job_title: applicant.job_title || '',
+        employment_start_date: applicant.employment_start_date || '',
         employment_duration: applicant.employment_duration || '',
+        supervisor_name: applicant.supervisor_name || '',
+        supervisor_phone: applicant.supervisor_phone || '',
         monthly_income: applicant.monthly_income || '',
         other_income: applicant.other_income || '',
+        reference_1_name: applicant.reference_1_name || '',
+        reference_1_phone: applicant.reference_1_phone || '',
+        reference_1_relationship: applicant.reference_1_relationship || '',
+        emergency_contact_name: applicant.emergency_contact_name || '',
+        emergency_contact_phone: applicant.emergency_contact_phone || '',
+        emergency_contact_relationship: applicant.emergency_contact_relationship || '',
         ever_evicted: applicant.ever_evicted === true,
+        has_bankruptcy: applicant.has_bankruptcy === true,
+        bankruptcy_explanation: applicant.bankruptcy_explanation || '',
+        has_criminal_history: applicant.has_criminal_history === true,
+        criminal_history_explanation: applicant.criminal_history_explanation || '',
         financial_support_notes: applicant.financial_support_notes || '',
       } : null,
       documents,
@@ -317,6 +349,8 @@ Deno.serve(async (req: Request) => {
     const updatePayload: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     };
+    if (str('first_name')) updatePayload.first_name = str('first_name').slice(0, 100);
+    if (str('last_name')) updatePayload.last_name = str('last_name').slice(0, 100);
     if (profile?.phone !== undefined && str('phone')) updatePayload.phone = str('phone');
     if (nextDob) updatePayload.dob = nextDob;
     if (nextAddress) updatePayload.current_address = nextAddress;
@@ -329,8 +363,16 @@ Deno.serve(async (req: Request) => {
     if (str('job_title')) updatePayload.job_title = str('job_title');
     if (str('employment_start_date')) updatePayload.employment_start_date = str('employment_start_date');
     if (str('employment_duration')) updatePayload.employment_duration = str('employment_duration');
+    if (str('supervisor_name')) updatePayload.supervisor_name = str('supervisor_name');
+    if (str('supervisor_phone')) updatePayload.supervisor_phone = str('supervisor_phone');
     if (nextIncome) updatePayload.monthly_income = nextIncome;
     if (str('other_income')) updatePayload.other_income = str('other_income');
+    if (str('reference_1_name')) updatePayload.reference_1_name = str('reference_1_name');
+    if (str('reference_1_phone')) updatePayload.reference_1_phone = str('reference_1_phone');
+    if (str('reference_1_relationship')) updatePayload.reference_1_relationship = str('reference_1_relationship');
+    if (str('emergency_contact_name')) updatePayload.emergency_contact_name = str('emergency_contact_name');
+    if (str('emergency_contact_phone')) updatePayload.emergency_contact_phone = str('emergency_contact_phone');
+    if (str('emergency_contact_relationship')) updatePayload.emergency_contact_relationship = str('emergency_contact_relationship');
 
     if (appType === 'guarantor' || appType === 'co_signer') {
       if (str('financial_support_notes')) updatePayload.financial_support_notes = str('financial_support_notes');

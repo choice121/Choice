@@ -322,6 +322,43 @@ Deno.serve(async (req: Request) => {
     }
 
     const unsealedPayload = await unsealJson(member.member_payload);
+    const primaryName = `${session.primary_first_name || ''} ${session.primary_last_name || ''}`.trim() || 'Primary Applicant';
+    const feePayerUid = String(session.fee_payer_uid || 'primary');
+    let feePayerName = primaryName;
+    let feePayerEmail = '';
+
+    if (feePayerUid && feePayerUid !== 'primary') {
+      const { data: payerRow } = await supabase
+        .from('household_sync_members')
+        .select('first_name, last_name, email')
+        .eq('session_id', session.id)
+        .eq('member_uid', feePayerUid)
+        .maybeSingle();
+      if (payerRow) {
+        feePayerName = `${payerRow.first_name || ''} ${payerRow.last_name || ''}`.trim() || payerRow.email || primaryName;
+        feePayerEmail = payerRow.email || '';
+      }
+    }
+
+    const { data: syncDocs } = await supabase
+      .from('household_sync_documents')
+      .select('id, original_file_name, doc_type, doc_side, status, mime_type, created_at')
+      .eq('session_id', session.id)
+      .eq('member_uid', member.member_uid)
+      .eq('status', 'uploaded')
+      .order('created_at', { ascending: false });
+
+    const documents = (syncDocs || []).map((d) => ({
+      id: d.id,
+      original_file_name: d.original_file_name,
+      doc_type: d.doc_type,
+      doc_side: d.doc_side || null,
+      status: d.status,
+      mime_type: d.mime_type,
+      metadata: d.doc_side ? { doc_side: d.doc_side } : {},
+      created_at: d.created_at,
+    }));
+
     return jsonOk({
       success: true,
       member: {
@@ -340,13 +377,16 @@ Deno.serve(async (req: Request) => {
         completed_at: member.completed_at || null,
         payload: unsealedPayload,
       },
+      documents,
       session: {
         property_address: session.property_address || '',
         preferred_language: session.preferred_language || 'en',
-        primary_name: `${session.primary_first_name || ''} ${session.primary_last_name || ''}`.trim(),
+        primary_name: primaryName,
         primary_status: session.primary_status,
         household_payment_mode: session.household_payment_mode || 'centralized',
-        fee_payer_uid: session.fee_payer_uid || 'primary',
+        fee_payer_uid: feePayerUid,
+        fee_payer_name: feePayerName,
+        fee_payer_email: feePayerEmail,
         expires_at: session.expires_at,
       },
     });
@@ -397,13 +437,17 @@ Deno.serve(async (req: Request) => {
     if (!s(payload.current_address, 300)) {
       return jsonErr(400, 'Current address is required.');
     }
-    if (!s(payload.employment_status, 80) || !s(payload.monthly_income, 60)) {
+    if (!s(payload.employment_status, 80) || s(payload.monthly_income, 60) === '') {
       return jsonErr(400, 'Employment status and monthly gross income are required.');
     }
 
     const ssnMode = s(payload.ssn_mode, 32).toLowerCase() === 'alternative_id' ? 'alternative_id' : 'last4';
     let ssnLast4: string | null = null;
-    if (ssnMode === 'last4') {
+    if (ssnMode === 'alternative_id') {
+      if (!s(payload.government_id_type, 80) || !s(payload.government_id_number, 100)) {
+        return jsonErr(400, 'Please select a Government ID Type and enter your ID Number.');
+      }
+    } else {
       const digits = s(payload.ssn || payload.ssn_last4, 20).replace(/\D/g, '').slice(-4);
       if (digits.length !== 4 || digits === '0000') {
         return jsonErr(400, 'Please enter a valid last 4 digits of your SSN or choose Alternative ID.');
@@ -418,21 +462,26 @@ Deno.serve(async (req: Request) => {
     const ua = s(req.headers.get('user-agent'), 400) || null;
     const nowIso = new Date().toISOString();
 
+    const memberUpdate: Record<string, unknown> = {
+      status: 'completed',
+      member_payload: sealedPayload,
+      ssn_mode: ssnMode,
+      ssn_last4: ssnLast4,
+      payment_preferences: payPrefs,
+      screening_consent: true,
+      consent_version: s(body.consent_version, 20) || '2.0',
+      consent_ip: ip,
+      consent_user_agent: ua,
+      completed_at: nowIso,
+      updated_at: nowIso,
+    };
+    if (s(payload.phone, 60)) memberUpdate.phone = s(payload.phone, 60);
+    if (s(payload.first_name, 100)) memberUpdate.first_name = s(payload.first_name, 100);
+    if (s(payload.last_name, 100)) memberUpdate.last_name = s(payload.last_name, 100);
+
     const { error: updErr } = await supabase
       .from('household_sync_members')
-      .update({
-        status: 'completed',
-        member_payload: sealedPayload,
-        ssn_mode: ssnMode,
-        ssn_last4: ssnLast4,
-        payment_preferences: payPrefs,
-        screening_consent: true,
-        consent_version: s(body.consent_version, 20) || '2.0',
-        consent_ip: ip,
-        consent_user_agent: ua,
-        completed_at: nowIso,
-        updated_at: nowIso,
-      })
+      .update(memberUpdate)
       .eq('id', member.id);
 
     if (updErr) {

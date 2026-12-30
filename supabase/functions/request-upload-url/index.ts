@@ -38,17 +38,21 @@ Deno.serve(async (req: Request) => {
     applicant_id?: string;
     applicant_index?: number;
     document_id?: string;
+    file_size?: number;
     consent_token?: string;
+    sync_token?: string;
     portal_upload_token?: string;
   };
   try { body = await req.json(); } catch { return jsonErr(400, 'Invalid JSON body', req); }
 
   const bearer = (req.headers.get('Authorization') || '').replace('Bearer ', '').trim();
   const consentToken = String(body.consent_token || '').trim();
+  const syncToken = String(body.sync_token || '').trim();
   const portalUploadToken = String(body.portal_upload_token || '').trim();
 
   let user: { id: string; email?: string } | null = null;
   let tokenRec: { application_id: string; applicant_id: string | null; recipient_email: string } | null = null;
+  let syncRec: { session_id: string; member_uid: string; email: string | null } | null = null;
   let portalClaims: PortalUploadClaims | null = null;
 
   if (bearer) {
@@ -56,7 +60,33 @@ Deno.serve(async (req: Request) => {
     if (!authErr && data?.user) user = data.user;
   }
 
-  if (!user && consentToken) {
+  if (!user && syncToken) {
+    if (!/^[A-Za-z0-9_-]{24,200}$/.test(syncToken)) return jsonErr(401, 'Invalid household invite token.', req);
+    const hash = await sha256Hex(syncToken);
+    const { data: mem } = await supabase
+      .from('household_sync_members')
+      .select('session_id, member_uid, email, status')
+      .eq('invite_token_hash', hash)
+      .maybeSingle();
+    if (!mem || mem.status === 'revoked') {
+      return jsonErr(401, 'Your private invite link is invalid or revoked.', req);
+    }
+    const { data: sess } = await supabase
+      .from('household_sync_sessions')
+      .select('id, primary_status, expires_at')
+      .eq('id', mem.session_id)
+      .maybeSingle();
+    if (!sess || sess.primary_status === 'submitted' || new Date(sess.expires_at).getTime() <= Date.now()) {
+      return jsonErr(401, 'This household session is expired or already submitted.', req);
+    }
+    syncRec = {
+      session_id: String(mem.session_id),
+      member_uid: String(mem.member_uid || 'member-1'),
+      email: mem.email ? String(mem.email) : null,
+    };
+  }
+
+  if (!user && !syncRec && consentToken) {
     if (!CONSENT_TOKEN_RE.test(consentToken)) return jsonErr(401, 'Invalid consent token.', req);
     const hash = await sha256Hex(consentToken);
     const { data: tok } = await supabase
@@ -70,19 +100,38 @@ Deno.serve(async (req: Request) => {
     tokenRec = tok;
   }
 
-  if (!user && !tokenRec && portalUploadToken) {
+  if (!user && !syncRec && !tokenRec && portalUploadToken) {
     portalClaims = await verifyPortalUploadToken(portalUploadToken);
     if (!portalClaims) {
       return jsonErr(401, 'Upload session expired. Please refresh your portal and try again.', req);
     }
   }
 
-  if (!user && !tokenRec && !portalClaims) {
+  if (!user && !syncRec && !tokenRec && !portalClaims) {
     return jsonErr(401, 'You must be signed in or provide a valid upload link.', req);
   }
 
   if (body.action === 'mark_uploaded') {
     if (!body.document_id) return jsonErr(400, 'Missing document_id', req);
+
+    if (syncRec) {
+      const { data: sdoc } = await supabase
+        .from('household_sync_documents')
+        .select('id, session_id, member_uid')
+        .eq('id', body.document_id)
+        .maybeSingle();
+      if (!sdoc) return jsonErr(404, 'Document not found', req);
+      if (sdoc.session_id !== syncRec.session_id || sdoc.member_uid !== syncRec.member_uid) {
+        return jsonErr(403, 'Forbidden', req);
+      }
+      const patch: Record<string, unknown> = { status: 'uploaded' };
+      if (typeof body.file_size === 'number' && Number.isFinite(body.file_size) && body.file_size > 0) {
+        patch.file_size_bytes = Math.round(body.file_size);
+      }
+      await supabase.from('household_sync_documents').update(patch).eq('id', sdoc.id);
+      return jsonOk({ success: true, document_id: sdoc.id, status: 'uploaded', sync_mode: true }, req);
+    }
+
     const { data: docRow } = await supabase
       .from('application_documents')
       .select('id, app_id, application_id, applicant_id, uploaded_by_email')
@@ -114,16 +163,20 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    const docPatch: Record<string, unknown> = { status: 'uploaded' };
+    if (typeof body.file_size === 'number' && Number.isFinite(body.file_size) && body.file_size > 0) {
+      docPatch.file_size_bytes = Math.round(body.file_size);
+    }
     await supabase
       .from('application_documents')
-      .update({ status: 'uploaded' })
+      .update(docPatch)
       .eq('id', docRow.id);
     return jsonOk({ success: true, document_id: docRow.id, status: 'uploaded' }, req);
   }
 
   const { app_id, file_name, file_type, doc_type, applicant_id, applicant_index, doc_side } = body;
   const resolvedAppIdParam = app_id || portalClaims?.app_id || '';
-  if (!resolvedAppIdParam && !tokenRec) return jsonErr(400, 'Missing app_id', req);
+  if (!resolvedAppIdParam && !tokenRec && !syncRec) return jsonErr(400, 'Missing app_id', req);
   if (!file_name) return jsonErr(400, 'Missing file_name', req);
   if (!file_type) return jsonErr(400, 'Missing file_type', req);
   if (!doc_type)  return jsonErr(400, 'Missing doc_type', req);
@@ -133,6 +186,46 @@ Deno.serve(async (req: Request) => {
   }
   if (!ALLOWED_MIME_TYPES.includes(file_type)) {
     return jsonErr(400, 'Invalid file_type. Allowed: JPEG, PNG, WEBP, or PDF', req);
+  }
+
+  if (syncRec) {
+    const safeFileName = file_name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
+    const storagePath = `sync_${syncRec.session_id}/${syncRec.member_uid}/${Date.now()}_${safeFileName}`;
+    const { data: signedData, error: signErr } = await supabase.storage
+      .from(BUCKET)
+      .createSignedUploadUrl(storagePath);
+    if (signErr || !signedData?.signedUrl) {
+      return jsonErr(500, 'Could not generate upload URL: ' + (signErr?.message || 'unknown error'), req);
+    }
+    const cleanSide = doc_side === 'front' || doc_side === 'back' ? doc_side : null;
+    const { data: sdocRow, error: sdocErr } = await supabase
+      .from('household_sync_documents')
+      .insert({
+        session_id: syncRec.session_id,
+        member_uid: syncRec.member_uid,
+        bucket: BUCKET,
+        storage_path: storagePath,
+        original_file_name: safeFileName,
+        mime_type: file_type,
+        doc_type,
+        doc_side: cleanSide,
+        status: 'pending_upload',
+        uploaded_by_email: syncRec.email,
+      })
+      .select('id')
+      .single();
+    if (sdocErr) {
+      return jsonErr(500, 'Could not record document metadata: ' + sdocErr.message, req);
+    }
+    return jsonOk({
+      success: true,
+      signed_url: signedData.signedUrl,
+      storage_path: storagePath,
+      document_id: sdocRow?.id,
+      member_uid: syncRec.member_uid,
+      bucket: BUCKET,
+      sync_mode: true,
+    }, req);
   }
 
   const appQuery = supabase

@@ -4288,13 +4288,20 @@ class RentalApplication {
 
             // M4: Attach CSRF token to submission
             formData.append('_cp_csrf', this._csrfToken || sessionStorage.getItem('_cp_csrf') || '');
+            let trackedSid = '';
             if (window.CPTracker) {
-                formData.set('tracking_session_id', window.CPTracker.getSessionId());
+                trackedSid = window.CPTracker.getSessionId();
                 window.CPTracker.setCounts({
                     co_applicant_count: Array.isArray(this.state.coApplicants) ? this.state.coApplicants.length : 0,
                     has_documents_count: Array.isArray(this._uploadedFiles) ? this._uploadedFiles.length : 0,
                 });
                 window.CPTracker.track('submit_attempted', { step: 6, immediate: true });
+            }
+            if (!trackedSid) {
+                try { trackedSid = sessionStorage.getItem('cp_hh_sync_sid') || ''; } catch (_) {}
+            }
+            if (trackedSid) {
+                formData.set('tracking_session_id', trackedSid);
             }
 
             let response;
@@ -5630,10 +5637,42 @@ class RentalApplication {
             return data;
         };
 
+        const lastInviteUrls = new Map();
+        const resolveFeePayerUid = (membersWithUids) => {
+            const hhMode = document.getElementById('householdPaymentMode')?.value || 'centralized';
+            const payerRole = document.getElementById('feePayerRole')?.value || 'primary';
+            const payerEmail = (document.getElementById('feePayerEmail')?.value || '').trim().toLowerCase();
+            if (hhMode !== 'member_covered' || payerRole === 'primary') return 'primary';
+            const matched = membersWithUids.find(m => payerEmail && String(m.email || '').trim().toLowerCase() === payerEmail)
+                || membersWithUids.find(m => this._normalizeApplicantType(m.applicant_type || m.role, false) === payerRole);
+            return matched ? matched.member_uid : 'primary';
+        };
+
+        const buildHubMembers = (invitedList, statusRows) => {
+            const statusByUid = new Map((statusRows || []).map(m => [m.member_uid, m]));
+            return invitedList.map(m => {
+                const st = statusByUid.get(m.member_uid) || {};
+                const done = st.status === 'completed';
+                const opens = Number(st.open_count || 0);
+                return {
+                    member_uid: m.member_uid,
+                    first_name: m.first_name || 'Member',
+                    name: [m.first_name, m.last_name].filter(Boolean).join(' ') || m.email || 'Household Member',
+                    email: m.email || '',
+                    phone: m.phone || '',
+                    role_label: m.role || 'Co-Applicant',
+                    screening_consent: done,
+                    open_count: opens,
+                    link_state: done ? 'completed' : (opens > 0 ? 'opened' : 'not_opened'),
+                    invite_url: done ? '' : (lastInviteUrls.get(m.member_uid) || ''),
+                };
+            });
+        };
+
         syncBtn.addEventListener('click', async () => {
             const coList = this._collectCoApplicants ? this._collectCoApplicants() : [];
-            const invited = coList.map((c, idx) => ({ ...c, member_uid: c.member_uid || ('member-' + (idx + 1)) }))
-                .filter(c => this._normalizeSubmissionMethod(c.submission_method) === 'invited');
+            const membersWithUids = coList.map((c, idx) => ({ ...c, member_uid: c.member_uid || ('member-' + (idx + 1)) }));
+            const invited = membersWithUids.filter(c => this._normalizeSubmissionMethod(c.submission_method) === 'invited');
             if (!invited.length) {
                 showStatus('Choose "Send private self-complete link" on at least one member first.', true);
                 return;
@@ -5654,30 +5693,18 @@ class RentalApplication {
                     primary_email: document.getElementById('email')?.value?.trim() || '',
                     primary_phone: document.getElementById('phone')?.value?.trim() || '',
                     household_payment_mode: document.getElementById('householdPaymentMode')?.value || 'centralized',
-                    members: coList.map((c, idx) => ({ ...c, member_uid: c.member_uid || ('member-' + (idx + 1)) })),
+                    fee_payer_uid: resolveFeePayerUid(membersWithUids),
+                    members: membersWithUids,
                 });
                 const statusByUid = new Map((synced.members || []).map(m => [m.member_uid, m]));
-                const hubMembers = [];
                 for (const m of invited) {
                     const st = statusByUid.get(m.member_uid) || {};
-                    let inviteUrl = '';
                     if (st.status !== 'completed') {
                         const inv = await callSync({ action: 'invite_member', draft_session_id: sid, member_uid: m.member_uid, rotate: false });
-                        inviteUrl = inv.invite_url || '';
+                        if (inv.invite_url) lastInviteUrls.set(m.member_uid, inv.invite_url);
                     }
-                    hubMembers.push({
-                        member_uid: m.member_uid,
-                        first_name: m.first_name || 'Member',
-                        name: [m.first_name, m.last_name].filter(Boolean).join(' ') || m.email || 'Household Member',
-                        email: m.email || '',
-                        phone: m.phone || '',
-                        role_label: m.role || 'Co-Applicant',
-                        screening_consent: st.status === 'completed',
-                        open_count: Number(st.open_count || 0),
-                        link_state: st.status === 'completed' ? 'completed' : (Number(st.open_count || 0) > 0 ? 'opened' : 'not_opened'),
-                        invite_url: inviteUrl,
-                    });
                 }
+                const hubMembers = buildHubMembers(invited, synced.members || []);
                 if (window.CPHouseholdShare && mountEl) {
                     window.CPHouseholdShare.renderHub(mountEl, { members: hubMembers, propertyAddress: propAddr });
                 }
@@ -5693,11 +5720,22 @@ class RentalApplication {
         if (refreshBtn) {
             refreshBtn.addEventListener('click', async () => {
                 const sid = getSessionId();
+                const coList = this._collectCoApplicants ? this._collectCoApplicants() : [];
+                const invited = coList.map((c, idx) => ({ ...c, member_uid: c.member_uid || ('member-' + (idx + 1)) }))
+                    .filter(c => this._normalizeSubmissionMethod(c.submission_method) === 'invited');
+                const propAddr = document.getElementById('propertyAddress')?.value?.trim() || (this.state.propertyContext?.name || '');
                 refreshBtn.disabled = true;
                 try {
                     const st = await callSync({ action: 'get_session_status', draft_session_id: sid });
-                    const doneCount = (st.members || []).filter(m => m.status === 'completed').length;
-                    const openedCount = (st.members || []).filter(m => Number(m.open_count || 0) > 0 && m.status !== 'completed').length;
+                    const membersList = st.members || [];
+                    const doneCount = membersList.filter(m => m.status === 'completed').length;
+                    const openedCount = membersList.filter(m => Number(m.open_count || 0) > 0 && m.status !== 'completed').length;
+                    if (window.CPHouseholdShare && mountEl && invited.length) {
+                        window.CPHouseholdShare.renderHub(mountEl, {
+                            members: buildHubMembers(invited, membersList),
+                            propertyAddress: propAddr,
+                        });
+                    }
                     showStatus(`Status updated: ${doneCount} completed · ${openedCount} opened.`, false);
                 } catch (err) {
                     showStatus(err.message || 'Could not refresh status.', true);

@@ -4,44 +4,84 @@
   const STR = {
     en: {
       skip: 'Skip to main content',
-      headerSub: 'Household Application & Screening Authorization',
-      langToggle: 'Español',
+      confidentialStamp: 'CONFIDENTIAL & SECURE',
+      trustIndicator: 'Your information is encrypted and protected',
+      timeEstimate: 'Estimated time: 5–8 minutes',
       loadingTitle: 'Verifying your private application link…',
       loadingSub: 'Please wait a moment while we retrieve your household application details.',
-      goPortal: 'Go to Tenant Portal →',
+      goPortal: 'Go to Resident Portal →',
       needFresh: 'Need a fresh link? Ask the primary applicant or reach out online.',
-      successTitle: 'Details & Consent Recorded',
+      successTitle: 'Your Portion Is Complete',
       successTitleMethodA: 'Screening Consent Confirmed',
-      successSub: 'Thank you! Your information and authorization have been recorded for this household application. No duplicate application was created.',
-      successSubMethodA: 'Thank you! Your authorization has been recorded for this household application. Our team can now proceed with screening.',
-      signInPortal: 'Open Tenant Portal →',
+      successSub: 'Thank you! Your information and authorization have been recorded for application',
+      successSubMethodA: 'Thank you! Your authorization has been recorded for application',
+      copyRef: 'Copy',
+      copiedRef: 'Copied!',
+      inboxTip: 'Can\'t find our email? Check your Spam or Junk folder and mark it <strong>Not spam</strong> so status and lease updates arrive smoothly.',
+      signInPortal: 'Open Resident Portal →',
       questionsLine: 'Questions?',
       textUsNow: 'Text Us Now',
       contactUs: 'Contact Us',
-      lblName: 'Your Name',
-      lblEmail: 'Email Address',
-      lblProperty: 'Property',
+      lblName: 'Applicant',
+      lblEmail: 'Email',
+      lblProperty: 'Applying For',
       lblPrimary: 'Primary Applicant',
-      lblAppId: 'Application ID',
+      lblAppId: 'Application Reference',
       lblExpires: 'Link Expires',
       formTitleMethodA: 'Screening Authorization',
       formTitleMethodB: 'Complete Your Portion & Authorize Screening',
-      formSubMethodA: 'Review the details provided for your screening and confirm authorization below.',
-      formSubMethodB: 'Complete your missing personal, residential, and income details privately, upload supporting documents if needed, and authorize screening.',
+      formSubMethodA: 'Review the details submitted for your screening and confirm authorization below.',
+      formSubMethodB: 'Follow the steps below to complete your household portion privately and authorize screening.',
+      stepLabel1: 'Identity & Info',
+      stepLabel2: 'Residency & Disclosures',
+      stepLabel2Supporter: 'Housing Details',
+      stepLabel3: 'Employment & Income',
+      stepLabel4: 'Docs, Review & Submit',
+      stepTitles: [
+        'Identity & Personal Info',
+        'Residency & Disclosures',
+        'Employment, Income & References',
+        'Documents, Review & Consent',
+      ],
+      stepTitlesSupporter: [
+        'Identity & Personal Info',
+        'Residential Address & Housing',
+        'Employment, Income & References',
+        'Documents, Review & Consent',
+      ],
+      howItWorks: 'Application Process Overview',
+      ovStep1Title: '1. Your Details',
+      ovStep1Desc: 'Complete your personal, residential, and income sections privately.',
+      ovStep2Title: '2. Household Synced',
+      ovStep2Desc: 'Your private entries link directly to the primary household file without duplicates.',
+      ovStep3Title: '3. Review (24–48 hrs)',
+      ovStep3Desc: 'Screening starts once household members consent and fee coordination is settled.',
+      step1Heading: 'Personal & Identity Details',
+      step2Heading: 'Residency History & Disclosures',
+      step2HeadingSupporter: 'Current Residential Details',
+      step3Heading: 'Employment, Income & References',
+      step4Heading: 'Documents, Review & Authorization',
+      step4Sub: 'Verify your details, attach supporting documents if helpful, and sign your screening consent below.',
+      requiredField: 'Required field',
+      privacyNoteShort: 'Encrypted & never shared with other household members',
       roleLabels: {
         co_applicant: 'Co-Applicant (Occupying Adult)',
         guarantor: 'Guarantor (Non-Occupying Financial Support)',
         co_signer: 'Co-Signer',
       },
       roleBanners: {
-        co_applicant: 'You are applying as an adult co-applicant who will reside in the home. Please confirm your residential, income, and screening details below.',
+        co_applicant: 'You are applying as an adult co-applicant who will reside in the home. Complete each step below privately to attach your details to this household application.',
         guarantor: 'You are participating as a non-occupying Guarantor providing financial support for this household. We only collect your residential address, housing status, income, and screening consent—no tenant-occupancy questions are required.',
-        co_signer: 'You are participating as a Co-Signer for this household application. Complete your residential, housing status, income, and screening authorization below.',
+        co_signer: 'You are participating as a Co-Signer for this household application. Complete your residential address, housing status, income, and screening authorization below.',
       },
       methodATitle: 'Details Submitted On Your Behalf',
       methodASub: 'The primary applicant provided your initial profile details below. Review them before authorizing screening.',
-      methodBTitle: 'Complete Your Confidential Information',
-      methodBSub: 'Complete your required details privately below. We collect only the last 4 digits of your SSN or an alternative ID (never your full 9-digit SSN), encrypted in transit and never shared with other household members.',
+      reviewHeading: 'Review Your Entered Details',
+      editStep1: 'Edit Identity',
+      editStep2: 'Edit Residency',
+      editStep3: 'Edit Income',
+      fFirstName: 'First Name',
+      fLastName: 'Last Name',
       fPhone: 'Phone Number',
       fDob: 'Date of Birth',
       fDobHint: 'Must be at least 18 years of age.',
@@ -65,6 +105,7 @@
       optHousingOwn: 'Own (No Mortgage)',
       optHousingMortgage: 'Own (With Mortgage)',
       optHousingFamily: 'Living with Family / Friends',
+      optHousingFirstTime: 'First-Time Renter',
       optHousingOther: 'Other',
       fPrevHousingStatus: 'Previous Housing Status',
       fResDuration: 'Time at Current Address',
@@ -72,20 +113,33 @@
       fLandlordName: 'Current Landlord / Property Name',
       fLandlordPhone: 'Landlord Phone',
       fReasonLeaving: 'Reason for Moving',
-      fPriorTitle: 'Previous Residence (If Less Than 24 Months at Current Address)',
+      togglePriorRes: 'I have lived at my current address for less than 24 months (add previous address)',
+      fPriorTitle: 'Previous Residence (Less Than 24 Months at Current Address)',
       fPrevAddress: 'Previous Street Address',
       fPrevDuration: 'Time at Previous Address',
       fPrevLandlordName: 'Previous Landlord Name',
       fPrevLandlordPhone: 'Previous Landlord Phone',
+      disclosuresHeading: 'Rental & Background Disclosures',
+      disclosuresSub: 'Answer accurately — prior issues are reviewed individually and do not automatically disqualify you.',
       fEmpStatus: 'Employment / Income Status',
       fEmployer: 'Employer or Income Source',
       fEmployerAddress: 'Employer / Work Address',
       fJobTitle: 'Job Title / Occupation',
       fEmpStartDate: 'Employment Start Date',
       fEmpDuration: 'Time with Employer',
+      fSupervisorName: 'Supervisor / HR Contact (Optional)',
+      fSupervisorPhone: 'Supervisor / HR Phone (Optional)',
       fMonthlyIncome: 'Monthly Gross Income ($)',
       fOtherIncome: 'Additional Monthly Income ($)',
       fSupportNotes: 'Financial Support Notes (Optional)',
+      contactsTitle: 'Personal Reference & Emergency Contact (Optional)',
+      contactsSub: 'Helpful if we cannot reach you directly during verification or lease coordination.',
+      fRefName: 'Personal Reference Name',
+      fRefPhone: 'Reference Phone',
+      fRefRel: 'Relationship',
+      fEmergName: 'Emergency Contact Name',
+      fEmergPhone: 'Emergency Contact Phone',
+      fEmergRel: 'Relationship',
       fEvicted: 'Any prior evictions?',
       fBankruptcy: 'Any bankruptcy filings in the past 7 years?',
       fCriminal: 'Any felony or relevant criminal history?',
@@ -94,9 +148,9 @@
       optYes: 'Yes',
       optNo: 'No',
       docsTitle: 'Supporting Documents',
-      docsSubMethodB: 'Upload front & back of your government photo ID and proof of income or financial support (PDF, JPG, PNG, or WEBP).',
+      docsSub: 'Upload front and back of your government photo ID and proof of income or financial support (PDF, JPG, PNG, or WEBP).',
+      docsSubMethodB: 'Upload front and back of your government photo ID and proof of income or financial support (PDF, JPG, PNG, or WEBP).',
       docsSubMethodA: 'Optional: Upload additional supporting documents (ID front/back, pay stubs, or proof of financial support) directly to your profile.',
-      btnUploadDoc: 'Upload Document',
       uploading: 'Compressing & uploading…',
       uploadOk: 'Document uploaded and attached to your profile.',
       fcraTitle: 'Authorization & Disclosure (FCRA Compliance)',
@@ -107,74 +161,126 @@
       chk2Title: '2. Background & Credit Screening Consent',
       chk2Occupant: 'I authorize Choice Properties to perform credit, background, eviction, and landlord/employer reference checks for this rental application and to communicate status updates electronically.',
       chk2Supporter: 'I authorize Choice Properties to perform credit, background, and income/employment verification checks for my role on this rental application and to communicate status updates electronically.',
+      btnSubmit: 'Confirm Screening Consent',
       btnSubmitMethodA: 'Confirm Screening Consent',
       btnSubmitMethodB: 'Submit My Details & Confirm Consent',
       submitting: 'Submitting & Recording Consent…',
+      btnPrev: 'Previous',
+      btnNext: 'Next Step',
+      reappTitle: '30-Day Reapplication Credit Protection',
+      reappText: 'Paid applications include reusable application credits if your household is not approved or withdraws prior to review.',
+      creditPolicy: 'Credit Policy',
+      holdPolicy: 'Holding Deposit Policy',
+      appPolicy: 'Application Policy',
       errMissingToken: 'Missing Consent Link',
       errMissingTokenDesc: 'This page requires a valid private link from your email or SMS.',
+      errMissingFirstName: 'Please enter your first name.',
+      errMissingLastName: 'Please enter your last name.',
       errInvalidDob: 'Please enter a valid Date of Birth (you must be at least 18 years old).',
-      errMissingSsn: 'Please enter the valid last 4 digits of your Social Security Number.',
       errMissingLast4: 'Please enter the valid last 4 digits of your Social Security Number.',
       errMissingAltId: 'Please select a Government ID Type and enter your ID Number.',
       errMissingAddress: 'Please enter your current residential address.',
       errMissingHousing: 'Please select your current housing status.',
       errMissingEmp: 'Please select your employment or income status.',
-      errMissingIncome: 'Please enter your monthly gross income.',
+      errMissingIncome: 'Please enter your monthly gross income (enter 0 if none).',
       errMissingBankruptcyExplain: 'Please provide a brief bankruptcy explanation and discharge status.',
       errMissingCriminalExplain: 'Please provide a brief criminal history explanation and date.',
       ssnOnFilePrefix: 'SSN securely on file (•••-••-',
       show: 'Show',
       hide: 'Hide',
+      summaryName: 'Full Name',
+      summaryPhone: 'Phone Number',
       summaryDob: 'Date of Birth',
-      summarySsn: 'SSN Status',
+      summarySsn: 'Identity Verification',
       summaryAddress: 'Residential Address',
       summaryHousing: 'Housing Status',
       summaryEmp: 'Employment / Income',
       summaryMonthly: 'Monthly Gross Income',
       summaryOther: 'Additional Income',
       summaryLandlord: 'Current Landlord',
+      summaryDocs: 'Attached Documents',
       providedOnFile: 'Encrypted on file',
     },
     es: {
       skip: 'Ir al contenido principal',
-      headerSub: 'Solicitud del Hogar y Autorización de Verificación',
-      langToggle: 'English',
+      confidentialStamp: 'CONFIDENCIAL Y SEGURO',
+      trustIndicator: 'Su información está cifrada y protegida',
+      timeEstimate: 'Tiempo estimado: 5–8 minutos',
       loadingTitle: 'Verificando su enlace privado…',
       loadingSub: 'Espere un momento mientras recuperamos los detalles de su solicitud.',
-      goPortal: 'Ir al Portal del Inquilino →',
+      goPortal: 'Ir al Portal del Residente →',
       needFresh: '¿Necesita un enlace nuevo? Pídalo al solicitante principal o contáctenos en línea.',
-      successTitle: 'Datos y Consentimiento Registrados',
-      successTitleMethodA: 'Consentimiento de Verificación Confirmado',
-      successSub: '¡Gracias! Su información y autorización fueron registradas en la solicitud del hogar. No se creó ninguna solicitud duplicada.',
-      successSubMethodA: '¡Gracias! Su autorización ha sido registrada. Nuestro equipo ahora puede continuar con la evaluación.',
-      signInPortal: 'Abrir Portal del Inquilino →',
+      successTitle: 'Su Parte Está Completa',
+      successTitleMethodA: 'Consentimiento Confirmado',
+      successSub: '¡Gracias! Su información y autorización han sido registradas para la solicitud',
+      successSubMethodA: '¡Gracias! Su autorización ha sido registrada para la solicitud',
+      copyRef: 'Copiar',
+      copiedRef: '¡Copiado!',
+      inboxTip: '¿No encuentra nuestro correo? Revise su carpeta de Spam o Correo no deseado y márquelo como <strong>No es spam</strong> para recibir actualizaciones sin problema.',
+      signInPortal: 'Abrir Portal del Residente →',
       questionsLine: '¿Preguntas?',
       textUsNow: 'Envíenos un Texto',
       contactUs: 'Contáctenos',
-      lblName: 'Su Nombre',
+      lblName: 'Solicitante',
       lblEmail: 'Correo Electrónico',
       lblProperty: 'Propiedad',
       lblPrimary: 'Solicitante Principal',
-      lblAppId: 'ID de Solicitud',
+      lblAppId: 'Referencia de Solicitud',
       lblExpires: 'El Enlace Expira',
       formTitleMethodA: 'Autorización de Verificación',
       formTitleMethodB: 'Complete Su Parte y Autorice la Verificación',
       formSubMethodA: 'Revise los datos enviados en su nombre y confirme su autorización abajo.',
-      formSubMethodB: 'Complete sus datos personales, de residencia e ingresos de forma privada, suba documentos si lo necesita y autorice la verificación.',
+      formSubMethodB: 'Siga los pasos abajo para completar su parte de forma privada y autorizar la verificación.',
+      stepLabel1: 'Identidad e Info',
+      stepLabel2: 'Residencia y Declaraciones',
+      stepLabel2Supporter: 'Vivienda Actual',
+      stepLabel3: 'Empleo e Ingresos',
+      stepLabel4: 'Docs, Revisión y Envío',
+      stepTitles: [
+        'Identidad e Información Personal',
+        'Residencia y Declaraciones',
+        'Empleo, Ingresos y Referencias',
+        'Documentos, Revisión y Consentimiento',
+      ],
+      stepTitlesSupporter: [
+        'Identidad e Información Personal',
+        'Dirección Residencial y Vivienda',
+        'Empleo, Ingresos y Referencias',
+        'Documentos, Revisión y Consentimiento',
+      ],
+      howItWorks: 'Resumen del Proceso',
+      ovStep1Title: '1. Sus Datos',
+      ovStep1Desc: 'Complete sus datos personales, de residencia e ingresos en privado.',
+      ovStep2Title: '2. Hogar Sincronizado',
+      ovStep2Desc: 'Su información se vincula directamente al expediente principal sin duplicados.',
+      ovStep3Title: '3. Revisión (24–48 hrs)',
+      ovStep3Desc: 'La evaluación inicia cuando todos los miembros autorizan y la tarifa está coordinada.',
+      step1Heading: 'Datos Personales y de Identidad',
+      step2Heading: 'Historial de Residencia y Declaraciones',
+      step2HeadingSupporter: 'Detalles de Residencia Actual',
+      step3Heading: 'Empleo, Ingresos y Referencias',
+      step4Heading: 'Documentos, Revisión y Autorización',
+      step4Sub: 'Verifique sus datos, adjunte documentos de respaldo si lo necesita y firme abajo.',
+      requiredField: 'Campo obligatorio',
+      privacyNoteShort: 'Cifrado y nunca compartido con otros miembros del hogar',
       roleLabels: {
         co_applicant: 'Co-Solicitante (Adulto Ocupante)',
         guarantor: 'Garante (Respaldo Financiero No Ocupante)',
         co_signer: 'Co-Firmante',
       },
       roleBanners: {
-        co_applicant: 'Participa como co-solicitante adulto que residirá en la vivienda. Confirme sus datos de residencia, ingresos y autorización abajo.',
+        co_applicant: 'Participa como co-solicitante adulto que residirá en la vivienda. Complete cada paso en privado para adjuntar sus datos a esta solicitud.',
         guarantor: 'Participa como Garante no ocupante brindando respaldo financiero. Solo solicitamos su dirección residencial, situación de vivienda, ingresos y autorización—sin preguntas de ocupación.',
         co_signer: 'Participa como Co-Firmante en esta solicitud. Complete su dirección residencial, situación de vivienda, ingresos y autorización abajo.',
       },
       methodATitle: 'Datos Enviados en Su Nombre',
       methodASub: 'El solicitante principal proporcionó estos datos iniciales. Revíselos antes de autorizar la verificación.',
-      methodBTitle: 'Complete Su Información Confidencial',
-      methodBSub: 'Complete los campos requeridos en privado. Solo solicitamos los últimos 4 dígitos de su SSN o una ID alternativa (nunca su SSN completo de 9 dígitos), cifrado en tránsito y nunca compartido con otros miembros.',
+      reviewHeading: 'Revise Sus Datos Ingresados',
+      editStep1: 'Editar Identidad',
+      editStep2: 'Editar Residencia',
+      editStep3: 'Editar Ingresos',
+      fFirstName: 'Nombre',
+      fLastName: 'Apellido',
       fPhone: 'Teléfono',
       fDob: 'Fecha de Nacimiento',
       fDobHint: 'Debe tener al menos 18 años de edad.',
@@ -198,6 +304,7 @@
       optHousingOwn: 'Propietario (Sin Hipoteca)',
       optHousingMortgage: 'Propietario (Con Hipoteca)',
       optHousingFamily: 'Vive con Familia / Amigos',
+      optHousingFirstTime: 'Primer Inquilino',
       optHousingOther: 'Otro',
       fPrevHousingStatus: 'Situación de Vivienda Anterior',
       fResDuration: 'Tiempo en la Dirección Actual',
@@ -205,20 +312,33 @@
       fLandlordName: 'Arrendador o Propiedad Actual',
       fLandlordPhone: 'Teléfono del Arrendador',
       fReasonLeaving: 'Motivo de Mudanza',
-      fPriorTitle: 'Residencia Anterior (Si Tiene Menos de 24 Meses Aquí)',
+      togglePriorRes: 'He vivido en mi dirección actual menos de 24 meses (agregar dirección anterior)',
+      fPriorTitle: 'Residencia Anterior (Menos de 24 Meses en la Dirección Actual)',
       fPrevAddress: 'Dirección Anterior',
       fPrevDuration: 'Tiempo en la Dirección Anterior',
       fPrevLandlordName: 'Arrendador Anterior',
       fPrevLandlordPhone: 'Teléfono del Arrendador Anterior',
+      disclosuresHeading: 'Declaraciones de Alquiler y Antecedentes',
+      disclosuresSub: 'Responda con precisión — cada situación se evalúa individualmente.',
       fEmpStatus: 'Situación Laboral / Ingresos',
       fEmployer: 'Empleador o Fuente de Ingresos',
       fEmployerAddress: 'Dirección del Empleador / Trabajo',
       fJobTitle: 'Puesto u Ocupación',
       fEmpStartDate: 'Fecha de Inicio de Empleo',
       fEmpDuration: 'Antigüedad Laboral',
+      fSupervisorName: 'Supervisor / Contacto de RR.HH. (Opcional)',
+      fSupervisorPhone: 'Teléfono del Supervisor / RR.HH. (Opcional)',
       fMonthlyIncome: 'Ingreso Bruto Mensual ($)',
       fOtherIncome: 'Ingresos Mensuales Adicionales ($)',
       fSupportNotes: 'Notas de Respaldo Financiero (Opcional)',
+      contactsTitle: 'Referencia Personal y Contacto de Emergencia (Opcional)',
+      contactsSub: 'Útil si no podemos localizarle directamente durante la verificación o firma.',
+      fRefName: 'Nombre de Referencia Personal',
+      fRefPhone: 'Teléfono de Referencia',
+      fRefRel: 'Relación',
+      fEmergName: 'Contacto de Emergencia',
+      fEmergPhone: 'Teléfono de Emergencia',
+      fEmergRel: 'Relación',
       fEvicted: '¿Desalojos previos?',
       fBankruptcy: '¿Bancarrota en los últimos 7 años?',
       fCriminal: '¿Delitos graves o antecedentes penales relevantes?',
@@ -227,9 +347,9 @@
       optYes: 'Sí',
       optNo: 'No',
       docsTitle: 'Documentos de Respaldo',
+      docsSub: 'Suba el frente y reverso de su identificación oficial y comprobante de ingresos o respaldo financiero (PDF, JPG, PNG o WEBP).',
       docsSubMethodB: 'Suba el frente y reverso de su identificación oficial y comprobante de ingresos o respaldo financiero (PDF, JPG, PNG o WEBP).',
       docsSubMethodA: 'Opcional: Suba documentos adicionales (frente/reverso de ID, recibos de pago o respaldo financiero) directamente a su perfil.',
-      btnUploadDoc: 'Subir Documento',
       uploading: 'Comprimiendo y subiendo…',
       uploadOk: 'Documento subido y adjuntado a su perfil.',
       fcraTitle: 'Autorización y Divulgación (Cumplimiento FCRA)',
@@ -240,32 +360,44 @@
       chk2Title: '2. Consentimiento de Verificación de Crédito y Antecedentes',
       chk2Occupant: 'Autorizo a Choice Properties a realizar verificaciones de crédito, antecedentes, desalojos y referencias de arrendador/empleador y enviar actualizaciones electrónicas.',
       chk2Supporter: 'Autorizo a Choice Properties a realizar verificaciones de crédito, antecedentes e ingresos para mi rol en esta solicitud y enviar actualizaciones electrónicas.',
+      btnSubmit: 'Confirmar Consentimiento',
       btnSubmitMethodA: 'Confirmar Consentimiento',
       btnSubmitMethodB: 'Enviar Mis Datos y Confirmar Consentimiento',
       submitting: 'Enviando y Registrando Consentimiento…',
+      btnPrev: 'Anterior',
+      btnNext: 'Siguiente Paso',
+      reappTitle: 'Protección de Crédito de Reaplicación por 30 Días',
+      reappText: 'Las solicitudes pagadas incluyen créditos reutilizables si su hogar no es aprobado o retira la solicitud antes de revisión.',
+      creditPolicy: 'Política de Crédito',
+      holdPolicy: 'Depósito de Reserva',
+      appPolicy: 'Política de Solicitud',
       errMissingToken: 'Enlace Faltante',
       errMissingTokenDesc: 'Esta página requiere un enlace privado válido de su correo o SMS.',
+      errMissingFirstName: 'Ingrese su nombre.',
+      errMissingLastName: 'Ingrese su apellido.',
       errInvalidDob: 'Ingrese una Fecha de Nacimiento válida (debe tener al menos 18 años).',
-      errMissingSsn: 'Ingrese los últimos 4 dígitos válidos de su SSN.',
       errMissingLast4: 'Ingrese los últimos 4 dígitos válidos de su SSN.',
       errMissingAltId: 'Seleccione el tipo e ingrese el número de su identificación oficial alternativa.',
       errMissingAddress: 'Ingrese su dirección residencial actual.',
       errMissingHousing: 'Seleccione su situación actual de vivienda.',
       errMissingEmp: 'Seleccione su situación laboral o de ingresos.',
-      errMissingIncome: 'Ingrese su ingreso bruto mensual.',
+      errMissingIncome: 'Ingrese su ingreso bruto mensual (ingrese 0 si no tiene).',
       errMissingBankruptcyExplain: 'Por favor brinde una breve explicación de la bancarrota.',
       errMissingCriminalExplain: 'Por favor brinde una breve explicación de los antecedentes.',
       ssnOnFilePrefix: 'SSN cifrado registrado (•••-••-',
       show: 'Ver',
       hide: 'Ocultar',
+      summaryName: 'Nombre Completo',
+      summaryPhone: 'Teléfono',
       summaryDob: 'Fecha de Nacimiento',
-      summarySsn: 'Estado de SSN',
+      summarySsn: 'Verificación de Identidad',
       summaryAddress: 'Dirección Residencial',
       summaryHousing: 'Situación de Vivienda',
       summaryEmp: 'Situación Laboral',
       summaryMonthly: 'Ingreso Bruto Mensual',
       summaryOther: 'Ingresos Adicionales',
       summaryLandlord: 'Arrendador Actual',
+      summaryDocs: 'Documentos Adjuntos',
       providedOnFile: 'Cifrado en archivo',
     },
   };
@@ -274,10 +406,38 @@
   let pageData = null;
   let uploadedDocs = [];
   let isMethodB = false;
+  let isSyncMode = false;
+  let syncTokenValue = '';
   let applicantRole = 'co_applicant';
   let baseUrl = '';
   let anonKey = '';
   let consentToken = '';
+  let currentStep = 1;
+
+  // IMPORTANT: DRAFT_FIELD_IDS intentionally NEVER includes 'mb-ssn' so sensitive digits never hit sessionStorage.
+  const DRAFT_FIELD_IDS = [
+    'mb-first-name', 'mb-last-name', 'mb-phone', 'mb-dob', 'mb-id-type', 'mb-id-number',
+    'mb-address', 'mb-housing-status', 'mb-residency-duration', 'mb-current-rent',
+    'mb-landlord-name', 'mb-landlord-phone', 'mb-reason-leaving',
+    'mb-prev-housing-status', 'mb-prev-address', 'mb-prev-res-duration',
+    'mb-prev-landlord-name', 'mb-prev-landlord-phone',
+    'mb-emp-status', 'mb-employer', 'mb-employer-address', 'mb-job-title',
+    'mb-emp-start-date', 'mb-emp-duration', 'mb-supervisor-name', 'mb-supervisor-phone',
+    'mb-monthly-income', 'mb-other-income', 'mb-support-notes',
+    'mb-ref1-name', 'mb-ref1-phone', 'mb-ref1-rel',
+    'mb-emerg-name', 'mb-emerg-phone', 'mb-emerg-rel',
+    'mb-bankruptcy-explain', 'mb-criminal-explain',
+    'mb-pay-primary', 'mb-pay-alt', 'mb-pay-third',
+  ];
+
+  const PHONE_FIELD_IDS = [
+    'mb-phone',
+    'mb-landlord-phone',
+    'mb-prev-landlord-phone',
+    'mb-supervisor-phone',
+    'mb-ref1-phone',
+    'mb-emerg-phone',
+  ];
 
   function normalizeRole(raw) {
     const s = String(raw || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
@@ -320,6 +480,46 @@
     return 'cp_co_draft_' + String(tok || '').slice(0, 12);
   }
 
+  function escapeHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatPhoneInput(value) {
+    let digits = String(value || '').replace(/\D/g, '');
+    if (digits.length === 11 && digits.startsWith('1')) digits = digits.slice(1);
+    digits = digits.slice(0, 10);
+    if (digits.length >= 7) return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+    if (digits.length >= 4) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;
+    return digits;
+  }
+
+  function shouldAutoShowPriorRes(durationStr) {
+    const raw = String(durationStr || '').trim().toLowerCase();
+    if (!raw) return false;
+    const yrMatch = raw.match(/(\d+(?:\.\d+)?)\s*(?:yr|year|año)/);
+    if (yrMatch) return Number(yrMatch[1]) < 2;
+    const moMatch = raw.match(/(\d+(?:\.\d+)?)\s*(?:mo|month|mes)/);
+    if (moMatch) return Number(moMatch[1]) < 24;
+    if (/^less\s+than|^under|^<\s*2/i.test(raw)) return true;
+    return false;
+  }
+
+  function syncPriorResidenceVisibility() {
+    const isSupporter = applicantRole === 'guarantor' || applicantRole === 'co_signer';
+    const wrap = document.getElementById('mb-prior-residence-wrap');
+    const toggle = document.getElementById('mb-less-than-24mo');
+    if (!wrap) return;
+    if (isSupporter) {
+      wrap.style.display = 'none';
+      return;
+    }
+    wrap.style.display = toggle && toggle.checked ? '' : 'none';
+  }
+
   function collectPaymentPrefs() {
     const wrap = document.getElementById('member-pay-prefs-fields');
     if (!wrap || wrap.style.display === 'none') return null;
@@ -347,7 +547,7 @@
         (data.fee_payer_uid && data.member_uid && data.fee_payer_uid === data.member_uid)
         || (data.fee_payer_email && data.applicant_email && String(data.fee_payer_email).toLowerCase() === String(data.applicant_email).toLowerCase())
       ));
-    const payerName = data.fee_payer_name || data.primary_name || 'the primary applicant';
+    const payerName = data.fee_payer_name || data.primary_name || (currentLang === 'es' ? 'el solicitante principal' : 'the primary applicant');
 
     if (mode === 'split') {
       titleEl.textContent = currentLang === 'es' ? 'Su Tarifa Individual de Solicitud ($50)' : 'Your Individual Application Fee ($50)';
@@ -391,9 +591,22 @@
   function updateConsentProgress() {
     const fill = document.getElementById('consent-progress-fill');
     const pctEl = document.getElementById('consent-progress-pct');
+    const textEl = document.getElementById('consent-progress-text');
+    const isSupporter = applicantRole === 'guarantor' || applicantRole === 'co_signer';
+
+    if (textEl) {
+      const titles = isSupporter ? STR[currentLang].stepTitlesSupporter : STR[currentLang].stepTitles;
+      const stepLabel = titles[Math.max(0, Math.min(3, currentStep - 1))] || '';
+      textEl.textContent = currentLang === 'es'
+        ? `Paso ${currentStep} de 4: ${stepLabel}`
+        : `Step ${currentStep} of 4: ${stepLabel}`;
+    }
+
     if (!fill || !pctEl) return;
     const checks = [];
     if (isMethodB) {
+      checks.push(Boolean(document.getElementById('mb-first-name')?.value.trim()));
+      checks.push(Boolean(document.getElementById('mb-last-name')?.value.trim()));
       checks.push(Boolean(document.getElementById('mb-dob')?.value));
       checks.push(Boolean(pageData?.has_ssn) || getSelectedSsnMode() === 'alternative_id'
         ? (Boolean(pageData?.has_ssn) || Boolean(document.getElementById('mb-id-number')?.value.trim()))
@@ -410,14 +623,6 @@
     pctEl.textContent = pct + '%';
   }
 
-  const DRAFT_FIELD_IDS = [
-    'mb-phone', 'mb-dob', 'mb-id-type', 'mb-id-number', 'mb-address', 'mb-housing-status',
-    'mb-residency-duration', 'mb-current-rent', 'mb-landlord-name', 'mb-landlord-phone',
-    'mb-reason-leaving', 'mb-emp-status', 'mb-employer', 'mb-employer-address',
-    'mb-job-title', 'mb-emp-start-date', 'mb-emp-duration', 'mb-monthly-income',
-    'mb-other-income', 'mb-support-notes', 'mb-pay-primary', 'mb-pay-alt', 'mb-pay-third',
-  ];
-
   function saveDraft(tok) {
     if (!tok || !isMethodB) return;
     try {
@@ -426,6 +631,8 @@
         const el = document.getElementById(id);
         if (el && el.value) snap[id] = el.value;
       });
+      const priorChk = document.getElementById('mb-less-than-24mo');
+      if (priorChk && priorChk.checked) snap.__priorResChecked = '1';
       sessionStorage.setItem(draftStorageKey(tok), JSON.stringify(snap));
     } catch (_) {}
   }
@@ -440,6 +647,11 @@
         const el = document.getElementById(id);
         if (el && !el.value && snap[id]) el.value = snap[id];
       });
+      const priorChk = document.getElementById('mb-less-than-24mo');
+      if (priorChk && (snap.__priorResChecked === '1' || snap['mb-prev-address'] || snap['mb-prev-landlord-name'])) {
+        priorChk.checked = true;
+      }
+      syncPriorResidenceVisibility();
     } catch (_) {}
   }
 
@@ -475,11 +687,15 @@
     }
   }
 
-  function showError(title, msg) {
+  function showError(title, msg, options) {
     const titleEl = document.getElementById('err-title');
     const msgEl = document.getElementById('err-message');
+    const portalBtn = document.getElementById('err-portal-btn');
     if (titleEl && title) titleEl.textContent = title;
     if (msgEl && msg) msgEl.textContent = msg;
+    if (portalBtn && options && options.portalHref) {
+      portalBtn.href = options.portalHref;
+    }
     showState('error');
   }
 
@@ -492,14 +708,6 @@
     const m = now.getMonth() - dob.getMonth();
     if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) age--;
     return age;
-  }
-
-  function escapeHtml(s) {
-    return String(s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
   }
 
   const DOC_SLOTS = [
@@ -628,6 +836,19 @@
           : 'No landlord or monthly housing payment required for homes owned free and clear.';
         reasonHint.style.display = 'block';
       }
+    } else if (status === 'First-Time Renter') {
+      if (rentGrp) rentGrp.style.display = '';
+      if (rentLbl) rentLbl.textContent = isEs ? 'Aporte Mensual de Vivienda ($0 si no paga)' : 'Monthly Housing Contribution ($0 if none)';
+      if (rentHint) {
+        rentHint.textContent = isEs ? 'No se requiere arrendador previo para quienes alquilan por primera vez.' : 'No prior landlord required for first-time renters.';
+        rentHint.style.display = 'block';
+      }
+      if (llNameGrp) llNameGrp.style.display = 'none';
+      if (llNameInput) llNameInput.value = '';
+      if (llPhoneGrp) llPhoneGrp.style.display = 'none';
+      if (llPhoneInput) llPhoneInput.value = '';
+      if (reasonLbl) reasonLbl.textContent = isEs ? 'Motivo de mudanza' : 'Reason for Moving';
+      if (reasonHint) { reasonHint.textContent = ''; reasonHint.style.display = 'none'; }
     } else if (status === 'Mortgage') {
       if (rentGrp) rentGrp.style.display = '';
       if (rentLbl) rentLbl.textContent = isEs ? 'Pago Mensual Actual de Hipoteca' : 'Current Monthly Mortgage Payment';
@@ -689,7 +910,7 @@
     const llNameInput = document.getElementById('mb-prev-landlord-name');
     const llPhoneInput = document.getElementById('mb-prev-landlord-phone');
 
-    if (prevStatus === 'Own' || prevStatus === 'Mortgage') {
+    if (prevStatus === 'Own' || prevStatus === 'Mortgage' || prevStatus === 'First-Time Renter') {
       if (llNameGrp) llNameGrp.style.display = 'none';
       if (llPhoneGrp) llPhoneGrp.style.display = 'none';
       if (llNameInput) llNameInput.value = '';
@@ -736,6 +957,8 @@
       show('mb-job-title-group', false); clear('mb-job-title');
       show('mb-emp-start-date-group', false); clear('mb-emp-start-date');
       show('mb-emp-duration-group', false); clear('mb-emp-duration');
+      show('mb-supervisor-name-group', false); clear('mb-supervisor-name');
+      show('mb-supervisor-phone-group', false); clear('mb-supervisor-phone');
       setLbl('mb-monthly-income-label', 'Monthly Assistance / Unemployment / Savings ($0 if none)', 'Ingreso Mensual por Asistencia / Desempleo / Ahorros ($0 si ninguno)');
       if (incInput) incInput.placeholder = '0';
       if (incHint) {
@@ -752,6 +975,8 @@
       show('mb-job-title-group', true);
       show('mb-emp-start-date-group', true);
       show('mb-emp-duration-group', true);
+      show('mb-supervisor-name-group', false); clear('mb-supervisor-name');
+      show('mb-supervisor-phone-group', false); clear('mb-supervisor-phone');
       setLbl('mb-employer-label', 'Retirement / Pension Source (Optional)', 'Fuente de Jubilación / Pensión (Opcional)');
       setLbl('mb-employer-address-label', 'Former Employer / Agency Address (Optional)', 'Dirección de Ex Empleador / Agencia (Opcional)');
       setLbl('mb-job-title-label', 'Former Job Title (Optional)', 'Cargo Anterior (Opcional)');
@@ -767,6 +992,8 @@
       show('mb-job-title-group', true);
       show('mb-emp-start-date-group', true);
       show('mb-emp-duration-group', true);
+      show('mb-supervisor-name-group', false); clear('mb-supervisor-name');
+      show('mb-supervisor-phone-group', false); clear('mb-supervisor-phone');
       setLbl('mb-employer-label', 'School / Institution Name (Optional)', 'Escuela / Institución (Opcional)');
       setLbl('mb-employer-address-label', 'Institution Address (Optional)', 'Dirección de la Institución (Opcional)');
       setLbl('mb-job-title-label', 'Program / Field of Study (Optional)', 'Programa / Campo de Estudio (Opcional)');
@@ -782,6 +1009,8 @@
       show('mb-job-title-group', true);
       show('mb-emp-start-date-group', true);
       show('mb-emp-duration-group', true);
+      show('mb-supervisor-name-group', false); clear('mb-supervisor-name');
+      show('mb-supervisor-phone-group', false); clear('mb-supervisor-phone');
       setLbl('mb-employer-label', 'Business / Trade Name', 'Nombre del Negocio');
       setLbl('mb-employer-address-label', 'Business Address (Optional)', 'Dirección del Negocio (Opcional)');
       setLbl('mb-job-title-label', 'Your Role / Occupation', 'Su Rol / Ocupación');
@@ -797,6 +1026,8 @@
       show('mb-job-title-group', true);
       show('mb-emp-start-date-group', true);
       show('mb-emp-duration-group', true);
+      show('mb-supervisor-name-group', false); clear('mb-supervisor-name');
+      show('mb-supervisor-phone-group', false); clear('mb-supervisor-phone');
       setLbl('mb-employer-label', 'Income / Benefit Source (Optional)', 'Fuente de Ingreso / Beneficio (Opcional)');
       setLbl('mb-employer-address-label', 'Source / Agency Address (Optional)', 'Dirección de la Fuente / Agencia (Opcional)');
       setLbl('mb-job-title-label', 'Benefit / Income Type (Optional)', 'Tipo de Beneficio o Ingreso (Opcional)');
@@ -812,6 +1043,8 @@
       show('mb-job-title-group', true);
       show('mb-emp-start-date-group', true);
       show('mb-emp-duration-group', true);
+      show('mb-supervisor-name-group', true);
+      show('mb-supervisor-phone-group', true);
       setLbl('mb-employer-label', t('fEmployer'), t('fEmployer'));
       setLbl('mb-employer-address-label', t('fEmployerAddress'), t('fEmployerAddress'));
       setLbl('mb-job-title-label', t('fJobTitle'), t('fJobTitle'));
@@ -879,7 +1112,7 @@
           const thumbHtml = d.previewUrl
             ? `<img src="${escapeHtml(d.previewUrl)}" alt="" class="doc-slot-thumb">`
             : '';
-          return `<li class="doc-item"><div style="display:flex;align-items:center;gap:10px;min-width:0;">${thumbHtml}<span class="doc-item-name">${name} <small style="color:var(--muted);font-weight:500">(${kind})</small></span></div><span class="doc-item-badge">✓</span></li>`;
+          return `<li class="doc-item"><div style="display:flex;align-items:center;gap:10px;min-width:0;">${thumbHtml}<span class="doc-item-name">${name} <small style="color:var(--text-muted);font-weight:500">(${kind})</small></span></div><span class="doc-item-badge">✓</span></li>`;
         }).join('');
       }
     }
@@ -930,7 +1163,9 @@
       items.push({ l: t('summaryLandlord'), v: p.current_landlord_name });
     }
     items.push({ l: t('summaryEmp'), v: [p.employment_status, p.employer].filter(Boolean).join(' — ') || '—' });
-    if (p.monthly_income) items.push({ l: t('summaryMonthly'), v: '$' + Number(String(p.monthly_income).replace(/[^0-9.]/g, '') || 0).toLocaleString() });
+    if (p.monthly_income !== undefined && p.monthly_income !== null && p.monthly_income !== '') {
+      items.push({ l: t('summaryMonthly'), v: '$' + Number(String(p.monthly_income).replace(/[^0-9.]/g, '') || 0).toLocaleString() });
+    }
     if (p.other_income && Number(String(p.other_income).replace(/[^0-9.]/g, '')) > 0) {
       items.push({ l: t('summaryOther'), v: '$' + Number(String(p.other_income).replace(/[^0-9.]/g, '')).toLocaleString() });
     }
@@ -940,17 +1175,74 @@
     ).join('');
   }
 
+  function renderMethodBReview() {
+    const grid = document.getElementById('mb-review-grid');
+    if (!grid) return;
+    const val = (id) => (document.getElementById(id)?.value || '').trim();
+    const fullName = [val('mb-first-name'), val('mb-last-name')].filter(Boolean).join(' ') || pageData?.applicant_name || '—';
+    const ssnMode = getSelectedSsnMode();
+    let idStatus = '—';
+    if (pageData?.has_ssn) {
+      idStatus = `${t('providedOnFile')} (•••-••-${pageData.ssn_last4 || '****'})`;
+    } else if (ssnMode === 'alternative_id') {
+      idStatus = [val('mb-id-type'), val('mb-id-number') ? '•••' + val('mb-id-number').slice(-4) : ''].filter(Boolean).join(' — ') || '—';
+    } else if (val('mb-ssn')) {
+      idStatus = `SSN •••-••-${val('mb-ssn').slice(-4)}`;
+    }
+
+    const monthlyNum = Number(String(val('mb-monthly-income')).replace(/[^0-9.]/g, '') || 0);
+    const otherNum = Number(String(val('mb-other-income')).replace(/[^0-9.]/g, '') || 0);
+
+    const items = [
+      { l: t('summaryName'), v: fullName },
+      { l: t('summaryPhone'), v: val('mb-phone') || '—' },
+      { l: t('summaryDob'), v: val('mb-dob') || '—' },
+      { l: t('summarySsn'), v: idStatus },
+      { l: t('summaryAddress'), v: val('mb-address') || '—' },
+      { l: t('summaryHousing'), v: val('mb-housing-status') || '—' },
+      { l: t('summaryEmp'), v: [val('mb-emp-status'), val('mb-employer')].filter(Boolean).join(' — ') || '—' },
+      { l: t('summaryMonthly'), v: val('mb-monthly-income') !== '' ? '$' + monthlyNum.toLocaleString() : '—' },
+    ];
+    if (otherNum > 0) {
+      items.push({ l: t('summaryOther'), v: '$' + otherNum.toLocaleString() });
+    }
+    items.push({
+      l: t('summaryDocs'),
+      v: uploadedDocs.length
+        ? (currentLang === 'es' ? `${uploadedDocs.length} archivo(s) adjunto(s)` : `${uploadedDocs.length} file(s) attached`)
+        : (currentLang === 'es' ? 'Ninguno adjunto aún' : 'None uploaded yet'),
+    });
+
+    grid.innerHTML = items.map((it) =>
+      `<div class="info-item"><span class="info-label">${escapeHtml(it.l)}</span><span class="info-val">${escapeHtml(it.v)}</span></div>`
+    ).join('');
+  }
+
   function applyTranslations() {
     document.documentElement.lang = currentLang;
     const langBtnLabel = document.getElementById('lang-toggle-label');
-    if (langBtnLabel) langBtnLabel.textContent = t('langToggle');
+    if (langBtnLabel) langBtnLabel.textContent = currentLang === 'en' ? 'Español' : 'English';
 
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const k = el.getAttribute('data-i18n');
-      if (k && t(k)) el.textContent = t(k);
+      if (!k || !t(k)) return;
+      if (k === 'inboxTip') {
+        el.innerHTML = t(k);
+      } else {
+        el.textContent = t(k);
+      }
     });
 
-    if (!pageData) return;
+    const isSupporter = applicantRole === 'guarantor' || applicantRole === 'co_signer';
+    const step2PillLabel = document.getElementById('pstep-2-label');
+    const step2Heading = document.getElementById('step2-heading');
+    if (step2PillLabel) step2PillLabel.textContent = isSupporter ? t('stepLabel2Supporter') : t('stepLabel2');
+    if (step2Heading) step2Heading.textContent = isSupporter ? t('step2HeadingSupporter') : t('step2Heading');
+
+    if (!pageData) {
+      updateConsentProgress();
+      return;
+    }
 
     const pill = document.getElementById('applicant-role-pill');
     const banner = document.getElementById('role-banner');
@@ -973,14 +1265,13 @@
     const docsSub = document.getElementById('docs-sub');
     if (docsSub) docsSub.textContent = isMethodB ? t('docsSubMethodB') : t('docsSubMethodA');
 
-    const isSupporter = applicantRole === 'guarantor' || applicantRole === 'co_signer';
     const fcraP1 = document.getElementById('fcra-p1');
     const chk2Desc = document.getElementById('chk2-desc');
     if (fcraP1) fcraP1.textContent = isSupporter ? t('fcraSupporterP1') : t('fcraOccupantP1');
     if (chk2Desc) chk2Desc.textContent = isSupporter ? t('chk2Supporter') : t('chk2Occupant');
 
     const chk1Desc = document.getElementById('chk1-desc');
-    const applicantName = pageData.applicant_name || 'Applicant';
+    const applicantName = getDisplayedApplicantName();
     if (chk1Desc) {
       if (currentLang === 'es') {
         chk1Desc.innerHTML = `Confirmo que soy <strong id="chk-applicant-name">${escapeHtml(applicantName)}</strong> y que la información personal, residencial, laboral y financiera enviada bajo mi nombre es correcta.`;
@@ -1013,7 +1304,25 @@
     syncMbPriorHousingUi();
     syncMbEmploymentStatusUi();
     renderDocsList();
+    renderMemberPaymentUi(pageData);
     if (!isMethodB) renderMethodASummary(pageData.profile);
+    else if (currentStep === 4) renderMethodBReview();
+    updateConsentProgress();
+  }
+
+  function getDisplayedApplicantName() {
+    const fn = (document.getElementById('mb-first-name')?.value || '').trim();
+    const ln = (document.getElementById('mb-last-name')?.value || '').trim();
+    const combined = [fn, ln].filter(Boolean).join(' ');
+    return combined || (pageData && pageData.applicant_name) || 'Applicant';
+  }
+
+  function syncDisplayedName() {
+    const nm = getDisplayedApplicantName();
+    const infoName = document.getElementById('info-applicant-name');
+    if (infoName) infoName.textContent = nm;
+    const chkName = document.getElementById('chk-applicant-name');
+    if (chkName) chkName.textContent = nm;
   }
 
   function applyRoleFieldGating() {
@@ -1024,6 +1333,7 @@
     document.querySelectorAll('.mb-supporter-only').forEach((el) => {
       el.style.display = isSupporter ? '' : 'none';
     });
+    syncPriorResidenceVisibility();
     syncDisclosureExplanations();
     syncMbHousingStatusUi();
     syncMbPriorHousingUi();
@@ -1036,9 +1346,24 @@
       const el = document.getElementById(id);
       if (el && v !== undefined && v !== null) el.value = String(v);
     };
+
+    let initFirst = p.first_name || '';
+    let initLast = p.last_name || '';
+    if (!initFirst && pageData && pageData.applicant_name && pageData.applicant_name !== pageData.applicant_email) {
+      const parts = String(pageData.applicant_name).trim().split(/\s+/);
+      initFirst = parts[0] || '';
+      initLast = parts.slice(1).join(' ');
+    }
+
     const normalizedHousing = p.housing_status === 'Family' ? 'Living with Family' : p.housing_status;
-    setVal('mb-phone', p.phone);
+    setVal('mb-first-name', initFirst);
+    setVal('mb-last-name', initLast);
+    setVal('mb-phone', p.phone ? formatPhoneInput(p.phone) : '');
     setVal('mb-dob', p.dob);
+    if (p.ssn_mode === 'alternative_id') {
+      const altRadio = document.querySelector('input[name="mb-ssn-mode"][value="alternative_id"]');
+      if (altRadio) altRadio.checked = true;
+    }
     setVal('mb-id-type', p.government_id_type);
     setVal('mb-id-number', p.government_id_number);
     setVal('mb-address', p.current_address);
@@ -1046,23 +1371,37 @@
     setVal('mb-residency-duration', p.residency_duration);
     setVal('mb-current-rent', p.current_rent_amount);
     setVal('mb-landlord-name', p.current_landlord_name);
-    setVal('mb-landlord-phone', p.landlord_phone);
+    setVal('mb-landlord-phone', p.landlord_phone ? formatPhoneInput(p.landlord_phone) : '');
     setVal('mb-reason-leaving', p.reason_for_leaving);
+    setVal('mb-prev-housing-status', p.previous_housing_status === 'Family' ? 'Living with Family' : p.previous_housing_status);
     setVal('mb-prev-address', p.previous_address);
     setVal('mb-prev-res-duration', p.previous_residency_duration);
     setVal('mb-prev-landlord-name', p.previous_landlord_name);
-    setVal('mb-prev-landlord-phone', p.previous_landlord_phone);
+    setVal('mb-prev-landlord-phone', p.previous_landlord_phone ? formatPhoneInput(p.previous_landlord_phone) : '');
     setVal('mb-emp-status', p.employment_status);
     setVal('mb-employer', p.employer);
     setVal('mb-employer-address', p.employer_address);
     setVal('mb-job-title', p.job_title);
     setVal('mb-emp-start-date', p.employment_start_date);
     setVal('mb-emp-duration', p.employment_duration);
+    setVal('mb-supervisor-name', p.supervisor_name);
+    setVal('mb-supervisor-phone', p.supervisor_phone ? formatPhoneInput(p.supervisor_phone) : '');
     setVal('mb-monthly-income', p.monthly_income);
     setVal('mb-other-income', p.other_income);
     setVal('mb-support-notes', p.financial_support_notes);
+    setVal('mb-ref1-name', p.reference_1_name);
+    setVal('mb-ref1-phone', p.reference_1_phone ? formatPhoneInput(p.reference_1_phone) : '');
+    setVal('mb-ref1-rel', p.reference_1_relationship);
+    setVal('mb-emerg-name', p.emergency_contact_name);
+    setVal('mb-emerg-phone', p.emergency_contact_phone ? formatPhoneInput(p.emergency_contact_phone) : '');
+    setVal('mb-emerg-rel', p.emergency_contact_relationship);
     setVal('mb-bankruptcy-explain', p.bankruptcy_explanation);
     setVal('mb-criminal-explain', p.criminal_history_explanation);
+
+    const priorChk = document.getElementById('mb-less-than-24mo');
+    if (priorChk && (p.previous_address || p.previous_landlord_name || shouldAutoShowPriorRes(p.residency_duration))) {
+      priorChk.checked = true;
+    }
 
     const evictedVal = p.ever_evicted ? 'yes' : 'no';
     const evictedRadio = document.querySelector(`input[name="mb-ever-evicted"][value="${evictedVal}"]`);
@@ -1076,10 +1415,12 @@
     const crimRadio = document.querySelector(`input[name="mb-has-criminal"][value="${crimVal}"]`);
     if (crimRadio) crimRadio.checked = true;
 
+    syncPriorResidenceVisibility();
     syncDisclosureExplanations();
     syncMbHousingStatusUi();
     syncMbPriorHousingUi();
     syncMbEmploymentStatusUi();
+    syncSsnModeUi();
 
     if (pageData && pageData.has_ssn) {
       document.getElementById('mb-ssn-onfile').style.display = 'flex';
@@ -1095,86 +1436,113 @@
     document.querySelectorAll('.input-invalid').forEach((el) => el.classList.remove('input-invalid'));
   }
 
-  function collectAndValidateMethodB() {
+  function markInvalidField(id, msg) {
+    const el = document.getElementById(id);
+    if (el) {
+      el.classList.add('input-invalid');
+      el.focus();
+    }
+    return msg;
+  }
+
+  function validateWizardStep(stepNum) {
     clearInvalidMarks();
     const val = (id) => (document.getElementById(id)?.value || '').trim();
-    const markBad = (id, msg) => {
-      const el = document.getElementById(id);
-      if (el) {
-        el.classList.add('input-invalid');
-        el.focus();
-      }
-      return msg;
-    };
-
-    const dob = val('mb-dob');
-    const age = ageInYears(dob);
-    if (!dob || age === null || age < 18 || age > 120) {
-      return { error: markBad('mb-dob', t('errInvalidDob')) };
-    }
-
-    const ssnMode = getSelectedSsnMode();
-    let ssnDigits = '';
-    if (!(pageData && pageData.has_ssn)) {
-      if (ssnMode === 'alternative_id') {
-        if (!val('mb-id-type') || !val('mb-id-number')) {
-          return { error: markBad(!val('mb-id-type') ? 'mb-id-type' : 'mb-id-number', t('errMissingAltId')) };
-        }
-      } else {
-        const d4 = val('mb-ssn').replace(/\D/g, '');
-        if (d4.length !== 4 || d4 === '0000') {
-          return { error: markBad('mb-ssn', t('errMissingLast4')) };
-        }
-        ssnDigits = d4;
-      }
-    }
-
-    const address = val('mb-address');
-    if (!address) {
-      return { error: markBad('mb-address', t('errMissingAddress')) };
-    }
-
     const isSupporter = applicantRole === 'guarantor' || applicantRole === 'co_signer';
-    const housingStatus = val('mb-housing-status');
-    if (!housingStatus) {
-      return { error: markBad('mb-housing-status', t('errMissingHousing')) };
+
+    if (stepNum === 1) {
+      if (!val('mb-first-name')) return markInvalidField('mb-first-name', t('errMissingFirstName'));
+      if (!val('mb-last-name')) return markInvalidField('mb-last-name', t('errMissingLastName'));
+      const dob = val('mb-dob');
+      const age = ageInYears(dob);
+      if (!dob || age === null || age < 18 || age > 120) {
+        return markInvalidField('mb-dob', t('errInvalidDob'));
+      }
+      if (!(pageData && pageData.has_ssn)) {
+        const ssnMode = getSelectedSsnMode();
+        if (ssnMode === 'alternative_id') {
+          if (!val('mb-id-type') || !val('mb-id-number')) {
+            return markInvalidField(!val('mb-id-type') ? 'mb-id-type' : 'mb-id-number', t('errMissingAltId'));
+          }
+        } else {
+          const d4 = val('mb-ssn').replace(/\D/g, '');
+          if (d4.length !== 4 || d4 === '0000') {
+            return markInvalidField('mb-ssn', t('errMissingLast4'));
+          }
+        }
+      }
     }
 
-    const empStatus = val('mb-emp-status');
-    if (!empStatus) {
-      return { error: markBad('mb-emp-status', t('errMissingEmp')) };
+    if (stepNum === 2) {
+      if (!val('mb-address')) return markInvalidField('mb-address', t('errMissingAddress'));
+      if (!val('mb-housing-status')) return markInvalidField('mb-housing-status', t('errMissingHousing'));
+      if (!isSupporter) {
+        const hasBankruptcy = document.querySelector('input[name="mb-has-bankruptcy"]:checked')?.value === 'yes';
+        const hasCriminal = document.querySelector('input[name="mb-has-criminal"]:checked')?.value === 'yes';
+        if (hasBankruptcy && !val('mb-bankruptcy-explain')) {
+          return markInvalidField('mb-bankruptcy-explain', t('errMissingBankruptcyExplain'));
+        }
+        if (hasCriminal && !val('mb-criminal-explain')) {
+          return markInvalidField('mb-criminal-explain', t('errMissingCriminalExplain'));
+        }
+      }
     }
 
-    const monthlyIncome = val('mb-monthly-income');
-    if (monthlyIncome === '' || Number.isNaN(Number(monthlyIncome)) || Number(monthlyIncome) < 0) {
-      return { error: markBad('mb-monthly-income', t('errMissingIncome')) };
+    if (stepNum === 3) {
+      if (!val('mb-emp-status')) return markInvalidField('mb-emp-status', t('errMissingEmp'));
+      const monthlyIncome = val('mb-monthly-income');
+      if (monthlyIncome === '' || Number.isNaN(Number(monthlyIncome)) || Number(monthlyIncome) < 0) {
+        return markInvalidField('mb-monthly-income', t('errMissingIncome'));
+      }
     }
+
+    return '';
+  }
+
+  function collectAndValidateMethodB() {
+    for (let s = 1; s <= 3; s++) {
+      const err = validateWizardStep(s);
+      if (err) {
+        return { error: err, invalidStep: s };
+      }
+    }
+
+    const val = (id) => (document.getElementById(id)?.value || '').trim();
+    const isSupporter = applicantRole === 'guarantor' || applicantRole === 'co_signer';
+    const ssnMode = getSelectedSsnMode();
+    const ssnDigits = (!(pageData && pageData.has_ssn) && ssnMode !== 'alternative_id')
+      ? val('mb-ssn').replace(/\D/g, '')
+      : '';
 
     const hasBankruptcy = !isSupporter && document.querySelector('input[name="mb-has-bankruptcy"]:checked')?.value === 'yes';
     const hasCriminal = !isSupporter && document.querySelector('input[name="mb-has-criminal"]:checked')?.value === 'yes';
-    if (hasBankruptcy && !val('mb-bankruptcy-explain')) {
-      return { error: markBad('mb-bankruptcy-explain', t('errMissingBankruptcyExplain')) };
-    }
-    if (hasCriminal && !val('mb-criminal-explain')) {
-      return { error: markBad('mb-criminal-explain', t('errMissingCriminalExplain')) };
-    }
 
     const profile = {
+      first_name: val('mb-first-name'),
+      last_name: val('mb-last-name'),
       phone: val('mb-phone'),
-      dob,
+      dob: val('mb-dob'),
       ssn_mode: ssnMode,
       government_id_type: val('mb-id-type'),
       government_id_number: val('mb-id-number'),
-      current_address: address,
-      housing_status: housingStatus,
-      employment_status: empStatus,
+      current_address: val('mb-address'),
+      housing_status: val('mb-housing-status'),
+      employment_status: val('mb-emp-status'),
       employer: val('mb-employer'),
       employer_address: val('mb-employer-address'),
       job_title: val('mb-job-title'),
       employment_start_date: val('mb-emp-start-date'),
       employment_duration: val('mb-emp-duration'),
-      monthly_income: monthlyIncome,
+      supervisor_name: val('mb-supervisor-name'),
+      supervisor_phone: val('mb-supervisor-phone'),
+      monthly_income: val('mb-monthly-income'),
       other_income: val('mb-other-income'),
+      reference_1_name: val('mb-ref1-name'),
+      reference_1_phone: val('mb-ref1-phone'),
+      reference_1_relationship: val('mb-ref1-rel'),
+      emergency_contact_name: val('mb-emerg-name'),
+      emergency_contact_phone: val('mb-emerg-phone'),
+      emergency_contact_relationship: val('mb-emerg-rel'),
     };
     if (ssnDigits) profile.ssn = ssnDigits;
 
@@ -1186,6 +1554,9 @@
       profile.current_landlord_name = val('mb-landlord-name');
       profile.landlord_phone = val('mb-landlord-phone');
       profile.reason_for_leaving = val('mb-reason-leaving');
+      if (isSyncMode && val('mb-prev-housing-status')) {
+        profile.previous_housing_status = val('mb-prev-housing-status');
+      }
       profile.previous_address = val('mb-prev-address');
       profile.previous_residency_duration = val('mb-prev-res-duration');
       profile.previous_landlord_name = val('mb-prev-landlord-name');
@@ -1200,6 +1571,108 @@
     return { profile };
   }
 
+  function goToStep(stepNum, options) {
+    const opts = options || {};
+    const target = isMethodB ? Math.max(1, Math.min(4, Number(stepNum) || 1)) : 4;
+    currentStep = target;
+
+    const stepErr = document.getElementById('step-error');
+    const consentErr = document.getElementById('consent-error');
+    if (stepErr) stepErr.style.display = 'none';
+    if (consentErr) consentErr.style.display = 'none';
+
+    for (let s = 1; s <= 4; s++) {
+      const pane = document.getElementById('pane-step-' + s);
+      if (pane) pane.classList.toggle('active', s === target);
+
+      const pill = document.getElementById('pstep-' + s);
+      if (pill) {
+        pill.classList.toggle('active', s === target);
+        pill.classList.toggle('completed', isMethodB && s < target);
+        pill.disabled = !isMethodB && s < 4;
+      }
+    }
+
+    const nav = document.getElementById('wizard-nav');
+    const prevBtn = document.getElementById('btn-step-prev');
+    const nextBtn = document.getElementById('btn-step-next');
+    if (nav) nav.style.display = isMethodB ? 'flex' : 'none';
+    if (prevBtn) prevBtn.style.display = (isMethodB && target > 1) ? 'inline-flex' : 'none';
+    if (nextBtn) nextBtn.style.display = (isMethodB && target < 4) ? 'inline-flex' : 'none';
+
+    if (target === 4) {
+      if (isMethodB) {
+        renderMethodBReview();
+        renderDocsList();
+      }
+      renderMemberPaymentUi(pageData || {});
+    }
+
+    updateConsentProgress();
+
+    if (opts.scroll) {
+      const shell = document.getElementById('main-content');
+      if (shell && typeof shell.scrollIntoView === 'function') {
+        shell.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }
+
+  function bindGeoapifyAddress() {
+    const input = document.getElementById('mb-address');
+    const dropdown = document.getElementById('mb-address-dropdown');
+    const apiKey = typeof CONFIG !== 'undefined' ? (CONFIG.GEOAPIFY_API_KEY || '') : '';
+    if (!input || !dropdown || !apiKey) return;
+
+    let debounceTimer = null;
+    input.addEventListener('input', () => {
+      clearTimeout(debounceTimer);
+      const q = input.value.trim();
+      if (q.length < 4) {
+        dropdown.style.display = 'none';
+        dropdown.innerHTML = '';
+        return;
+      }
+      debounceTimer = setTimeout(async () => {
+        try {
+          const url = `https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(q)}&filter=countrycode:us&limit=5&apiKey=${encodeURIComponent(apiKey)}`;
+          const res = await fetch(url);
+          if (!res.ok) return;
+          const json = await res.json();
+          const features = Array.isArray(json.features) ? json.features : [];
+          if (!features.length) {
+            dropdown.style.display = 'none';
+            return;
+          }
+          dropdown.innerHTML = '';
+          features.forEach((f) => {
+            const addr = f?.properties?.formatted || '';
+            if (!addr) return;
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'addr-opt';
+            item.textContent = addr;
+            item.addEventListener('click', () => {
+              input.value = addr;
+              dropdown.style.display = 'none';
+              dropdown.innerHTML = '';
+              saveDraft(consentToken);
+              updateConsentProgress();
+            });
+            dropdown.appendChild(item);
+          });
+          dropdown.style.display = dropdown.children.length ? 'block' : 'none';
+        } catch (_) {}
+      }, 320);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (e.target !== input && !dropdown.contains(e.target)) {
+        dropdown.style.display = 'none';
+      }
+    });
+  }
+
   function bindUploader() {
     const grid = document.getElementById('doc-slots-grid');
     const fileInput = document.getElementById('doc-file-input');
@@ -1212,7 +1685,7 @@
     grid.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-slot-key]');
       if (!btn || btn.disabled) return;
-      const found = DOC_SLOTS.find(s => s.key === btn.dataset.slotKey);
+      const found = DOC_SLOTS.find((s) => s.key === btn.dataset.slotKey);
       if (!found) return;
       activeSlot = found;
       if (found.capture) fileInput.setAttribute('capture', found.capture);
@@ -1228,27 +1701,33 @@
       const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
       if (!allowed.includes(rawFile.type)) {
         statusEl.className = 'upload-status upload-status--err';
-        statusEl.textContent = 'Unsupported file type. Please upload PDF, JPG, PNG, or WEBP.';
+        statusEl.textContent = currentLang === 'es'
+          ? 'Tipo de archivo no compatible. Suba PDF, JPG, PNG o WEBP.'
+          : 'Unsupported file type. Please upload PDF, JPG, PNG, or WEBP.';
         return;
       }
       if (rawFile.size > 15 * 1024 * 1024) {
         statusEl.className = 'upload-status upload-status--err';
-        statusEl.textContent = 'File exceeds 15 MB raw size limit.';
+        statusEl.textContent = currentLang === 'es'
+          ? 'El archivo supera el límite de 15 MB.'
+          : 'File exceeds 15 MB raw size limit.';
         return;
       }
 
-      grid.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      grid.querySelectorAll('button').forEach((b) => { b.disabled = true; });
       statusEl.className = 'upload-status';
       statusEl.textContent = t('uploading');
 
       try {
         const file = await compressImageFile(rawFile);
         const slot = activeSlot || DOC_SLOTS[5];
+        const authField = isSyncMode ? { sync_token: syncTokenValue } : { consent_token: consentToken };
+
         const reqResp = await fetch(`${baseUrl}/request-upload-url`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', apikey: anonKey },
           body: JSON.stringify({
-            consent_token: consentToken,
+            ...authField,
             file_name: file.name,
             file_type: file.type,
             doc_type: slot.docType,
@@ -1275,7 +1754,7 @@
           body: JSON.stringify({
             action: 'mark_uploaded',
             document_id: reqJson.document_id,
-            consent_token: consentToken,
+            ...authField,
             file_size: file.size,
           }),
         });
@@ -1292,13 +1771,14 @@
           previewUrl,
         });
         renderDocsList();
+        if (currentStep === 4 && isMethodB) renderMethodBReview();
         statusEl.className = 'upload-status upload-status--ok';
         statusEl.textContent = t('uploadOk');
       } catch (err) {
         statusEl.className = 'upload-status upload-status--err';
         statusEl.textContent = err.message || 'Upload failed.';
       } finally {
-        grid.querySelectorAll('button').forEach(b => { b.disabled = false; });
+        grid.querySelectorAll('button').forEach((b) => { b.disabled = false; });
       }
     });
   }
@@ -1315,9 +1795,9 @@
       });
     }
 
-    const syncToken = getSyncToken();
-    const isSyncMode = Boolean(syncToken);
-    const activeToken = isSyncMode ? syncToken : getToken();
+    syncTokenValue = getSyncToken();
+    isSyncMode = Boolean(syncTokenValue);
+    const activeToken = isSyncMode ? syncTokenValue : getToken();
     consentToken = activeToken;
 
     if (!activeToken) {
@@ -1335,13 +1815,14 @@
       return;
     }
 
-    let resp, data;
+    let resp;
+    let data;
     try {
       if (isSyncMode) {
         resp = await fetch(`${baseUrl}/household-sync`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', apikey: anonKey },
-          body: JSON.stringify({ action: 'get_member_by_token', token: syncToken }),
+          body: JSON.stringify({ action: 'get_member_by_token', token: syncTokenValue }),
         });
         const syncJson = await resp.json();
         if (resp.ok && syncJson && syncJson.success && syncJson.member) {
@@ -1362,11 +1843,13 @@
             info_completed: m.status === 'completed',
             household_payment_mode: sess.household_payment_mode || 'centralized',
             fee_payer_uid: sess.fee_payer_uid || 'primary',
+            fee_payer_name: sess.fee_payer_name || sess.primary_name || 'Primary Applicant',
+            fee_payer_email: sess.fee_payer_email || '',
             payment_preferences: m.payment_preferences || null,
             has_ssn: Boolean(m.ssn_last4),
             ssn_last4: m.ssn_last4 || null,
             profile: { first_name: m.first_name, last_name: m.last_name, email: m.email, phone: m.phone, ...(m.payload || {}) },
-            documents: [],
+            documents: Array.isArray(syncJson.documents) ? syncJson.documents : [],
             expires_at: sess.expires_at,
             already_completed_sync: m.status === 'completed',
           };
@@ -1386,9 +1869,16 @@
     }
 
     if (!resp.ok || !data || !data.valid) {
+      let portalHref = '/tenant/portal.html';
+      if (data && data.already_consented && data.app_id) {
+        portalHref = '/tenant/portal.html?app_id=' + encodeURIComponent(data.app_id)
+          + (data.applicant_id ? '&applicant_id=' + encodeURIComponent(data.applicant_id) : '')
+          + (data.applicant_email ? '&email=' + encodeURIComponent(data.applicant_email) : '');
+      }
       showError(
         'Consent Link Invalid or Expired',
-        (data && data.error) || 'This link has expired, was revoked, or has already been confirmed.'
+        (data && data.error) || 'This link has expired, was revoked, or has already been confirmed.',
+        { portalHref }
       );
       return;
     }
@@ -1409,39 +1899,87 @@
       const successMsg = document.getElementById('success-message');
       const portalLink = document.getElementById('success-portal-link');
       const actionsWrap = document.getElementById('success-actions');
+      const propPill = document.getElementById('success-property-pill');
+      const propText = document.getElementById('success-property-text');
+      const refLabel = document.getElementById('success-ref-label');
+      const refCode = document.getElementById('success-ref-code');
+      const copyRefBtn = document.getElementById('success-copy-ref');
+      const nextStepEl = document.getElementById('success-next-step');
 
       if (successTitle) {
         successTitle.textContent = isMethodB ? t('successTitle') : t('successTitleMethodA');
       }
+      if (propPill && propText && data.property_address) {
+        propText.textContent = data.property_address;
+        propPill.hidden = false;
+      }
+
       if (successMsg) {
         if (isSyncMode) {
           successMsg.textContent = currentLang === 'es'
-            ? '¡Gracias! Sus datos confidenciales y consentimiento están guardados de forma segura. El solicitante principal ahora puede enviar la solicitud del hogar.'
-            : 'Thank you! Your private details and screening consent are securely saved. The primary applicant can now submit the household application.';
+            ? '¡Gracias! Sus datos confidenciales, documentos y consentimiento están guardados de forma segura. El solicitante principal ya puede enviar la solicitud del hogar.'
+            : 'Thank you! Your private details, documents, and screening consent are securely saved. The primary applicant can now submit the household application.';
         } else {
           const subText = isMethodB ? t('successSub') : t('successSubMethodA');
-          successMsg.innerHTML = `${escapeHtml(subText)} <strong id="success-app-id">${escapeHtml(finalAppId)}</strong>`;
+          successMsg.innerHTML = `${escapeHtml(subText)} <strong id="success-app-id">${escapeHtml(finalAppId)}</strong>.`;
         }
       }
+
+      if (refLabel && refCode) {
+        refLabel.textContent = isSyncMode
+          ? (currentLang === 'es' ? 'Estado de Sincronización' : 'Household Sync Status')
+          : (currentLang === 'es' ? 'Referencia de Solicitud' : 'Application Reference');
+        refCode.textContent = isSyncMode ? 'Household Sync Ready' : finalAppId;
+      }
+      if (copyRefBtn) {
+        if (isSyncMode) {
+          copyRefBtn.style.display = 'none';
+        } else {
+          copyRefBtn.style.display = 'inline-flex';
+          copyRefBtn.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(finalAppId);
+              const sp = copyRefBtn.querySelector('span');
+              if (sp) {
+                sp.textContent = t('copiedRef');
+                setTimeout(() => { sp.textContent = t('copyRef'); }, 1800);
+              }
+            } catch (_) {}
+          });
+        }
+      }
+
+      if (nextStepEl) {
+        if (isSyncMode) {
+          nextStepEl.textContent = currentLang === 'es'
+            ? 'No se creó una solicitud duplicada. Una vez que el solicitante principal envíe el formulario completo, su información se adjuntará automáticamente.'
+            : 'No duplicate application was created. Once the primary applicant submits the household application, your details and documents attach automatically.';
+        } else {
+          nextStepEl.textContent = currentLang === 'es'
+            ? 'Su expediente está actualizado. Cuando todos los miembros autoricen y se coordine la tarifa, la evaluación suele completarse en 24–48 horas.'
+            : 'Your household application is updated. Once all household members authorize and fee coordination is complete, screening typically finishes within 24–48 hours.';
+        }
+      }
+
       if (portalLink) {
         if (isSyncMode) {
           portalLink.style.display = 'none';
         } else if (finalAppId !== '—') {
-          const applicantIdParam = (payload && payload.applicant_id || data.applicant_id || '').trim();
+          const applicantIdParam = ((payload && payload.applicant_id) || data.applicant_id || '').trim();
           portalLink.href = '/tenant/portal.html?app_id=' + encodeURIComponent(finalAppId)
             + (applicantIdParam ? '&applicant_id=' + encodeURIComponent(applicantIdParam) : '')
             + (data.applicant_email ? '&email=' + encodeURIComponent(data.applicant_email) : '');
+          portalLink.style.display = 'inline-flex';
           try { sessionStorage.setItem('pendingPortalAppId', finalAppId); } catch (_) {}
         }
       }
+
       if (isHandoffMode() && actionsWrap && !document.getElementById('handoff-return-btn')) {
         const retBtn = document.createElement('button');
         retBtn.type = 'button';
         retBtn.id = 'handoff-return-btn';
         retBtn.className = 'btn-link';
         retBtn.style.marginTop = '0';
-        retBtn.style.border = 'none';
-        retBtn.style.cursor = 'pointer';
         retBtn.textContent = currentLang === 'es'
           ? 'Volver al Solicitante Principal (Datos Borrados)'
           : 'Return to Primary Applicant (Privacy Cleared)';
@@ -1452,6 +1990,10 @@
         });
         actionsWrap.prepend(retBtn);
       }
+
+      const progressWrap = document.getElementById('consent-progress-wrap');
+      if (progressWrap) progressWrap.style.display = 'none';
+
       showState('success');
     }
 
@@ -1469,19 +2011,21 @@
 
     document.getElementById('method-b-section').style.display = isMethodB ? '' : 'none';
     document.getElementById('method-a-summary-block').style.display = isMethodB ? 'none' : '';
+    document.getElementById('mb-review-summary').style.display = isMethodB ? '' : 'none';
 
     if (isMethodB) {
       applyRoleFieldGating();
       prefillMethodB(data.profile);
       restoreDraft(activeToken);
+      syncDisplayedName();
     } else {
       renderMethodASummary(data.profile);
     }
+
     renderMemberPaymentUi(data);
     renderDocsList();
-    // Hide post-submit document uploader in pre-submit sync mode until application ID exists
-    const docSection = document.getElementById('doc-upload-section');
-    if (docSection && isSyncMode) docSection.style.display = 'none';
+    bindUploader();
+    bindGeoapifyAddress();
 
     const ssnInput = document.getElementById('mb-ssn');
     const ssnToggle = document.getElementById('mb-ssn-toggle');
@@ -1496,15 +2040,41 @@
       });
     }
 
+    PHONE_FIELD_IDS.forEach((pid) => {
+      const pEl = document.getElementById(pid);
+      if (pEl) {
+        pEl.addEventListener('blur', () => {
+          if (pEl.value) pEl.value = formatPhoneInput(pEl.value);
+        });
+      }
+    });
+
     document.querySelectorAll('input[name="mb-ssn-mode"]').forEach((r) => {
       r.addEventListener('change', () => { syncSsnModeUi(); updateConsentProgress(); });
     });
     document.querySelectorAll('input[name="mb-has-bankruptcy"], input[name="mb-has-criminal"]').forEach((r) => {
       r.addEventListener('change', syncDisclosureExplanations);
     });
+    document.getElementById('mb-less-than-24mo')?.addEventListener('change', () => {
+      syncPriorResidenceVisibility();
+      saveDraft(activeToken);
+    });
+    document.getElementById('mb-residency-duration')?.addEventListener('blur', (e) => {
+      const chk = document.getElementById('mb-less-than-24mo');
+      if (chk && !chk.checked && shouldAutoShowPriorRes(e.target.value)) {
+        chk.checked = true;
+        syncPriorResidenceVisibility();
+      }
+    });
     document.getElementById('mb-housing-status')?.addEventListener('change', () => { syncMbHousingStatusUi(); updateConsentProgress(); });
     document.getElementById('mb-prev-housing-status')?.addEventListener('change', syncMbPriorHousingUi);
     document.getElementById('mb-emp-status')?.addEventListener('change', () => { syncMbEmploymentStatusUi(); updateConsentProgress(); });
+
+    ['mb-first-name', 'mb-last-name'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', syncDisplayedName);
+    });
+
     DRAFT_FIELD_IDS.forEach((id) => {
       const el = document.getElementById(id);
       if (el) {
@@ -1513,7 +2083,55 @@
       }
     });
 
-    if (!isSyncMode) bindUploader();
+    // Multi-step navigation buttons
+    const stepErrEl = document.getElementById('step-error');
+    document.getElementById('btn-step-next')?.addEventListener('click', () => {
+      if (!isMethodB || currentStep >= 4) return;
+      const err = validateWizardStep(currentStep);
+      if (err) {
+        if (stepErrEl) {
+          stepErrEl.textContent = err;
+          stepErrEl.style.display = 'block';
+        }
+        return;
+      }
+      goToStep(currentStep + 1, { scroll: true });
+    });
+
+    document.getElementById('btn-step-prev')?.addEventListener('click', () => {
+      if (!isMethodB || currentStep <= 1) return;
+      goToStep(currentStep - 1, { scroll: true });
+    });
+
+    for (let s = 1; s <= 4; s++) {
+      document.getElementById('pstep-' + s)?.addEventListener('click', () => {
+        if (!isMethodB || s === currentStep) return;
+        if (s < currentStep) {
+          goToStep(s, { scroll: true });
+          return;
+        }
+        for (let k = currentStep; k < s; k++) {
+          const err = validateWizardStep(k);
+          if (err) {
+            goToStep(k, { scroll: true });
+            if (stepErrEl) {
+              stepErrEl.textContent = err;
+              stepErrEl.style.display = 'block';
+            }
+            return;
+          }
+        }
+        goToStep(s, { scroll: true });
+      });
+    }
+
+    document.querySelectorAll('[data-jump-step]').forEach((jb) => {
+      jb.addEventListener('click', () => {
+        if (!isMethodB) return;
+        const step = Number(jb.getAttribute('data-jump-step')) || 1;
+        goToStep(step, { scroll: true });
+      });
+    });
 
     const chk1 = document.getElementById('chk-identity');
     const chk2 = document.getElementById('chk-screening');
@@ -1535,18 +2153,26 @@
     chk2.addEventListener('change', syncBtn);
     syncBtn();
     applyTranslations();
-    updateConsentProgress();
+    goToStep(isMethodB ? 1 : 4, { scroll: false });
 
     btn.addEventListener('click', async () => {
       if (!chk1.checked || !chk2.checked) return;
       errEl.style.display = 'none';
 
-      let profilePayload = undefined;
+      let profilePayload;
       if (isMethodB) {
         const check = collectAndValidateMethodB();
         if (check.error) {
-          errEl.textContent = check.error;
-          errEl.style.display = 'block';
+          if (check.invalidStep && check.invalidStep !== currentStep) {
+            goToStep(check.invalidStep, { scroll: true });
+            if (stepErrEl) {
+              stepErrEl.textContent = check.error;
+              stepErrEl.style.display = 'block';
+            }
+          } else {
+            errEl.textContent = check.error;
+            errEl.style.display = 'block';
+          }
           return;
         }
         profilePayload = check.profile;
@@ -1559,14 +2185,15 @@
       btn.textContent = t('submitting');
 
       try {
-        let postResp, postJson;
+        let postResp;
+        let postJson;
         if (isSyncMode) {
           postResp = await fetch(`${baseUrl}/household-sync`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', apikey: anonKey },
             body: JSON.stringify({
               action: 'complete_member',
-              token: syncToken,
+              token: syncTokenValue,
               screening_consent: true,
               consent_version: '2.0',
               member_payload: profilePayload,
