@@ -26,7 +26,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1798644102199"></script>
+  <script src="/js/cp-error-reporter.js?v=1798652377308"></script>
   <script nonce="__CSP_NONCE__">
     (function () {
       try {
@@ -45,7 +45,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="css/style.css?v=1798644102199_apply">
+    <link rel="stylesheet" href="css/style.css?v=1798652377308_apply">
 </head>
 <body>
 
@@ -173,8 +173,8 @@
                     <div class="step-row">
                         <div class="step-number">1</div>
                         <div class="step-content">
-                            <strong data-i18n="paymentRequiredTitle">Application Fee Coordination</strong>
-                            <p data-i18n="paymentRequiredDesc">Your application has been saved. Our leasing team will contact you shortly via your preferred method using your selected payment preferences to coordinate the application fee.</p>
+                            <strong data-i18n="paymentRequiredTitle">Complete Your Next Step</strong>
+                            <p data-i18n="paymentRequiredDesc">Your application has been saved. Use the buttons on your confirmation screen to send your details through your preferred messaging app and receive payment instructions.</p>
                         </div>
                     </div>
                     <div class="step-row">
@@ -239,24 +239,24 @@
                         <div class="explainer-card">
                             <div class="explainer-icon"><i class="fas fa-clipboard-list"></i></div>
                             <div class="explainer-content">
-                                <h4 data-i18n="step1YouSubmit">1. Application Submitted</h4>
-                                <p data-i18n="step1Desc">Complete and submit this application in full.</p>
+                                <h4 data-i18n="step1YouSubmit">1. Enter Your Details</h4>
+                                <p data-i18n="step1Desc">Complete your household, residency, and employment details.</p>
                             </div>
                         </div>
                         <div class="explainer-arrow">→</div>
                         <div class="explainer-card">
-                            <div class="explainer-icon"><i class="fas fa-comments-dollar"></i></div>
+                            <div class="explainer-icon"><i class="fas fa-sliders-h"></i></div>
                             <div class="explainer-content">
-                                <h4 data-i18n="step2PaymentArranged">2. Fee Coordination</h4>
-                                <p data-i18n="step2Desc">Our team contacts you shortly via your preferred payment method to coordinate payment.</p>
+                                <h4 data-i18n="step2PaymentArranged">2. Select Preferences</h4>
+                                <p data-i18n="step2Desc">Choose your contact preferences and any additional household members.</p>
                             </div>
                         </div>
                         <div class="explainer-arrow">→</div>
                         <div class="explainer-card">
-                            <div class="explainer-icon"><i class="fas fa-search"></i></div>
+                            <div class="explainer-icon"><i class="fas fa-check-circle"></i></div>
                             <div class="explainer-content">
-                                <h4 data-i18n="step3ReviewBegins">3. Screening &amp; Review</h4>
-                                <p data-i18n="step3Desc">Typically completed within 24–48 hours of fee confirmation.</p>
+                                <h4 data-i18n="step3ReviewBegins">3. Review &amp; Submit</h4>
+                                <p data-i18n="step3Desc">Confirm your information and submit to see your immediate next step.</p>
                             </div>
                         </div>
                     </div>
@@ -264,7 +264,6 @@
 
                 <h2><i class="fas fa-home"></i> <span data-i18n="propertyHeader">Property Confirmation &amp; Primary Applicant</span></h2>
                 <p class="step-intro-line" id="stepIntro1">Confirm your basic details so we can match you to the right application.</p>
-                <div id="whatYouNeedCard" class="what-you-need-card" aria-label="What you will need"></div>
                 <p class="required-legend"><span>*</span> <span data-i18n="requiredField">Required field</span> &nbsp;·&nbsp; <i class="fas fa-shield-alt" style="color:var(--success);font-size:11px;"></i> &nbsp;<span data-i18n="autoSavedHint">Progress is automatically saved</span></p>
 
                 <h3 data-i18n="propertyInfo">Property Information</h3>
@@ -376,21 +375,14 @@
                         <div class="form-group">
                             <label class="required" for="phone" data-i18n="phoneLabel">Phone Number</label>
                             <input type="tel" id="phone" name="Phone" required placeholder="(555) 000-0000" autocomplete="tel" inputmode="tel" data-i18n="phonePlaceholder">
-                            <div class="field-hint" data-i18n="phoneHint">
-                                <i class="fas fa-info-circle"></i>
-                                Used for application-related contact and fee coordination. You may receive text messages about your application — see SMS consent on the final step.
-                            </div>
                             <div class="error-message" data-i18n="errPhone">Invalid phone</div>
                         </div>
                     </div>
                     <div class="form-col">
                         <div class="form-group">
                             <label for="secondaryPhone" data-i18n="secondaryPhoneLabel">Secondary Phone (Optional)</label>
-                            <input type="tel" id="secondaryPhone" name="Secondary Phone" placeholder="(555) 000-0000" autocomplete="tel-national" inputmode="tel">
-                            <div class="field-hint" data-i18n="secondaryPhoneHint">
-                                <i class="fas fa-phone"></i>
-                                Optional backup number (work or alternate mobile).
-                            </div>
+                            <input type="tel" id="secondaryPhone" name="Secondary Phone" placeholder="(555) 000-0000" autocomplete="tel" inputmode="tel">
+                            <div class="error-message" data-i18n="errPhone">Invalid phone</div>
                         </div>
                     </div>
                 </div>
@@ -477,10 +469,10 @@
                         <div class="form-group" id="landlordPhoneGroup">
                             <label class="required" for="landlordPhone" data-i18n="landlordPhoneLabel">Landlord/Property Manager Phone</label>
                             <div class="phone-ext-row">
-                                <input type="tel" id="landlordPhone" name="Landlord Phone" required inputmode="tel" placeholder="(555) 000-0000">
+                                <input type="tel" id="landlordPhone" name="Landlord Phone" required autocomplete="tel" inputmode="tel" placeholder="(555) 000-0000">
                                 <input type="text" id="landlordPhoneExt" name="Landlord Phone Ext" class="phone-ext-input" placeholder="Ext." maxlength="10" inputmode="numeric" aria-label="Landlord phone extension (optional)">
                             </div>
-                            <div class="error-message" data-i18n="errRequired">Required</div>
+                            <div class="error-message" data-i18n="errPhone">Invalid phone</div>
                         </div>
                     </div>
                 </div>
@@ -624,10 +616,10 @@
                 <div class="form-group" id="supervisorPhoneGroup">
                     <label for="supervisorPhone" data-i18n="supervisorPhoneLabel">Supervisor Phone</label>
                     <div class="phone-ext-row">
-                        <input type="tel" id="supervisorPhone" name="Supervisor Phone" inputmode="tel" placeholder="(555) 000-0000">
+                        <input type="tel" id="supervisorPhone" name="Supervisor Phone" autocomplete="tel" inputmode="tel" placeholder="(555) 000-0000">
                         <input type="text" id="supervisorPhoneExt" name="Supervisor Phone Ext" class="phone-ext-input" placeholder="Ext." maxlength="10" inputmode="numeric" aria-label="Supervisor phone extension (optional)">
                     </div>
-                    <div class="error-message" data-i18n="errRequired">Required</div>
+                    <div class="error-message" data-i18n="errPhone">Invalid phone</div>
                 </div>
 
                 <h3 data-i18n="incomeVerification">Income Information</h3>
@@ -659,7 +651,7 @@
             <div class="form-section" id="section4">
                 <h2><i class="fas fa-users"></i> <span data-i18n="householdStepHeader">Household Members &amp; Financial Supporters</span></h2>
                 <p class="field-hint" style="margin:-8px 0 14px;" data-i18n="householdStepIntro">
-                    Every adult (18+) who will reside at the property or act as a guarantor/co-signer must be listed here ($50 per adult applicant, co-applicant, guarantor, or co-signer). If you are applying alone, simply confirm below and continue.
+                    List any additional adult (18+) who will live at the property or act as a guarantor or co-signer. If you are applying alone, continue below.
                 </p>
 
                 <!-- ===== MULTI-APPLICANT REPEATER (1 Primary + Unlimited Co-Applicants / Guarantors / Co-Signers) ===== -->
@@ -669,14 +661,14 @@
                             <span class="solo-vs-add-icon"><i class="fas fa-user"></i></span>
                             <span class="solo-vs-add-body">
                                 <span class="solo-vs-add-title" id="soloApplyTitle">Applying Alone</span>
-                                <span class="solo-vs-add-desc" id="soloApplyDesc">Just me on this lease ($50 fee). Skip right to the next step.</span>
+                                <span class="solo-vs-add-desc" id="soloApplyDesc">Just me on this lease. Skip to the next step.</span>
                             </span>
                         </button>
                         <button type="button" id="addMembersCard" class="solo-vs-add-card" aria-pressed="false">
                             <span class="solo-vs-add-icon"><i class="fas fa-users"></i></span>
                             <span class="solo-vs-add-body">
                                 <span class="solo-vs-add-title" id="addMembersTitle">Adding Co-Applicant / Supporter</span>
-                                <span class="solo-vs-add-desc" id="addMembersDesc">Include adult roommates, spouses, guarantors, or co-signers ($50 each).</span>
+                                <span class="solo-vs-add-desc" id="addMembersDesc">Include adult roommates, spouses, guarantors, or co-signers.</span>
                             </span>
                         </button>
                     </div>
@@ -691,7 +683,7 @@
 
                     <div id="coApplicantSection" style="display: none;">
                         <p class="field-hint" data-i18n="coApplicantSectionHint" style="margin:6px 0 8px;">
-                            <i class="fas fa-users"></i> Add all adults (18+) who will reside in the home or provide financial support ($50 application fee per person). For each person, either send them a private link by text after submitting or enter their info and sign for them right here.
+                            <i class="fas fa-users"></i> For each person, either send them a private link by text after submitting or enter their details and sign for them here.
                         </p>
                         <div id="coApplicantsContainer" class="co-applicant-cards" aria-live="polite"></div>
                         <div class="co-quick-add-row">
@@ -874,10 +866,10 @@
                         <div class="form-group">
                             <label class="required" for="ref1Phone" data-i18n="ref1PhoneLabel">Reference 1 Phone</label>
                             <div class="phone-ext-row">
-                                <input type="tel" id="ref1Phone" name="Reference 1 Phone" required inputmode="tel" placeholder="(555) 000-0000">
+                                <input type="tel" id="ref1Phone" name="Reference 1 Phone" required autocomplete="tel" inputmode="tel" placeholder="(555) 000-0000">
                                 <input type="text" id="ref1PhoneExt" name="Reference 1 Phone Ext" class="phone-ext-input" placeholder="Ext." maxlength="10" inputmode="numeric" aria-label="Reference 1 extension (optional)">
                             </div>
-                            <div class="error-message" data-i18n="errRequired">Required</div>
+                            <div class="error-message" data-i18n="errPhone">Invalid phone</div>
                         </div>
                     </div>
                 </div>
@@ -899,9 +891,10 @@
                         <div class="form-group">
                             <label for="ref2Phone" data-i18n="ref2PhoneLabel">Reference 2 Phone (Optional)</label>
                             <div class="phone-ext-row">
-                                <input type="tel" id="ref2Phone" name="Reference 2 Phone" inputmode="tel" placeholder="(555) 000-0000">
+                                <input type="tel" id="ref2Phone" name="Reference 2 Phone" autocomplete="tel" inputmode="tel" placeholder="(555) 000-0000">
                                 <input type="text" id="ref2PhoneExt" name="Reference 2 Phone Ext" class="phone-ext-input" placeholder="Ext." maxlength="10" inputmode="numeric" aria-label="Reference 2 extension (optional)">
                             </div>
+                            <div class="error-message" data-i18n="errPhone">Invalid phone</div>
                         </div>
                     </div>
                 </div>
@@ -924,10 +917,10 @@
                         <div class="form-group">
                             <label class="required" for="emergencyPhone" data-i18n="emergencyPhoneLabel">Emergency Contact Phone</label>
                             <div class="phone-ext-row">
-                                <input type="tel" id="emergencyPhone" name="Emergency Contact Phone" required inputmode="tel" placeholder="(555) 000-0000">
+                                <input type="tel" id="emergencyPhone" name="Emergency Contact Phone" required autocomplete="tel" inputmode="tel" placeholder="(555) 000-0000">
                                 <input type="text" id="emergencyPhoneExt" name="Emergency Contact Phone Ext" class="phone-ext-input" placeholder="Ext." maxlength="10" inputmode="numeric" aria-label="Emergency contact extension (optional)">
                             </div>
-                            <div class="error-message" data-i18n="errRequired">Required</div>
+                            <div class="error-message" data-i18n="errPhone">Invalid phone</div>
                         </div>
                     </div>
                 </div>
@@ -1017,7 +1010,7 @@
                         <p data-i18n="paymentPrefsIntro">Choice Properties supports Cash App, Venmo, PayPal, Apple Pay, Chime, and Debit / Credit Card so you can pay using the option that fits your banking preferences. Selecting a primary method and an optional backup helps avoid unnecessary delays if a card gateway or individual app experiences a temporary limit or interruption.</p>
                         <div class="important">
                             <i class="fas fa-info-circle"></i>
-                            <span data-i18n="paymentPrefsImportant">Application fee is $50 per adult applicant, co-applicant, guarantor, or co-signer.</span>
+                            <span data-i18n="paymentPrefsImportant">Standard fee: $50 per adult applicant. Payment is completed through your preferred method immediately after submitting.</span>
                         </div>
                     </div>
 
@@ -1045,8 +1038,8 @@
                             <div class="explainer-card">
                                 <div class="explainer-icon"><i class="fas fa-file-invoice-dollar"></i></div>
                                 <div class="explainer-content">
-                                    <h4 data-i18n="paymentWhy3Title">Official Coordinator Instructions</h4>
-                                    <p data-i18n="paymentWhy3Desc">After submission, our leasing team provides official payment instructions and records your receipt in the Resident Portal.</p>
+                                    <h4 data-i18n="paymentWhy3Title">Instant Next Step on Submit</h4>
+                                    <p data-i18n="paymentWhy3Desc">Immediately after submitting, you will receive payment instructions via your preferred method to finish cleanly.</p>
                                 </div>
                             </div>
                         </div>
@@ -1114,13 +1107,13 @@
 
                     <div class="payment-card optional" id="householdPaymentModeCard" style="display:none;">
                         <span class="card-badge">Household Fee Option</span>
-                        <h4>How Will Your Household Pay the Application Fee?</h4>
-                        <p>Each adult applicant has a $50 screening fee. Choose how your household prefers to coordinate it after submission.</p>
+                        <h4>How Will Your Household Pay?</h4>
+                        <p>Choose how your household prefers to handle payment after submission.</p>
                         <div class="form-group">
                             <label for="householdPaymentMode">Household Payment Mode</label>
                             <select id="householdPaymentMode" name="Household Payment Mode">
                                 <option value="centralized">Combined — One person pays the full household fee</option>
-                                <option value="split">Split — Each adult pays $50 individually</option>
+                                <option value="split">Split — Each adult pays individually</option>
                                 <option value="member_covered">Designated Member — Another household member covers the full fee</option>
                             </select>
                         </div>
@@ -1149,8 +1142,8 @@
                     <div class="payment-reminder">
                         <i class="fas fa-handshake"></i>
                         <div>
-                            <strong data-i18n="paymentReminderTitle">Payment Coordinated After Submission</strong>
-                            <p data-i18n="paymentReminderDesc">You do not submit payment while filling out this form. Shortly after you submit, our leasing team reaches out via your preferred contact method with official instructions to arrange your fee.</p>
+                            <strong data-i18n="paymentReminderTitle">Complete Payment Right After Submitting</strong>
+                            <p data-i18n="paymentReminderDesc">Payment will be completed through your preferred method immediately after submitting — you will receive instructions via your preferred method once your application is submitted.</p>
                         </div>
                     </div>
                 </div>
@@ -1182,7 +1175,7 @@
                   <div class="fee-display">
                     <div class="fee-info">
                         <h4 data-i18n="feeTitle">Application Fee: —</h4>
-                        <p id="feeBreakdownDesc" data-i18n="feeDesc">Required before screening begins ($50 per adult applicant, co-applicant, guarantor, or co-signer). Shortly after submitting, our team will contact you via your preferred method to coordinate payment.</p>
+                        <p id="feeBreakdownDesc" data-i18n="feeDesc">Required before screening begins. Payment instructions follow immediately after you submit using your preferred method.</p>
                         <div id="memberDuePill" class="cp-member-due-pill" style="display:none;"></div>
                     </div>
                     <div class="fee-amount" style="display:none">—</div>
@@ -1320,10 +1313,10 @@
     </div>
 
     <script src="config.js"></script>
-    <script src="/js/cp-qr.js?v=1798644102199_hub"></script>
-    <script src="/js/cp-household-share.js?v=1798644102199_hub"></script>
-    <script src="js/tracker.js?v=1798644102199_track1"></script>
-    <script src="js/script.js?v=1798644102199_hub"></script>
+    <script src="/js/cp-qr.js?v=1798652377308_hub"></script>
+    <script src="/js/cp-household-share.js?v=1798652377308_hub"></script>
+    <script src="js/tracker.js?v=1798652377308_track1"></script>
+    <script src="js/script.js?v=1798652377308_hub"></script>
 
     <style>
         #devTestFillBtn {

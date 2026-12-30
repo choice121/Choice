@@ -1,25 +1,26 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1798581036533"></script>
+  <script src="/js/cp-error-reporter.js?v=1798652377308"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0f2b46">
-  <meta name="robots" content="noindex,nofollow">
   <title>Application Submitted — Choice Properties</title>
-  <meta name="description" content="Your Choice Properties rental application has been submitted. Save your application reference and open the Resident Portal.">
+  <meta name="description" content="Your Choice Properties rental application has been received.">
+  <meta name="robots" content="noindex, nofollow">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/apply/css/success.css?v=1798581036533_apply">
+  <link rel="stylesheet" href="/apply/css/success.css?v=1798652377308_hub1">
+  <link rel="stylesheet" href="/css/cp-household-share.css?v=1798652377308_hub1">
 </head>
 <body>
-  <main class="success-viewport" id="successViewport">
+  <main class="success-viewport">
     <div class="success-shell">
-      <header class="top-bar">
-        <a href="/index.html" class="brand-link" id="brandLink" aria-label="Choice Properties Home">
+      <div class="top-bar">
+        <a href="/index.html" class="brand-link" aria-label="Choice Properties Home">
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M3 9.5L12 3L21 9.5V20C21 20.55 20.55 21 20 21H15V15H9V21H4C3.45 21 3 20.55 3 20V9.5Z" fill="white" opacity="0.95"/>
@@ -29,10 +30,10 @@
           <span class="brand-name">Choice Properties</span>
         </a>
         <button type="button" class="lang-toggle-btn" id="successLangToggle" aria-label="Switch language">
-          <i class="fas fa-language" aria-hidden="true"></i>
+          <i class="fas fa-globe" aria-hidden="true"></i>
           <span id="successLangText">Español</span>
         </button>
-      </header>
+      </div>
 
       <section class="confirmation-card" aria-labelledby="successHeading">
         <div class="hero-block">
@@ -40,18 +41,18 @@
             <i class="fas fa-check"></i>
           </div>
           <h1 id="successHeading">Application Submitted</h1>
-          <p class="hero-subtitle" id="successSubtitle">Saved securely — confirmation sent to your email.</p>
+          <p class="hero-subtitle" id="successSubtitle">Saved securely. Choose how to complete your next step below.</p>
           <div class="property-pill" id="propertyPill" hidden>
-            <i class="fas fa-home" aria-hidden="true"></i>
+            <i class="fas fa-map-marker-alt" aria-hidden="true"></i>
             <span id="propertyAddressText"></span>
           </div>
         </div>
 
         <div class="reference-box">
-          <div class="reference-label" id="referenceLabel">Application Reference</div>
+          <span class="reference-label" id="referenceLabel">Application Reference</span>
           <div class="reference-row">
-            <code class="reference-code" id="referenceCode">CP-PENDING</code>
-            <button type="button" class="copy-ref-btn" id="copyRefBtn" aria-label="Copy application reference">
+            <code class="reference-code" id="referenceCode">—</code>
+            <button type="button" class="copy-ref-btn" id="copyRefBtn">
               <i class="fas fa-copy" aria-hidden="true"></i>
               <span id="copyRefText">Copy</span>
             </button>
@@ -59,7 +60,7 @@
         </div>
 
         <div class="summary-panel">
-          <div class="summary-row" id="feeSummaryRow">
+          <div class="summary-row">
             <div class="summary-row-top">
               <span class="summary-kicker" id="feeLabel">Application Fee</span>
               <span class="summary-fee" id="feeAmount">$50.00</span>
@@ -69,71 +70,161 @@
               <div class="prefs-chips" id="prefsChips"></div>
             </div>
           </div>
-
-          <div class="summary-divider" id="summaryDivider"></div>
-
+          <div class="summary-divider"></div>
           <div class="summary-row summary-timeline">
             <i class="fas fa-clock" aria-hidden="true"></i>
-            <p id="nextStepSummary">Someone from our team will contact you shortly to coordinate your fee and begin your review.</p>
+            <p id="nextStepSummary">Send your pre-filled application details below using your preferred messaging app to receive payment instructions right away.</p>
           </div>
-
           <div class="extra-note-row" id="extraNoteRow" hidden>
             <i class="fas fa-check-circle" aria-hidden="true"></i>
             <span id="extraNoteText"></span>
           </div>
+        </div>
 
-          <div class="summary-divider"></div>
-
-          <div class="summary-row summary-timeline" id="inboxTipRow">
-            <i class="fas fa-envelope-open-text" aria-hidden="true"></i>
-            <p id="inboxTipText">Can't find our confirmation email? Check your Spam or Junk folder, mark it <strong>Not spam</strong>, and reply once so approval and lease updates go straight to your inbox.</p>
+        <!-- Step 1 (Shown first when household has invited co-applicants) -->
+        <div class="cp-share-hub-wrap" id="householdShareHubCard" hidden>
+          <div class="cp-share-hub-head">
+            <i class="fas fa-comment-sms" aria-hidden="true"></i>
+            <div>
+              <h2 id="shareHubHeading">Step 1: Send Private Link by Text</h2>
+              <p id="shareHubSub">Tap below to open your Messages app with the private link already typed in — just hit Send. You can also copy the link, show a QR code, or hand off your device if they are right next to you.</p>
+            </div>
           </div>
+          <div id="householdShareHubMount"></div>
+          <p id="shareHubPortalNote" style="margin:10px 0 0;font-size:12px;color:#475569;line-height:1.45;">
+            If you refresh or close this tab, you can reopen, text, copy, or manage all household links anytime inside <strong>Open Resident Portal</strong> below.
+          </p>
         </div>
 
-        <div id="householdShareHubCard" hidden style="margin:14px 0 6px;padding:14px;border:1px solid #cbd5e1;border-radius:12px;background:#ffffff;text-align:left">
-          <div style="font-size:13.5px;font-weight:700;color:#0f172a;margin-bottom:4px" id="shareHubHeading">Share Private Link With Household Members</div>
-          <p style="margin:0 0 8px;font-size:12px;color:#475569;line-height:1.45" id="shareHubSub">We sent an email too, but texting, sharing a QR code, or handing off your device is much faster.</p>
-          <div id="householdShareHubMount"></div>
-          <p id="shareHubPortalNote" style="margin:10px 0 0;font-size:11.5px;color:#475569;line-height:1.45">If you refresh or close this tab, you can reopen, copy, text, or manage all household links anytime inside <strong>Open Resident Portal</strong> below.</p>
-        </div>
+        <!-- Copied from /chat.html action-card pattern: Auto-populated 3-channel payment completion CTA -->
+        <section class="payment-step-card" id="paymentStepCard" aria-labelledby="paymentStepTitle" hidden>
+          <div class="payment-step-head">
+            <span class="payment-step-kicker" id="paymentStepKicker">
+              <i class="fas fa-paper-plane" aria-hidden="true"></i>
+              <span id="paymentStepKickerText">Next Step</span>
+            </span>
+            <h2 class="payment-step-title" id="paymentStepTitle">Send Your Application Details to Complete Payment</h2>
+            <p class="payment-step-desc" id="paymentStepDesc">Choose the messaging app you prefer below. Your message opens automatically filled with your Application ID, property, name, and payment preference — just tap Send to receive your payment instructions.</p>
+          </div>
+
+          <div class="payment-gate-banner" id="paymentGateBanner" hidden>
+            <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+            <span id="paymentGateText">Wait until all household members complete their private link above, then send this message so your whole household is reviewed together.</span>
+          </div>
+
+          <div class="payment-actions-list">
+            <!-- 1. Text Message (SMS) -->
+            <a href="sms:+17077063137" class="payment-action-card" id="paySmsLink">
+              <div class="payment-icon-wrapper payment-icon-sms">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                  <line x1="8" y1="10" x2="8.01" y2="10"/>
+                  <line x1="12" y1="10" x2="12.01" y2="10"/>
+                  <line x1="16" y1="10" x2="16.01" y2="10"/>
+                </svg>
+              </div>
+              <div class="payment-action-text">
+                <div class="payment-action-title" id="paySmsTitle">Text Message (SMS)</div>
+                <div class="payment-action-desc" id="paySmsDesc">Opens Messages with your details ready to send</div>
+              </div>
+              <svg class="payment-action-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </a>
+
+            <!-- 2. WhatsApp -->
+            <a href="https://wa.me/17077063137" class="payment-action-card" id="payWaLink" target="_blank" rel="noopener noreferrer">
+              <div class="payment-icon-wrapper payment-icon-whatsapp">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.15 1.59 5.95L0 24l6.33-1.66a11.88 11.88 0 0 0 5.73 1.46h.01c6.55 0 11.89-5.34 11.9-11.9a11.8 11.8 0 0 0-3.45-8.42zM12.06 21.8h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.75.98 1-3.66-.24-.37a9.86 9.86 0 0 1-1.51-5.26C2.16 6.45 6.6 2 12.06 2a9.82 9.82 0 0 1 7 2.9 9.82 9.82 0 0 1 2.9 7c0 5.45-4.44 9.9-9.9 9.9zm5.43-7.42c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.21 5.08 4.5.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/>
+                </svg>
+              </div>
+              <div class="payment-action-text">
+                <div class="payment-action-title" id="payWaTitle">WhatsApp</div>
+                <div class="payment-action-desc" id="payWaDesc">Opens WhatsApp with your details ready to send</div>
+              </div>
+              <svg class="payment-action-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </a>
+
+            <!-- 3. iMessage -->
+            <a href="sms:+17077063137" class="payment-action-card" id="payImessageLink">
+              <div class="payment-icon-wrapper payment-icon-imessage">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2C6.48 2 2 5.92 2 10.75c0 2.59 1.3 4.92 3.36 6.53L4.5 22l4.74-2.2c.88.18 1.8.28 2.76.28 5.52 0 10-3.92 10-8.75S17.52 2 12 2z"/>
+                </svg>
+              </div>
+              <div class="payment-action-text">
+                <div class="payment-action-title" id="payImessageTitle">iMessage</div>
+                <div class="payment-action-desc" id="payImessageDesc">For iPhone, iPad &amp; Mac — pre-filled &amp; ready</div>
+              </div>
+              <svg class="payment-action-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </a>
+          </div>
+
+          <div class="payment-preview-details">
+            <div class="payment-preview-summary">
+              <button type="button" class="payment-copy-msg-btn" id="copyPayMsgBtn">
+                <i class="fas fa-copy" aria-hidden="true"></i>
+                <span id="copyPayMsgText">Copy Message</span>
+              </button>
+              <span class="payment-msg-tip" id="payDesktopTip">On desktop? Copy the message or open WhatsApp above.</span>
+            </div>
+            <details class="payment-msg-toggle">
+              <summary id="previewMsgSummary">Preview pre-filled message</summary>
+              <pre class="payment-msg-preview" id="payMsgPreview"></pre>
+            </details>
+          </div>
+        </section>
 
         <div class="actions-block">
           <a href="/tenant/portal.html" class="primary-cta" id="portalCta">
-            <i class="fas fa-folder-open" aria-hidden="true"></i>
             <span id="portalCtaText">Open Resident Portal</span>
+            <i class="fas fa-arrow-right" aria-hidden="true"></i>
           </a>
+
+          <p id="inboxTipText" style="margin:2px 0 0;font-size:12px;color:#475569;line-height:1.45;text-align:center;">
+            Track updates, manage household links, and upload supporting documents anytime in your Resident Portal.
+          </p>
+
           <div class="secondary-links">
             <a href="/listings.html" class="sec-link" id="browseListingsLink">
-              <i class="fas fa-home" aria-hidden="true"></i>
+              <i class="fas fa-th-large" aria-hidden="true"></i>
               <span id="browseListingsText">Browse Listings</span>
             </a>
-            <span class="dot-sep" id="browseListingsSep" aria-hidden="true">·</span>
+            <span class="dot-sep" id="browseListingsSep">&middot;</span>
             <a href="#" class="sec-link" id="backToListingLink" hidden>
+              <i class="fas fa-arrow-left" aria-hidden="true"></i>
               <span id="backToListingText">View Listing</span>
             </a>
-            <span class="dot-sep" id="backToListingSep" hidden aria-hidden="true">·</span>
+            <span class="dot-sep" id="backToListingSep" hidden>&middot;</span>
             <a href="sms:+17077063137" class="sec-link" id="textUsLink">
               <i class="fas fa-comment-sms" aria-hidden="true"></i>
               <span id="textUsText">Text Us Now</span>
             </a>
-            <span class="dot-sep" id="contactUsSep" aria-hidden="true">·</span>
+            <span class="dot-sep" id="contactUsSep">&middot;</span>
             <a href="/chat.html" class="sec-link" id="contactUsLink">
-              <i class="fas fa-envelope" aria-hidden="true"></i>
+              <i class="fas fa-comments" aria-hidden="true"></i>
               <span id="contactUsText">Contact Us</span>
             </a>
           </div>
-          <p class="policy-footnote" id="policyFootnote" style="margin:14px 0 0;font-size:11.5px;color:#64748b;text-align:center;line-height:1.6;">
-            <a href="/application-credit-policy.html" target="_blank" rel="noopener" id="successCreditPolicyLink" style="color:#475569;text-decoration:underline;">Credit Policy</a> ·
-            <a href="/holding-deposit-policy.html" target="_blank" rel="noopener" id="successHoldPolicyLink" style="color:#475569;text-decoration:underline;">Holding Deposit Policy</a> ·
-            <a href="/privacy.html" target="_blank" rel="noopener" id="successPrivacyPolicyLink" style="color:#475569;text-decoration:underline;">Privacy Policy</a>
-          </p>
+          <div class="secondary-links" style="margin-top:4px;font-size:11.5px;color:#64748b;">
+            <a href="/application-credit-policy.html" target="_blank" rel="noopener" class="sec-link" id="successCreditPolicyLink">Credit Policy</a>
+            <span class="dot-sep">&middot;</span>
+            <a href="/holding-deposit-policy.html" target="_blank" rel="noopener" class="sec-link" id="successHoldPolicyLink">Holding Deposit Policy</a>
+            <span class="dot-sep">&middot;</span>
+            <a href="/privacy.html" target="_blank" rel="noopener" class="sec-link" id="successPrivacyPolicyLink">Privacy Policy</a>
+          </div>
         </div>
       </section>
     </div>
   </main>
 
-  <script defer src="/js/cp-qr.js?v=20261229_hub"></script>
-  <script defer src="/js/cp-household-share.js?v=20261229_hub"></script>
-  <script defer src="/apply/js/success.js?v=20261229_hub"></script>
+  <script defer src="/js/cp-qr.js?v=1798652377308_hub1"></script>
+  <script defer src="/js/cp-household-share.js?v=1798652377308_hub1"></script>
+  <script defer src="/apply/js/success.js?v=1798652377308_hub1"></script>
 </body>
 </html>

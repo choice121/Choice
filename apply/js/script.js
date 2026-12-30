@@ -381,6 +381,7 @@ class RentalApplication {
         sessionStorage.setItem('_cp_csrf', this._csrfToken);
         this.setupEventListeners();
         this.setupOfflineDetection();
+        this.setupInputFormatting();
         this.setupRealTimeValidation();
         this.setupSSNToggle();
         if (!isMemberMode) this.setupCoApplicantsRepeater();
@@ -409,7 +410,6 @@ class RentalApplication {
         if (this._syncDisclosureExplanations) this._syncDisclosureExplanations();
         this._syncPrimarySsnModeUi();
         this.setupGeoapify();
-        this.setupInputFormatting();
         this.setupIncomeRatioDisplay();
         this._readApplicationFee();
         this.setupLanguageToggle();
@@ -419,8 +419,7 @@ class RentalApplication {
             this._autoSaveTimer = setInterval(() => this.saveProgress(), this.config.AUTO_SAVE_INTERVAL);
         }
 
-        // Initialise fields-remaining hint, what-you-need card, and descriptive Next buttons
-        this._renderWhatYouNeedCard();
+        // Initialise fields-remaining hint and descriptive Next buttons
         this._updateStepIntros();
         setTimeout(() => {
             this.updateFieldsRemainingHint(this._getStepSequence()[0] || 1);
@@ -930,6 +929,12 @@ class RentalApplication {
                     }
                     el.setSelectionRange(pos, pos);
                 }
+            }
+            // Keep valid 10-digit phone numbers clean immediately (never flash error on 11th keystroke)
+            if (digits.length === 10) {
+                this.clearError(el);
+                el.classList.add('is-valid');
+                el.classList.remove('is-invalid');
             }
         };
 
@@ -1590,10 +1595,11 @@ class RentalApplication {
         location.reload();
     }
 
-    // ---------- What You'll Need Card & Step Intros ----------
+    // ---------- What You'll Need Card (Removed) & Step Intros ----------
     _renderWhatYouNeedCard() {
         const card = document.getElementById('whatYouNeedCard');
-        if (!card) return;
+        if (card) card.remove();
+        return;
         const lang = this.state.language || 'en';
         let items;
         if (typeof this._memberWhatYouNeedItems === 'function') {
@@ -3699,10 +3705,10 @@ class RentalApplication {
                 appId: 'Application Reference',
                 clickToCopy: 'Copy Reference',
                 immediateNextSteps: 'Next Steps',
-                paymentRequiredTitle: freeApp ? 'No Application Fee Due' : 'Application Fee Coordination',
+                paymentRequiredTitle: freeApp ? 'No Application Fee Due' : 'Complete Your Next Step',
                 paymentRequiredDesc: freeApp
                     ? 'Your application fee is waived. Your application is moving directly into screening review.'
-                    : 'Your application is saved. Our leasing team will contact you shortly via your preferred method using your selected payment preference(s) to arrange the application fee.',
+                    : 'Your application has been saved. Use the buttons on your confirmation screen to send your details through your preferred messaging app and receive payment instructions.',
                 completePaymentTitle: freeApp ? 'Application Submitted' : 'Payment & Screening Review',
                 completePaymentDesc: freeApp
                     ? 'No fee payment is required. Screening reviews typically conclude within 24 to 48 hours.'
@@ -3731,12 +3737,12 @@ class RentalApplication {
                 newApplication: 'Submit New Application',
                 reapplicationPolicyTitle: 'Reapplication Protection',
                 reapplicationPolicyText: 'If your application is not approved after payment (or withdrawn before review begins), you receive <strong>2 reusable application credits</strong> valid for 30 days (max 2 active). <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Credit Policy</a> · <a href="/holding-deposit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Holding Deposit Policy</a>',
-                step1YouSubmit: '1. Application Submitted',
-                step1Desc: 'Complete and submit this application in full.',
-                step2PaymentArranged: freeApp ? '2. Application Received' : '2. Fee Coordination',
-                step2Desc: freeApp ? 'No fee required. Application enters review immediately.' : 'Our team contacts you shortly via your preferred method to coordinate payment.',
-                step3ReviewBegins: '3. Screening & Review',
-                step3Desc: freeApp ? 'Typically completed within 24–48 hours.' : 'Typically completed within 24–48 hours of fee confirmation.',
+                step1YouSubmit: '1. Enter Your Details',
+                step1Desc: 'Complete your household, residency, and employment details.',
+                step2PaymentArranged: '2. Select Preferences',
+                step2Desc: 'Choose your contact preferences and any additional household members.',
+                step3ReviewBegins: '3. Review & Submit',
+                step3Desc: 'Confirm your information and submit to see your immediate next step.',
                 propertyHeader: 'Property Confirmation & Primary Applicant',
                 propertyInfo: 'Property Information',
                 propertyAddressLabel: 'Property Address Applying For',
@@ -3761,13 +3767,13 @@ class RentalApplication {
                 errEmail: 'Invalid format',
                 phoneLabel: 'Phone Number',
                 phonePlaceholder: '(555) 000-0000',
-                phoneHint: 'Used for application-related contact and fee coordination. You may receive text messages about your application — see SMS consent on the final step.',
+                phoneHint: '',
                 secondaryPhoneLabel: 'Secondary Phone (Optional)',
-                secondaryPhoneHint: 'Optional backup number (work or alternate mobile).',
+                secondaryPhoneHint: '',
                 errPhone: 'Invalid format',
                 dobLabel: 'Date of Birth (18+)',
                 householdStepHeader: 'Household Members & Financial Supporters',
-                 householdStepIntro: 'Every adult (18+) who will reside at the property or act as a guarantor/co-signer must be listed here ($50 per adult applicant, co-applicant, guarantor, or co-signer). If you are applying alone, simply confirm below and continue.',
+                householdStepIntro: 'List any additional adult (18+) who will live at the property or act as a guarantor or co-signer. If you are applying alone, continue below.',
                 identityDisclosuresHeader: 'Identity, Disclosures & Contacts',
                 identityVerificationHeading: 'Identity Verification',
                 ssnModeLabel: 'Select Verification Method',
@@ -3781,7 +3787,7 @@ class RentalApplication {
                 govIdTypeLabel: 'Government ID Type (Optional)',
                 govIdNumberLabel: 'Government ID Number (Optional)',
                 coApplicantCheckbox: 'Include additional adult applicant(s), guarantor(s), or co-signer(s)',
-                coApplicantSectionHint: 'Add all adults (18+) who will reside in the home or provide financial support ($50 application fee per person). For each person, either send them a private link by text after submitting or enter their info and sign for them right here.',
+                coApplicantSectionHint: 'For each person, either send them a private link by text after submitting or enter their details and sign for them here.',
                 addAnotherApplicant: 'Add Another Co-Applicant / Guarantor / Co-Signer',
                 coApplicantInfo: 'Additional Household Member / Supporter',
                 coRoleLabel: 'Role Classification',
@@ -3913,14 +3919,14 @@ class RentalApplication {
                 preferencesNote: '',
                 paymentPrefsHeader: 'Application Fee Payment Preferences',
                 paymentPrefsIntro: 'Choice Properties supports Cash App, Venmo, PayPal, Apple Pay, Chime, and Debit / Credit Card so you can pay using the option that fits your banking preferences. Selecting a primary method and an optional backup helps avoid unnecessary delays if a card gateway or individual app experiences a temporary limit or interruption.',
-                paymentPrefsImportant: 'Application fee is $50 per adult applicant, co-applicant, guarantor, or co-signer.',
+                paymentPrefsImportant: 'Standard fee: $50 per adult applicant. Payment is completed through your preferred method immediately after submitting.',
                 paymentWhySummary: 'Why we support multiple payment options',
                 paymentWhy1Title: 'Built Around Your Preferences',
                 paymentWhy1Desc: 'Applicants manage their finances across different apps and banks. Supporting multiple options lets you choose what already works for you.',
                 paymentWhy2Title: 'Fewer Payment Interruptions',
                 paymentWhy2Desc: 'If a card gateway declines or an app hits a daily transfer limit, listing a backup option helps keep your application moving.',
-                paymentWhy3Title: 'Official Coordinator Instructions',
-                paymentWhy3Desc: 'After submission, our leasing team provides official payment instructions and records your receipt in the Resident Portal.',
+                paymentWhy3Title: 'Instant Next Step on Submit',
+                paymentWhy3Desc: 'Immediately after submitting, you will receive payment instructions via your preferred method to finish cleanly.',
                 paymentPrimaryBadge: 'Required — 1st Choice',
                 paymentPrimaryTitle: 'Primary Payment Method',
                 paymentPrimarySub: 'Choose the payment app or method you prefer to use first.',
@@ -3936,11 +3942,11 @@ class RentalApplication {
                 paymentThirdSub: 'Provide one more backup option if needed.',
                 thirdPayLabel: 'Third Choice Payment Method (Optional)',
                 paymentDupWarn: 'You selected the same payment method more than once. Consider picking a different backup method in case one option is unavailable.',
-                paymentReminderTitle: 'Payment Coordinated After Submission',
-                paymentReminderDesc: 'You do not submit payment while filling out this form. Shortly after you submit, our leasing team reaches out via your preferred contact method with official instructions to arrange your fee.',
+                paymentReminderTitle: 'Complete Payment Right After Submitting',
+                paymentReminderDesc: 'Payment will be completed through your preferred method immediately after submitting — you will receive instructions via your preferred method once your application is submitted.',
                 reviewHeader: 'Documents, Review & Submit',
                 feeTitle: 'Application Fee: $50.00',
-                feeDesc: 'Required before screening begins ($50 per adult applicant, co-applicant, guarantor, or co-signer). Shortly after submitting, our team will contact you via your preferred method to coordinate payment.',
+                feeDesc: 'Required before screening begins. Payment instructions follow immediately after you submit using your preferred method.',
                 reapplicationPolicyTextShort: 'If not approved after payment (or withdrawn before review begins), you receive 2 reusable application credits valid for 30 days (max 2 active).',
                 creditApplied: 'Application Credit Available',
                 creditAppliedText: 'You have active reusable application credit — your application fee can be waived.',
@@ -3997,10 +4003,10 @@ class RentalApplication {
                 appId: 'Referencia de Solicitud',
                 clickToCopy: 'Copiar Referencia',
                 immediateNextSteps: 'Próximos Pasos',
-                paymentRequiredTitle: freeApp ? 'Sin Tarifa Pendiente' : 'Coordinación de Tarifa',
+                paymentRequiredTitle: freeApp ? 'Sin Tarifa Pendiente' : 'Complete Su Siguiente Paso',
                 paymentRequiredDesc: freeApp
                     ? 'Su tarifa de solicitud ha sido exonerada. Su solicitud entra directamente a revisión.'
-                    : 'Su solicitud se ha guardado. En breve, nuestro equipo se comunicará por su método preferido usando sus preferencias de pago seleccionadas.',
+                    : 'Su solicitud se ha guardado. Use los botones en la pantalla de confirmación para enviar sus datos por su app de mensajería preferida y recibir las instrucciones de pago.',
                 completePaymentTitle: freeApp ? 'Solicitud Enviada' : 'Pago y Revisión de Solicitud',
                 completePaymentDesc: freeApp
                     ? 'No se requiere pago. La revisión suele completarse en 24 a 48 horas.'
@@ -4029,12 +4035,12 @@ class RentalApplication {
                 newApplication: 'Enviar Nueva Solicitud',
                 reapplicationPolicyTitle: 'Protección de Reaplicación',
                 reapplicationPolicyText: 'Si su solicitud no es aprobada tras el pago (o se retira antes de iniciar la revisión), recibe <strong>2 créditos reutilizables de solicitud</strong> vigentes durante 30 días (máx. 2 activos). <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Crédito</a> · <a href="/holding-deposit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Depósito de Reserva</a>',
-                step1YouSubmit: '1. Solicitud Enviada',
-                step1Desc: 'Complete y envíe esta solicitud en su totalidad.',
-                step2PaymentArranged: freeApp ? '2. Solicitud Recibida' : '2. Coordinación de Tarifa',
-                step2Desc: freeApp ? 'Sin tarifa. La solicitud entra en revisión de inmediato.' : 'Nuestro equipo se comunicará en breve para coordinar el pago.',
-                step3ReviewBegins: '3. Verificación y Revisión',
-                step3Desc: freeApp ? 'Generalmente concluye en 24–48 horas.' : 'Generalmente concluye en 24–48 horas tras la confirmación del pago.',
+                step1YouSubmit: '1. Ingrese Sus Datos',
+                step1Desc: 'Complete sus datos del hogar, residencia y empleo.',
+                step2PaymentArranged: '2. Elija Preferencias',
+                step2Desc: 'Seleccione sus preferencias de contacto y miembros adicionales del hogar.',
+                step3ReviewBegins: '3. Revise y Envíe',
+                step3Desc: 'Confirme su información y envíe para ver su siguiente paso inmediato.',
                 propertyHeader: 'Confirmación de Propiedad y Solicitante Principal',
                 propertyInfo: 'Información de la Propiedad',
                 propertyAddressLabel: 'Dirección de la Propiedad',
@@ -4059,13 +4065,13 @@ class RentalApplication {
                 errEmail: 'Formato inválido',
                 phoneLabel: 'Número de Teléfono',
                 phonePlaceholder: '(555) 000-0000',
-                phoneHint: 'Usado para contacto relacionado con la solicitud y coordinación de tarifas. Puede recibir mensajes de texto sobre su solicitud — consulte el consentimiento de SMS en el paso final.',
+                phoneHint: '',
                 secondaryPhoneLabel: 'Teléfono Secundario (Opcional)',
-                secondaryPhoneHint: 'Número de respaldo opcional (trabajo o móvil alterno).',
+                secondaryPhoneHint: '',
                 errPhone: 'Formato inválido',
                 dobLabel: 'Fecha de Nacimiento (18+)',
                 householdStepHeader: 'Miembros del Hogar y Respaldos Financieros',
-                householdStepIntro: 'Todo adulto (18+) que resida en la vivienda o actúe como garante/co-firmante debe incluirse aquí ($50 por cada solicitante adulto, co-solicitante, garante o co-firmante). Si aplica solo, continúe.',
+                householdStepIntro: 'Incluya a cualquier adulto adicional (18+) que vivirá en la propiedad o actuará como garante o co-firmante. Si aplica solo, continúe abajo.',
                 identityDisclosuresHeader: 'Identidad, Divulgaciones y Contactos',
                 identityVerificationHeading: 'Verificación de Identidad',
                 ssnModeLabel: 'Seleccione Método de Verificación',
@@ -4079,7 +4085,7 @@ class RentalApplication {
                 govIdTypeLabel: 'Tipo de Identificación Oficial (Opcional)',
                 govIdNumberLabel: 'Número de Identificación Oficial (Opcional)',
                 coApplicantCheckbox: 'Incluir co-solicitante(s), garante(s) o co-firmante(s) adultos adicionales',
-                coApplicantSectionHint: 'Agregue a todos los adultos (18+) que residirán en la vivienda o brindarán respaldo financiero ($50 por persona). Para cada persona, envíele un enlace privado por texto después de enviar o ingrese sus datos y firme por ellos aquí mismo.',
+                coApplicantSectionHint: 'Para cada persona, envíele un enlace privado por texto después de enviar o ingrese sus datos y firme por ellos aquí.',
                 addAnotherApplicant: 'Agregar Otro Co-Solicitante / Garante / Co-Firmante',
                 coApplicantInfo: 'Miembro Adicional / Respaldo Financiero',
                 coRoleLabel: 'Clasificación de Rol',
@@ -4211,14 +4217,14 @@ class RentalApplication {
                 preferencesNote: '',
                 paymentPrefsHeader: 'Preferencias de Pago de Tarifa',
                 paymentPrefsIntro: 'Choice Properties acepta Cash App, Venmo, PayPal, Apple Pay, Chime y Tarjeta de Débito / Crédito para que pueda pagar con el método que mejor se adapte a sus preferencias. Elegir un método principal y una opción de respaldo ayuda a evitar demoras si una pasarela de tarjeta o aplicación presenta límites o interrupciones temporales.',
-                paymentPrefsImportant: 'La tarifa de solicitud es de $50 por cada solicitante adulto, co-solicitante, garante o co-firmante.',
+                paymentPrefsImportant: 'Tarifa estándar: $50 por solicitante adulto. El pago se completa por su método preferido inmediatamente después de enviar.',
                 paymentWhySummary: 'Por qué ofrecemos múltiples opciones de pago',
                 paymentWhy1Title: 'Adaptado a Sus Preferencias',
                 paymentWhy1Desc: 'Cada persona maneja sus finanzas de forma distinta. Varias opciones le permiten usar el método más conveniente para usted.',
                 paymentWhy2Title: 'Menos Interrupciones de Pago',
                 paymentWhy2Desc: 'Si una pasarela de tarjeta o aplicación tiene un límite diario o falla temporal, una opción de respaldo evita retrasos.',
-                paymentWhy3Title: 'Instrucciones Oficiales del Equipo',
-                paymentWhy3Desc: 'Tras enviar su solicitud, nuestro equipo le enviará instrucciones oficiales y registrará su recibo en el Portal del Residente.',
+                paymentWhy3Title: 'Siguiente Paso Inmediato',
+                paymentWhy3Desc: 'Inmediatamente después de enviar, recibirá las instrucciones de pago por su método preferido.',
                 paymentPrimaryBadge: 'Requerido — 1.ª Opción',
                 paymentPrimaryTitle: 'Método de Pago Principal',
                 paymentPrimarySub: 'Elija la aplicación o método de pago que prefiere usar primero.',
@@ -4234,11 +4240,11 @@ class RentalApplication {
                 paymentThirdSub: 'Agregue otra opción de respaldo si lo desea.',
                 thirdPayLabel: 'Tercer Método de Pago (Opcional)',
                 paymentDupWarn: 'Seleccionó el mismo método de pago más de una vez. Considere elegir un método de respaldo distinto.',
-                paymentReminderTitle: 'Pago Coordinado Después del Envío',
-                paymentReminderDesc: 'No realiza el pago mientras llena este formulario. Poco después de enviarlo, nuestro equipo se comunicará por su método preferido con instrucciones oficiales para coordinar su tarifa.',
+                paymentReminderTitle: 'Complete el Pago Justo Después de Enviar',
+                paymentReminderDesc: 'El pago se completará por su método preferido inmediatamente después de enviar — recibirá las instrucciones por su método preferido una vez enviada su solicitud.',
                 reviewHeader: 'Documentos, Revisión y Envío',
                 feeTitle: 'Tarifa de Solicitud: $50.00',
-                feeDesc: 'Requerida antes de iniciar la verificación ($50 por cada solicitante adulto, co-solicitante, garante o co-firmante). Poco después de enviar, nuestro equipo le contactará para coordinar el pago.',
+                feeDesc: 'Requerida antes de iniciar la verificación. Las instrucciones de pago siguen inmediatamente después de enviar por su método preferido.',
                 reapplicationPolicyTextShort: 'Si no es aprobado tras el pago (o se retira antes de iniciar la revisión), recibe 2 créditos reutilizables de solicitud vigentes durante 30 días (máx. 2 activos).',
                 creditApplied: 'Crédito de Solicitud Disponible',
                 creditAppliedText: 'Tiene créditos reutilizables de solicitud activos — puede exentar la tarifa de esta solicitud.',
@@ -5078,11 +5084,29 @@ class RentalApplication {
             resolvedSourceUrl += '#share=' + encodeURIComponent(shareToken);
         }
 
+        const primaryFirst = document.getElementById('firstName')?.value?.trim() || '';
+        const primaryLast = document.getElementById('lastName')?.value?.trim() || '';
+        const primaryName = [primaryFirst, primaryLast].filter(Boolean).join(' ').trim();
+        const paymentMode = document.getElementById('householdPaymentMode')?.value?.trim() || 'centralized';
+        const feePayerName = document.getElementById('feePayerName')?.value?.trim() || '';
+        const feePayerRole = document.getElementById('feePayerRole')?.value?.trim() || '';
+        const householdMembers = coListSuccess.map(c => ({
+            name: [c.first_name, c.last_name].filter(Boolean).join(' ').trim() || c.email || 'Member',
+            role: c.role || 'Co-Applicant',
+            submission_method: this._normalizeSubmissionMethod(c.submission_method),
+        }));
+
         const creditApplied = Boolean(feeSummary.creditApplied);
         const availRem = this.state.availableCredit ? Number(this.state.availableCredit.remaining_credits) : NaN;
         const remainingCreditsAfter = (creditApplied && Number.isFinite(availRem)) ? Math.max(0, availRem - 1) : null;
         const summary = {
             appId,
+            primaryName,
+            householdCount: 1 + coListSuccess.length,
+            householdMembers,
+            paymentMode,
+            feePayerName,
+            feePayerRole,
             trackUrl,
             propertyId: (ctx && ctx.id) || '',
             propertyAddress: resolvedPropertyAddress,
@@ -5191,9 +5215,9 @@ class RentalApplication {
         const es = (this.state.language || 'en') === 'es';
         const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
         setTxt('soloApplyTitle', es ? 'Solicitando Solo' : 'Applying Alone');
-        setTxt('soloApplyDesc', es ? 'Solo yo en el contrato ($50). Avanza directo al siguiente paso.' : 'Just me on this lease ($50 fee). Skip right to the next step.');
+        setTxt('soloApplyDesc', es ? 'Solo yo en el contrato. Avanza al siguiente paso.' : 'Just me on this lease. Skip to the next step.');
         setTxt('addMembersTitle', es ? 'Agregar Co-Solicitante / Respaldo' : 'Adding Co-Applicant / Supporter');
-        setTxt('addMembersDesc', es ? 'Incluye adultos que vivirán allí, garantes o co-firmantes ($50 c/u).' : 'Include adult roommates, spouses, guarantors, or co-signers ($50 each).');
+        setTxt('addMembersDesc', es ? 'Incluye adultos que vivirán allí, garantes o co-firmantes.' : 'Include adult roommates, spouses, guarantors, or co-signers.');
         setTxt('coQuickAddLabel', es ? 'Agregar otro:' : 'Add another:');
         setTxt('quickAddCoAppLabel', es ? '+ Co-Solicitante' : '+ Co-Applicant');
         setTxt('quickAddGuarantorLabel', es ? '+ Garante' : '+ Guarantor');
@@ -5329,20 +5353,20 @@ class RentalApplication {
         const l = lang || this.state.language || 'en';
         if (l === 'es') {
             if (applicantType === 'guarantor') {
-                return 'Garante (No Ocupante): Respalda financieramente el arrendamiento sin vivir en la propiedad. Se recopilan datos financieros y de vivienda actual, omitiendo historial de desalojo o preguntas de ocupante. Tarifa: $50.';
+                return 'Garante (No Ocupante): Respalda financieramente el arrendamiento sin vivir en la propiedad. Se recopilan datos financieros y de vivienda actual, omitiendo historial de desalojo o preguntas de ocupante.';
             }
             if (applicantType === 'co_signer') {
-                return 'Co-Firmante (Apoyo Financiero): Respalda financieramente la solicitud con clasificación separada de los ocupantes adultos. Se evalúa solvencia financiera e historial sin inflar el conteo de ocupantes. Tarifa: $50.';
+                return 'Co-Firmante (Apoyo Financiero): Respalda financieramente la solicitud con clasificación separada de los ocupantes adultos. Se evalúa solvencia financiera e historial sin inflar el conteo de ocupantes.';
             }
-            return 'Co-Solicitante (Adulto Ocupante): Residirá en la vivienda y su ingreso cuenta en el ingreso del hogar. Cada solicitante adulto y co-solicitante paga $50.';
+            return 'Co-Solicitante (Adulto Ocupante): Residirá en la vivienda y su ingreso cuenta en el ingreso del hogar.';
         }
         if (applicantType === 'guarantor') {
-            return 'Guarantor (Non-Occupying Financial Support): Guarantees rent obligations without living at the unit. Does not count toward household occupancy or household income; collects housing status & financial ability (no tenant-occupancy questions). Screening fee: $50.';
+            return 'Guarantor (Non-Occupying Financial Support): Guarantees rent obligations without living at the unit. Does not count toward household occupancy or household income; collects housing status & financial ability (no tenant-occupancy questions).';
         }
         if (applicantType === 'co_signer') {
-            return 'Co-Signer (Financial Support): Provides separate financial backing for the application without inflating household occupant count or occupant income. Classified distinctly from occupying co-applicants and guarantors. Screening fee: $50.';
+            return 'Co-Signer (Financial Support): Provides separate financial backing for the application without inflating household occupant count or occupant income. Classified distinctly from occupying co-applicants and guarantors.';
         }
-        return 'Co-Applicant (Occupying Adult): Adult (18+) who will reside at the property. Counts toward household occupancy & combined household income. Each adult applicant and co-applicant pays $50.';
+        return 'Co-Applicant (Occupying Adult): Adult (18+) who will reside at the property. Counts toward household occupancy & combined household income.';
     }
 
     _syncCardFieldVisibility(card) {
@@ -5687,7 +5711,7 @@ class RentalApplication {
                 : 'Submit your application first, then tap once to text them their private link from your phone. They enter their own private details, upload ID, and sign on their phone.';
         }
         const recPill = card.querySelector('.method-recommended-pill');
-        if (recPill) recPill.textContent = lang === 'es' ? 'Recomendado' : 'Recommended';
+        if (recPill) recPill.remove();
         const cmpNote = card.querySelector('.co-method-compare-text');
         if (cmpNote) cmpNote.textContent = lang === 'es'
             ? 'El enlace privado protege su privacidad y te ahorra tiempo: solo necesitas su nombre, teléfono y correo para el expediente.'
@@ -5778,7 +5802,7 @@ class RentalApplication {
                     <label class="method-option-card ${methodVal === 'invited' ? 'active' : ''}">
                         <input type="radio" class="co-method-radio" name="${methodName}" value="invited" ${methodVal === 'invited' ? 'checked' : ''}>
                         <div class="method-option-body">
-                            <div class="method-option-title"><span class="co-method-b-title">${t.methodBTitle || 'Send them a private link'}</span><span class="method-recommended-pill">${lang === 'es' ? 'Recomendado' : 'Recommended'}</span></div>
+                            <div class="method-option-title"><span class="co-method-b-title">${t.methodBTitle || 'Send them a private link'}</span></div>
                             <div class="method-option-desc co-method-b-desc">${t.methodBDesc || 'After you submit, tap once to text them the link. They fill in their own details & sign.'}</div>
                         </div>
                     </label>
@@ -5901,7 +5925,8 @@ class RentalApplication {
                             </div></div>
                             <div class="form-col co-occ-landlord-phone-col"><div class="form-group">
                                 <label class="co-occ-lbl-landlord-phone">${lang === 'es' ? 'Teléfono del Arrendador' : 'Landlord Phone'}</label>
-                                <input type="tel" class="co-landlord-phone" inputmode="tel" value="${initial.landlord_phone || ''}">
+                                <input type="tel" class="co-landlord-phone" autocomplete="tel" inputmode="tel" placeholder="(555) 000-0000" value="${initial.landlord_phone || ''}">
+                                <div class="error-message"></div>
                             </div></div>
                         </div>
                     </div>
@@ -5992,7 +6017,8 @@ class RentalApplication {
                     </div></div>
                     <div class="form-col"><div class="form-group">
                         <label>${lang === 'es' ? 'Teléfono de Referencia (Opcional)' : 'Reference Phone (Optional)'}</label>
-                        <input type="tel" class="co-ref1-phone" inputmode="tel" value="${initial.reference_1_phone || ''}">
+                        <input type="tel" class="co-ref1-phone" autocomplete="tel" inputmode="tel" placeholder="(555) 000-0000" value="${initial.reference_1_phone || ''}">
+                        <div class="error-message"></div>
                     </div></div>
                 </div>
             </div>
@@ -6112,7 +6138,7 @@ class RentalApplication {
                 this.updateFieldsRemainingHint(4);
             });
             inp.addEventListener('blur', () => {
-                if (inp.hasAttribute('required') && inp.offsetParent) this.validateField(inp);
+                if ((inp.hasAttribute('required') || (inp.type === 'tel' && inp.value.trim())) && inp.offsetParent) this.validateField(inp);
                 if (inp.classList.contains('co-email-input')) this._checkCoDuplicateEmail(inp);
                 this._updateCoCardSummary(card);
             });
@@ -6661,12 +6687,12 @@ class RentalApplication {
                     : 'Your reapplication credit is selected — no application fee will be charged for this submission.';
             } else if (feeSummary.additionalCount > 0) {
                 feeDesc.textContent = lang === 'es'
-                    ? 'Desglose del hogar: $50 por cada solicitante adulto, co-solicitante, garante o co-firmante. Nuestro equipo coordinará el pago en breve por su método preferido.'
-                    : 'Household schedule: $50 per adult applicant, co-applicant, guarantor, or co-signer. Our team will coordinate payment shortly via your preferred method.';
+                    ? 'Desglose del hogar antes de iniciar la verificación. Las instrucciones de pago siguen inmediatamente después de enviar.'
+                    : 'Household total before screening begins. Payment instructions follow immediately after you submit.';
             } else {
                 feeDesc.textContent = lang === 'es'
-                    ? 'Requerida antes de iniciar la verificación ($50.00). Poco después de enviar, nuestro equipo le contactará para coordinar el pago con su método elegido.'
-                    : 'Required before screening begins ($50.00). Shortly after submitting, our team will contact you via your preferred method to coordinate payment.';
+                    ? 'Requerida antes de iniciar la verificación. Las instrucciones de pago siguen inmediatamente después de enviar por su método preferido.'
+                    : 'Required before screening begins. Payment instructions follow immediately after you submit using your preferred method.';
             }
         }
 

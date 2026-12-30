@@ -1547,26 +1547,7 @@ Deno.serve(async (req: Request) => {
               ? `Complete your household details and screening authorization (${appId})`
               : `Screening authorization for your rental application (${appId})`);
 
-        const res = await sendEmail({
-          to: recipientEmail,
-          subject: inviteSubject,
-          html: coApplicantScreeningConsentHtml(
-            String(row.first_name || 'Applicant'),
-            appId,
-            consentLink,
-            {
-              applicantType: roleType,
-              roleLabel: roleDisp,
-              submissionMethod: subMethod,
-              primaryName: primaryFullName,
-              propertyAddress: propLabel,
-              locale,
-            },
-          ),
-        });
-        await logEmail('co_applicant_consent_invitation', recipientEmail, res.ok ? 'sent' : 'failed', res.provider, res.ok ? null : (res.error || 'send failed'));
-        if (res.ok) coConsentInviteSent = true;
-        pendingInvites.push({
+        const inviteRecord = {
           applicant_id: String(row.id),
           name: `${row.first_name || ''} ${row.last_name || ''}`.trim() || recipientEmail,
           first_name: String(row.first_name || 'Applicant'),
@@ -1577,8 +1558,36 @@ Deno.serve(async (req: Request) => {
           submission_method: subMethod,
           invite_url: consentLink,
           expires_at: expiresAt,
-          email_sent: Boolean(res.ok),
-        });
+          email_sent: false,
+        };
+        pendingInvites.push(inviteRecord);
+
+        try {
+          const res = await sendEmail({
+            to: recipientEmail,
+            subject: inviteSubject,
+            html: coApplicantScreeningConsentHtml(
+              String(row.first_name || 'Applicant'),
+              appId,
+              consentLink,
+              {
+                applicantType: roleType,
+                roleLabel: roleDisp,
+                submissionMethod: subMethod,
+                primaryName: primaryFullName,
+                propertyAddress: propLabel,
+                locale,
+              },
+            ),
+          });
+          await logEmail('co_applicant_consent_invitation', recipientEmail, res.ok ? 'sent' : 'failed', res.provider, res.ok ? null : (res.error || 'send failed'));
+          if (res.ok) {
+            coConsentInviteSent = true;
+            inviteRecord.email_sent = true;
+          }
+        } catch (emailErr) {
+          console.error('Co-applicant consent email send failed (invite link still returned):', (emailErr as Error).message);
+        }
       } catch (err) {
         console.error('Co-applicant consent invite error:', (err as Error).message);
       }
