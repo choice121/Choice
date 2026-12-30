@@ -17,7 +17,7 @@
 <script defer src="/js/supabase.min.js?v=1798662649117"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
 <script defer src="/js/cp-ui.js?v=1798662649117"></script>
-<script defer src="/js/cp-chrome.js?v=1798662649117"></script>
+<script defer src="/js/cp-chrome.js?v=1798671934430"></script>
 <script defer src="/js/cp-shell.js?v=1798662649117"></script>
 <script defer src="/js/tenant/inspection.js?v=1798662649117"></script>
 <style>
@@ -198,7 +198,9 @@
   .btn-ghost:hover{border-color:#94a3b8}
 
   /* Loading / error */
+  [hidden]{display:none!important}
   .loading,.empty{padding:60px 20px;text-align:center;color:var(--muted)}
+  .empty:not(:has(.i))::before{display:none}
   .loading .spin{
     display:inline-block;width:32px;height:32px;border:3px solid #e2e8f0;
     border-top-color:#1d4ed8;border-radius:50%;animation:spin .8s linear infinite;

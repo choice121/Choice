@@ -810,7 +810,8 @@ function renderProperty(p) {
   const existingPpBadge = document.getElementById('privatePlacementBadge');
   if (existingPpBadge) existingPpBadge.remove();
 
-  document.getElementById('detailPrice').innerHTML = `${p.monthly_rent != null ? '$' + Number(p.monthly_rent).toLocaleString() : 'TBD'}<span>/month</span>`;
+  const _detailPriceEl = document.getElementById('detailPrice');
+  if (_detailPriceEl) _detailPriceEl.innerHTML = `${p.monthly_rent != null ? '$' + Number(p.monthly_rent).toLocaleString() : 'TBD'}<span>/month</span>`;
   const _titleDupesAddr = _isAddressTitle(p.title, _addrInfo);
   const _fullAddr = _addrInfo.full;
   const _mapsUrl = _addrInfo.mapsUrl;
@@ -2332,9 +2333,13 @@ document.getElementById('lightbox')?.addEventListener('click', e => {
 })();
 
 /* ── Inquiry ── */
-document.getElementById('inqMessage').addEventListener('input', function() {
-  document.getElementById('inqCharCount').textContent = this.value.length;
-});
+const _inqMsgEl = document.getElementById('inqMessage');
+if (_inqMsgEl) {
+  _inqMsgEl.addEventListener('input', function() {
+    const _ccEl = document.getElementById('inqCharCount');
+    if (_ccEl) _ccEl.textContent = this.value.length;
+  });
+}
 
 try {
   const _savedInq = JSON.parse(localStorage.getItem('cp_inquiry_contact') || 'null');

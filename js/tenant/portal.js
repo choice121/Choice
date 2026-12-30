@@ -2937,6 +2937,8 @@ document.addEventListener('DOMContentLoaded',async()=>{
   _portalUserEmail = userEmail;
   const emailEl=document.getElementById('user-email');
   if(emailEl)emailEl.textContent=userEmail;
+  const sbNameEl=document.getElementById('admin-name');
+  if(sbNameEl && userEmail) sbNameEl.textContent=userEmail;
 
   // Deep-link redirect inside /tenant/* if ?next= was passed cleanly.
   const nextRaw = nextRawBeforeClean || new URLSearchParams(window.location.search).get('next') || '';

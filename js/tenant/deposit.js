@@ -111,16 +111,23 @@
   async function waitForUser(){
     const sb = getSB();
     if (!sb) return null;
-    for (let i = 0; i < 15; i++) {
+    const { data: sessData } = await sb.auth.getSession();
+    if (sessData?.session?.user) {
       const { data } = await sb.auth.getUser();
       if (data?.user) return data.user;
-      await new Promise(r => setTimeout(r, 60));
     }
     const ctx = resolveAutoLoginContext();
     return tryAutoLogin(sb, ctx);
   }
 
+  function setPageSub(txt){
+    document.body.dataset.pageSub = txt;
+    const el = document.querySelector('.appbar .sub, .appbar-sub, [data-appbar-sub]');
+    if (el) el.textContent = txt;
+  }
+
   function renderInstantLookupCard(){
+    setPageSub('Sign in to view your deposit');
     $('#loading').style.display = 'none';
     $('#content').style.display = 'block';
     $('#content').innerHTML = `

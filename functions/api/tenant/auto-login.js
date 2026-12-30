@@ -256,6 +256,28 @@ export async function onRequest(context) {
     return json(422, { ok: false, error: 'Application has no email address on file for session creation.' });
   }
 
+  // Security guard: never issue passwordless magic-link tokens for admin accounts.
+  try {
+    const admRes = await sbFetch(
+      env,
+      `/rest/v1/admin_roles?email=ilike.${encodeURIComponent(escapeLike(authEmail))}&select=id&limit=1`,
+    );
+    if (admRes.ok) {
+      const admRows = await admRes.json().catch(() => []);
+      if (Array.isArray(admRows) && admRows.length > 0) {
+        return json(403, {
+          ok: false,
+          admin_account: true,
+          error: 'Administrator accounts must sign in with password at /admin/login.',
+        });
+      }
+    } else {
+      return json(503, { ok: false, error: 'Unable to verify account access policy.' });
+    }
+  } catch (_) {
+    return json(503, { ok: false, error: 'Unable to verify account access policy.' });
+  }
+
   // Step 4: Generate a fresh click-time Supabase magic-link OTP hash
   let tokenHash = '';
   let verificationType = 'magiclink';

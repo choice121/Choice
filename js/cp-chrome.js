@@ -216,7 +216,7 @@
   </div>
   ${sections}
   <div class="sidebar-footer">
-    <div class="muted text-xs" id="admin-name" style="margin-bottom:8px">Loading…</div>
+    <div class="muted text-xs" id="admin-name" style="margin-bottom:8px">${cfg === PORTAL.tenant ? 'Resident Portal' : 'Loading…'}</div>
     <button class="btn btn-ghost btn-block btn-sm" data-action="sign-out"><svg class="i i-sm"><use href="#i-out"/></svg> Sign Out</button>
   </div>
 </aside>`;
