@@ -161,9 +161,15 @@ class RentalApplication {
         } else {
             if (ssnGroup) ssnGroup.style.display = '';
             if (ssnEl) {
-                ssnEl.setAttribute('required', 'required');
+                if (window.__CP_MEMBER_MODE && this._hasSsnOnFile) {
+                    ssnEl.removeAttribute('required');
+                } else {
+                    ssnEl.setAttribute('required', 'required');
+                }
                 ssnEl.maxLength = 4;
-                ssnEl.placeholder = '1234';
+                ssnEl.placeholder = (window.__CP_MEMBER_MODE && this._hasSsnOnFile)
+                    ? (this._ssnLast4 ? `On file (••${this._ssnLast4})` : 'On file')
+                    : '1234';
                 const digits = String(ssnEl.value || '').replace(/\D/g, '');
                 if (digits.length > 4) ssnEl.value = digits.slice(-4);
             }
@@ -305,6 +311,13 @@ class RentalApplication {
         appendText(src.slice(last));
     }
 
+    _getStepSequence() {
+        if (Array.isArray(this._stepSequence) && this._stepSequence.length > 0) {
+            return this._stepSequence;
+        }
+        return [1, 2, 3, 4, 5, 6];
+    }
+
     // ---------- Event listeners ----------
     setupEventListeners() {
         document.addEventListener('click', (e) => {
@@ -319,13 +332,16 @@ class RentalApplication {
             const stepTrigger = e.target.closest('.progress-step.clickable-step');
             if (stepTrigger) {
                 const stepNum = parseInt(stepTrigger.dataset.step || '', 10);
-                if (stepNum >= 1 && stepNum < this.getCurrentSection()) {
+                const seq = this._getStepSequence();
+                const targetIdx = seq.indexOf(stepNum);
+                const currentIdx = seq.indexOf(this.getCurrentSection());
+                if (targetIdx !== -1 && targetIdx < currentIdx) {
                     this.goToSection(stepNum);
                 }
             }
         });
         document.addEventListener('input', this.debounce(() => {
-            this.saveProgress();
+            if (!window.__CP_MEMBER_MODE) this.saveProgress();
         }, 1000));
         const form = document.getElementById('rentalApplication');
         if (form) {
@@ -337,20 +353,23 @@ class RentalApplication {
 
     // ---------- Initialization ----------
     initialize() {
+        const isMemberMode = Boolean(window.__CP_MEMBER_MODE);
         // Pre-entry informational gate: redirect arrivals without ack=1 / resume / _dev / active submission receipt
-        try {
-            const qs = new URLSearchParams(window.location.search);
-            const hasAck = qs.get('ack') === '1';
-            const hasResume = Boolean(qs.get('resume'));
-            const hasDev = qs.get('_dev') === '1';
-            const hasSuccess = Boolean(sessionStorage.getItem('lastSuccessAppId'));
-            const onStart = /\/start\.html$/i.test(window.location.pathname);
-            if (!onStart && !hasAck && !hasResume && !hasDev && !hasSuccess) {
-                const target = '/apply/start.html' + window.location.search + window.location.hash;
-                window.location.replace(target);
-                return;
-            }
-        } catch (_) {}
+        if (!isMemberMode) {
+            try {
+                const qs = new URLSearchParams(window.location.search);
+                const hasAck = qs.get('ack') === '1';
+                const hasResume = Boolean(qs.get('resume'));
+                const hasDev = qs.get('_dev') === '1';
+                const hasSuccess = Boolean(sessionStorage.getItem('lastSuccessAppId'));
+                const onStart = /\/start\.html$/i.test(window.location.pathname);
+                if (!onStart && !hasAck && !hasResume && !hasDev && !hasSuccess) {
+                    const target = '/apply/start.html' + window.location.search + window.location.hash;
+                    window.location.replace(target);
+                    return;
+                }
+            } catch (_) {}
+        }
 
         // Generate and store a CSRF nonce for the session — required by the backend
         this._csrfToken = this.generateCsrfNonce();
@@ -359,16 +378,18 @@ class RentalApplication {
         this.setupOfflineDetection();
         this.setupRealTimeValidation();
         this.setupSSNToggle();
-        this.setupCoApplicantsRepeater();
+        if (!isMemberMode) this.setupCoApplicantsRepeater();
         this.setupFileUploads();
         this.setupConditionalFields();
         this.setupCharacterCounters();
-        // [L4 fix] If URL has a server-side resume token, restore from backend; else use localStorage
-        const _resumeParam = new URLSearchParams(window.location.search).get('resume');
-        if (_resumeParam && _resumeParam !== '1') {
-            this._restoreFromServer(_resumeParam);
-        } else {
-            this.restoreSavedProgress();
+        if (!isMemberMode) {
+            // [L4 fix] If URL has a server-side resume token, restore from backend; else use localStorage
+            const _resumeParam = new URLSearchParams(window.location.search).get('resume');
+            if (_resumeParam && _resumeParam !== '1') {
+                this._restoreFromServer(_resumeParam);
+            } else {
+                this.restoreSavedProgress();
+            }
         }
         // Re-run conditional field syncs after draft restore
         if (this._syncHousingStatusUi) {
@@ -387,13 +408,22 @@ class RentalApplication {
         this.setupIncomeRatioDisplay();
         this._readApplicationFee();
         this.setupLanguageToggle();
-        this.setupSaveResume();
-        this.setupCreditLookup();
-
-        this._autoSaveTimer = setInterval(() => this.saveProgress(), this.config.AUTO_SAVE_INTERVAL);
+        if (!isMemberMode) {
+            this.setupSaveResume();
+            this.setupCreditLookup();
+            this._autoSaveTimer = setInterval(() => this.saveProgress(), this.config.AUTO_SAVE_INTERVAL);
+        }
 
         // Initialise fields-remaining hint for the first section
-        setTimeout(() => this.updateFieldsRemainingHint(1), 50);
+        setTimeout(() => this.updateFieldsRemainingHint(this._getStepSequence()[0] || 1), 50);
+
+        if (isMemberMode) {
+            if (typeof window.__CP_ON_APPLY_READY === 'function') {
+                window.__CP_ON_APPLY_READY(this);
+            }
+            console.log('Choice Properties Member Application Engine Initialized');
+            return;
+        }
 
         // ── Read URL params from listing site and pre-fill form ──
         this._prefillFromURL();
@@ -1021,7 +1051,12 @@ class RentalApplication {
             const hasDup = new Set(chosen).size < chosen.length;
             dupWarn.style.display = hasDup ? 'flex' : 'none';
         }
-        const coList = this._collectCoApplicants ? this._collectCoApplicants() : [];
+        const mirrorPrimary = document.getElementById('mb-pay-primary');
+        const mainPrimarySel = document.getElementById('primaryPaymentMethod');
+        if (mirrorPrimary && mainPrimarySel) {
+            mirrorPrimary.value = mainPrimarySel.value || '';
+        }
+        const coList = window.__CP_MEMBER_MODE ? [] : (this._collectCoApplicants ? this._collectCoApplicants() : []);
         const hasCo = coList.length > 0;
         const hhCard = document.getElementById('householdPaymentModeCard');
         const hhModeEl = document.getElementById('householdPaymentMode');
@@ -1388,9 +1423,11 @@ class RentalApplication {
             this._syncCoApplicantsJson();
             this._updateOccupantsCountSync();
         }
+        const seq = this._getStepSequence();
+        const curIdx = seq.indexOf(currentSection);
+        const next = curIdx !== -1 && curIdx + 1 < seq.length ? seq[curIdx + 1] : currentSection + 1;
         this.hideSection(currentSection);
         this._slideDir = 'forward';
-        const next = currentSection + 1;
         if (window.CPTracker) {
             window.CPTracker.setStepCompleted(currentSection);
             window.CPTracker.setStep(next, false);
@@ -1401,20 +1438,25 @@ class RentalApplication {
             this._updateTotalFeeDisplay();
         }
         if (next === 6) {
-            this._syncCoApplicantsJson();
+            if (!window.__CP_MEMBER_MODE) this._syncCoApplicantsJson();
             if (typeof this._rerenderUploadedFiles === 'function') this._rerenderUploadedFiles();
-            this._updateTotalFeeDisplay();
-            this._checkApplicationCredit();
+            if (!window.__CP_MEMBER_MODE) {
+                this._updateTotalFeeDisplay();
+                this._checkApplicationCredit();
+            }
             this.generateApplicationSummary();
         }
     }
 
     previousSection(currentSection) {
-        if (currentSection > 1) {
+        const seq = this._getStepSequence();
+        const curIdx = seq.indexOf(currentSection);
+        const prev = curIdx > 0 ? seq[curIdx - 1] : (currentSection > 1 ? currentSection - 1 : null);
+        if (prev !== null) {
             this.hideSection(currentSection);
             this._slideDir = 'back';
-            if (window.CPTracker) window.CPTracker.setStep(currentSection - 1, true);
-            this.showSection(currentSection - 1);
+            if (window.CPTracker) window.CPTracker.setStep(prev, true);
+            this.showSection(prev);
             this.updateProgressBar();
         }
     }
@@ -1441,7 +1483,7 @@ class RentalApplication {
     _updateStartOverBtn(sectionNumber) {
         const btn = document.getElementById('startOverBtn');
         if (!btn) return;
-        btn.classList.toggle('visible', sectionNumber > 1);
+        btn.classList.toggle('visible', !window.__CP_MEMBER_MODE && sectionNumber > 1);
     }
 
     _openClearSheet() {
@@ -1499,27 +1541,41 @@ class RentalApplication {
 
     updateProgressBar() {
         const currentSection = this.getCurrentSection();
-        const progress = ((currentSection - 1) / 5) * 100;
+        const seq = this._getStepSequence();
+        const curIdx = Math.max(0, seq.indexOf(currentSection));
+        const total = seq.length;
+        const progress = total > 1 ? (curIdx / (total - 1)) * 100 : 100;
         const progressFill = document.getElementById('progressFill');
         if (progressFill) progressFill.style.width = `${progress}%`;
         const progressContainer = document.querySelector('.progress-container');
         const t = this.getTranslations();
         const stepNames = [t.step1Label, t.step2Label, t.step3Label, t.step4Label, t.step5Label, t.step6Label];
-        const progressText = `${t.stepPrefix} ${currentSection} ${t.stepOf} 6: ${stepNames[currentSection-1]}`;
+        const progressText = total === 1
+            ? `${stepNames[currentSection - 1] || ''}`
+            : `${t.stepPrefix} ${curIdx + 1} ${t.stepOf} ${total}: ${stepNames[currentSection - 1]}`;
         if (progressContainer) progressContainer.setAttribute('data-progress-text', progressText);
+        let displayNum = 0;
         for (let i = 1; i <= 6; i++) {
             const step = document.getElementById(`step${i}`);
-            if (step) {
-                step.classList.remove('active', 'completed', 'clickable-step');
-                step.removeAttribute('role');
-                step.removeAttribute('tabindex');
-                if (i < currentSection) {
-                    step.classList.add('completed', 'clickable-step');
-                    step.setAttribute('role', 'button');
-                    step.setAttribute('tabindex', '0');
-                }
-                if (i === currentSection) step.classList.add('active');
+            if (!step) continue;
+            const stepIdx = seq.indexOf(i);
+            step.classList.remove('active', 'completed', 'clickable-step');
+            step.removeAttribute('role');
+            step.removeAttribute('tabindex');
+            if (stepIdx === -1) {
+                step.style.display = 'none';
+                continue;
             }
+            displayNum++;
+            step.style.display = '';
+            const numEl = step.querySelector('.step-number');
+            if (numEl) numEl.textContent = String(displayNum);
+            if (stepIdx < curIdx) {
+                step.classList.add('completed', 'clickable-step');
+                step.setAttribute('role', 'button');
+                step.setAttribute('tabindex', '0');
+            }
+            if (i === currentSection) step.classList.add('active');
         }
     }
 
@@ -1551,7 +1607,7 @@ class RentalApplication {
                 }
             }
         });
-        if (stepNumber === 1) {
+        if (stepNumber === 1 && !window.__CP_MEMBER_MODE) {
             // Block progression if no property ID — visitor opened /apply/ directly
             const hiddenPropId = document.getElementById('hiddenPropertyId');
             if (!hiddenPropId || !hiddenPropId.value.trim()) {
@@ -1630,7 +1686,7 @@ class RentalApplication {
                 this._syncCoApplicantsJson();
             }
         }
-        if (stepNumber === 5) {
+        if (stepNumber === 5 && !window.__CP_MEMBER_MODE) {
             // Validate "Preferred Contact Method" — at least one checkbox required
             const _contactChecked = section.querySelectorAll('input[name="Preferred Contact Method"]:checked');
             const _contactErrEl   = document.getElementById('contactMethodError');
@@ -2510,6 +2566,10 @@ class RentalApplication {
         };
 
         const addSlotFiles = async (slot, rawFiles, applicantIndex) => {
+            if (typeof this._memberUploadHandler === 'function') {
+                await this._memberUploadHandler(slot, rawFiles, showUploadErr);
+                return;
+            }
             const lang = this.state.language || 'en';
             for (const origFile of Array.from(rawFiles || [])) {
                 const isAllowed = /\.(pdf|jpe?g|png|webp)$/i.test(origFile.name) || /^(application\/pdf|image\/(jpeg|jpg|png|webp))$/i.test(origFile.type || '');
@@ -2570,33 +2630,40 @@ class RentalApplication {
 
             const cards = SLOTS.map(slot => {
                 const slotFiles = this._uploadedFiles.map((f, idx) => ({ f, idx })).filter(x => x.f._slotKey === slot.key);
+                const serverFiles = Array.isArray(this._memberServerDocs)
+                    ? this._memberServerDocs.filter(d => d._slotKey === slot.key)
+                    : [];
+                const totalSlotCount = slotFiles.length + serverFiles.length;
                 const card = document.createElement('div');
-                card.className = 'doc-slot-card' + (slotFiles.length ? ' has-file' : '');
+                card.className = 'doc-slot-card' + (totalSlotCount ? ' has-files' : '');
 
                 const head = document.createElement('div');
-                head.className = 'doc-slot-header';
+                head.className = 'doc-slot-head';
                 const titleSpan = document.createElement('span');
                 titleSpan.className = 'doc-slot-title';
                 titleSpan.appendChild(this._icon(slot.icon));
                 titleSpan.appendChild(document.createTextNode(' ' + (lang === 'es' ? slot.titleEs : slot.titleEn)));
                 const badge = document.createElement('span');
-                badge.className = 'doc-slot-badge' + (slotFiles.length ? ' attached' : '');
-                badge.textContent = slotFiles.length
-                    ? (lang === 'es' ? `${slotFiles.length} listo(s)` : `${slotFiles.length} attached`)
+                badge.className = 'doc-slot-badge' + (totalSlotCount ? ' attached' : '');
+                badge.textContent = totalSlotCount
+                    ? (lang === 'es' ? `${totalSlotCount} listo(s)` : `${totalSlotCount} attached`)
                     : (lang === 'es' ? 'Opcional' : 'Optional');
                 head.append(titleSpan, badge);
 
                 const hint = document.createElement('div');
-                hint.className = 'doc-slot-hint';
+                hint.className = 'doc-slot-sub';
                 hint.textContent = lang === 'es' ? slot.hintEs : slot.hintEn;
 
                 const appSel = document.createElement('select');
-                appSel.className = 'doc-slot-applicant-select';
+                appSel.className = 'doc-slot-assignee';
                 appSel.setAttribute('aria-label', 'Assign document to applicant');
                 buildApplicantOptions(appSel, slot._selectedApplicant || 0);
                 appSel.addEventListener('change', () => {
                     slot._selectedApplicant = parseInt(appSel.value, 10) || 0;
                 });
+                if (window.__CP_MEMBER_MODE) {
+                    appSel.style.display = 'none';
+                }
 
                 const actions = document.createElement('div');
                 actions.className = 'doc-slot-actions';
@@ -2625,12 +2692,12 @@ class RentalApplication {
                 browseBtn.type = 'button';
                 browseBtn.className = 'doc-slot-btn';
                 browseBtn.appendChild(this._icon('fas fa-folder-open'));
-                browseBtn.appendChild(document.createTextNode(' ' + (slotFiles.length && !slot.multi ? (lang === 'es' ? 'Reemplazar' : 'Replace') : (lang === 'es' ? 'Elegir Archivo' : 'Browse File'))));
+                browseBtn.appendChild(document.createTextNode(' ' + (totalSlotCount && !slot.multi ? (lang === 'es' ? 'Reemplazar' : 'Replace') : (lang === 'es' ? 'Elegir Archivo' : 'Browse File'))));
                 browseBtn.addEventListener('click', () => fileInp.click());
 
                 const camBtn = document.createElement('button');
                 camBtn.type = 'button';
-                camBtn.className = 'doc-slot-btn doc-slot-btn--camera';
+                camBtn.className = 'doc-slot-btn doc-slot-btn--cam';
                 camBtn.appendChild(this._icon('fas fa-camera'));
                 camBtn.appendChild(document.createTextNode(' ' + (lang === 'es' ? 'Cámara' : 'Take Photo')));
                 camBtn.addEventListener('click', () => camInp.click());
@@ -2639,6 +2706,29 @@ class RentalApplication {
 
                 const fileListWrap = document.createElement('div');
                 fileListWrap.className = 'doc-slot-files';
+                serverFiles.forEach((sd) => {
+                    const row = document.createElement('div');
+                    row.className = 'doc-slot-file-row';
+                    const pdfBadge = document.createElement('span');
+                    pdfBadge.className = 'doc-slot-pdf-icon';
+                    pdfBadge.appendChild(this._icon(sd.isImage ? 'fas fa-file-image' : 'fas fa-file-pdf'));
+                    row.appendChild(pdfBadge);
+                    const meta = document.createElement('div');
+                    meta.className = 'doc-slot-file-meta';
+                    const nm = document.createElement('div');
+                    nm.className = 'doc-slot-file-name';
+                    nm.textContent = sd.file_name || 'Document';
+                    const status = document.createElement('div');
+                    status.className = 'doc-slot-file-size';
+                    const tag = document.createElement('span');
+                    tag.className = 'cp-doc-uploaded-tag';
+                    tag.appendChild(this._icon('fas fa-check'));
+                    tag.appendChild(document.createTextNode(' ' + (lang === 'es' ? 'Subido' : 'Uploaded')));
+                    status.appendChild(tag);
+                    meta.append(nm, status);
+                    row.appendChild(meta);
+                    fileListWrap.appendChild(row);
+                });
                 slotFiles.forEach(({ f, idx }) => {
                     const row = document.createElement('div');
                     row.className = 'doc-slot-file-row';
@@ -2650,7 +2740,7 @@ class RentalApplication {
                         row.appendChild(img);
                     } else {
                         const pdfBadge = document.createElement('span');
-                        pdfBadge.className = 'doc-slot-thumb-pdf';
+                        pdfBadge.className = 'doc-slot-pdf-icon';
                         pdfBadge.appendChild(this._icon('fas fa-file-pdf'));
                         row.appendChild(pdfBadge);
                     }
@@ -2666,7 +2756,7 @@ class RentalApplication {
 
                     const rmBtn = document.createElement('button');
                     rmBtn.type = 'button';
-                    rmBtn.className = 'upload-remove-btn';
+                    rmBtn.className = 'doc-slot-remove';
                     rmBtn.setAttribute('aria-label', 'Remove ' + f.name);
                     rmBtn.replaceChildren(this._icon('fas fa-xmark'));
                     rmBtn.addEventListener('click', () => {
@@ -2687,6 +2777,7 @@ class RentalApplication {
         };
 
         renderSlots();
+        this._docSlots = SLOTS;
         this._rerenderUploadedFiles = () => { renderSlots(); updateMeter(); };
     }
 
@@ -3171,6 +3262,7 @@ class RentalApplication {
     }
 
     async saveProgress() {
+        if (window.__CP_MEMBER_MODE) return;
         const data = this._buildSanitizedDraftPayload();
         try {
             data._documents = await this._collectDocumentsForDraft();
@@ -3891,15 +3983,20 @@ class RentalApplication {
             } catch (_e) { /* Non-fatal */ }
         };
 
+        this._applyLanguage = applyLanguageToDom;
+
         if (btn && text) {
             btn.addEventListener('click', () => {
                 this.state.language = this.state.language === 'en' ? 'es' : 'en';
                 applyLanguageToDom(this.state.language);
-                this.saveProgress();
+                if (typeof this._onMemberLangChange === 'function') {
+                    this._onMemberLangChange(this.state.language);
+                }
+                if (!window.__CP_MEMBER_MODE) this.saveProgress();
             });
         }
 
-        if (_savedLang === 'es') {
+        if (_savedLang === 'es' && !window.__CP_MEMBER_MODE) {
             applyLanguageToDom('es');
         } else {
             this._updateTotalFeeDisplay();
@@ -4138,6 +4235,10 @@ class RentalApplication {
     // ---------- MODIFIED: handleFormSubmit with retry reset ----------
     async handleFormSubmit(e, isRetry = false) {
         e.preventDefault();
+        if (window.__CP_MEMBER_MODE && typeof this._memberSubmitHandler === 'function') {
+            await this._memberSubmitHandler(e);
+            return;
+        }
         const t = this.getTranslations();
 
         // ── Duplicate submission guard ──────────────────────────────
@@ -5855,6 +5956,7 @@ class RentalApplication {
     }
 
     async _checkApplicationCredit() {
+        if (window.__CP_MEMBER_MODE) return;
         const emailEl = document.getElementById('email');
         const noticeEl = document.getElementById('creditNotice');
         const textEl = document.getElementById('creditNoticeText');
@@ -6027,8 +6129,16 @@ class RentalApplication {
         const finBox = document.getElementById('householdFinancialStrengthBox');
         if (!summaryContainer) return;
 
-        this._syncCoApplicantsJson();
-        this._updateTotalFeeDisplay();
+        if (window.__CP_MEMBER_MODE && typeof this._memberSummaryOverride === 'function') {
+            if (finBox) finBox.style.display = 'none';
+            this._memberSummaryOverride(summaryContainer);
+            return;
+        }
+
+        if (!window.__CP_MEMBER_MODE) {
+            this._syncCoApplicantsJson();
+            this._updateTotalFeeDisplay();
+        }
         const lang = this.state.language || 'en';
         const data = this.getAllFormData();
         Object.keys(data).forEach(key => {
@@ -6043,14 +6153,18 @@ class RentalApplication {
         let maskedPrimarySsn;
         if (ssnMode === 'alternative_id') {
             maskedPrimarySsn = lang === 'es' ? 'Identificación oficial alternativa' : 'Alternative Gov ID (No SSN)';
+        } else if (ssnRaw.length >= 4) {
+            maskedPrimarySsn = `•••-••-${ssnRaw.slice(-4)}`;
+        } else if (window.__CP_MEMBER_MODE && this._hasSsnOnFile) {
+            maskedPrimarySsn = this._ssnLast4 ? `•••-••-${this._ssnLast4}` : (lang === 'es' ? 'En archivo (protegido)' : 'On file (encrypted)');
         } else {
-            maskedPrimarySsn = ssnRaw.length >= 4
-                ? `•••-••-${ssnRaw.slice(-4)}`
-                : (lang === 'es' ? 'No proporcionado' : 'Not provided');
+            maskedPrimarySsn = (lang === 'es' ? 'No proporcionado' : 'Not provided');
         }
 
         const fin = this._calculateHouseholdFinancials();
-        if (finBox) {
+        if (finBox && window.__CP_MEMBER_MODE) {
+            finBox.style.display = 'none';
+        } else if (finBox) {
             finBox.style.display = 'block';
             const rentText = lang === 'es' ? 'Ingreso combinado de ocupantes' : 'Occupants only (guarantors excluded)';
             const supportRatioText = lang === 'es' ? 'Ocupantes + garantes/co-firmantes' : 'Household + guarantor/co-signer';
@@ -6230,7 +6344,7 @@ class RentalApplication {
         });
 
         // Dynamic Household Members / Supporters summary group
-        const coList = this._collectCoApplicants();
+        const coList = window.__CP_MEMBER_MODE ? [] : this._collectCoApplicants();
         if (coList.length > 0) {
             const feeCalc = this._calculateHouseholdFee(coList);
             const feeMap = new Map((feeCalc.feeBreakdown || []).map(f => [f.applicant_index, f]));
@@ -6560,6 +6674,8 @@ class RentalApplication {
     }
 
     goToSection(sectionNumber) {
+        const seq = this._getStepSequence();
+        if (seq.indexOf(sectionNumber) === -1) return;
         const current = this.getCurrentSection();
         this.hideSection(current);
         this._slideDir = sectionNumber >= current ? 'forward' : 'back';
@@ -6569,10 +6685,12 @@ class RentalApplication {
             this._updateTotalFeeDisplay();
         }
         if (sectionNumber === 6) {
-            this._syncCoApplicantsJson();
+            if (!window.__CP_MEMBER_MODE) this._syncCoApplicantsJson();
             if (typeof this._rerenderUploadedFiles === 'function') this._rerenderUploadedFiles();
-            this._updateTotalFeeDisplay();
-            this._checkApplicationCredit();
+            if (!window.__CP_MEMBER_MODE) {
+                this._updateTotalFeeDisplay();
+                this._checkApplicationCredit();
+            }
             this.generateApplicationSummary();
         }
     }

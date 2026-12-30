@@ -1,8 +1,15 @@
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.resolve(ROOT_DIR, 'dist');
+
+// Keep co-applicant-consent.html 100% mirrored from apply/index.html before copying
+execFileSync(process.execPath, [path.join(__dirname, 'sync-member-form.mjs')], {
+  cwd: ROOT_DIR,
+  stdio: 'inherit',
+});
 
 if (!fs.existsSync(DIST_DIR)) {
   fs.mkdirSync(DIST_DIR, { recursive: true });
