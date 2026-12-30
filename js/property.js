@@ -4842,11 +4842,10 @@ function renderPropFacts(p) {
     };
     const mRow = (label, rawText, status) => {
       const txt = String(rawText ?? '').trim();
-      if (!txt && status !== 'unknown_confirm_in_lease') return '';
-      const displayTxt = status === 'unknown_confirm_in_lease' ? 'Confirmed in written lease' : txt;
+      if (!txt || status === 'unknown_confirm_in_lease' || /^confirm(?:ed)?(?:\s+in)?(?:\s+written)?\s+lease$/i.test(txt)) return '';
       return `<div class="pf-row">
         <span class="pf-row-label">${esc(label)}</span>
-        <span class="pf-row-value">${esc(displayTxt)}</span>
+        <span class="pf-row-value">${esc(txt)}</span>
       </div>`;
     };
     const upkText = (item) => {
