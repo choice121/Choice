@@ -1,122 +1,75 @@
-# Choice Properties — New Developer Guide
+# Choice Properties — Architecture, Credentials & GitHub Sync Guide
 
-This file covers everything a new developer or AI assistant needs to get fully operational on this project. No manual credential hunting required — everything is already committed.
+This guide covers how Choice Properties runs, where every credential lives, how to connect environments (including Google AI Studio), and how every change is pushed and verified through GitHub `main`.
+
+> **AI assistants:** Read `AGENTS.md` (especially **Directive 0**) before editing anything. Do **not** migrate frameworks, install server/DB packages, commit `config.js`, or push to any branch other than `main`.
 
 ---
 
-## What You're Working With
+## Architecture Overview
 
-| Component | Location | What it does |
+| Component | Location / Host | Role |
 |---|---|---|
-| **Python Scraper** | `scraper/` | **The main tool.** Scrapes Realtor.com, enriches listings, publishes to the live site. Run from Replit. |
-| **Chrome Extension** | `chrome-extension/` | Secondary tool. Adds a "Save to Pipeline" button on open listing pages in your browser. |
-| **Live site** | Cloudflare Pages | https://choice-properties-site.pages.dev — NOT hosted on Replit. Replit only runs the scraper. |
-
-> **AI assistants:** Read `replit.md` first. It has the full project overview, architecture diagram, and scraping instructions. Do not treat this as a Chrome extension project.
-
----
-
-## Setup — Choose Your Path
-
-### Path A: Run a scraping job (most common)
-
-Everything is already set up. Just install deps and run:
-
-```bash
-pip install homeharvest requests pillow
-
-# Dry run (no DB writes)
-python3 scraper/charleston_sc_batch.py --dry-run
-
-# Live run — publish 10 listings
-python3 scraper/charleston_sc_batch.py --target 10
-```
-
-All credentials are in `scraper/.env` — already committed, nothing to configure.
-
-Need to scrape a new city? Copy any existing batch script and update the locations/criteria. See `scraper/PIPELINE_USAGE.md` for the full template.
-
-**For AI-assisted scraping jobs:** use `SCRAPING_PROMPT.md` as the copy-paste prompt template.
+| **Static Frontend** | GitHub `main` → **Cloudflare Pages** | `https://choice-properties-site.pages.dev` — vanilla HTML/CSS/JS built with `npm run build` (`generate-config.js`) |
+| **Backend & Database** | **Supabase Cloud** (`tlfmwetmhthpyrytrcfo`) | PostgreSQL (`public.*` and `pipeline.*`), Auth, Storage, and Deno Edge Functions (`supabase/functions/**`) |
+| **Local / Preview Server** | `serve.js` (Node.js) | Preview & local dev helper only (`npm run dev` on port `3000`); never used as production hosting |
+| **Browser Extensions** | `chrome-extension/` & `.pages-orion/` | Manual listing capture tools synced with `npm run bump-extension` |
+| **CI/CD & Guards** | `.github/workflows/` | `main-only-guard.yml`, `cloudflare-only.yml`, `supabase-deploy.yml`, `gas-health.yml` |
 
 ---
 
-### Path B: Set up the Chrome Extension
+## Google AI Studio / Imported IDE Workflow
 
-1. Open Chrome → `chrome://extensions` → enable **Developer mode**
-2. Click **Load unpacked** → select the `chrome-extension/` folder
-3. Done — all credentials are already in `chrome-extension/config.js`
+No repository file can automatically log into GitHub or inject private cloud secrets into an isolated sandbox. When importing `choice121/Choice` into Google AI Studio or any cloud IDE:
 
-To use: navigate to any Zillow/Realtor.com/Apartments.com/Redfin listing page and click the **"Save to Pipeline"** button that appears.
-
----
-
-### Path C: Server-side / Replit scripts
-
-Scripts that run automated tasks on Replit use the Supabase service role key for full database automation. To configure:
-
-1. Retrieve `SUPABASE_SERVICE_ROLE_KEY` from Supabase Dashboard → Project Settings → API → `service_role` key
-2. Add it to Replit Secrets or `.env.local` as `SUPABASE_SERVICE_ROLE_KEY`
-
-> **Note:** `scraper/.env` already has the service role key configured — so Path A works out of the box without any extra setup.
+1. **Keep the original repo intact**: Do not migrate, rewrite, add backend packages, or remove repo files. Use the existing `serve.js` preview and `npm run build`.
+2. **Connect GitHub (`main` only)**: Use the workspace **GitHub** panel to connect and push all approved changes directly to `choice121/Choice` (`main` branch only).
+3. **Add optional preview secrets**: Public frontend reads work out of the box via `generate-config.js` defaults (`SUPABASE_URL`, `SUPABASE_ANON_KEY`). Add `SUPABASE_SERVICE_ROLE_KEY` as a runtime environment secret only if you need server-side admin PIN login, tenant auto-login, or backup sync live in preview.
+4. **Never commit generated or secret files**: `config.js`, `apply/config.js`, `dist/`, `node_modules/`, and `bun.lock` are already in `.gitignore`.
 
 ---
 
-## Credential Inventory
+## Credential Inventory (Single Source of Truth)
 
-### What's already committed (no setup needed)
-
-| Credential | File | Notes |
+| Where Secrets Live | Environment Keys | Purpose |
 |---|---|---|
-| Supabase URL | `scraper/.env` | Project endpoint |
-| Supabase service role key | `scraper/.env` | Full DB access. Used by scraper only. |
-| ImageKit private key | `scraper/.env` | Used by scraper for photo uploads |
-| ImageKit URL endpoint | `scraper/.env` | `https://ik.imagekit.io/21rg7lvzo` |
-| Supabase anon key | `chrome-extension/config.js` | Public/safe. Protected by RLS. |
-| Import secret | `chrome-extension/config.js` | Sent as `x-import-secret` header to the Edge Function |
-| ImageKit public key | `chrome-extension/config.js` | Client-side upload auth |
-| GAS email relay URL | Supabase Edge Function Secrets | `GAS_EMAIL_URL` |
-| GAS relay HMAC secret | Supabase Edge Function Secrets | `GAS_RELAY_SECRET` |
+| **GitHub Actions Secrets** | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `APIFY_API_TOKENS`, `APIFY_API_TOKEN` | Allows `.github/workflows/supabase-deploy.yml` to deploy Edge Functions/migrations and sync Apify key secrets |
+| **Supabase Edge Function Secrets** | `GAS_EMAIL_URL`, `GAS_RELAY_SECRET`, `IMPORT_SECRET`, `APIFY_API_TOKEN`, `APIFY_API_TOKENS`, `APIFY_KEY_ENCRYPTION_SECRET`, `APIFY_WEBHOOK_SECRET`, `CRON_SECRET`, `GEOAPIFY_API_KEY` | Server-side pipeline, email relay, scraping, and webhook authentication |
+| **Cloudflare Pages Env Vars** | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SITE_URL`, `APPLY_FORM_URL`, `GEOAPIFY_API_KEY`, `IMAGEKIT_URL`, `IMAGEKIT_PUBLIC_KEY`, `COMPANY_NAME`, `COMPANY_PHONE`, `COMPANY_TAGLINE` | Injected at build time by `generate-config.js` into gitignored `config.js` / `apply/config.js` |
+| **AI Studio / Local Preview (optional)** | `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET` | Optional runtime secret for `/api/admin/*`, `/api/tenant/auto-login`, and `/api/assistant/*` server routes in preview |
+| **Browser Extensions (committed)** | `chrome-extension/config.js`, `.pages-orion/config.js` | Extension public/import configuration only (updated via `node scripts/sync-and-bump-extension.mjs`) |
 
-### What lives in Replit / Staging Secrets only (server-side)
+> Use `.env.example` as the checklist of supported variable names. **Never** put real private secret values into `.env.example`, HTML, JS, or Git commits.
 
-| Secret | Replit / Env key | Why not committed |
-|---|---|---|
-| Supabase service role key | `SUPABASE_SERVICE_ROLE_KEY` | Full backend DB access. (Also configured in `scraper/.env`.) |
-| GAS email relay URL | `GAS_EMAIL_URL` | Google Apps Script Web App URL. |
-| GAS relay HMAC secret | `GAS_RELAY_SECRET` | Signs Edge Function requests to the relay. |
+---
+
+## Deployment & Post-Push Verification Checklist
+
+Every production change flows strictly through GitHub `main`:
+
+1. **Pre-push checks (local / preview)**:
+   - Run `npm run lint` to syntax-check core frontend JS.
+   - If editing extensions, run `npm run bump-extension` (never make silent extension edits).
+   - Confirm `config.js` and private secrets are not staged/committed.
+2. **Push to `main` via GitHub**:
+   - All commits go directly to `main` (`main-only-guard.yml` blocks non-`main` branches).
+3. **Confirm deployment succeeded**:
+   - **GitHub Actions**: Verify green checks on `Cloudflare-Only Enforcement`, `Main-Only Branch Guard`, and (if `supabase/**` changed) `Deploy Supabase Edge Functions & Migrations`.
+   - **Cloudflare Pages**: Confirm the latest `main` deployment succeeded for `https://choice-properties-site.pages.dev`.
+   - **Heartbeat check**: When API/assistant logic changes, confirm `GET /api/assistant/version` returns `200 OK` with the expected version.
 
 ---
 
 ## How to Rotate a Credential
 
-1. Generate the new key in the relevant dashboard (Supabase, ImageKit)
-2. Update `scraper/.env` and/or `chrome-extension/config.js` as appropriate (see table above)
-3. **If rotating `IMPORT_SECRET`:** also update it in Supabase → Edge Functions → `receive-pipeline-import` → Secrets → `IMPORT_SECRET`
-4. **If rotating the service role key:** also update Replit Secrets → `SUPABASE_SERVICE_ROLE_KEY`
-5. Reload the Chrome extension: `chrome://extensions` → click ↺ on the extension card
-6. Reload any open listing tabs
+1. Generate the new key in the relevant dashboard (Supabase, Apify, ImageKit, Geoapify, or GAS).
+2. Update the key in the matching platform table above (GitHub Actions Secrets, Supabase Edge Function Secrets, Cloudflare Pages Env Vars, and any local/preview env).
+3. If rotating extension config keys (`IMPORT_SECRET`, anon key, etc.), update Supabase Edge Function secrets, bump/repackage the extension with `node scripts/sync-and-bump-extension.mjs`, reload unpacked in Chrome, and push to `main`.
 
 ---
 
-## Key Documentation
+## Canonical Property URLs
 
-| File | What it covers |
-|---|---|
-| `replit.md` | Full project overview, architecture, how to run scraping jobs, file map |
-| `SCRAPING_PROMPT.md` | Copy-paste prompt for AI-assisted scraping jobs |
-| `scraper/PIPELINE_USAGE.md` | `PipelineOrchestrator` API, `BatchCriteria` reference, new-city template |
-| `scraper/PLATFORM_RULES.md` | Mandatory rules enforced automatically by `enrichment.py` |
-| `scraper/RULES.md` | Scannable table of enrichment rules |
-
----
-
-## Things That Will Trip You Up
-
-- **Zillow requires a residential IP.** HomeHarvest/Realtor.com works fine from Replit; Zillow does not.
-- **`main.py` at the root is unused.** Ignore it.
-- **Root `manifest.json` is the Chrome extension manifest**, not a site config. Ignore it for scraping.
-- **`scraper/scraper.py` is internal.** Don't call it directly — it's invoked by `pipeline.py` automatically.
-- **The pipeline enforces all platform rules automatically.** You cannot skip watermark detection, ImageKit upload, fee normalization, etc. — they are not optional.
-- **Published listing URLs use the slug format:**
+- Published listing URLs use the slug format:
   `https://choice-properties-site.pages.dev/rent/<state>/<city>/<beds>br-<type>-<id>/`
-  The old `property.html?id=` format still works (301 redirect) but the slug URL is canonical.
+  (Legacy `property.html?id=` links remain supported via redirect.)

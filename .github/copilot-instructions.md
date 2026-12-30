@@ -6,30 +6,32 @@
 
   - Frontend: vanilla HTML, CSS, JavaScript
   - Build: `npm run build`
-  - Build internals: `node generate-config.js`
-  - Deploy: Cloudflare Pages on push to `main`
-  - Backend: Supabase cloud PostgreSQL, Auth, Storage, and Edge Functions
-  - Replit role: editing only, never runtime hosting
+  - Build internals: `node generate-config.js && node scripts/copy-static-to-dist.js`
+  - Preview server: `serve.js` (local/AI Studio preview only, never production hosting)
+  - Deploy: Cloudflare Pages on push to `main` (`.github/workflows/cloudflare-only.yml`) + Supabase deploy on `supabase/**` changes (`.github/workflows/supabase-deploy.yml`)
+  - Backend: Supabase cloud PostgreSQL, Auth, Storage, and Edge Functions (`tlfmwetmhthpyrytrcfo`)
 
   ## Do Not Suggest
 
+  - Migrating or rewriting the app to React, Next.js, Express, Fastify, or Node backend hosting
   - Replit hosting, Replit Database, Replit PostgreSQL, Neon, local Postgres, SQLite, or `DATABASE_URL`
   - `npm install <package>` for runtime/server/database packages
-  - Express, Fastify, Node API routes, `server.js`, ORM setup, or migration tooling
-  - Drizzle, Prisma, Knex, Sequelize, TypeORM, `pg`, or `postgres`
+  - ORM setup or migration tooling (Drizzle, Prisma, Knex, Sequelize, TypeORM, `pg`, or `postgres`)
   - Moving Supabase Edge Functions into this repository as Node routes
-  - Creating or committing `config.js`
+  - Creating or committing `config.js`, `apply/config.js`, `dist/`, or private secret values
+  - Creating any Git branch other than `main` (enforced by `.github/workflows/main-only-guard.yml`)
 
   ## Do Suggest
 
   - Static HTML/CSS/browser JavaScript edits
   - Existing Supabase client patterns in `js/cp-api.js`
   - Deno TypeScript edits inside `supabase/functions/`
-  - Cloudflare Pages environment variable configuration
+  - Credential configuration in GitHub Actions Secrets, Supabase Edge Function Secrets, and Cloudflare Pages Env Vars (see `CREDENTIALS.md`)
+  - Post-push verification of GitHub Actions, Cloudflare Pages deploy status, and `GET /api/assistant/version`
 
-  ## Deployment Rule
+  ## Deployment & AI Studio Rule
 
-  The only valid production path is GitHub push to Cloudflare Pages. Any database or auth work must remain in Supabase.
+  The only valid production path is GitHub push to `main` → Cloudflare Pages (frontend) + `supabase-deploy.yml` (backend). When imported in Google AI Studio or any cloud IDE, follow `AGENTS.md` Directive 0: do **not** migrate or alter project architecture, connect/push directly via GitHub `main`, keep secrets strictly in platform dashboards, and confirm every deploy succeeds.
 
   ---
 
@@ -38,12 +40,11 @@
   This website is part of a two-project ecosystem. The second project is the **Property Pipeline**, a private internal tool that feeds listings into this website.
 
   **Pipeline repo**: [choice121/property-pipeline](https://github.com/choice121/property-pipeline)
-  **Full cross-project architecture**: `ECOSYSTEM.md` in this repo
 
   ### What the pipeline does
-  1. Scrapes listings from Zillow, Realtor.com, Redfin
+  1. Scrapes listings from Zillow, Realtor.com, Redfin, and supported portals via Supabase Edge Functions / Apify
   2. Stages them in the `pipeline` private Postgres schema (this database)
-  3. AI-enriches them (titles, descriptions, quality scores)
+  3. Enriches and validates them via `receive-pipeline-import`, `property-validator`, and `enrich-description`
   4. Publishes approved listings into `public.properties` and `public.property_photos`
 
   ### The shared Supabase database
@@ -54,7 +55,7 @@
   - `properties`, `property_photos`, `landlords`, `applications`, `leases`, `inquiries`, `messages`, `saved_properties`, `sign_events`, `lease_pdf_versions`, etc.
 
   **`pipeline` schema — owned by the Property Pipeline project**
-  - `pipeline.pipeline_properties` (~35,000+ rows of staged listings)
+  - `pipeline.pipeline_properties`
   - `pipeline.pipeline_enrichment_log`
   - `pipeline.pipeline_scrape_runs`
   - `pipeline.pipeline_chat_conversations`
@@ -65,63 +66,23 @@
   - ✅ You may add migrations in `supabase/migrations/`
   - ❌ **Do NOT** alter, drop, or move any table in the `pipeline` schema
   - ❌ **Do NOT** revoke `service_role` access from the `pipeline` schema
-  - ❌ **Do NOT** change column names or types in `public.properties` or `public.property_photos` without checking with the pipeline team — the pipeline's publisher writes ~60 fields into these tables
-  - ⚠️ If you add a new migration, check that it does not affect the pipeline's write patterns to `public.properties`
+  - ❌ **Do NOT** change column names or types in `public.properties` or `public.property_photos` without checking downstream publisher compatibility
+  - ⚠️ If you add a new migration, check that it does not affect publisher write patterns to `public.properties`
 
   ### Why the pipeline schema is private
 
   Migration `20260426000002_pipeline_private_schema.sql` moved the pipeline tables from `public` to the `pipeline` schema for security (internal staging data should never be exposed to `anon` or `authenticated` roles). The pipeline backend connects with `service_role` and accesses the schema via `client.schema("pipeline")`. Do not change this security model.
 
-  ### How properties get published
+  ---
 
-  When the pipeline owner approves a listing:
-  1. `publisher_service.py` (in the pipeline repo) upserts into `public.properties`
-  2. Uploads photos to ImageKit CDN
-  3. Inserts into `public.property_photos`
+  ## PERMANENT RULES (ALIGNED WITH `AGENTS.md`)
 
-  This website then reads from `public.properties` live — no rebuild needed.
-
-    ---
-
-    ## PHOTO SYSTEM — CRITICAL (Updated May 2026)
-
-    ### property_photos table schema
-    The pipeline publishes up to **40 photos per listing** into `public.property_photos`. Each row is one photo:
-
-    ```
-    property_id      text  -- "PROP-BF860F35" — matches properties.id
-    url              text  -- ImageKit CDN URL
-    file_id          text  -- ImageKit file ID (for deletion/updates)
-    display_order    int   -- 0-indexed gallery order
-    alt_text         text
-    caption          text
-    watermark_status text
-    width / height   int
-    ```
-
-    ### Removed columns — DO NOT RESTORE
-    Migration `20260426000002` removed `photo_urls` and `photo_file_ids` from `public.properties`. These columns no longer exist. **Do not add them back** — the pipeline publisher writes only to `property_photos` now.
-
-    ### AI model (for reference)
-    The pipeline uses **`gemini-2.0-flash`** for all AI enrichment (was: `gemini-1.5-pro` which is deprecated/removed).
-
-    ### Pipeline scraper sources (updated)
-    Zillow, Realtor.com, Redfin, HotPads, Craigslist, Apartments.com, Opendoor, Invitation Homes, Progress Residential
-
-    ### Re-download endpoint (new)
-    The pipeline has a `POST /api/properties/{id}/redownload-images` endpoint that clears and re-queues image downloads for a specific property. This is an internal pipeline operation — it does not affect the Choice website directly.
-
-    ---
-
-    ## PERMANENT SCRAPING, ENRICHMENT & PUBLISHING RULES (MANDATORY)
-    All AI systems, Copilot sessions, and scrapers must strictly adhere to the permanent 22 rules defined in `AGENTS.md` (Section 5):
-    - **No Lease Term display**: Lease terms, durations, and minimum lengths are completely banned from UI and descriptions.
-    - **No Smoking policy display**: Smoking policies are omitted from property pages.
-    - **No Available Date / Move-In display or mentions**: Available dates, availability tables ("Available From"), move-in status, and move-in ready claims are completely banned from UI and descriptions (`strip_availability_from_description`).
-    - **Security Deposit**: 1x rent in database, strictly stripped from descriptions (`strip_security_deposit_from_description`).
-    - **Photo Filtering**: Min 6 genuine clean property photos; promotional flyers, Realtor contact cards, MLS watermarks stripped. Properties failing photo rules must be rejected/unpublished and remote storage purged.
-    - **True Description Uniqueness**: Independent openings, storytelling, paragraph structure, and voice; no templates; cross-batch similarity audit with auto-rewrite loop.
-    - **Virtual Tours & Video Walkthroughs [TEMPORARILY DISABLED ON PUBLISH]**: While `DISABLE_TOUR_AND_VIDEO_LINKS_ON_PUBLISH = true` (`scripts/engine/enrichment.mjs`, `scripts/publish-universal-batch.mjs`, `js/admin/pipeline.js`), drop `virtual_tour_url` and `videos` (`null`) when publishing properties. Do **NOT** delete the extraction, DB schema, or frontend rendering code — it is only disabled temporarily until re-enabled.
-    - **End-to-End Workflow**: Scrape → Verify → Deduplicate → Enrich → Clean → Process Images → Synchronize Data → Generate Description → Validate → Auto-Correct → Re-Validate → Publish. Never leave a workflow half-done.
-
-  
+  Always treat `AGENTS.md` as the authoritative source of truth. Key invariants:
+  - **AI Studio / Import Policy (Directive 0)**: Never migrate/rewrite; sync everything to GitHub `main`; never commit secrets; confirm deployments after pushing.
+  - **Authentic Physical Addresses (Directive 1)**: Real-world physical addresses and rooftop geocoding only — zero relocation or aliasing.
+  - **Zero Photo Count Gate & Original Source Order (Directive 2)**: Never skip/reject properties for photo counts, keep exact source photo order (`display_order: 1` lead photo), and ingest direct source CDN URLs (no ImageKit upload latency).
+  - **Virtual Tours & Video Links (Directive 4)**: Temporarily drop `virtual_tour_url` and `videos` (`null`) at publish time while `DISABLE_TOUR_AND_VIDEO_LINKS_ON_PUBLISH = true`; do **not** delete extraction, schema, or UI code.
+  - **Main-Only Branch Policy (Directive 5)**: Commit directly to `main` only; zero new branches.
+  - **Application Fee ($50, Never Waived)**: Structured UI only — never mention inside listing descriptions.
+  - **Flexible Deposits, Lease Terms & Screening**: Follow `POLICY_REGISTRY` in `supabase/functions/_shared/terms-policy.ts`; never overwrite custom/`$0` deposits; keep eviction/second-chance opt-in only; never mention housing vouchers.
+  - **Clean Property UI**: No pet policy display, no smoking policy display, no available/move-in date display or tables, and no separate Utilities UI table (put verified utilities inside descriptions only).
