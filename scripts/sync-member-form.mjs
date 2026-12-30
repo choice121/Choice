@@ -56,6 +56,9 @@ function buildMemberHtml(raw) {
   ].join('\n');
   html = html.replace(/<!--[\s\S]*?-->\s*/i, banner + '\n');
 
+  // 1b. Strip the /apply/ -> /co-applicant-consent.html redirect guard (prevents infinite 308 loop on Cloudflare Pages)
+  html = html.replace(/\s*<script[^>]*>\s*\(function \(\) \{[\s\S]*?co-applicant-consent\.html[\s\S]*?\}\)\(\);\s*<\/script>/i, "");
+
   // 2. Title & meta description tailored for invited household members
   html = html.replace(
     /<meta name="description"[^>]*>/i,

@@ -869,21 +869,23 @@ class RentalApplication {
             dropdown.className = 'autocomplete-dropdown';
             container.appendChild(dropdown);
             input.addEventListener('input', this.debounce(async (e) => {
+                if (e && e.isTrusted === false) { dropdown.style.display = 'none'; return; }
                 const text = e.target.value;
                 if (text.length < 3) {
                     dropdown.style.display = 'none';
                     return;
                 }
                 try {
-                    const response = await fetch(`https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(text)}&apiKey=${apiKey}`);
+                    const response = await fetch(`https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(text)}&filter=countrycode:us&apiKey=${apiKey}`);
                     const data = await response.json();
                     if (data.features && data.features.length > 0) {
                         dropdown.replaceChildren();
                         data.features.forEach(feature => {
                             const item = document.createElement('div');
-                            item.textContent = feature.properties.formatted;
+                            const cleanedFmt = String(feature.properties.formatted || '').replace(/\s+0(?=,|$)/g, '');
+                            item.textContent = cleanedFmt;
                             item.addEventListener('click', () => {
-                                input.value = feature.properties.formatted;
+                                input.value = cleanedFmt;
                                 dropdown.style.display = 'none';
                                 this.saveProgress();
                             });
@@ -3314,7 +3316,7 @@ class RentalApplication {
                 const len = textarea.value.length;
                 const max = textarea.getAttribute('maxlength');
                 const tC = this.getTranslations();
-                counter.textContent = `${len}/${max} ${tC.charCount}`;
+                counter.textContent = `${len}/${max} ${tC.charCount || (this.state.language === 'es' ? 'caracteres' : 'characters')}`;
             };
             textarea.addEventListener('input', updateCounter);
             updateCounter();
@@ -6677,11 +6679,11 @@ class RentalApplication {
             if (lang === 'es') {
                 feeTitle.textContent = creditApplied
                     ? 'Tarifa de Solicitud: $0.00 (Crédito Aplicado)'
-                    : `Tarifa de Evaluación del Hogar: $${total.toFixed(2)}`;
+                    : (feeSummary.additionalCount > 0 ? `Tarifa de Evaluación del Hogar: ${total.toFixed(2)}` : `Tarifa de Solicitud: ${total.toFixed(2)}`);
             } else {
                 feeTitle.textContent = creditApplied
                     ? 'Application Fee: $0.00 (Credit Applied)'
-                    : `Household Application Fee: $${total.toFixed(2)}`;
+                    : (feeSummary.additionalCount > 0 ? `Household Application Fee: ${total.toFixed(2)}` : `Application Fee: ${total.toFixed(2)}`);
             }
         }
         if (feeAmount) {
@@ -6746,10 +6748,10 @@ class RentalApplication {
             const jurLine = feeSummary.jurisdictionFeeNote
                 ? this._html`<div class="jurisdiction-fee-notice" style="margin-top:8px;">${feeSummary.jurisdictionFeeNote}</div>`
                 : '';
-            const policyHint = lang === 'es'
-                ? 'Tarifa del hogar: $50 por cada solicitante adulto, co-solicitante, garante o co-firmante.'
-                : 'Household policy: $50 per adult applicant, co-applicant, guarantor, or co-signer.';
-            const pillText = `${lang === 'es' ? 'Total' : 'Total'}: $${total.toFixed(0)}`;
+            const policyHint = creditApplied
+                ? (lang === 'es' ? 'Crédito de reaplicación seleccionado en el Paso 6 ($0 a pagar ahora). Desmárquelo en el Paso 6 si prefiere pagar la tarifa estándar de $50/adulto.' : 'Reapplication credit auto-selected on Step 6 ($0 due now). Uncheck it on Step 6 if you prefer to pay the standard $50/adult fee.')
+                : (lang === 'es' ? 'Tarifa del hogar: $50 por cada solicitante adulto, co-solicitante, garante o co-firmante.' : 'Household policy: $50 per adult applicant, co-applicant, guarantor, or co-signer.');
+            const pillText = creditApplied ? (lang === 'es' ? 'Total: $0 (Crédito)' : 'Total: $0 (Credit Applied)') : `Total: ${total.toFixed(0)}`;
             this._setTrustedHtml(step1Preview, this._html`
                 <div class="step1-fee-preview-head">
                     <span><i class="fas fa-receipt" style="color:var(--secondary);margin-right:6px;"></i>${lang === 'es' ? 'Desglose de Tarifa de Evaluación' : 'Screening Fee Breakdown'}</span>

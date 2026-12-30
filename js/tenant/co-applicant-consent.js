@@ -150,7 +150,7 @@
   }
 
   function getSupabaseEndpoints() {
-    const cfg = window.CP_CONFIG || {};
+    const cfg = window.CP_CONFIG || (typeof CONFIG !== 'undefined' ? CONFIG : window.CONFIG) || {};
     const url = String(cfg.SUPABASE_URL || '').replace(/\/$/, '');
     const anonKey = String(cfg.SUPABASE_ANON_KEY || '');
     return {
@@ -361,6 +361,18 @@
 
     // Replace primary 6-step explainer accordion with a calm 1-line overview
     const sec1 = el('section1');
+    if (sec1) {
+      const s1Title = sec1.querySelector('[data-i18n="propertyHeader"], h2');
+      if (s1Title) {
+        s1Title.textContent = lang === 'es' ? 'Su Información Personal' : 'Your Personal Information';
+        s1Title.removeAttribute('data-i18n');
+      }
+      const s1Sub = sec1.querySelector('[data-i18n="primaryApplicantInfo"], .subsection-title');
+      if (s1Sub) {
+        s1Sub.textContent = lang === 'es' ? 'Sus Datos Personales' : 'Your Details';
+        s1Sub.removeAttribute('data-i18n');
+      }
+    }
     const explainer = sec1 ? sec1.querySelector('.process-explainer-details') : null;
     if (explainer) explainer.classList.add('cp-member-hidden');
     const targetParent = isMethodA ? el('section6') : sec1;

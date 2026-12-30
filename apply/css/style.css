@@ -2228,7 +2228,7 @@ footer {
     gap: 4px;
 }
 
-.required-legend span {
+.required-legend > span:first-child {
     color: var(--danger);
     font-weight: 600;
 }

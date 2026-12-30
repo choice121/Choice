@@ -26,13 +26,13 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1798662649117"></script>
+  <script src="/js/cp-error-reporter.js?v=1798670585543"></script>
   <script nonce="__CSP_NONCE__">
     (function () {
       try {
         var qs = new URLSearchParams(window.location.search);
         var hs = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
-        if (qs.get('sync_token') || qs.get('token') || hs.get('token')) {
+        if (!/\/co-applicant-consent/i.test(window.location.pathname) && (qs.get('sync_token') || qs.get('token') || hs.get('token'))) {
           window.location.replace('/co-applicant-consent.html' + window.location.search + window.location.hash);
         }
       } catch (_) {}
@@ -46,7 +46,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="css/style.css?v=1798662649117_apply">
+    <link rel="stylesheet" href="css/style.css?v=1798670585543_apply">
 </head>
 <body>
 
@@ -1314,10 +1314,10 @@
     </div>
 
     <script src="config.js"></script>
-    <script src="/js/cp-qr.js?v=1798662649117_hub"></script>
-    <script src="/js/cp-household-share.js?v=1798662649117_hub"></script>
-    <script src="js/tracker.js?v=1798662649117_track1"></script>
-    <script src="js/script.js?v=1798662649117_hub"></script>
+    <script src="/js/cp-qr.js?v=1798670585543_hub"></script>
+    <script src="/js/cp-household-share.js?v=1798670585543_hub"></script>
+    <script src="js/tracker.js?v=1798670585543_track1"></script>
+    <script src="js/script.js?v=1798670585543_hub"></script>
 
     <style>
         #devTestFillBtn {
@@ -1404,10 +1404,17 @@
             padding: 12px 24px 44px;
             z-index: 10001;
             transform: translateY(100%);
-            transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+            visibility: hidden;
+            pointer-events: none;
+            transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1), visibility 0s linear 0.3s;
             text-align: center;
         }
-        #clearFormSheet.open { transform: translateY(0); }
+        #clearFormSheet.open {
+            transform: translateY(0);
+            visibility: visible;
+            pointer-events: auto;
+            transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1), visibility 0s linear 0s;
+        }
 
         .sheet-handle {
             width: 40px;

@@ -1356,7 +1356,7 @@ Deno.serve(async (req: Request) => {
   const { data: insertedApplicants, error: appApplicantsErr } = await supabase
     .from('application_applicants')
     .insert(applicantRowsToInsert)
-    .select('id, applicant_index, is_primary, email, first_name, last_name, role, applicant_type, submission_method, screening_consent');
+    .select('id, applicant_index, is_primary, email, phone, first_name, last_name, role, applicant_type, submission_method, screening_consent');
 
   if (appApplicantsErr) {
     console.error('application_applicants insert error:', JSON.stringify(appApplicantsErr));
