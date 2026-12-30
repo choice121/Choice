@@ -89,13 +89,13 @@ Deno.serve(async (req: Request) => {
   }
 
   let { data: app, error: appError } = await supabase.from('applications')
-    .select('app_id,applicant_user_id,email,co_applicant_email,first_name,last_name,property_address,household_payment_mode,fee_breakdown,preferred_language,negotiation_language,monthly_rent,security_deposit,move_in_costs,holding_fee_paid,holding_fee_amount,holding_fee_credit_amount,holding_period_days,credit_applied_id')
+    .select('app_id,applicant_user_id,email,co_applicant_email,first_name,last_name,property_address,household_payment_mode,fee_payer_role,fee_payer_name,fee_payer_email,fee_breakdown,preferred_language,negotiation_language,monthly_rent,security_deposit,move_in_costs,holding_fee_paid,holding_fee_amount,holding_fee_credit_amount,holding_period_days,credit_applied_id')
     .eq('app_id', appId)
     .maybeSingle();
   if (!app && !appError && appId) {
     const escaped = appId.replace(/[\\%_]/g, (m) => `\\${m}`);
     const ciRes = await supabase.from('applications')
-      .select('app_id,applicant_user_id,email,co_applicant_email,first_name,last_name,property_address,household_payment_mode,fee_breakdown,preferred_language,negotiation_language,monthly_rent,security_deposit,move_in_costs,holding_fee_paid,holding_fee_amount,holding_fee_credit_amount,holding_period_days,credit_applied_id')
+      .select('app_id,applicant_user_id,email,co_applicant_email,first_name,last_name,property_address,household_payment_mode,fee_payer_role,fee_payer_name,fee_payer_email,fee_breakdown,preferred_language,negotiation_language,monthly_rent,security_deposit,move_in_costs,holding_fee_paid,holding_fee_amount,holding_fee_credit_amount,holding_period_days,credit_applied_id')
       .ilike('app_id', escaped)
       .maybeSingle();
     app = ciRes.data;
@@ -179,6 +179,9 @@ Deno.serve(async (req: Request) => {
       email: app.email || null,
       property_address: app.property_address,
       household_payment_mode: app.household_payment_mode || 'centralized',
+      fee_payer_role: app.fee_payer_role || null,
+      fee_payer_name: app.fee_payer_name || null,
+      fee_payer_email: app.fee_payer_email || null,
       fee_breakdown: app.fee_breakdown || null,
       preferred_language: app.preferred_language || 'en',
       negotiation_language: app.negotiation_language || null,

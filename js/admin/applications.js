@@ -1753,9 +1753,33 @@
     }
 
     if(_householdFilter){
+      const multiIds = rows
+        .filter(r => (!!r.has_co_applicant || Number(r.co_applicant_count || 0) > 0) && r.app_id)
+        .map(r => r.app_id);
+      const pendingByAppId = new Map();
+      const hasChildRows = new Set();
+      if(multiIds.length){
+        try {
+          const { data: childRows } = await CP.sb()
+            .from('application_applicants')
+            .select('app_id,is_primary,screening_consent')
+            .in('app_id', multiIds);
+          (childRows || []).forEach(c => {
+            if(!c || !c.app_id) return;
+            hasChildRows.add(c.app_id);
+            if(!c.is_primary && c.screening_consent !== true){
+              pendingByAppId.set(c.app_id, (pendingByAppId.get(c.app_id) || 0) + 1);
+            }
+          });
+        } catch(_){ /* fall back to legacy boolean below */ }
+      }
       rows = rows.filter(r => {
         const isMulti = !!r.has_co_applicant || Number(r.co_applicant_count || 0) > 0;
-        const waiting = isMulti && r.co_applicant_consent !== true;
+        const waiting = !isMulti
+          ? false
+          : (hasChildRows.has(r.app_id)
+              ? (pendingByAppId.get(r.app_id) || 0) > 0
+              : r.co_applicant_consent !== true);
         if(_householdFilter === 'waiting') return waiting;
         if(_householdFilter === 'ready') return !waiting;
         return true;

@@ -218,10 +218,20 @@ export async function issuePaymentReceipt(
   const payerName = targetApplicant
     ? ([targetApplicant.first_name, targetApplicant.last_name].filter(Boolean).join(' ') || 'Applicant')
     : ([app.first_name, app.last_name].filter(Boolean).join(' ') || 'Resident');
+  const payMode = String(app.household_payment_mode || 'centralized').toLowerCase();
+  const designatedPayerLabel = [
+    app.fee_payer_name ? String(app.fee_payer_name).trim() : '',
+    app.fee_payer_email ? String(app.fee_payer_email).trim() : '',
+  ].filter(Boolean).join(' · ');
+  const payModeNote = payMode === 'split'
+    ? 'Fee Coordination: Split ($50 per adult)'
+    : payMode === 'member_covered'
+      ? `Fee Coordination: Covered by designated member${designatedPayerLabel ? ` (${designatedPayerLabel})` : ''}`
+      : `Fee Coordination: Combined${designatedPayerLabel ? ` (paid by ${designatedPayerLabel})` : ' (paid by primary applicant)'}`;
   const arrangementNote = receiptType === 'application_fee'
     ? (amount === 0
-        ? 'Household Application Screening Fee (Waived / Covered by Credit)'
-        : 'Household Application Screening Fee (per adult applicant, co-applicant, guarantor, or co-signer)')
+        ? `Household Application Screening Fee (Waived / Covered by Credit) — ${payModeNote}`
+        : `Household Application Screening Fee (per adult applicant, co-applicant, guarantor, or co-signer) — ${payModeNote}`)
     : undefined;
 
   const receiptLocale: 'en' | 'es' = String(app.negotiation_language || app.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';

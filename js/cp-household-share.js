@@ -135,6 +135,12 @@
           + '<input type="email" data-hub-email-input="' + idx + '" value="' + esc(m.email || '') + '" placeholder="correct@email.com" style="flex:1;min-width:170px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;color:#0f172a;background:#fff">'
           + '<button type="button" data-hub-email-save="' + idx + '" style="' + primaryBtnStyle + '">Save &amp; Send</button>'
           + '</div>'
+          + '<div data-hub-confirm-box="' + idx + '" style="display:none;margin-top:8px;padding:8px 10px;border-radius:8px;background:#fffbeb;border:1px solid #fcd34d;font-size:11.5px;color:#92400e">'
+          + '<div data-hub-confirm-text="' + idx + '" style="margin-bottom:6px"></div>'
+          + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
+          + '<button type="button" data-hub-confirm-yes="' + idx + '" style="padding:5px 10px;border-radius:7px;border:1px solid #b45309;background:#b45309;color:#fff;font-size:11.5px;font-weight:600;cursor:pointer;font-family:inherit">Confirm Switch</button>'
+          + '<button type="button" data-hub-confirm-no="' + idx + '" style="' + btnStyle + 'padding:5px 10px;font-size:11.5px">Cancel</button>'
+          + '</div></div>'
           + '<div data-hub-msg="' + idx + '" style="font-size:11.5px;margin-top:6px;color:#475569;display:none"></div>';
       }
 
@@ -205,9 +211,46 @@
             if (eb) eb.style.display = eb.style.display === 'flex' ? 'none' : 'flex';
             return;
           }
+          if (act === 'switch-primary' && (Number(m.open_count || 0) > 0 || Boolean(m.invite_url))) {
+            var cb = container.querySelector('[data-hub-confirm-box="' + idx + '"]');
+            var ct = container.querySelector('[data-hub-confirm-text="' + idx + '"]');
+            if (cb && ct) {
+              ct.textContent = Number(m.open_count || 0) > 0
+                ? 'This member already opened their private link (' + Number(m.open_count) + 'x). Switch to Primary Entry anyway?'
+                : 'An active private link was already shared for this member. Switch to Primary Entry anyway?';
+              cb.style.display = 'block';
+              return;
+            }
+          }
           btn.disabled = true;
           try {
             var res = await opts.onAction(act, m);
+            if (res && res.message) showMsg(idx, res.message, false);
+          } catch (err) {
+            showMsg(idx, (err && err.message) || 'Action failed.', true);
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+
+      container.querySelectorAll('[data-hub-confirm-no]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var cb = container.querySelector('[data-hub-confirm-box="' + btn.dataset.hubConfirmNo + '"]');
+          if (cb) cb.style.display = 'none';
+        });
+      });
+
+      container.querySelectorAll('[data-hub-confirm-yes]').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var idx = Number(btn.dataset.hubConfirmYes);
+          var m = members[idx];
+          var cb = container.querySelector('[data-hub-confirm-box="' + idx + '"]');
+          if (cb) cb.style.display = 'none';
+          if (!m) return;
+          btn.disabled = true;
+          try {
+            var res = await opts.onAction('switch-primary', m);
             if (res && res.message) showMsg(idx, res.message, false);
           } catch (err) {
             showMsg(idx, (err && err.message) || 'Action failed.', true);

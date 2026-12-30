@@ -5,6 +5,7 @@ import { buildCorsHeaders, handleCors } from '../_shared/cors.ts';
 import { coApplicantScreeningConsentHtml } from '../_shared/email.ts';
 import { getSiteUrl } from '../_shared/config.ts';
 import { sendEmail } from '../_shared/send-email.ts';
+import { sealString } from '../_shared/household-crypto.ts';
 import { getRoleDisplayLabel, normalizeApplicantType, normalizeSubmissionMethod } from '../_shared/application-rules.ts';
 
 const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
@@ -143,10 +144,12 @@ Deno.serve(async (req: Request) => {
       .map((byte) => byte.toString(16).padStart(2, '0'))
       .join('');
 
+    const tokenEnc = await sealString(token);
     const { error: tokenError } = await supabase.from('co_applicant_consent_tokens').insert({
       application_id: applicationId,
       applicant_id: t.id,
       token_hash: tokenHash,
+      invite_token_enc: tokenEnc,
       recipient_email: t.email,
       expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
     });

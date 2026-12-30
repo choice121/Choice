@@ -5,10 +5,12 @@
   "description": "Choice Properties — Nationwide rental property marketplace. Deployed exclusively to Cloudflare Pages.",
   "scripts": {
     "build": "AIS_BUILD=true node generate-config.js && AIS_BUILD=true node scripts/copy-static-to-dist.js",
-    "test:location-visual": "playwright test",
+    "test:location-visual": "playwright test tests/visual",
+    "test:household": "node scripts/test-household-sync.mjs && node scripts/test-manual-payment-workflow.mjs && node scripts/test-upgrade-phases.mjs",
+    "test:household:e2e": "playwright test tests/household-hub.spec.mjs",
     "bump-extension": "node scripts/sync-and-bump-extension.mjs",
     "validate-extension": "node scripts/validate-extension.mjs",
-    "lint": "node --check js/property.js && node --check js/listings.js && node --check js/card-builder.js && node --check js/admin/pipeline.js && node --check js/admin/property-detail.js && node --check apply/js/start.js",
+    "lint": "node --check js/property.js && node --check js/listings.js && node --check js/card-builder.js && node --check js/admin/pipeline.js && node --check js/admin/property-detail.js && node --check apply/js/start.js && node --check apply/js/script.js && node --check apply/js/success.js && node --check js/tenant/portal.js && node --check js/tenant/co-applicant-consent.js && node --check js/admin/applications.js && node --check js/cp-qr.js && node --check js/cp-household-share.js",
     "test:terms": "node scripts/test-terms-policy.mjs",
     "setup-credentials": "node scripts/open-setup.mjs",
     "load-credentials": "node scripts/setup-credentials.mjs",
@@ -20,13 +22,10 @@
     "node": ">=18"
   },
   "dependencies": {
-    "@google/genai": "^2.30.0",
     "@vitejs/plugin-react": "^6.1.2",
-    "clsx": "^2.1.1",
     "lucide-react": "^1.57.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
-    "tailwind-merge": "^3.7.0",
     "vite": "^8.3.4"
   },
   "devDependencies": {

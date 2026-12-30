@@ -113,4 +113,42 @@ for (const zipName of ['choice-properties-extension.zip', 'choice-properties-ori
   }
 }
 
+// 3. Automated deterministic ?v= cache-busting for local JS/CSS references in dist/**/*.html
+const BUILD_VERSION = String(
+  process.env.CF_PAGES_COMMIT_SHA ||
+  process.env.GITHUB_SHA ||
+  Date.now().toString(36)
+).trim().slice(0, 10);
+
+function stampHtmlAssets(dir) {
+  let stampedFiles = 0;
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      stampedFiles += stampHtmlAssets(full);
+      continue;
+    }
+    if (!entry.name.endsWith('.html')) continue;
+    const raw = fs.readFileSync(full, 'utf8');
+    const updated = raw.replace(
+      /((?:src|href)=["'])(\/(?:(?:apply|admin|tenant|landlord|auth)\/)?(?:js|css)\/[^"'?#]+\.(?:js|css))(?:\?[^"'#]*)?(["'])/gi,
+      (_m, prefix, assetPath, quote) => {
+        if (assetPath === '/config.js' || assetPath === '/apply/config.js') {
+          return `${prefix}${assetPath}${quote}`;
+        }
+        return `${prefix}${assetPath}?v=${BUILD_VERSION}${quote}`;
+      },
+    );
+    if (updated !== raw) {
+      fs.writeFileSync(full, updated, 'utf8');
+      stampedFiles++;
+    }
+  }
+  return stampedFiles;
+}
+
+const stampedCount = stampHtmlAssets(DIST_DIR);
+console.log(`✅ Stamped ${stampedCount} HTML file(s) with asset version ?v=${BUILD_VERSION}`);
+
 console.log('🎉 Successfully populated dist/ with all static admin, landlord, tenant, apply, and platform resources.');

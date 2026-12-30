@@ -184,4 +184,37 @@ await test('Share Hub scripts and readiness controls are wired across success, a
   assert.ok(read('js/admin/applications.js').includes('hydrateAdminHouseholdHub'));
 });
 
+await test('send-co-applicant-consent seals invite_token_enc for Share Hub visibility', () => {
+  const src = read('supabase/functions/send-co-applicant-consent/index.ts');
+  assert.ok(src.includes('sealString'), 'must import sealString');
+  assert.ok(src.includes('invite_token_enc'), 'must persist sealed invite_token_enc');
+});
+
+await test('receipts include designated fee payer and coordination mode', () => {
+  const dl = read('supabase/functions/download-payment-receipt/index.ts');
+  assert.ok(dl.includes('fee_payer_role') && dl.includes('fee_payer_name') && dl.includes('fee_payer_email'));
+  const pr = read('supabase/functions/_shared/payment-receipts.ts');
+  assert.ok(pr.includes('Fee Coordination:'));
+});
+
+await test('Share Hub warns inline before switching opened/active link to Primary Entry and success card links to My Portal', () => {
+  const hub = read('js/cp-household-share.js');
+  assert.ok(hub.includes('data-hub-confirm-box'), 'must render inline confirm box');
+  assert.ok(hub.includes('Confirm Switch'), 'must prompt before switching opened/active link');
+  assert.ok(!/window\.confirm\s*\(/.test(hub), 'must not use window.confirm inside iframe');
+
+  assert.ok(read('apply/success.html').includes('id="shareHubPortalNote"'));
+  assert.ok(read('apply/js/success.js').includes('shareHubPortalNote'));
+});
+
+await test('admin readiness filter queries live application_applicants rows and build script stamps ?v=', () => {
+  const adminJs = read('js/admin/applications.js');
+  assert.ok(adminJs.includes('pendingByAppId') && adminJs.includes(".from('application_applicants')"));
+
+  const copyScript = read('scripts/copy-static-to-dist.js');
+  assert.ok(copyScript.includes('stampHtmlAssets') && copyScript.includes('BUILD_VERSION'));
+
+  assert.ok(fs.existsSync(path.join(root, 'tests/household-hub.spec.mjs')));
+});
+
 console.log(`\nALL ${passed}/${passed} HOUSEHOLD SYNC TESTS PASSED`);

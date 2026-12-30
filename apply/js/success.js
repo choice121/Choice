@@ -284,6 +284,12 @@
         setText('shareHubSub', ctx.lang === 'es'
           ? 'También enviamos un correo, pero enviar un texto, mostrar el código QR o entregar su dispositivo es mucho más rápido.'
           : 'We sent an email as a backup, but texting, scanning a QR code, or handing off your device is much faster.');
+        var noteEl = document.getElementById('shareHubPortalNote');
+        if (noteEl) {
+          noteEl.innerHTML = ctx.lang === 'es'
+            ? 'Si recarga o cierra esta pestaña, puede volver a abrir, copiar, enviar por texto o administrar todos los enlaces en cualquier momento desde <strong>Abrir Portal del Residente</strong>.'
+            : 'If you refresh or close this tab, you can reopen, copy, text, or manage all household links anytime inside <strong>Open Resident Portal</strong> below.';
+        }
         window.CPHouseholdShare.renderHub(hubMount, {
           members: ctx.pendingInvites,
           propertyAddress: ctx.propertyAddress,
