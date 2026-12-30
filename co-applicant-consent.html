@@ -8,7 +8,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1798638686434"></script>
+  <script src="/js/cp-error-reporter.js?v=1798640140914"></script>
   <script nonce="__CSP_NONCE__">
     (function () {
       try {
@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="/apply/css/style.css?v=1798638686434_apply">
+    <link rel="stylesheet" href="/apply/css/style.css?v=1798640140914_apply">
 
     <style id="cp-member-mode-styles">
       .cp-member-hidden { display: none !important; }
@@ -468,6 +468,8 @@
                 </details>
 
                 <h2><i class="fas fa-home"></i> <span data-i18n="propertyHeader">Property Confirmation &amp; Primary Applicant</span></h2>
+                <p class="step-intro-line" id="stepIntro1">Confirm your basic details so we can match you to the right application.</p>
+                <div id="whatYouNeedCard" class="what-you-need-card" aria-label="What you will need"></div>
                 <p class="required-legend"><span>*</span> <span data-i18n="requiredField">Required field</span> &nbsp;·&nbsp; <i class="fas fa-shield-alt" style="color:var(--success);font-size:11px;"></i> &nbsp;<span data-i18n="autoSavedHint">Progress is automatically saved</span></p>
 
                 <h3 data-i18n="propertyInfo">Property Information</h3>
@@ -607,6 +609,7 @@
             <!-- ===== STEP 2: Section B — Residency & Occupancy ===== -->
             <div class="form-section" id="section2">
                 <h2><i class="fas fa-map-marker-alt"></i> <span data-i18n="residencyHeader">Residency History &amp; Occupancy</span></h2>
+                <p class="step-intro-line" id="stepIntro2">Tell us where you currently live so we can verify your housing history.</p>
 
                 <h3 data-i18n="currentResidence">Current Residence</h3>
                 <div class="form-row">
@@ -757,6 +760,7 @@
             <!-- ===== STEP 3: Section C — Employment & Income ===== -->
             <div class="form-section" id="section3">
                 <h2><i class="fas fa-briefcase"></i> <span data-i18n="employmentHeader">Employment &amp; Income</span></h2>
+                <p class="step-intro-line" id="stepIntro3">Share your current income source. Self-employed, retired, and student applicants are welcome.</p>
 
                 <h3 data-i18n="currentEmployment">Current Employment</h3>
                 <div class="form-row">
@@ -908,6 +912,7 @@
             <!-- ===== STEP 5: Section E — Identity Verification, Disclosures, References & Contact Preferences ===== -->
             <div class="form-section" id="section5">
                 <h2><i class="fas fa-user-shield"></i> <span data-i18n="identityDisclosuresHeader">Identity, Disclosures &amp; Contacts</span></h2>
+                <p class="step-intro-line" id="stepIntro5">Last 4 digits of SSN only (never full SSN) — encrypted and used strictly for screening.</p>
 
                 <h3 data-i18n="identityVerificationHeading">Identity Verification</h3>
                 <div class="form-group">
@@ -1339,6 +1344,7 @@
             <!-- ===== STEP 6: Section F — Documents, Review & Submit ===== -->
             <div class="form-section" id="section6">
                 <h2><i class="fas fa-check-double"></i> <span data-i18n="reviewHeader">Documents, Review &amp; Submit</span></h2>
+                <p class="step-intro-line" id="stepIntro6">Review your answers, attach optional documents to speed up approval, and confirm below.</p>
 
                 <!-- Credit notice: shown by JS when valid credits exist -->
                   <div id="creditNotice" class="credit-notice-card">
@@ -1357,6 +1363,7 @@
                     <div class="fee-info">
                         <h4 data-i18n="feeTitle">Application Fee: —</h4>
                         <p id="feeBreakdownDesc" data-i18n="feeDesc">Required before screening begins ($50 per adult applicant, co-applicant, guarantor, or co-signer). Shortly after submitting, our team will contact you via your preferred method to coordinate payment.</p>
+                        <div id="memberDuePill" class="cp-member-due-pill" style="display:none;"></div>
                     </div>
                     <div class="fee-amount" style="display:none">—</div>
                     <div id="feeBreakdownContainer" class="fee-breakdown-container"></div>
@@ -1393,7 +1400,13 @@
                         </div>
                     </div>
                     <div id="uploadError" class="error-message" role="alert" style="display:none;margin-top:8px;padding:8px 10px;"></div>
+                    <div class="upload-switch-tip">
+                        <i class="fas fa-mobile-screen-button"></i>
+                        <span id="uploadSwitchTipText">Switching apps on your phone to grab a pay stub or ID? Your entries stay saved while this tab stays open.</span>
+                    </div>
                 </div>
+
+                <div id="preSubmitChecklist" class="pre-submit-checklist" aria-label="Before you submit checklist" style="display:none;"></div>
 
                 <div class="legal-section">
                     <h3 data-i18n="legalDeclaration">Legal Declaration</h3>
@@ -1487,11 +1500,11 @@
     </div>
 
     <script src="/config.js"></script>
-    <script src="/js/cp-qr.js?v=1798638686434_hub"></script>
-    <script src="/js/cp-household-share.js?v=1798638686434_hub"></script>
+    <script src="/js/cp-qr.js?v=1798640140914_hub"></script>
+    <script src="/js/cp-household-share.js?v=1798640140914_hub"></script>
     <script>window.__CP_MEMBER_MODE = true;</script>
     <script src="/js/tenant/co-applicant-consent.js?v=20261230_mirror"></script>
-    <script src="/apply/js/script.js?v=1798638686434_hub"></script>
+    <script src="/apply/js/script.js?v=1798640140914_hub"></script>
 
 
 </body>

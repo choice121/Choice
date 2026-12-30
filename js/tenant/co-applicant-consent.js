@@ -285,6 +285,307 @@
     return false;
   }
 
+  function getMemberRoleCopy(data, lang) {
+    const roleKey = normRole(data.applicant_type || data.applicant_role);
+    const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_entered';
+    if (isMethodA) {
+      return lang === 'es' ? {
+        estimate: 'Tiempo estimado: ~2 minutos',
+        overview: 'Solo revise la información ingresada en su nombre y firme su autorización. No necesita volver a llenar el formulario.',
+        submitLabel: 'Confirmar y Autorizar Evaluación',
+      } : {
+        estimate: 'Estimated time: ~2 minutes',
+        overview: 'Simply review the information submitted on your behalf and confirm your authorization — no need to refill anything.',
+        submitLabel: 'Confirm & Authorize Screening',
+      };
+    }
+    if (roleKey === 'guarantor' || roleKey === 'co_signer') {
+      return lang === 'es' ? {
+        estimate: 'Tiempo estimado: 6–8 minutos',
+        overview: roleKey === 'guarantor'
+          ? 'Como garante no ocupante, solo completa sus datos personales, dirección actual, ingresos y verificación.'
+          : 'Como co-firmante, solo completa sus datos personales, dirección actual, ingresos y verificación.',
+        submitLabel: data._isSyncMode ? 'Guardar y Notificar al Principal' : 'Enviar Mi Sección',
+      } : {
+        estimate: 'Estimated time: 6–8 minutes',
+        overview: roleKey === 'guarantor'
+          ? 'As a non-occupying guarantor, you only complete your personal details, current address, income, and verification.'
+          : 'As a co-signer, you only complete your personal details, current address, income, and verification.',
+        submitLabel: data._isSyncMode ? 'Save My Section & Notify Primary' : 'Submit My Verification',
+      };
+    }
+    return lang === 'es' ? {
+      estimate: 'Tiempo estimado: 10–12 minutos',
+      overview: 'Complete su propia sección de forma privada. Su información se vincula automáticamente a la solicitud del hogar.',
+      submitLabel: data._isSyncMode ? 'Guardar y Notificar al Principal' : 'Enviar Mi Sección',
+    } : {
+      estimate: 'Estimated time: 10–12 minutes',
+      overview: 'Complete your own section privately. Your details link automatically to the household application.',
+      submitLabel: data._isSyncMode ? 'Save My Section & Notify Primary' : 'Submit My Application Section',
+    };
+  }
+
+  function applyMemberCopyPolish(app, data, lang) {
+    const roleKey = normRole(data.applicant_type || data.applicant_role);
+    const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_entered';
+    const isNonOccupying = roleKey === 'guarantor' || roleKey === 'co_signer';
+    const rc = getMemberRoleCopy(data, lang);
+
+    // Time estimate tailored to mode/role
+    const timeEl = document.querySelector('.time-estimate span');
+    if (timeEl) timeEl.textContent = rc.estimate;
+
+    // Replace primary 6-step explainer accordion with a calm 1-line overview
+    const sec1 = el('section1');
+    const explainer = sec1 ? sec1.querySelector('.process-explainer-details') : null;
+    if (explainer) explainer.classList.add('cp-member-hidden');
+    const targetParent = isMethodA ? el('section6') : sec1;
+    let concise = el('memberConciseOverview');
+    if (!concise && targetParent) {
+      concise = document.createElement('div');
+      concise.id = 'memberConciseOverview';
+      concise.className = 'member-concise-overview';
+      targetParent.insertBefore(concise, targetParent.firstChild);
+    }
+    if (concise) {
+      concise.innerHTML = '';
+      const ic = document.createElement('i');
+      ic.className = 'fas fa-circle-info';
+      const txt = document.createElement('span');
+      txt.textContent = rc.overview;
+      concise.append(ic, txt);
+    }
+
+    // Remove redundant Property Address heading/input inside Step 1 (already shown in #memberPropertyBanner)
+    const propAddrEl = el('propertyAddress');
+    const propGroup = propAddrEl ? propAddrEl.closest('.form-group') : null;
+    if (propGroup) propGroup.classList.add('cp-member-hidden');
+    const propHeading = sec1 ? sec1.querySelector('[data-i18n="propertyInfo"]') : null;
+    if (propHeading) propHeading.classList.add('cp-member-hidden');
+
+    // Remove false "required" visual asterisk on Step 5 Contact Preferences in member mode
+    const contactPrefs = document.querySelector('#section5 .contact-preferences');
+    if (contactPrefs) {
+      contactPrefs.querySelectorAll('label.required').forEach((lbl) => {
+        lbl.classList.remove('required');
+      });
+    }
+
+    // Tailor Legal Declaration #2 so invited members only authorize their OWN screening
+    const authLabel = document.querySelector('label[for="authorizeVerify"]');
+    if (authLabel) {
+      authLabel.textContent = lang === 'es'
+        ? 'Autorizo a Choice Properties y a sus agentes designados — incluido el propietario, servicios de verificación de empleo e ingresos y agencias de informes al consumidor (verificación de crédito y antecedentes) — a verificar la información proporcionada únicamente sobre mí. Si se toma una acción adversa basada en un informe, recibiré el nombre y contacto de la agencia, una copia del informe y un Resumen de Mis Derechos bajo la FCRA.'
+        : 'I authorize Choice Properties and its designated agents — including the property landlord, employment and income verification services, and consumer reporting agencies (credit and background checks) — to verify my own information provided in this submission. If adverse action is taken based on a consumer report, I will receive the reporting agency’s name and contact info, a copy of the report, and a Summary of My Rights under the FCRA.';
+    }
+
+    // Tailor primary Submit button label
+    const submitSpan = document.querySelector('#mainSubmitBtn span');
+    if (submitSpan) submitSpan.textContent = rc.submitLabel;
+
+    // Configure role-aware step labels & intros inside the shared RentalApplication engine
+    app._memberStepLabelOverrides = {
+      en: {
+        1: 'Your Information',
+        2: isNonOccupying ? 'Current Address' : 'Residency & Occupancy',
+        6: isMethodA ? 'Review & Authorize' : 'Documents, Review & Submit',
+      },
+      es: {
+        1: 'Sus Datos',
+        2: isNonOccupying ? 'Dirección Actual' : 'Residencia y Ocupación',
+        6: isMethodA ? 'Revisar y Autorizar' : 'Documentos, Revisión y Envío',
+      },
+    };
+    app._memberStepIntroOverrides = {
+      en: {
+        1: 'Confirm your name, email, phone, and date of birth.',
+        2: isNonOccupying
+          ? 'As a non-occupying supporter, we only need your current residential address (not occupancy details).'
+          : 'Tell us where you currently live so we can verify your housing history.',
+        6: isMethodA
+          ? 'Review what the primary applicant entered on your behalf, attach optional docs, and confirm below.'
+          : 'Double-check your answers, attach optional documents to speed up approval, and submit below.',
+      },
+      es: {
+        1: 'Confirme su nombre, correo, teléfono y fecha de nacimiento.',
+        2: isNonOccupying
+          ? 'Como garante o co-firmante no ocupante, solo necesitamos su dirección actual.'
+          : 'Indique dónde vive actualmente para verificar su historial de vivienda.',
+        6: isMethodA
+          ? 'Revise los datos ingresados en su nombre, adjunte documentos opcionales y confirme abajo.'
+          : 'Revise sus respuestas, adjunte documentos opcionales y envíe abajo.',
+      },
+    };
+    app._memberWhatYouNeedItems = (curLang) => {
+      if (isNonOccupying) {
+        return curLang === 'es' ? [
+          'Últimos 4 dígitos de SSN o ID oficial',
+          'Su dirección residencial actual',
+          'Comprobante o monto de ingreso mensual',
+          'Opcional: foto de ID y talones de pago',
+        ] : [
+          'Last 4 digits of SSN (or Gov ID / ITIN)',
+          'Your current residential address',
+          'Monthly income & employer details',
+          'Optional: ID & pay stub photos to speed review',
+        ];
+      }
+      return curLang === 'es' ? [
+        'Últimos 4 dígitos de SSN o ID oficial',
+        'Dirección actual y contacto del propietario',
+        'Ingreso mensual y empleo actual',
+        'Opcional: fotos de ID y talones de pago',
+      ] : [
+        'Last 4 digits of SSN (or Gov ID / ITIN)',
+        'Current address & landlord contact',
+        'Monthly income & employment details',
+        'Optional: ID & pay stub photos to speed review',
+      ];
+    };
+
+    // Update Step 6 fee summary pill & description
+    const isPayer = isMemberFeePayer(data);
+    const mode = String(data.household_payment_mode || 'centralized').toLowerCase();
+    const payerName = data.fee_payer_name || data.primary_name || (lang === 'es' ? 'el solicitante principal' : 'the primary applicant');
+    const duePill = el('memberDuePill');
+    const feeTitle = document.querySelector('.fee-info h4');
+    const feeDesc = el('feeBreakdownDesc');
+    const policyReminder = document.querySelector('#section6 .policy-reminder');
+    const selectedMethod = safeVal('primaryPaymentMethod');
+
+    if (isPayer) {
+      if (feeTitle) {
+        feeTitle.textContent = mode === 'member_covered'
+          ? (lang === 'es' ? 'Tarifa del Hogar Designada a Usted' : 'Household Screening Fee (Designated to You)')
+          : (lang === 'es' ? 'Su Tarifa Individual de Solicitud: $50' : 'Your Individual Application Fee: $50');
+      }
+      if (feeDesc) {
+        feeDesc.textContent = lang === 'es'
+          ? 'No paga dentro de este formulario. Nuestro equipo coordinará el pago después del envío usando su método preferido.'
+          : 'You do not pay inside this form. Our leasing team will coordinate payment after submission using your selected method.';
+      }
+      if (duePill) {
+        duePill.className = 'cp-member-due-pill is-due';
+        duePill.style.display = 'inline-flex';
+        duePill.innerHTML = '';
+        const ic = document.createElement('i');
+        ic.className = 'fas fa-wallet';
+        duePill.appendChild(ic);
+        duePill.appendChild(document.createTextNode(
+          mode === 'member_covered'
+            ? (lang === 'es'
+                ? `Designado a cubrir el total del hogar${selectedMethod ? ' · ' + selectedMethod : ''}`
+                : `Covering full household fee${selectedMethod ? ' · ' + selectedMethod : ''}`)
+            : (lang === 'es'
+                ? `Su tarifa hoy: $50${selectedMethod ? ' · ' + selectedMethod : ''}`
+                : `Your fee today: $50${selectedMethod ? ' · ' + selectedMethod : ''}`)
+        ));
+      }
+      if (policyReminder) policyReminder.style.display = '';
+    } else {
+      if (feeTitle) {
+        feeTitle.textContent = lang === 'es'
+          ? 'Tarifa de Solicitud: $0 de su parte'
+          : 'Application Fee: $0 due from you';
+      }
+      if (feeDesc) {
+        feeDesc.textContent = lang === 'es'
+          ? `Su tarifa de evaluación ($50) está siendo coordinada junto con ${payerName}. No necesita pagar ni elegir método de pago aquí.`
+          : `Your $50 screening fee is being coordinated by ${payerName}. No payment or payment method is needed from you here.`;
+      }
+      if (duePill) {
+        duePill.className = 'cp-member-due-pill';
+        duePill.style.display = 'inline-flex';
+        duePill.innerHTML = '';
+        const ic = document.createElement('i');
+        ic.className = 'fas fa-check-circle';
+        duePill.appendChild(ic);
+        duePill.appendChild(document.createTextNode(
+          lang === 'es'
+            ? `$0 a pagar hoy · Coordinado por ${payerName}`
+            : `$0 due from you · Covered by ${payerName}`
+        ));
+      }
+      if (policyReminder) policyReminder.style.display = 'none';
+    }
+  }
+
+  function buildMemberChecklistItems(app, data, lang) {
+    const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_entered';
+    const isPayer = isMemberFeePayer(data);
+    const payerName = data.fee_payer_name || data.primary_name || (lang === 'es' ? 'el solicitante principal' : 'the primary applicant');
+    const docCount = Array.isArray(app._memberServerDocs) ? app._memberServerDocs.length : 0;
+    const payMethod = safeVal('primaryPaymentMethod');
+
+    if (isMethodA) {
+      return [
+        {
+          kind: 'ok',
+          title: lang === 'es' ? 'Resumen Listo' : 'Summary Ready',
+          sub: lang === 'es' ? 'Revise sus datos arriba' : 'Review details above',
+        },
+        {
+          kind: docCount > 0 ? 'ok' : 'info',
+          title: lang === 'es' ? 'Documentos' : 'Documents',
+          sub: docCount > 0
+            ? (lang === 'es' ? `${docCount} archivo(s) subido(s)` : `${docCount} file(s) uploaded`)
+            : (lang === 'es' ? 'Opcional — ayuda a agilizar' : 'Optional — speeds up review'),
+        },
+        {
+          kind: isPayer ? (payMethod ? 'ok' : 'warn') : 'ok',
+          title: lang === 'es' ? 'Tarifa de Solicitud' : 'Application Fee',
+          sub: isPayer
+            ? (payMethod || (lang === 'es' ? 'Elija método de pago' : 'Select payment method'))
+            : (lang === 'es' ? `$0 — cubierto por ${payerName}` : `$0 — covered by ${payerName}`),
+        },
+      ];
+    }
+
+    const hasName = Boolean(safeVal('firstName') && safeVal('lastName'));
+    const hasAddr = Boolean(safeVal('currentAddress'));
+    const incRaw = safeVal('monthlyIncome').replace(/[^0-9.]/g, '');
+    const ssnReady = Boolean(data.has_ssn || safeVal('ssn').replace(/\D/g, '').length >= 4 || safeVal('governmentIdNumber'));
+
+    return [
+      {
+        kind: hasName ? 'ok' : 'warn',
+        title: lang === 'es' ? 'Datos Personales' : 'Personal Info',
+        sub: hasName ? (lang === 'es' ? 'Listo' : 'Completed') : (lang === 'es' ? 'Revise Paso 1' : 'Check Step 1'),
+      },
+      {
+        kind: hasAddr ? 'ok' : 'warn',
+        title: lang === 'es' ? 'Dirección Actual' : 'Current Address',
+        sub: hasAddr ? (lang === 'es' ? 'Listo' : 'Completed') : (lang === 'es' ? 'Revise Paso 2' : 'Check Step 2'),
+      },
+      {
+        kind: incRaw ? 'ok' : 'info',
+        title: lang === 'es' ? 'Ingresos' : 'Income',
+        sub: incRaw ? `$${Number(incRaw).toLocaleString('en-US')}/mo` : (lang === 'es' ? 'Verifique si aplica' : 'Verify if applicable'),
+      },
+      {
+        kind: ssnReady ? 'ok' : 'warn',
+        title: lang === 'es' ? 'Identidad' : 'Identity / SSN',
+        sub: ssnReady
+          ? (data.has_ssn ? (lang === 'es' ? 'En archivo (protegido)' : 'On file (encrypted)') : (lang === 'es' ? 'Listo' : 'Completed'))
+          : (lang === 'es' ? 'Revise verificación' : 'Check verification step'),
+      },
+      {
+        kind: docCount > 0 ? 'ok' : 'info',
+        title: lang === 'es' ? 'Documentos' : 'Documents',
+        sub: docCount > 0
+          ? (lang === 'es' ? `${docCount} archivo(s) subido(s)` : `${docCount} file(s) uploaded`)
+          : (lang === 'es' ? 'Opcional — acelera revisión' : 'Optional — speeds up review'),
+      },
+      {
+        kind: isPayer ? (payMethod ? 'ok' : 'warn') : 'ok',
+        title: lang === 'es' ? 'Tarifa de Solicitud' : 'Application Fee',
+        sub: isPayer
+          ? (payMethod ? `$50 · ${payMethod}` : (lang === 'es' ? 'Elija método de pago' : 'Select payment method'))
+          : (lang === 'es' ? `$0 — cubierto por ${payerName}` : `$0 — covered by ${payerName}`),
+      },
+    ];
+  }
+
   function renderMemberPaymentSection(data, lang) {
     const paySection = el('paymentPreferencesSection');
     const coveredBanner = el('memberFeeCoveredBanner');
@@ -659,13 +960,80 @@
 
     const titleEl = successEl.querySelector('.success-header h2');
     const subEl = successEl.querySelector('.success-subtitle');
+    const primaryName = data.primary_name || (lang === 'es' ? 'el solicitante principal' : 'the primary applicant');
+    const isPayer = isMemberFeePayer(data);
+    const payerName = data.fee_payer_name || primaryName;
+
     if (titleEl) {
-      titleEl.textContent = lang === 'es' ? '¡Sección Completada!' : 'Section Completed!';
+      titleEl.textContent = data._isSyncMode
+        ? (lang === 'es' ? '¡Su Sección Está Guardada!' : 'Your Section Is Saved!')
+        : (lang === 'es' ? '¡Sección Completada!' : 'Section Completed!');
     }
     if (subEl) {
-      subEl.textContent = lang === 'es'
-        ? `Gracias por completar su verificación para ${data.property_address || 'Choice Properties'}.`
-        : `Thank you for completing your verification for ${data.property_address || 'Choice Properties'}.`;
+      subEl.textContent = data._isSyncMode
+        ? (lang === 'es'
+            ? `Ahora avise a ${primaryName} que terminó para que pueda enviar la solicitud completa.`
+            : `Let ${primaryName} know you're done so they can submit the full household application.`)
+        : (lang === 'es'
+            ? `Gracias por completar su verificación para ${data.property_address || 'Choice Properties'}.`
+            : `Thank you for completing your verification for ${data.property_address || 'Choice Properties'}.`);
+    }
+
+    // Tailor the Next Steps box for covered members ($0 due) and pre-submit sync_token mode
+    const nextStepRows = successEl.querySelectorAll('.next-steps-box .step-row');
+    if (nextStepRows[0]) {
+      const st = nextStepRows[0].querySelector('strong');
+      const sp = nextStepRows[0].querySelector('p');
+      if (data._isSyncMode) {
+        if (st) st.textContent = lang === 'es' ? `Avise a ${primaryName}` : `Let ${primaryName} Know You’re Done`;
+        if (sp) sp.textContent = lang === 'es'
+          ? 'Su información y documentos ya están vinculados de forma segura a su solicitud. Cuando el solicitante principal envíe, todo entrará junto.'
+          : 'Your details and documents are now securely attached to their application. Once the primary applicant submits, everything goes in together.';
+      } else if (!isPayer) {
+        if (st) st.textContent = lang === 'es' ? 'No Se Requiere Pago de Su Parte' : 'No Payment Needed From You';
+        if (sp) sp.textContent = lang === 'es'
+          ? `Su tarifa de evaluación está siendo coordinada por ${payerName}. No necesita realizar ningún pago aquí.`
+          : `Your screening fee is being coordinated by ${payerName}. You do not need to submit payment here.`;
+      }
+    }
+
+    // Add 1-tap "Text / Copy Message for Primary Applicant" box in pre-submit sync mode
+    const existingNotify = el('memberNotifyPrimaryBox');
+    if (existingNotify) existingNotify.remove();
+    if (data._isSyncMode && !isHandoff) {
+      const nextBox = successEl.querySelector('.next-steps-box');
+      if (nextBox) {
+        const msg = lang === 'es'
+          ? `¡Hola ${primaryName}! Ya completé mi sección de la solicitud de alquiler para ${data.property_address || 'la propiedad'}. ¡Ya puedes enviarla!`
+          : `Hi ${primaryName}, I just finished my section of the rental application for ${data.property_address || 'our property'}. You're all set to submit!`;
+        const box = document.createElement('div');
+        box.id = 'memberNotifyPrimaryBox';
+        box.className = 'cp-notify-primary-box';
+        const strong = document.createElement('strong');
+        strong.textContent = lang === 'es' ? `¿Quiere avisar a ${primaryName}?` : `Ready to let ${primaryName} know?`;
+        const p = document.createElement('p');
+        p.textContent = msg;
+        const btns = document.createElement('div');
+        btns.className = 'cp-notify-actions';
+        const smsLink = document.createElement('a');
+        smsLink.className = 'cp-notify-btn';
+        smsLink.href = `sms:?&body=${encodeURIComponent(msg)}`;
+        smsLink.innerHTML = `<i class="fas fa-comment-sms"></i> ${escapeHtml(lang === 'es' ? 'Enviar Mensaje' : 'Text ' + primaryName)}`;
+        const copyMsgBtn = document.createElement('button');
+        copyMsgBtn.type = 'button';
+        copyMsgBtn.className = 'cp-notify-btn is-secondary';
+        copyMsgBtn.innerHTML = `<i class="fas fa-copy"></i> ${escapeHtml(lang === 'es' ? 'Copiar Mensaje' : 'Copy Message')}`;
+        copyMsgBtn.addEventListener('click', () => {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(msg).then(() => {
+              copyMsgBtn.innerHTML = `<i class="fas fa-check"></i> ${escapeHtml(lang === 'es' ? '¡Copiado!' : 'Copied!')}`;
+            }).catch(() => {});
+          }
+        });
+        btns.append(smsLink, copyMsgBtn);
+        box.append(strong, p, btns);
+        nextBox.after(box);
+      }
     }
 
     const cm = el('summaryContactMethod');
@@ -687,7 +1055,7 @@
         const retBtn = document.createElement('button');
         retBtn.type = 'button';
         retBtn.className = 'btn-new';
-        retBtn.innerHTML = '<i class="fas fa-arrow-left"></i> ' + escapeHtml(lang === 'es' ? 'Regresar al Solicitante Principal' : 'Return to Primary Applicant');
+        retBtn.innerHTML = '<i class="fas fa-hand-point-left"></i> ' + escapeHtml(lang === 'es' ? `Devolver a ${primaryName}` : `Hand Device Back to ${primaryName}`);
         retBtn.addEventListener('click', () => {
           if (window.history.length > 1) window.history.back();
           else window.location.href = '/apply/?ack=1';
@@ -811,10 +1179,12 @@
     }
 
     const lang = (data.preferred_language === 'es' || qs.get('lang') === 'es') ? 'es' : 'en';
+    data._isSyncMode = isSyncMode;
     app.state.language = lang;
     app._hasSsnOnFile = Boolean(data.has_ssn);
     app._ssnLast4 = data.ssn_last4 || null;
     app._memberServerDocs = (data.documents || []).map(mapServerDocToSlot);
+    app._memberUploadingSlots = {};
 
     const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_entered';
     const roleKey = normRole(data.applicant_type || data.applicant_role);
@@ -851,9 +1221,17 @@
     if (app._syncDisclosureExplanations) app._syncDisclosureExplanations();
     if (app._syncPrimarySsnModeUi) app._syncPrimarySsnModeUi();
 
+    if (typeof app._applyLanguage === 'function') {
+      app._applyLanguage(lang);
+    }
     renderBanners(data, lang);
     renderSsnOnFileBadge(data, lang);
     renderMemberPaymentSection(data, lang);
+    app._memberChecklistItems = (curLang) => buildMemberChecklistItems(app, data, curLang);
+    applyMemberCopyPolish(app, data, lang);
+    if (typeof app._renderWhatYouNeedCard === 'function') app._renderWhatYouNeedCard();
+    if (typeof app._updateStepIntros === 'function') app._updateStepIntros();
+    if (typeof app.updateProgressBar === 'function') app.updateProgressBar();
 
     // Hide Back button on Method A (single review + consent step)
     if (isMethodA) {
@@ -861,6 +1239,7 @@
       if (sec6Prev) sec6Prev.style.display = 'none';
       app._memberSummaryOverride = (summaryContainer) => {
         renderMethodASummary(summaryContainer, data, app.state.language || 'en');
+        if (typeof app._renderPreSubmitChecklist === 'function') app._renderPreSubmitChecklist();
       };
     }
 
@@ -869,17 +1248,21 @@
       renderBanners(data, nextLang);
       renderSsnOnFileBadge(data, nextLang);
       renderMemberPaymentSection(data, nextLang);
+      applyMemberCopyPolish(app, data, nextLang);
+      if (typeof app._renderWhatYouNeedCard === 'function') app._renderWhatYouNeedCard();
+      if (typeof app._updateStepIntros === 'function') app._updateStepIntros();
+      if (typeof app.updateProgressBar === 'function') app.updateProgressBar();
+      if (typeof app._renderPreSubmitChecklist === 'function') app._renderPreSubmitChecklist();
     };
-    if (typeof app._applyLanguage === 'function') {
-      app._applyLanguage(lang);
-    }
 
-    // Keep #mb-pay-primary synced on every change
+    // Keep #mb-pay-primary & Step 6 due pill synced on every change
     const primarySel = el('primaryPaymentMethod');
     if (primarySel) {
       primarySel.addEventListener('change', () => {
         const m = el('mb-pay-primary');
         if (m) m.value = primarySel.value || '';
+        applyMemberCopyPolish(app, data, app.state.language || 'en');
+        if (typeof app._renderPreSubmitChecklist === 'function') app._renderPreSubmitChecklist();
       });
     }
 
@@ -891,7 +1274,7 @@
       formEl.addEventListener('change', saveDebounced);
     }
 
-    // Immediate signed-URL document uploads rendered inside the exact /apply/ #docSlotsGrid
+    // Immediate signed-URL document uploads with inline spinner + single-slot replace
     app._memberUploadHandler = async (slot, rawFiles, showUploadErr) => {
       const curLang = app.state.language || 'en';
       const MAX_SIZE = 10 * 1024 * 1024;
@@ -912,6 +1295,8 @@
             : `"${origFile.name}" exceeds the 10 MB per-file limit.`);
           continue;
         }
+        app._memberUploadingSlots[slot.key] = origFile.name;
+        if (typeof app._rerenderUploadedFiles === 'function') app._rerenderUploadedFiles();
         try {
           const compressed = app._compressImageFile ? await app._compressImageFile(origFile) : origFile;
           const reqResp = await fetch(`${baseUrl}/request-upload-url`, {
@@ -950,6 +1335,9 @@
           if (!markResp.ok) {
             throw new Error('Could not finalize uploaded document.');
           }
+          if (!slot.multi) {
+            app._memberServerDocs = app._memberServerDocs.filter((d) => d._slotKey !== slot.key);
+          }
           app._memberServerDocs.push({
             id: reqJson.document_id,
             file_name: compressed.name,
@@ -958,9 +1346,12 @@
             _slotKey: slot.key,
             isImage: /^image\//i.test(compressed.type || ''),
           });
-          if (typeof app._rerenderUploadedFiles === 'function') app._rerenderUploadedFiles();
         } catch (err) {
           showUploadErr(err.message || 'Upload failed. Please try again.');
+        } finally {
+          delete app._memberUploadingSlots[slot.key];
+          if (typeof app._rerenderUploadedFiles === 'function') app._rerenderUploadedFiles();
+          if (typeof app._renderPreSubmitChecklist === 'function') app._renderPreSubmitChecklist();
         }
       }
     };

@@ -340,6 +340,11 @@ class RentalApplication {
                 }
             }
         });
+        const liveHintDebounced = this.debounce(() => {
+            this.updateFieldsRemainingHint(this.getCurrentSection());
+        }, 120);
+        document.addEventListener('input', liveHintDebounced);
+        document.addEventListener('change', liveHintDebounced);
         document.addEventListener('input', this.debounce(() => {
             if (!window.__CP_MEMBER_MODE) this.saveProgress();
         }, 1000));
@@ -414,8 +419,13 @@ class RentalApplication {
             this._autoSaveTimer = setInterval(() => this.saveProgress(), this.config.AUTO_SAVE_INTERVAL);
         }
 
-        // Initialise fields-remaining hint for the first section
-        setTimeout(() => this.updateFieldsRemainingHint(this._getStepSequence()[0] || 1), 50);
+        // Initialise fields-remaining hint, what-you-need card, and descriptive Next buttons
+        this._renderWhatYouNeedCard();
+        this._updateStepIntros();
+        setTimeout(() => {
+            this.updateFieldsRemainingHint(this._getStepSequence()[0] || 1);
+            this._updateNextButtonLabels();
+        }, 50);
 
         if (isMemberMode) {
             if (typeof window.__CP_ON_APPLY_READY === 'function') {
@@ -1503,6 +1513,155 @@ class RentalApplication {
         location.reload();
     }
 
+    // ---------- What You'll Need Card & Step Intros ----------
+    _renderWhatYouNeedCard() {
+        const card = document.getElementById('whatYouNeedCard');
+        if (!card) return;
+        const lang = this.state.language || 'en';
+        let items;
+        if (typeof this._memberWhatYouNeedItems === 'function') {
+            items = this._memberWhatYouNeedItems(lang);
+        } else if (lang === 'es') {
+            items = [
+                'Últimos 4 dígitos de SSN o ID oficial',
+                'Dirección actual y contacto del propietario',
+                'Ingreso mensual y datos de empleo',
+                'Opcional: fotos de ID y talones de pago',
+            ];
+        } else {
+            items = [
+                'Last 4 digits of SSN (or Gov ID / ITIN)',
+                'Current address & landlord contact',
+                'Monthly income & employment details',
+                'Optional: ID & pay stub photos to speed review',
+            ];
+        }
+        const title = document.createElement('div');
+        title.className = 'what-you-need-title';
+        title.appendChild(this._icon('fas fa-list-check'));
+        title.appendChild(document.createTextNode(lang === 'es' ? 'Lo que necesitará' : 'What you’ll need'));
+        const list = document.createElement('ul');
+        list.className = 'what-you-need-list';
+        items.forEach((text) => {
+            const li = document.createElement('li');
+            li.appendChild(this._icon('fas fa-check-circle'));
+            const span = document.createElement('span');
+            span.textContent = text;
+            li.appendChild(span);
+            list.appendChild(li);
+        });
+        card.replaceChildren(title, list);
+    }
+
+    _updateStepIntros() {
+        const lang = this.state.language || 'en';
+        const defaults = lang === 'es' ? {
+            1: 'Confirme sus datos básicos para vincular su solicitud correctamente.',
+            2: 'Indique dónde vive actualmente para verificar su historial de vivienda.',
+            3: 'Comparta su fuente de ingresos actual. Independientes, jubilados y estudiantes son bienvenidos.',
+            5: 'Solo los últimos 4 dígitos del SSN (nunca el SSN completo) — encriptado para evaluación.',
+            6: 'Revise sus respuestas, adjunte documentos opcionales y confirme abajo.',
+        } : {
+            1: 'Confirm your basic details so we can match you to the right application.',
+            2: 'Tell us where you currently live so we can verify your housing history.',
+            3: 'Share your current income source. Self-employed, retired, and student applicants are welcome.',
+            5: 'Last 4 digits of SSN only (never full SSN) — encrypted and used strictly for screening.',
+            6: 'Review your answers, attach optional documents to speed up approval, and confirm below.',
+        };
+        const overrides = this._memberStepIntroOverrides || {};
+        [1, 2, 3, 5, 6].forEach((n) => {
+            const el = document.getElementById(`stepIntro${n}`);
+            if (!el) return;
+            const custom = overrides[lang]?.[n] || overrides[n];
+            el.textContent = custom || defaults[n] || '';
+        });
+        const tip = document.getElementById('uploadSwitchTipText');
+        if (tip) {
+            tip.textContent = lang === 'es'
+                ? '¿Cambiará de app en su teléfono para buscar un recibo o ID? Sus datos permanecen guardados mientras esta pestaña siga abierta.'
+                : 'Switching apps on your phone to grab a pay stub or ID? Your entries stay saved while this tab stays open.';
+        }
+    }
+
+    _getShortStepDestName(stepNum, lang) {
+        const custom = this._memberStepLabelOverrides?.[lang]?.[stepNum] || this._memberStepLabelOverrides?.[stepNum];
+        if (custom) return custom;
+        const mapEn = {
+            1: 'Your Info',
+            2: 'Residency',
+            3: 'Employment',
+            4: 'Household',
+            5: 'Identity & Details',
+            6: 'Review & Submit',
+        };
+        const mapEs = {
+            1: 'Sus Datos',
+            2: 'Residencia',
+            3: 'Empleo',
+            4: 'Hogar',
+            5: 'Identidad',
+            6: 'Revisar y Enviar',
+        };
+        return (lang === 'es' ? mapEs : mapEn)[stepNum] || '';
+    }
+
+    _updateNextButtonLabels() {
+        const lang = this.state.language || 'en';
+        const seq = this._getStepSequence();
+        seq.forEach((stepNum, idx) => {
+            const section = document.getElementById(`section${stepNum}`);
+            if (!section) return;
+            const nextBtn = section.querySelector('.btn-next');
+            if (!nextBtn) return;
+            const nextStep = seq[idx + 1];
+            const span = nextBtn.querySelector('[data-i18n="nextStep"]') || nextBtn.querySelector('span');
+            if (!span) return;
+            if (nextStep) {
+                const dest = this._getShortStepDestName(nextStep, lang);
+                span.textContent = lang === 'es'
+                    ? (dest ? `Continuar a ${dest}` : 'Continuar')
+                    : (dest ? `Continue to ${dest}` : 'Continue');
+            } else {
+                span.textContent = lang === 'es' ? 'Continuar' : 'Continue';
+            }
+        });
+    }
+
+    _showStepErrorBanner(section, labels) {
+        if (!section) return;
+        let banner = section.querySelector('.step-error-banner');
+        if (!labels || labels.length === 0) {
+            if (banner) banner.remove();
+            return;
+        }
+        const lang = this.state.language || 'en';
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.className = 'step-error-banner';
+            banner.setAttribute('role', 'alert');
+            section.insertBefore(banner, section.firstChild);
+        }
+        const shown = labels.slice(0, 3);
+        const extra = labels.length - shown.length;
+        const listStr = shown.join(', ') + (extra > 0 ? (lang === 'es' ? ` y ${extra} más` : ` and ${extra} more`) : '');
+        const icon = this._icon('fas fa-exclamation-circle');
+        const body = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = lang === 'es'
+            ? 'Revise algunos campos antes de continuar'
+            : 'Please check a few fields before continuing';
+        const desc = document.createElement('span');
+        desc.textContent = listStr;
+        body.append(strong, desc);
+        banner.replaceChildren(icon, body);
+    }
+
+    _clearStepErrorBanner(section) {
+        if (!section) return;
+        const banner = section.querySelector('.step-error-banner');
+        if (banner) banner.remove();
+    }
+
     // ---------- Fields-remaining hint on Next button ----------
     updateFieldsRemainingHint(sectionNumber) {
         const section = document.getElementById(`section${sectionNumber}`);
@@ -1528,14 +1687,18 @@ class RentalApplication {
             }
         });
 
+        const lang = this.state.language || 'en';
         if (emptyCount > 0) {
-            hint.textContent = emptyCount === 1
-                ? '1 required field still needs to be filled'
-                : `${emptyCount} required fields still need to be filled`;
+            hint.textContent = lang === 'es'
+                ? (emptyCount === 1 ? 'Falta 1 campo requerido' : `Faltan ${emptyCount} campos requeridos`)
+                : (emptyCount === 1 ? '1 required field left' : `${emptyCount} required fields left`);
             hint.classList.add('has-remaining');
+            hint.classList.remove('all-ready');
         } else {
-            hint.textContent = '';
+            hint.textContent = lang === 'es' ? 'Listo para continuar ✓' : 'All required fields complete ✓';
             hint.classList.remove('has-remaining');
+            hint.classList.add('all-ready');
+            this._clearStepErrorBanner(section);
         }
     }
 
@@ -1548,11 +1711,16 @@ class RentalApplication {
         const progressFill = document.getElementById('progressFill');
         if (progressFill) progressFill.style.width = `${progress}%`;
         const progressContainer = document.querySelector('.progress-container');
+        const lang = this.state.language || 'en';
         const t = this.getTranslations();
-        const stepNames = [t.step1Label, t.step2Label, t.step3Label, t.step4Label, t.step5Label, t.step6Label];
+        const baseStepNames = [t.step1Label, t.step2Label, t.step3Label, t.step4Label, t.step5Label, t.step6Label];
+        const getStepLabel = (stepNum) => {
+            const custom = this._memberStepLabelOverrides?.[lang]?.[stepNum] || this._memberStepLabelOverrides?.[stepNum];
+            return custom || baseStepNames[stepNum - 1] || '';
+        };
         const progressText = total === 1
-            ? `${stepNames[currentSection - 1] || ''}`
-            : `${t.stepPrefix} ${curIdx + 1} ${t.stepOf} ${total}: ${stepNames[currentSection - 1]}`;
+            ? `${getStepLabel(currentSection)}`
+            : `${t.stepPrefix} ${curIdx + 1} ${t.stepOf} ${total}: ${getStepLabel(currentSection)}`;
         if (progressContainer) progressContainer.setAttribute('data-progress-text', progressText);
         let displayNum = 0;
         for (let i = 1; i <= 6; i++) {
@@ -1568,15 +1736,20 @@ class RentalApplication {
             }
             displayNum++;
             step.style.display = '';
+            const lblEl = step.querySelector('.step-label');
+            if (lblEl) lblEl.textContent = getStepLabel(i);
             const numEl = step.querySelector('.step-number');
-            if (numEl) numEl.textContent = String(displayNum);
             if (stepIdx < curIdx) {
                 step.classList.add('completed', 'clickable-step');
                 step.setAttribute('role', 'button');
                 step.setAttribute('tabindex', '0');
+                if (numEl) numEl.replaceChildren(this._icon('fas fa-check'));
+            } else {
+                if (numEl) numEl.textContent = String(displayNum);
             }
             if (i === currentSection) step.classList.add('active');
         }
+        this._updateNextButtonLabels();
     }
 
     // ---------- Step validation ----------
@@ -1721,7 +1894,21 @@ class RentalApplication {
                 section.querySelectorAll('input[name="Preferred Time"]').forEach(cb => cb.classList.remove('is-invalid'));
             }
         }
-        if (!isStepValid && firstInvalidField) this.scrollToInvalidField(firstInvalidField);
+        if (!isStepValid) {
+            const invalidLabels = [];
+            section.querySelectorAll('.is-invalid').forEach((inv) => {
+                if (inv.type !== 'hidden' && !inv.offsetParent) return;
+                const id = inv.id;
+                let lbl = id ? section.querySelector(`label[for="${CSS.escape(id)}"]`) : null;
+                if (!lbl) lbl = inv.closest('.form-group')?.querySelector('label');
+                const txt = (lbl?.textContent || inv.getAttribute('aria-label') || inv.name || '').replace(/\*+/g, '').trim();
+                if (txt && !invalidLabels.includes(txt)) invalidLabels.push(txt);
+            });
+            this._showStepErrorBanner(section, invalidLabels);
+            if (firstInvalidField) this.scrollToInvalidField(firstInvalidField);
+        } else {
+            this._clearStepErrorBanner(section);
+        }
         return isStepValid;
     }
 
@@ -2477,6 +2664,7 @@ class RentalApplication {
                 hintEn: "Driver's license, state ID, or passport photo page",
                 hintEs: 'Licencia de conducir, ID estatal o pasaporte',
                 multi: false,
+                recommended: true,
             },
             {
                 key: 'gov_id_back',
@@ -2499,6 +2687,7 @@ class RentalApplication {
                 hintEn: 'Last 2–3 recent pay stubs or income offer letters',
                 hintEs: 'Últimos 2–3 recibos recientes o comprobante de ingresos',
                 multi: true,
+                recommended: true,
             },
             {
                 key: 'bank_statement',
@@ -2633,6 +2822,8 @@ class RentalApplication {
                 const serverFiles = Array.isArray(this._memberServerDocs)
                     ? this._memberServerDocs.filter(d => d._slotKey === slot.key)
                     : [];
+                const uploadingName = this._memberUploadingSlots ? this._memberUploadingSlots[slot.key] : '';
+                const isUploading = Boolean(uploadingName);
                 const totalSlotCount = slotFiles.length + serverFiles.length;
                 const card = document.createElement('div');
                 card.className = 'doc-slot-card' + (totalSlotCount ? ' has-files' : '');
@@ -2644,10 +2835,20 @@ class RentalApplication {
                 titleSpan.appendChild(this._icon(slot.icon));
                 titleSpan.appendChild(document.createTextNode(' ' + (lang === 'es' ? slot.titleEs : slot.titleEn)));
                 const badge = document.createElement('span');
-                badge.className = 'doc-slot-badge' + (totalSlotCount ? ' attached' : '');
-                badge.textContent = totalSlotCount
-                    ? (lang === 'es' ? `${totalSlotCount} listo(s)` : `${totalSlotCount} attached`)
-                    : (lang === 'es' ? 'Opcional' : 'Optional');
+                if (isUploading) {
+                    badge.className = 'doc-slot-badge uploading';
+                    badge.appendChild(this._icon('fas fa-circle-notch fa-spin'));
+                    badge.appendChild(document.createTextNode(' ' + (lang === 'es' ? 'Subiendo…' : 'Uploading…')));
+                } else if (totalSlotCount) {
+                    badge.className = 'doc-slot-badge attached';
+                    badge.textContent = lang === 'es' ? `${totalSlotCount} listo(s)` : `${totalSlotCount} attached`;
+                } else if (slot.recommended) {
+                    badge.className = 'doc-slot-badge recommended';
+                    badge.textContent = lang === 'es' ? 'Recomendado' : 'Recommended';
+                } else {
+                    badge.className = 'doc-slot-badge';
+                    badge.textContent = lang === 'es' ? 'Opcional' : 'Optional';
+                }
                 head.append(titleSpan, badge);
 
                 const hint = document.createElement('div');
@@ -2691,6 +2892,7 @@ class RentalApplication {
                 const browseBtn = document.createElement('button');
                 browseBtn.type = 'button';
                 browseBtn.className = 'doc-slot-btn';
+                browseBtn.disabled = isUploading;
                 browseBtn.appendChild(this._icon('fas fa-folder-open'));
                 browseBtn.appendChild(document.createTextNode(' ' + (totalSlotCount && !slot.multi ? (lang === 'es' ? 'Reemplazar' : 'Replace') : (lang === 'es' ? 'Elegir Archivo' : 'Browse File'))));
                 browseBtn.addEventListener('click', () => fileInp.click());
@@ -2698,6 +2900,7 @@ class RentalApplication {
                 const camBtn = document.createElement('button');
                 camBtn.type = 'button';
                 camBtn.className = 'doc-slot-btn doc-slot-btn--cam';
+                camBtn.disabled = isUploading;
                 camBtn.appendChild(this._icon('fas fa-camera'));
                 camBtn.appendChild(document.createTextNode(' ' + (lang === 'es' ? 'Cámara' : 'Take Photo')));
                 camBtn.addEventListener('click', () => camInp.click());
@@ -2706,6 +2909,24 @@ class RentalApplication {
 
                 const fileListWrap = document.createElement('div');
                 fileListWrap.className = 'doc-slot-files';
+                if (isUploading) {
+                    const row = document.createElement('div');
+                    row.className = 'doc-slot-file-row is-uploading';
+                    const spBadge = document.createElement('span');
+                    spBadge.className = 'doc-slot-pdf-icon';
+                    spBadge.appendChild(this._icon('fas fa-spinner fa-spin'));
+                    const meta = document.createElement('div');
+                    meta.className = 'doc-slot-file-meta';
+                    const nm = document.createElement('div');
+                    nm.className = 'doc-slot-file-name';
+                    nm.textContent = uploadingName;
+                    const st = document.createElement('div');
+                    st.className = 'doc-slot-file-size';
+                    st.textContent = lang === 'es' ? 'Subiendo de forma segura…' : 'Uploading securely…';
+                    meta.append(nm, st);
+                    row.append(spBadge, meta);
+                    fileListWrap.appendChild(row);
+                }
                 serverFiles.forEach((sd) => {
                     const row = document.createElement('div');
                     row.className = 'doc-slot-file-row';
@@ -3960,6 +4181,8 @@ class RentalApplication {
             });
 
             this.updateProgressBar();
+            this._renderWhatYouNeedCard();
+            this._updateStepIntros();
             this._refreshAllCoApplicantCardsLanguage();
             if (typeof this._renderCreditNoticeText === 'function') this._renderCreditNoticeText();
             if (typeof this._syncPrimarySsnModeUi === 'function') this._syncPrimarySsnModeUi();
@@ -3970,6 +4193,7 @@ class RentalApplication {
 
             if (this.getCurrentSection() === 6) {
                 this.generateApplicationSummary();
+                this._renderPreSubmitChecklist();
             }
 
             try {
@@ -6417,6 +6641,75 @@ class RentalApplication {
                 }
             });
         });
+        this._renderPreSubmitChecklist();
+    }
+
+    _renderPreSubmitChecklist() {
+        const box = document.getElementById('preSubmitChecklist');
+        if (!box) return;
+        const lang = this.state.language || 'en';
+        let items;
+        if (typeof this._memberChecklistItems === 'function') {
+            items = this._memberChecklistItems(lang);
+        } else {
+            const hasName = Boolean((document.getElementById('firstName')?.value || '').trim() && (document.getElementById('lastName')?.value || '').trim());
+            const hasAddr = Boolean((document.getElementById('currentAddress')?.value || '').trim());
+            const incomeRaw = String(document.getElementById('monthlyIncome')?.value || '').trim();
+            const docCount = (this._uploadedFiles?.length || 0) + (this._memberServerDocs?.length || 0);
+            const feeTxt = document.querySelector('.fee-info h4')?.textContent || (lang === 'es' ? 'Tarifa: $50 / adulto' : 'Fee: $50 / adult');
+            items = [
+                {
+                    kind: hasName ? 'ok' : 'warn',
+                    title: lang === 'es' ? 'Datos Personales' : 'Personal Info',
+                    sub: hasName ? (lang === 'es' ? 'Completado' : 'Completed') : (lang === 'es' ? 'Revisar Paso 1' : 'Check Step 1'),
+                },
+                {
+                    kind: hasAddr ? 'ok' : 'warn',
+                    title: lang === 'es' ? 'Residencia Actual' : 'Current Address',
+                    sub: hasAddr ? (lang === 'es' ? 'Completado' : 'Completed') : (lang === 'es' ? 'Revisar Paso 2' : 'Check Step 2'),
+                },
+                {
+                    kind: incomeRaw ? 'ok' : 'info',
+                    title: lang === 'es' ? 'Ingresos' : 'Income Details',
+                    sub: incomeRaw ? `$${Number(incomeRaw.replace(/[^0-9.]/g, '') || 0).toLocaleString('en-US')}/mo` : (lang === 'es' ? 'Revisar si aplica' : 'Verify if applicable'),
+                },
+                {
+                    kind: docCount > 0 ? 'ok' : 'info',
+                    title: lang === 'es' ? 'Documentos' : 'Documents',
+                    sub: docCount > 0
+                        ? (lang === 'es' ? `${docCount} archivo(s) listo(s)` : `${docCount} file(s) attached`)
+                        : (lang === 'es' ? 'Opcional — acelera revisión' : 'Optional — upload now or later'),
+                },
+                {
+                    kind: 'info',
+                    title: lang === 'es' ? 'Tarifa de Solicitud' : 'Application Fee',
+                    sub: feeTxt.replace(/^Application Fee:\s*/i, '').replace(/^Tarifa de Solicitud:\s*/i, '') || '$50 / adult',
+                },
+            ];
+        }
+        const heading = document.createElement('h4');
+        heading.appendChild(this._icon('fas fa-clipboard-check'));
+        heading.appendChild(document.createTextNode(lang === 'es' ? 'Antes de Enviar' : 'Before You Submit'));
+        const grid = document.createElement('div');
+        grid.className = 'pre-submit-checklist-grid';
+        items.forEach((it) => {
+            const tile = document.createElement('div');
+            tile.className = `psc-item is-${it.kind || 'info'}`;
+            const iconCls = it.kind === 'ok'
+                ? 'fas fa-check-circle'
+                : (it.kind === 'warn' ? 'fas fa-exclamation-triangle' : 'fas fa-info-circle');
+            tile.appendChild(this._icon(iconCls));
+            const txt = document.createElement('div');
+            const strong = document.createElement('strong');
+            strong.textContent = it.title;
+            const sub = document.createElement('span');
+            sub.textContent = it.sub;
+            txt.append(strong, sub);
+            tile.appendChild(txt);
+            grid.appendChild(tile);
+        });
+        box.replaceChildren(heading, grid);
+        box.style.display = 'block';
     }
 
     // ================================================================
