@@ -981,7 +981,7 @@
           screening_policy: { tier: 'flexible_credit', credit_policy: 'no_minimum_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
           application_fee_display: 'structured_only',
           minimum_lease_months: 12,
-          benefit_summary: 'Reduced $500 refundable deposit and no minimum credit score required.',
+          benefit_summary: null,
         },
         second_chance_eviction: {
           deposit_policy: { mode: 'fixed_amount', amount: 1000, refundable: true, installments: 2 },
@@ -998,18 +998,10 @@
             guarantors_accepted: true,
             alternative_id_accepted: true,
             self_employed_income_accepted: true,
-            supplemental_options: [
-              'Individualized second-chance review — past rental history is evaluated alongside current income stability',
-              'Current/prior landlord reference, rent ledger, or 3 months bank statements accepted',
-              'Co-signers, guarantors, and split refundable deposit options available',
-            ],
-            background_check_note: 'Welcoming individualized review focused on current income stability and forward rental readiness — applied uniformly to all applicants.',
-            conditional_approval_note: 'Conditional approval may be required depending on individualized review (income proof, rent ledger, co-signer, or adjusted refundable deposit terms confirmed in writing before signing).',
-            holding_deposit_window_hours: 24,
           },
           application_fee_display: 'structured_only',
           minimum_lease_months: 6,
-          benefit_summary: 'Individualized second-chance review with split refundable deposit and alternative income proof accepted.',
+          benefit_summary: null,
         },
         low_move_in: {
           deposit_policy: { mode: 'zero_deposit', amount: 0, refundable: true },
@@ -1017,7 +1009,7 @@
           screening_policy: { tier: 'low_move_in', credit_policy: 'flexible_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
           application_fee_display: 'structured_only',
           minimum_lease_months: 12,
-          benefit_summary: "$0 security deposit and $500 off first month's rent.",
+          benefit_summary: null,
         },
         all_inclusive_simple: {
           deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
@@ -1025,7 +1017,7 @@
           screening_policy: { tier: 'flexible_credit', credit_policy: 'flexible_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true, alternative_id_accepted: true, self_employed_income_accepted: true },
           application_fee_display: 'structured_only',
           minimum_lease_months: 12,
-          benefit_summary: 'Reduced $500 refundable deposit with simplified upkeep where available.',
+          benefit_summary: null,
         },
       };
 

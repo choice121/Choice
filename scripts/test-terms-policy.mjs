@@ -188,8 +188,10 @@ test('rotation: eviction_friendly cue opts in, flags source no-evictions conflic
   ], 'eviction-friendly');
   assert.equal(snap.eviction_opted_in, true);
   assert.equal(snap.assignments[0].screening_policy.eviction_policy, 'case_by_case');
-  assert.equal(snap.assignments[0].screening_policy.holding_deposit_window_hours, 24);
-  assert.ok(snap.assignments[0].screening_policy.conditional_approval_note);
+  assert.equal(snap.assignments[0].screening_policy.broken_lease_policy, 'case_by_case');
+  assert.equal(snap.assignments[0].screening_policy.holding_deposit_window_hours, undefined);
+  assert.equal(snap.assignments[0].screening_policy.conditional_approval_note, undefined);
+  assert.equal(snap.assignments[0].benefit_summary, '');
   assert.equal(snap.assignments[0].source_conflict, true);
   assert.equal(snap.assignments[0].recommended_action, 'confirm_authorization_or_swap');
   assert.equal(snap.assignments[0].minimum_lease_months, 12, 'HOA 12mo minimum must be preserved');

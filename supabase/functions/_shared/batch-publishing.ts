@@ -109,7 +109,6 @@ export const CLIENT_SAFE_PROPERTY_FIELDS = [
   'cleaning_fee',
   'cleaning_fee_refundable',
   'key_deposit',
-  'move_in_special',
   'hoa_fee',
   'hoa_fee_frequency',
   'parking',
@@ -137,16 +136,8 @@ export const CLIENT_SAFE_PROPERTY_FIELDS = [
   'default_late_fee_daily',
   'maintenance_profile',
   'maintenance_facts_raw',
-  'public_context',
-  'deposit_policy',
-  'move_in_special_config',
-  'screening_policy',
-  'lease_terms',
-  'minimum_lease_months',
-  'lease_term_options',
   'application_fee_display',
-  'benefit_summary',
-  'description_mode',
+  'public_context',
   'featured',
   'created_at',
   'updated_at',
@@ -701,7 +692,6 @@ export function projectClientSafeProperty(
       safe.monthly_rent = co.monthly_rent;
     }
     if (co.deposit_policy !== undefined) {
-      safe.deposit_policy = co.deposit_policy;
       const computed = computeEffectiveDeposit(
         safe.monthly_rent != null ? Number(safe.monthly_rent) : null,
         co.deposit_policy,
@@ -729,15 +719,7 @@ export function projectClientSafeProperty(
     if (co.default_proration_method !== undefined) safe.default_proration_method = co.default_proration_method;
     if (co.default_late_fee_flat !== undefined) safe.default_late_fee_flat = co.default_late_fee_flat;
     if (co.default_late_fee_daily !== undefined) safe.default_late_fee_daily = co.default_late_fee_daily;
-    if (co.move_in_special !== undefined) safe.move_in_special = co.move_in_special;
-    if (co.move_in_special_config !== undefined) safe.move_in_special_config = co.move_in_special_config;
-    if (co.screening_policy !== undefined) safe.screening_policy = co.screening_policy;
-    if (co.lease_terms !== undefined) safe.lease_terms = co.lease_terms;
-    if (co.minimum_lease_months !== undefined) safe.minimum_lease_months = co.minimum_lease_months;
-    if (co.lease_term_options !== undefined) safe.lease_term_options = co.lease_term_options;
     if (co.application_fee_display !== undefined) safe.application_fee_display = co.application_fee_display;
-    if (co.benefit_summary !== undefined) safe.benefit_summary = co.benefit_summary;
-    if (co.description_mode !== undefined) safe.description_mode = co.description_mode;
     if (co.client_note !== undefined) safe.client_note = co.client_note;
     if (co.published_description !== undefined) safe.description = co.published_description;
     if (co.utility_matrix !== undefined) {
@@ -759,18 +741,34 @@ export function projectClientSafeProperty(
       safe.security_deposit !== null && safe.security_deposit !== undefined && Number.isFinite(Number(safe.security_deposit))
         ? Number(safe.security_deposit)
         : null;
+    const rowDepPolicy = sanitizeDepositPolicy(row.deposit_policy);
     const computed = computeEffectiveDeposit(
       safe.monthly_rent != null ? Number(safe.monthly_rent) : null,
-      safe.deposit_policy as DepositPolicy | null | undefined,
+      rowDepPolicy,
       baseDeposit,
     );
     if (computed !== null) safe.security_deposit = computed;
   }
 
-  // Respect waived fee display; otherwise keep $50 platform default in structured field
+  // Never emit card/detail promo or screening badges in client-safe API responses
+  for (const hiddenKey of [
+    'benefit_summary',
+    'screening_policy',
+    'move_in_special',
+    'move_in_special_config',
+    'deposit_policy',
+    'lease_terms',
+    'minimum_lease_months',
+    'lease_term_options',
+    'description_mode',
+  ]) {
+    delete safe[hiddenKey];
+  }
+
+  // Keep $50 platform default in structured field (never waived)
   const feeDisplay = sanitizeApplicationFeeDisplay(safe.application_fee_display);
   safe.application_fee_display = feeDisplay;
-  safe.application_fee = feeDisplay === 'waived' ? 0 : (Number(safe.application_fee) >= 0 ? Number(safe.application_fee) || 50 : 50);
+  safe.application_fee = Number(safe.application_fee) > 0 ? Number(safe.application_fee) : 50;
 
   if (photos !== undefined) {
     safe.property_photos = sanitizeClientPhotos(photos);

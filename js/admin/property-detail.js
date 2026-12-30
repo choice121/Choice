@@ -742,8 +742,6 @@
     if (p.admin_fee) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Admin/Move-in Fee: $${Number(p.admin_fee).toLocaleString()}</div>`);
     if (p.minimum_income_multiplier) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Min. Income: ${p.minimum_income_multiplier}× rent/mo</div>`);
     if (p.minimum_credit_score) leaseItems.push(`<div class="pd-amenity-item">${ico('dot')}Min. Credit Score: ${p.minimum_credit_score}</div>`);
-    if (p.move_in_special) leaseItems.push(`<div class="pd-amenity-item" style="grid-column:1/-1">${ico('dot')}<strong>Move-in Special:</strong> ${esc(p.move_in_special)}</div>`);
-    if (p.benefit_summary) leaseItems.push(`<div class="pd-amenity-item" style="grid-column:1/-1">${ico('dot')}<strong>Card Highlight:</strong> ${esc(p.benefit_summary)}</div>`);
     if (p.showing_instructions) leaseItems.push(`<div class="pd-amenity-item" style="grid-column:1/-1">${ico('dot')}<strong>Showings:</strong> ${esc(p.showing_instructions)}</div>`);
 
     const hasAmen  = amenItems.length > 0;
@@ -1089,18 +1087,17 @@
       const SHARE_PRESETS = {
         canonical: { label: 'Use Property Terms As-Is', overrides: null },
         flexible_credit: {
-          label: 'Flexible Credit ($500 deposit, no min score)',
+          label: 'Flexible Credit ($500 deposit)',
           overrides: {
             deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
             security_deposit: 500,
             screening_policy: { tier: 'flexible_credit', credit_policy: 'no_minimum_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true },
             lease_term_options: ['12 months', 'Flexible renewal options'],
             minimum_lease_months: 12,
-            benefit_summary: 'Reduced $500 refundable deposit and no minimum credit score required.',
           },
         },
         second_chance_eviction: {
-          label: 'Second-Chance ($1,000 split deposit, case-by-case)',
+          label: 'Second-Chance ($1,000 deposit, case-by-case)',
           overrides: {
             deposit_policy: { mode: 'fixed_amount', amount: 1000, refundable: true, installments: 2 },
             security_deposit: 1000,
@@ -1114,18 +1111,9 @@
               minimum_income_multiplier: 2.0,
               co_signers_accepted: true,
               guarantors_accepted: true,
-              supplemental_options: [
-                'Individualized second-chance review — past rental history is evaluated alongside current income stability',
-                'Current/prior landlord reference, rent ledger, or 3 months bank statements accepted',
-                'Co-signers, guarantors, and split refundable deposit options available',
-              ],
-              background_check_note: 'Welcoming individualized review focused on current income stability and forward rental readiness — applied uniformly to all applicants.',
-              conditional_approval_note: 'Conditional approval may be required depending on individualized review (income proof, rent ledger, co-signer, or adjusted refundable deposit terms confirmed in writing before signing).',
-              holding_deposit_window_hours: 24,
             },
             lease_term_options: ['6 months', '12 months', 'Flexible — confirmed in lease'],
             minimum_lease_months: 6,
-            benefit_summary: 'Individualized second-chance review with split refundable deposit and alternative income proof accepted.',
           },
         },
         low_move_in: {
@@ -1134,11 +1122,9 @@
             deposit_policy: { mode: 'zero_deposit', amount: 0, refundable: true, note: 'No upfront security deposit required on this placement.' },
             security_deposit: 0,
             move_in_special_config: { type: 'first_month_discount_flat', amount: 500, label: "$500 off first month's rent" },
-            move_in_special: "$500 off first month's rent",
             screening_policy: { tier: 'low_move_in', credit_policy: 'flexible_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true },
             lease_term_options: ['12 months', '18 months'],
             minimum_lease_months: 12,
-            benefit_summary: "$0 security deposit and $500 off first month's rent.",
           },
         },
         all_inclusive_simple: {
@@ -1149,7 +1135,6 @@
             screening_policy: { tier: 'flexible_credit', credit_policy: 'flexible_score', minimum_credit_score: null, income_policy: 'flexible', minimum_income_multiplier: null, co_signers_accepted: true, guarantors_accepted: true },
             lease_term_options: ['12 months', 'Month-to-month renewal option'],
             minimum_lease_months: 12,
-            benefit_summary: 'Reduced $500 refundable deposit with simplified upkeep where available.',
           },
         },
       };

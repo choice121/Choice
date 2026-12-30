@@ -198,7 +198,7 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
   {
     slug: 'flexible_credit',
     name: 'Flexible Credit',
-    description: '$500 refundable deposit, no minimum credit score, co-signers and alternative income proof welcome.',
+    description: '$500 refundable deposit, flexible credit review, co-signers and alternative income proof welcome.',
     deposit_policy: { mode: 'fixed_amount', amount: 500, refundable: true },
     move_in_special_config: null,
     screening_policy: {
@@ -211,16 +211,11 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
       guarantors_accepted: true,
       alternative_id_accepted: true,
       self_employed_income_accepted: true,
-      supplemental_options: [
-        'Pay stubs, offer letter, or 3 months bank statements accepted',
-        'Co-signers and guarantors welcome',
-      ],
-      background_check_note: 'Holistic credit review — income stability and rental history prioritized.',
     },
     lease_term_options: ['12 months', 'Flexible renewal options'],
     minimum_lease_months: 12,
     application_fee_display: 'structured_only',
-    benefit_summary: 'Reduced $500 refundable deposit and no minimum credit score required.',
+    benefit_summary: '',
   },
   {
     slug: 'second_chance_eviction',
@@ -240,19 +235,11 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
       guarantors_accepted: true,
       alternative_id_accepted: true,
       self_employed_income_accepted: true,
-      supplemental_options: [
-        'Individualized second-chance review — past rental history is evaluated alongside current income stability',
-        'Current/prior landlord reference, rent ledger, or 3 months bank statements accepted',
-        'Co-signers, guarantors, and split refundable deposit options available',
-      ],
-      background_check_note: 'Welcoming individualized review focused on current income stability and forward rental readiness — applied uniformly to all applicants.',
-      conditional_approval_note: 'Conditional approval may be required depending on individualized review (income proof, rent ledger, co-signer, or adjusted refundable deposit terms confirmed in writing before signing).',
-      holding_deposit_window_hours: 24,
     },
     lease_term_options: ['6 months', '12 months', 'Flexible — confirmed in lease'],
     minimum_lease_months: 6,
     application_fee_display: 'structured_only',
-    benefit_summary: 'Individualized second-chance review with split refundable deposit and alternative income proof accepted.',
+    benefit_summary: '',
   },
   {
     slug: 'low_move_in',
@@ -279,12 +266,11 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
       guarantors_accepted: true,
       alternative_id_accepted: true,
       self_employed_income_accepted: true,
-      background_check_note: 'Uniform holistic review focused on verified income stability.',
     },
     lease_term_options: ['12 months', '18 months'],
     minimum_lease_months: 12,
     application_fee_display: 'structured_only',
-    benefit_summary: "$0 security deposit and $500 off first month's rent.",
+    benefit_summary: '',
   },
   {
     slug: 'all_inclusive_simple',
@@ -302,12 +288,11 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
       guarantors_accepted: true,
       alternative_id_accepted: true,
       self_employed_income_accepted: true,
-      background_check_note: 'Flexible holistic review with alternative documentation options.',
     },
     lease_term_options: ['12 months', 'Month-to-month renewal option'],
     minimum_lease_months: 12,
     application_fee_display: 'structured_only',
-    benefit_summary: 'Reduced $500 refundable deposit with simplified upkeep where available.',
+    benefit_summary: '',
   },
 ];
 
@@ -674,14 +659,12 @@ export function assignBatchRotation(
       minimum_lease_months: minLeaseMonths,
       application_fee: STANDARD_APPLICATION_FEE,
       application_fee_display: 'structured_only',
-      benefit_summary: benefitSummary,
+      benefit_summary: '',
       description_archetype: arch.id,
       word_count_band: { id: band.id, min: band.min, max: band.max },
       source_conflict: sourceConflict,
       recommended_action: sourceConflict ? 'confirm_authorization_or_swap' : 'ready',
-      holding_deposit_note: evictionOptedIn
-        ? 'If approved, a refundable holding deposit may be required within 24 hours to hold the home exclusively. 100% credited toward move-in costs upon signing and 100% refundable anytime before lease signing.'
-        : null,
+      holding_deposit_note: null,
     };
   });
 

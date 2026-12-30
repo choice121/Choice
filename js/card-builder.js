@@ -217,14 +217,6 @@
     var rentHtml = fmtRent(p.monthly_rent);
     var rentUnit = Number(p.monthly_rent) > 0 ? '<span class="property-card-price-unit">/mo</span>' : '';
 
-    // ── Optional single-line highlight (when explicitly set) ──
-    var highlightHtml = '';
-    var hl = String(p.benefit_summary || (p.move_in_special_config && p.move_in_special_config.label) || '').trim();
-    if (hl) {
-      if (hl.length > 68) hl = hl.slice(0, 65).trim() + '…';
-      highlightHtml = '<div class="property-card-highlight">' + esc(hl) + '</div>';
-    }
-
     // ── Address line (always complete standardized address) ──
     var addrDisplay = esc(fullAddr || titleRaw);
 
@@ -257,7 +249,6 @@
           '</div>' +
           (specsHtml ? '<div class="property-card-specs">' + specsHtml + '</div>' : '') +
           '<div class="property-card-addr">' + addrDisplay + '</div>' +
-          highlightHtml +
         '</a>' +
 
       '</article>'

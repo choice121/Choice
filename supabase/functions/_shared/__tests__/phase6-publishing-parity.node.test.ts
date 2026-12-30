@@ -289,6 +289,7 @@ test('CLIENT_SAFE property column lists stay synchronized across backend project
     migrationSql,
     readFileSync(resolve(ROOT_DIR, 'supabase/migrations/20261226000001_clean_property_data_and_requirements.sql'), 'utf8'),
     readFileSync(resolve(ROOT_DIR, 'supabase/migrations/20261226000004_maintenance_profile_and_parity.sql'), 'utf8'),
+    readFileSync(resolve(ROOT_DIR, 'supabase/migrations/20261227000001_dynamic_terms_utilities_and_manual_descriptions.sql'), 'utf8'),
   ].join('\n');
   const sqlGrantCols = Array.from(
     allGrantSql.matchAll(/GRANT SELECT\s*\(([^)]+)\)\s*ON public\.properties TO anon(?:\s*,\s*authenticated)?;/gi),
@@ -301,6 +302,20 @@ test('CLIENT_SAFE property column lists stay synchronized across backend project
       sqlGrantCols.includes(field),
       `anon GRANT SELECT migrations on public.properties are missing client-safe column: ${field}`,
     );
+  }
+
+  // Ensure card/UI promo & screening clutter fields stay excluded from client-safe projection
+  for (const excludedField of [
+    'benefit_summary',
+    'screening_policy',
+    'move_in_special',
+    'move_in_special_config',
+    'deposit_policy',
+    'lease_terms',
+    'minimum_lease_months',
+    'lease_term_options',
+  ]) {
+    assert.equal(backendFields.includes(excludedField), false, `CLIENT_SAFE_PROPERTY_FIELDS must omit ${excludedField}`);
   }
 
   // Ensure internal columns are NOT in anon GRANT SELECT
@@ -326,8 +341,6 @@ test('CLIENT_SAFE property column lists stay synchronized across backend project
     'admin_notes',
     'batch_id',
     'available_date',
-    'lease_terms',
-    'minimum_lease_months',
     'pets_allowed',
     'pet_types_allowed',
     'pet_deposit',

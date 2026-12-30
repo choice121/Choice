@@ -235,20 +235,23 @@ async function loadProperty(id) {
 
     // 2. Direct property query using explicit client-safe projection
     const CLIENT_SAFE_PROPERTY_SELECT = [
-      'id', 'status', 'title', 'description', 'address', 'unit_number', 'city', 'state', 'zip',
-      'county', 'neighborhood', 'location_context', 'lat', 'lng', 'property_type', 'property_subtype',
-      'year_built', 'floors', 'total_units', 'bedrooms', 'bathrooms', 'half_bathrooms', 'total_bathrooms',
-      'square_footage', 'lot_size_sqft', 'garage_spaces', 'monthly_rent', 'security_deposit',
-      'last_months_rent', 'application_fee', 'admin_fee', 'cleaning_fee', 'cleaning_fee_refundable',
-      'key_deposit', 'move_in_special', 'hoa_fee', 'hoa_fee_frequency', 'parking', 'parking_fee',
-      'ev_charging', 'amenities', 'appliances', 'utilities_included', 'utility_details',
-      'structural_details', 'location_details', 'flooring', 'heating_type', 'cooling_type',
-      'laundry_type', 'has_basement', 'has_central_air', 'floor_plans', 'minimum_income_multiplier',
-      'minimum_credit_score', 'required_documents', 'default_rent_due_day', 'default_proration_method',
-      'default_late_fee_flat', 'default_late_fee_daily', 'maintenance_profile', 'maintenance_facts_raw',
-      'deposit_policy', 'move_in_special_config', 'screening_policy', 'lease_terms',
-      'minimum_lease_months', 'lease_term_options', 'application_fee_display', 'benefit_summary',
-      'description_mode', 'public_context', 'featured', 'created_at', 'updated_at',
+      'id', 'status', 'title', 'description',
+      'address', 'unit_number', 'city', 'state',
+      'zip', 'county', 'neighborhood', 'location_context',
+      'lat', 'lng', 'property_type', 'property_subtype',
+      'year_built', 'floors', 'total_units', 'bedrooms',
+      'bathrooms', 'half_bathrooms', 'total_bathrooms', 'square_footage',
+      'lot_size_sqft', 'garage_spaces', 'monthly_rent', 'security_deposit',
+      'last_months_rent', 'application_fee', 'admin_fee', 'cleaning_fee',
+      'cleaning_fee_refundable', 'key_deposit', 'hoa_fee', 'hoa_fee_frequency',
+      'parking', 'parking_fee', 'ev_charging', 'amenities',
+      'appliances', 'utilities_included', 'utility_details', 'structural_details',
+      'location_details', 'flooring', 'heating_type', 'cooling_type',
+      'laundry_type', 'has_basement', 'has_central_air', 'floor_plans',
+      'minimum_income_multiplier', 'minimum_credit_score', 'required_documents', 'default_rent_due_day',
+      'default_proration_method', 'default_late_fee_flat', 'default_late_fee_daily', 'maintenance_profile',
+      'maintenance_facts_raw', 'application_fee_display', 'public_context', 'featured',
+      'created_at', 'updated_at',
     ].join(', ');
 
     if (!prop) {
@@ -803,20 +806,6 @@ function renderProperty(p) {
     document.getElementById('gallery')?.classList.remove('skeleton-loading');
   }
 
-  // Move-in special banner — inject between gallery strip and detail content
-  if (p.move_in_special) {
-    const _existingBanner = document.getElementById('moveInSpecialBanner');
-    if (!_existingBanner) {
-      const _banner = document.createElement('div');
-      _banner.id = 'moveInSpecialBanner';
-      _banner.className = 'prop-special-inline';
-      _banner.innerHTML = `<i class="fas fa-tag" style="font-size:.8rem"></i><span>${esc(p.move_in_special)}</span>`;
-      const _priceEl = document.getElementById('detailPrice');
-      if (_priceEl) _priceEl.insertAdjacentElement('afterend', _banner);
-      else document.getElementById('propSplitContent')?.insertAdjacentElement('afterbegin', _banner);
-    }
-  }
-
   // Header
   const existingPpBadge = document.getElementById('privatePlacementBadge');
   if (existingPpBadge) existingPpBadge.remove();
@@ -852,7 +841,6 @@ function renderProperty(p) {
   if (p.laundry_type)     headerChips.push({ icon: 'fa-shirt', label: p.laundry_type });
   if (p.parking)          headerChips.push({ icon: 'fa-car', label: p.parking });
   if (p.ev_charging && p.ev_charging !== 'none') headerChips.push({ icon: 'fa-charging-station', label: 'EV Charging' });
-  if (p.move_in_special)  headerChips.push({ icon: 'fa-tag', label: p.move_in_special });
   if (headerChips.length) {
     const chipRow = document.createElement('div');
     chipRow.id = 'detailHeaderChips';
@@ -1222,15 +1210,6 @@ function renderProperty(p) {
   } else if (feeDisplay !== 'hidden') {
     leaseItems.push(`<div class="amenity-item"><i class="fas fa-receipt"></i>Application Fee: $${leaseAppFee.toLocaleString()} / adult</div>`);
   }
-  const scrPol = (p.screening_policy && typeof p.screening_policy === 'object') ? p.screening_policy : {};
-  const leaseOpts = Array.isArray(p.lease_term_options) ? p.lease_term_options.filter(Boolean) : [];
-  if (leaseOpts.length) {
-    leaseItems.push(`<div class="amenity-item"><i class="fas fa-calendar-check"></i>Lease Term Options: ${esc(leaseOpts.join(', '))}</div>`);
-  } else if (p.lease_terms) {
-    leaseItems.push(`<div class="amenity-item"><i class="fas fa-calendar-check"></i>Lease Terms: ${esc(String(p.lease_terms))}</div>`);
-  } else if (p.minimum_lease_months) {
-    leaseItems.push(`<div class="amenity-item"><i class="fas fa-calendar-check"></i>Min. Lease Term: ${Number(p.minimum_lease_months)} months</div>`);
-  }
   if (p.last_months_rent) leaseItems.push(`<div class="amenity-item"><i class="fas fa-calendar-alt"></i>Last Month's Rent: $${Number(p.last_months_rent).toLocaleString()}</div>`);
   if (p.admin_fee) leaseItems.push(`<div class="amenity-item"><i class="fas fa-receipt"></i>Admin / Move-in Fee: $${Number(p.admin_fee).toLocaleString()}</div>`);
   if (p.cleaning_fee) leaseItems.push(`<div class="amenity-item"><i class="fas fa-broom"></i>Cleaning Fee: $${Number(p.cleaning_fee).toLocaleString()}${p.cleaning_fee_refundable === true ? ' (refundable)' : (p.cleaning_fee_refundable === false ? ' (non-refundable)' : '')}</div>`);
@@ -1239,30 +1218,9 @@ function renderProperty(p) {
     const hoaFreq = p.hoa_fee_frequency ? ` / ${esc(p.hoa_fee_frequency)}` : '';
     leaseItems.push(`<div class="amenity-item"><i class="fas fa-building"></i>HOA Fee: $${Number(p.hoa_fee).toLocaleString()}${hoaFreq}</div>`);
   }
-  const specialLabel = (p.move_in_special_config && p.move_in_special_config.label) ? p.move_in_special_config.label : p.move_in_special;
-  if (specialLabel) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-tag icon-green"></i><span><strong>Move-in Special:</strong> ${esc(specialLabel)}</span></div>`);
-  if (p.benefit_summary) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-star icon-green"></i><span><strong>Placement Highlight:</strong> ${esc(p.benefit_summary)}</span></div>`);
   if (p.showing_instructions && !isPrivateView) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-key"></i><span><strong>Showings:</strong> ${esc(p.showing_instructions)}</span></div>`);
-  const creditScoreVal = scrPol.minimum_credit_score ?? p.minimum_credit_score;
-  if (scrPol.credit_policy === 'no_credit_check') {
-    leaseItems.push(`<div class="amenity-item"><i class="fas fa-chart-line icon-sky"></i>Credit: No credit check required</div>`);
-  } else if (scrPol.credit_policy === 'no_minimum_score') {
-    leaseItems.push(`<div class="amenity-item"><i class="fas fa-chart-line icon-sky"></i>Credit: No minimum score required</div>`);
-  } else if (creditScoreVal) {
-    leaseItems.push(`<div class="amenity-item"><i class="fas fa-chart-line icon-sky"></i>Min. Credit Score: ${creditScoreVal}+</div>`);
-  }
-  if (scrPol.background_check_note) {
-    leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-user-check icon-sky"></i><span><strong>Review Process:</strong> ${esc(scrPol.background_check_note)}</span></div>`);
-  }
-  if (Array.isArray(scrPol.supplemental_options) && scrPol.supplemental_options.length) {
-    leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-check-circle icon-green"></i><span><strong>Accepted Options:</strong> ${esc(scrPol.supplemental_options.join(' · '))}</span></div>`);
-  }
-  if (scrPol.conditional_approval_note) {
-    leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-info-circle"></i><span><strong>Approval Note:</strong> ${esc(scrPol.conditional_approval_note)}</span></div>`);
-  }
-  if (Number(scrPol.holding_deposit_window_hours) > 0) {
-    const _hdHrs = Number(scrPol.holding_deposit_window_hours);
-    leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-shield-alt icon-green"></i><span><strong>Reservation Hold:</strong> If approved, a refundable holding deposit may be required within ${_hdHrs} hours to hold the home exclusively (100% credited to move-in costs upon signing; 100% refundable anytime before lease signing — <a href="/holding-deposit-policy.html" style="text-decoration:underline;color:inherit">Holding Deposit Policy</a>).</span></div>`);
+  if (p.minimum_credit_score) {
+    leaseItems.push(`<div class="amenity-item"><i class="fas fa-chart-line icon-sky"></i>Min. Credit Score: ${Number(p.minimum_credit_score)}+</div>`);
   }
   if (leaseItems.length) {
     hasLease = true;
@@ -1333,18 +1291,12 @@ function renderProperty(p) {
   document.getElementById('sidebarRent').textContent = rentStr;
   const _depEl = document.getElementById('sidebarDeposit');
   if (_depEl) {
-    const _depPol = (p.deposit_policy && typeof p.deposit_policy === 'object') ? p.deposit_policy : null;
     const _hasExplicitDep = p.security_deposit !== null && p.security_deposit !== undefined && p.security_deposit !== '' && Number.isFinite(Number(p.security_deposit)) && Number(p.security_deposit) >= 0;
-    const _depAmt = _depPol && (_depPol.mode === 'zero_deposit' || _depPol.mode === 'deposit_alternative')
-      ? 0
-      : (_hasExplicitDep
-          ? Number(p.security_deposit)
-          : (p.monthly_rent != null && Number(p.monthly_rent) > 0 ? Number(p.monthly_rent) : null));
-    if (_depAmt === 0) {
-      _depEl.textContent = _depPol && _depPol.mode === 'deposit_alternative' ? '$0 (deposit alternative)' : '$0 — None required';
-    } else if (_depAmt != null) {
-      const _splitTxt = (_depPol && Number(_depPol.installments) > 1) ? ` (split ×${Number(_depPol.installments)})` : '';
-      _depEl.textContent = `$${_depAmt.toLocaleString()}${_splitTxt}`;
+    const _depAmt = _hasExplicitDep
+      ? Number(p.security_deposit)
+      : (p.monthly_rent != null && Number(p.monthly_rent) > 0 ? Number(p.monthly_rent) : null);
+    if (_depAmt != null) {
+      _depEl.textContent = `$${_depAmt.toLocaleString()}`;
     } else {
       _depEl.textContent = 'Confirmed in lease';
     }
@@ -1403,11 +1355,8 @@ function renderProperty(p) {
       pe.textContent = `$${Number(p.parking_fee).toLocaleString()}/mo`;
     }
   }
-  const _sidebarSpecialLabel = (p.move_in_special_config && p.move_in_special_config.label) ? p.move_in_special_config.label : p.move_in_special;
-  if (_sidebarSpecialLabel) {
-    document.getElementById('sidebarMoveInSpecialRow').style.display = '';
-    document.getElementById('sidebarMoveInSpecial').textContent = _sidebarSpecialLabel;
-  }
+  const _specialRow = document.getElementById('sidebarMoveInSpecialRow');
+  if (_specialRow) _specialRow.style.display = 'none';
   // Surface structured recurring monthly programs/fees cleanly in the cost table
   try {
     const _rp = (p.maintenance_profile && typeof p.maintenance_profile === 'object' && p.maintenance_profile.recurring_programs) || {};
@@ -4607,35 +4556,13 @@ function renderMoveInEstimator(p) {
   const method = ['daily', '30day', 'none'].includes(String(p.default_proration_method || '').toLowerCase())
     ? String(p.default_proration_method).toLowerCase()
     : 'daily';
-  const depPolicy = (p.deposit_policy && typeof p.deposit_policy === 'object') ? p.deposit_policy : null;
   const hasExplicitDep = p.security_deposit !== null && p.security_deposit !== undefined && p.security_deposit !== '' && Number.isFinite(Number(p.security_deposit)) && Number(p.security_deposit) >= 0;
-  const securityDeposit = depPolicy && (depPolicy.mode === 'zero_deposit' || depPolicy.mode === 'deposit_alternative')
-    ? 0
-    : (depPolicy && depPolicy.mode === 'fixed_amount' && depPolicy.amount != null
-        ? Math.max(0, Number(depPolicy.amount))
-        : (depPolicy && depPolicy.mode === 'half_month_rent'
-            ? Math.round(monthlyRent * 0.5)
-            : (hasExplicitDep ? Number(p.security_deposit) : monthlyRent)));
+  const securityDeposit = hasExplicitDep ? Number(p.security_deposit) : monthlyRent;
   const adminFee = Math.max(0, Number(p.admin_fee) || 0);
   const lastMonthRent = Math.max(0, Number(p.last_months_rent) || 0);
   const cleaningFee = Math.max(0, Number(p.cleaning_fee) || 0);
   const keyDeposit = Math.max(0, Number(p.key_deposit) || 0);
   const parkingFee = Math.max(0, Number(p.parking_fee) || 0);
-  const specialCfg = (p.move_in_special_config && typeof p.move_in_special_config === 'object') ? p.move_in_special_config : null;
-  let moveInCredit = 0;
-  if (specialCfg) {
-    if (specialCfg.type === 'first_month_discount_flat' && Number(specialCfg.amount) > 0) {
-      moveInCredit = Math.min(monthlyRent, Number(specialCfg.amount));
-    } else if (specialCfg.type === 'first_month_discount_pct' && Number(specialCfg.percent) > 0) {
-      moveInCredit = Math.round(monthlyRent * (Number(specialCfg.percent) / 100) * 100) / 100;
-    } else if (specialCfg.type === 'free_weeks' && Number(specialCfg.weeks) > 0) {
-      moveInCredit = Math.round(((monthlyRent * 12) / 52) * Number(specialCfg.weeks) * 100) / 100;
-    } else if (specialCfg.type === 'waived_admin_fee' && adminFee > 0) {
-      moveInCredit = adminFee;
-    } else if (specialCfg.type === 'utility_credit' && Number(specialCfg.amount) > 0) {
-      moveInCredit = Number(specialCfg.amount);
-    }
-  }
   const rawEstFeeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
   const estFeeDisp = rawEstFeeDisp === 'waived' ? 'structured_only' : rawEstFeeDisp;
   const estAppFee = (p.application_fee != null && Number(p.application_fee) > 0) ? Number(p.application_fee) : 50;
@@ -4723,9 +4650,7 @@ function renderMoveInEstimator(p) {
     const body = document.getElementById('cpEstBody');
     if (!body) return;
     const pr = calcProration(iso);
-    const depLabel = securityDeposit === 0
-      ? (depPolicy && depPolicy.mode === 'deposit_alternative' ? 'Security Deposit (deposit alternative)' : 'Security Deposit (none required)')
-      : (depPolicy && Number(depPolicy.installments) > 1 ? `Security Deposit (refundable · split ×${Number(depPolicy.installments)})` : 'Security Deposit (refundable)');
+    const depLabel = 'Security Deposit (refundable)';
     const rows = [
       ['First Cycle Rent', fmt(pr.amount), false],
       [depLabel, fmt(securityDeposit), false],
@@ -4734,10 +4659,7 @@ function renderMoveInEstimator(p) {
     if (adminFee > 0) rows.push(['Admin / Move-In Fee', fmt(adminFee), false]);
     if (cleaningFee > 0) rows.push([`Cleaning Fee${p.cleaning_fee_refundable === true ? ' (refundable)' : (p.cleaning_fee_refundable === false ? ' (non-refundable)' : '')}`, fmt(cleaningFee), false]);
     if (keyDeposit > 0) rows.push(['Key Deposit', fmt(keyDeposit), false]);
-    if (moveInCredit > 0 && specialCfg) {
-      rows.push([`Move-In Credit (${specialCfg.label})`, `-${fmt(moveInCredit)}`, true]);
-    }
-    const total = Math.max(0, pr.amount + securityDeposit + lastMonthRent + adminFee + cleaningFee + keyDeposit - moveInCredit);
+    const total = Math.max(0, pr.amount + securityDeposit + lastMonthRent + adminFee + cleaningFee + keyDeposit);
 
     body.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr auto;gap:5px 12px;font-size:13px;color:var(--m-text,#18212b)">
