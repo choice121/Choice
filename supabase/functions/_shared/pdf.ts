@@ -17,7 +17,7 @@
 //   * Appends each required state/federal addendum cleanly + EPA pamphlet.
 
 import { PDFDocument, rgb, StandardFonts } from 'npm:pdf-lib@1.17.1';
-import { renderTemplateSync, type PartialResolver } from './template-engine.ts';
+import { renderTemplate, renderTemplateSync, type PartialResolver } from './template-engine.ts';
 import { buildLeaseRenderContext, applyMaintenanceScheduleFallback } from './lease-context.ts';
 import type { RenderedAddendum } from './lease-addenda.ts';
 import {
