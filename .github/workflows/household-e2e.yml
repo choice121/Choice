@@ -1,0 +1,52 @@
+name: Household E2E Smoke Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "apply/**"
+      - "js/**"
+      - "tenant/**"
+      - "admin/**"
+      - "co-applicant-consent.html"
+      - "tests/household-hub.spec.mjs"
+      - "playwright.config.js"
+      - ".github/workflows/household-e2e.yml"
+
+jobs:
+  household-e2e:
+    name: Playwright Browser Verification (Live Site)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Wait briefly for Cloudflare Pages deployment
+        run: sleep 25
+
+      - name: Run Household Share Hub E2E suite
+        env:
+          BASE_URL: https://choice-properties-site.pages.dev
+        run: npm run test:household:e2e
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: household-e2e-artifacts
+          path: test-results/
+          retention-days: 7

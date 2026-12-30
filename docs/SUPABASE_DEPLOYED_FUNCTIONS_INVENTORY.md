@@ -1,8 +1,8 @@
 # Choice Properties — Supabase Deployed Edge Functions Inventory
 
 > **Supabase Project:** `tlfmwetmhthpyrytrcfo` (`us-east-1`)  
-> **Total Deployed Edge Functions:** `65` (`56` git-tracked in `supabase/functions/` + `9` actively referenced live-only)  
-> **Updated:** `2026-12-29` (Ported 10 lease/amendment/renewal/dispute Edge Functions and shared legal/state-law helpers into `supabase/functions/`)
+> **Total Deployed Edge Functions:** `66` (`58` git-tracked in `supabase/functions/` + `8` actively referenced live-only)  
+> **Updated:** `2026-12-29` (Added `household-sync` & `manage-household-invite`; deleted retired `confirm-card-payment` from live Supabase)
 
 ---
 
@@ -11,11 +11,11 @@
 1. `.github/workflows/supabase-deploy.yml` parses (`deno cache --no-check`) and deploys every directory inside `supabase/functions/*/` on pushes to `main`.
 2. `supabase/config.toml` explicitly specifies `verify_jwt = true | false` for all git-tracked Edge Functions.
 3. Live-only functions actively called by the frontend/admin/tenant portals remain deployed until migrated into git or retired.
-4. `confirm-card-payment` remains intentionally omitted from `supabase/functions/` (verified by `scripts/test-manual-payment-workflow.mjs`).
+4. `confirm-card-payment` has been removed from both git (`supabase/functions/`) and live Supabase (enforced by `scripts/test-manual-payment-workflow.mjs`).
 
 ---
 
-## 2. Git-Tracked Edge Functions (`56`)
+## 2. Git-Tracked Edge Functions (`58`)
 
 | Function Slug | Live Version | `verify_jwt` | Status |
 |---|---:|:---:|---|
@@ -39,10 +39,12 @@
 | `generate-termination-notice` | v157 | `true` | ACTIVE |
 | `get-amendment` | v141 | `false` | ACTIVE |
 | `get-lease` | v192 | `false` | ACTIVE |
-| `get-tenant-portal-app` | v118 | `false` | ACTIVE |
+| `get-tenant-portal-app` | v133 | `false` | ACTIVE |
+| `household-sync` | v4 | `false` | ACTIVE |
 | `import-from-url` | v202 | `false` | ACTIVE |
 | `issue-payment-receipt` | v111 | `false` | ACTIVE |
 | `job-manager` | v87 | `false` | ACTIVE |
+| `manage-household-invite` | v2 | `false` | ACTIVE |
 | `manage-reservation` | v60 | `true` | ACTIVE |
 | `manage-tours` | v39 | `true` | ACTIVE |
 | `nudge-expiring-drafts` | v140 | `false` | ACTIVE |
@@ -78,11 +80,12 @@
 
 ---
 
-## 3. Live-Only Actively Referenced Edge Functions (`9`)
+## 3. Live-Only Actively Referenced Edge Functions (`8`)
+
+> Keep these 8 deployed — all are actively called by the frontend/admin/tenant/setup flows.
 
 | Function Slug | Live Version | `verify_jwt` | Status |
 |---|---:|:---:|---|
-| `confirm-card-payment` | v72 | `true` | ACTIVE |
 | `imagekit-delete` | v154 | `false` | ACTIVE |
 | `imagekit-upload` | v151 | `false` | ACTIVE |
 | `imagekit-watermark` | v104 | `true` | ACTIVE |
