@@ -301,6 +301,158 @@
     return '';
   }
 
+  function getSyncToken() {
+    const st = new URLSearchParams(location.search).get('sync_token');
+    if (st && st.trim()) return st.trim();
+    const rawHash = (location.hash || '').replace(/^#/, '');
+    if (rawHash) {
+      const hst = new URLSearchParams(rawHash).get('sync_token');
+      if (hst && hst.trim()) return hst.trim();
+    }
+    return '';
+  }
+
+  function isHandoffMode() {
+    return new URLSearchParams(location.search).get('handoff') === '1';
+  }
+
+  function draftStorageKey(tok) {
+    return 'cp_co_draft_' + String(tok || '').slice(0, 12);
+  }
+
+  function collectPaymentPrefs() {
+    const wrap = document.getElementById('member-pay-prefs-fields');
+    if (!wrap || wrap.style.display === 'none') return null;
+    const p1 = (document.getElementById('mb-pay-primary')?.value || '').trim();
+    const p2 = (document.getElementById('mb-pay-alt')?.value || '').trim();
+    const p3 = (document.getElementById('mb-pay-third')?.value || '').trim();
+    if (!p1 && !p2 && !p3) return null;
+    return {
+      primary_payment_method: p1 || null,
+      alternative_payment_method: p2 || null,
+      third_choice_payment_method: p3 || null,
+    };
+  }
+
+  function renderMemberPaymentUi(data) {
+    const block = document.getElementById('member-payment-block');
+    const titleEl = document.getElementById('member-pay-title');
+    const subEl = document.getElementById('member-pay-sub');
+    const fieldsEl = document.getElementById('member-pay-prefs-fields');
+    if (!block || !titleEl || !subEl || !fieldsEl) return;
+
+    const mode = String(data.household_payment_mode || 'centralized').toLowerCase();
+    const isPayer = mode === 'split'
+      || (mode === 'member_covered' && (
+        (data.fee_payer_uid && data.member_uid && data.fee_payer_uid === data.member_uid)
+        || (data.fee_payer_email && data.applicant_email && String(data.fee_payer_email).toLowerCase() === String(data.applicant_email).toLowerCase())
+      ));
+    const payerName = data.fee_payer_name || data.primary_name || 'the primary applicant';
+
+    if (mode === 'split') {
+      titleEl.textContent = currentLang === 'es' ? 'Su Tarifa Individual de Solicitud ($50)' : 'Your Individual Application Fee ($50)';
+      subEl.textContent = currentLang === 'es'
+        ? 'Su hogar eligió dividir las tarifas. Elija sus métodos de pago preferidos; nuestro equipo coordinará su tarifa después de enviar.'
+        : 'Your household selected split fees. Choose your preferred payment method(s) below — our team will coordinate your $50 fee after submission.';
+    } else if (mode === 'member_covered') {
+      titleEl.textContent = currentLang === 'es' ? 'Coordinación de Tarifa del Hogar' : 'Household Fee Coordination';
+      subEl.textContent = isPayer
+        ? (currentLang === 'es'
+            ? 'Fue designado para cubrir la tarifa total del hogar ($50 por adulto). Seleccione sus métodos de pago preferidos.'
+            : 'You are designated to cover the full household screening fee ($50 per adult). Please choose your preferred payment method(s) below.')
+        : (currentLang === 'es'
+            ? `La tarifa de solicitud ($50) será coordinada por ${payerName}. No necesita seleccionar un método de pago aquí.`
+            : `Your $50 screening fee is being covered by ${payerName}. No payment method is needed from you here.`);
+    } else {
+      titleEl.textContent = currentLang === 'es' ? 'Tarifa Coordinada con el Solicitante Principal' : 'Fee Coordinated With Primary Applicant';
+      subEl.textContent = currentLang === 'es'
+        ? `Su tarifa de solicitud ($50) se coordina junto con ${payerName}. No necesita seleccionar un método de pago aquí.`
+        : `Your $50 screening fee is being coordinated together with ${payerName}. No payment method is needed from you here.`;
+    }
+
+    fieldsEl.style.display = isPayer ? '' : 'none';
+    block.style.display = '';
+
+    const prefs = data.payment_preferences || {};
+    if (prefs.primary_payment_method) {
+      const el = document.getElementById('mb-pay-primary');
+      if (el) el.value = prefs.primary_payment_method;
+    }
+    if (prefs.alternative_payment_method) {
+      const el = document.getElementById('mb-pay-alt');
+      if (el) el.value = prefs.alternative_payment_method;
+    }
+    if (prefs.third_choice_payment_method) {
+      const el = document.getElementById('mb-pay-third');
+      if (el) el.value = prefs.third_choice_payment_method;
+    }
+  }
+
+  function updateConsentProgress() {
+    const fill = document.getElementById('consent-progress-fill');
+    const pctEl = document.getElementById('consent-progress-pct');
+    if (!fill || !pctEl) return;
+    const checks = [];
+    if (isMethodB) {
+      checks.push(Boolean(document.getElementById('mb-dob')?.value));
+      checks.push(Boolean(pageData?.has_ssn) || getSelectedSsnMode() === 'alternative_id'
+        ? (Boolean(pageData?.has_ssn) || Boolean(document.getElementById('mb-id-number')?.value.trim()))
+        : /^\d{4}$/.test((document.getElementById('mb-ssn')?.value || '').trim()));
+      checks.push(Boolean(document.getElementById('mb-address')?.value.trim()));
+      checks.push(Boolean(document.getElementById('mb-housing-status')?.value));
+      checks.push(Boolean(document.getElementById('mb-emp-status')?.value));
+      checks.push(document.getElementById('mb-monthly-income')?.value !== '');
+    }
+    checks.push(Boolean(document.getElementById('chk-identity')?.checked));
+    checks.push(Boolean(document.getElementById('chk-screening')?.checked));
+    const pct = checks.length ? Math.round((checks.filter(Boolean).length / checks.length) * 100) : 0;
+    fill.style.width = pct + '%';
+    pctEl.textContent = pct + '%';
+  }
+
+  const DRAFT_FIELD_IDS = [
+    'mb-phone', 'mb-dob', 'mb-id-type', 'mb-id-number', 'mb-address', 'mb-housing-status',
+    'mb-residency-duration', 'mb-current-rent', 'mb-landlord-name', 'mb-landlord-phone',
+    'mb-reason-leaving', 'mb-emp-status', 'mb-employer', 'mb-employer-address',
+    'mb-job-title', 'mb-emp-start-date', 'mb-emp-duration', 'mb-monthly-income',
+    'mb-other-income', 'mb-support-notes', 'mb-pay-primary', 'mb-pay-alt', 'mb-pay-third',
+  ];
+
+  function saveDraft(tok) {
+    if (!tok || !isMethodB) return;
+    try {
+      const snap = {};
+      DRAFT_FIELD_IDS.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && el.value) snap[id] = el.value;
+      });
+      sessionStorage.setItem(draftStorageKey(tok), JSON.stringify(snap));
+    } catch (_) {}
+  }
+
+  function restoreDraft(tok) {
+    if (!tok || !isMethodB) return;
+    try {
+      const raw = sessionStorage.getItem(draftStorageKey(tok));
+      if (!raw) return;
+      const snap = JSON.parse(raw);
+      DRAFT_FIELD_IDS.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && !el.value && snap[id]) el.value = snap[id];
+      });
+    } catch (_) {}
+  }
+
+  function clearDraftAndInputs(tok) {
+    try { if (tok) sessionStorage.removeItem(draftStorageKey(tok)); } catch (_) {}
+    const ssnEl = document.getElementById('mb-ssn');
+    if (ssnEl) ssnEl.value = '';
+    DRAFT_FIELD_IDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+  }
+
   function showState(state) {
     ['loading', 'error', 'success', 'form'].forEach((s) => {
       const el = document.getElementById('state-' + s);
@@ -1163,8 +1315,12 @@
       });
     }
 
-    consentToken = getToken();
-    if (!consentToken) {
+    const syncToken = getSyncToken();
+    const isSyncMode = Boolean(syncToken);
+    const activeToken = isSyncMode ? syncToken : getToken();
+    consentToken = activeToken;
+
+    if (!activeToken) {
       applyTranslations();
       showError(t('errMissingToken'), t('errMissingTokenDesc'));
       return;
@@ -1181,11 +1337,49 @@
 
     let resp, data;
     try {
-      resp = await fetch(`${baseUrl}/confirm-co-applicant-screening?token=${encodeURIComponent(consentToken)}`, {
-        method: 'GET',
-        headers: { apikey: anonKey },
-      });
-      data = await resp.json();
+      if (isSyncMode) {
+        resp = await fetch(`${baseUrl}/household-sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: anonKey },
+          body: JSON.stringify({ action: 'get_member_by_token', token: syncToken }),
+        });
+        const syncJson = await resp.json();
+        if (resp.ok && syncJson && syncJson.success && syncJson.member) {
+          const m = syncJson.member;
+          const sess = syncJson.session || {};
+          data = {
+            valid: true,
+            app_id: 'PENDING-SUBMIT',
+            property_address: sess.property_address || 'Rental Property',
+            preferred_language: sess.preferred_language || 'en',
+            primary_name: sess.primary_name || 'Primary Applicant',
+            member_uid: m.member_uid,
+            applicant_name: `${m.first_name || ''} ${m.last_name || ''}`.trim() || m.email,
+            applicant_email: m.email || '',
+            applicant_type: m.applicant_type || 'co_applicant',
+            applicant_role: m.role || 'Co-Applicant',
+            submission_method: 'invited',
+            info_completed: m.status === 'completed',
+            household_payment_mode: sess.household_payment_mode || 'centralized',
+            fee_payer_uid: sess.fee_payer_uid || 'primary',
+            payment_preferences: m.payment_preferences || null,
+            has_ssn: Boolean(m.ssn_last4),
+            ssn_last4: m.ssn_last4 || null,
+            profile: { first_name: m.first_name, last_name: m.last_name, email: m.email, phone: m.phone, ...(m.payload || {}) },
+            documents: [],
+            expires_at: sess.expires_at,
+            already_completed_sync: m.status === 'completed',
+          };
+        } else {
+          data = syncJson;
+        }
+      } else {
+        resp = await fetch(`${baseUrl}/confirm-co-applicant-screening?token=${encodeURIComponent(consentToken)}`, {
+          method: 'GET',
+          headers: { apikey: anonKey },
+        });
+        data = await resp.json();
+      }
     } catch {
       showError('Connection Error', 'Could not connect to the verification server. Please check your connection and try again.');
       return;
@@ -1203,39 +1397,74 @@
     if (!langParam && data.preferred_language === 'es') currentLang = 'es';
 
     applicantRole = normalizeRole(data.applicant_type || data.applicant_role);
-    isMethodB = data.submission_method === 'invited' || data.info_completed === false;
+    isMethodB = isSyncMode ? true : (data.submission_method === 'invited' || data.info_completed === false);
     uploadedDocs = Array.isArray(data.documents) ? data.documents.slice() : [];
 
     const appId = data.app_id || '—';
 
     function renderSuccessScreen(payload, fallbackAppId) {
+      clearDraftAndInputs(activeToken);
       const finalAppId = (payload && payload.app_id) || fallbackAppId;
       const successTitle = document.getElementById('success-title');
       const successMsg = document.getElementById('success-message');
       const portalLink = document.getElementById('success-portal-link');
+      const actionsWrap = document.getElementById('success-actions');
 
       if (successTitle) {
         successTitle.textContent = isMethodB ? t('successTitle') : t('successTitleMethodA');
       }
       if (successMsg) {
-        const subText = isMethodB ? t('successSub') : t('successSubMethodA');
-        successMsg.innerHTML = `${escapeHtml(subText)} <strong id="success-app-id">${escapeHtml(finalAppId)}</strong>`;
+        if (isSyncMode) {
+          successMsg.textContent = currentLang === 'es'
+            ? '¡Gracias! Sus datos confidenciales y consentimiento están guardados de forma segura. El solicitante principal ahora puede enviar la solicitud del hogar.'
+            : 'Thank you! Your private details and screening consent are securely saved. The primary applicant can now submit the household application.';
+        } else {
+          const subText = isMethodB ? t('successSub') : t('successSubMethodA');
+          successMsg.innerHTML = `${escapeHtml(subText)} <strong id="success-app-id">${escapeHtml(finalAppId)}</strong>`;
+        }
       }
-      if (portalLink && finalAppId !== '—') {
-        const applicantIdParam = (payload && payload.applicant_id || data.applicant_id || '').trim();
-        portalLink.href = '/tenant/portal.html?app_id=' + encodeURIComponent(finalAppId)
-          + (applicantIdParam ? '&applicant_id=' + encodeURIComponent(applicantIdParam) : '')
-          + (data.applicant_email ? '&email=' + encodeURIComponent(data.applicant_email) : '');
-        try { sessionStorage.setItem('pendingPortalAppId', finalAppId); } catch (_) {}
+      if (portalLink) {
+        if (isSyncMode) {
+          portalLink.style.display = 'none';
+        } else if (finalAppId !== '—') {
+          const applicantIdParam = (payload && payload.applicant_id || data.applicant_id || '').trim();
+          portalLink.href = '/tenant/portal.html?app_id=' + encodeURIComponent(finalAppId)
+            + (applicantIdParam ? '&applicant_id=' + encodeURIComponent(applicantIdParam) : '')
+            + (data.applicant_email ? '&email=' + encodeURIComponent(data.applicant_email) : '');
+          try { sessionStorage.setItem('pendingPortalAppId', finalAppId); } catch (_) {}
+        }
+      }
+      if (isHandoffMode() && actionsWrap && !document.getElementById('handoff-return-btn')) {
+        const retBtn = document.createElement('button');
+        retBtn.type = 'button';
+        retBtn.id = 'handoff-return-btn';
+        retBtn.className = 'btn-link';
+        retBtn.style.marginTop = '0';
+        retBtn.style.border = 'none';
+        retBtn.style.cursor = 'pointer';
+        retBtn.textContent = currentLang === 'es'
+          ? 'Volver al Solicitante Principal (Datos Borrados)'
+          : 'Return to Primary Applicant (Privacy Cleared)';
+        retBtn.addEventListener('click', () => {
+          clearDraftAndInputs(activeToken);
+          if (window.history.length > 1) window.history.back();
+          else window.location.href = isSyncMode ? '/apply/' : '/tenant/portal.html';
+        });
+        actionsWrap.prepend(retBtn);
       }
       showState('success');
+    }
+
+    if (data.already_completed_sync) {
+      renderSuccessScreen({ app_id: appId }, appId);
+      return;
     }
 
     document.getElementById('info-applicant-name').textContent = data.applicant_name || 'Applicant';
     document.getElementById('info-applicant-email').textContent = data.applicant_email || '—';
     document.getElementById('info-property').textContent = data.property_address || '—';
     document.getElementById('info-primary-name').textContent = data.primary_name || '—';
-    document.getElementById('info-app-id').textContent = appId;
+    document.getElementById('info-app-id').textContent = isSyncMode ? 'Ready to Submit' : appId;
     document.getElementById('info-expires').textContent = fmtDate(data.expires_at);
 
     document.getElementById('method-b-section').style.display = isMethodB ? '' : 'none';
@@ -1244,16 +1473,22 @@
     if (isMethodB) {
       applyRoleFieldGating();
       prefillMethodB(data.profile);
+      restoreDraft(activeToken);
     } else {
       renderMethodASummary(data.profile);
     }
+    renderMemberPaymentUi(data);
     renderDocsList();
+    // Hide post-submit document uploader in pre-submit sync mode until application ID exists
+    const docSection = document.getElementById('doc-upload-section');
+    if (docSection && isSyncMode) docSection.style.display = 'none';
 
     const ssnInput = document.getElementById('mb-ssn');
     const ssnToggle = document.getElementById('mb-ssn-toggle');
     if (ssnInput && ssnToggle) {
       ssnInput.addEventListener('input', () => {
         ssnInput.value = ssnInput.value.replace(/\D/g, '').slice(0, 4);
+        updateConsentProgress();
       });
       ssnToggle.addEventListener('click', () => {
         ssnInput.type = ssnInput.type === 'password' ? 'text' : 'password';
@@ -1262,16 +1497,23 @@
     }
 
     document.querySelectorAll('input[name="mb-ssn-mode"]').forEach((r) => {
-      r.addEventListener('change', syncSsnModeUi);
+      r.addEventListener('change', () => { syncSsnModeUi(); updateConsentProgress(); });
     });
     document.querySelectorAll('input[name="mb-has-bankruptcy"], input[name="mb-has-criminal"]').forEach((r) => {
       r.addEventListener('change', syncDisclosureExplanations);
     });
-    document.getElementById('mb-housing-status')?.addEventListener('change', syncMbHousingStatusUi);
+    document.getElementById('mb-housing-status')?.addEventListener('change', () => { syncMbHousingStatusUi(); updateConsentProgress(); });
     document.getElementById('mb-prev-housing-status')?.addEventListener('change', syncMbPriorHousingUi);
-    document.getElementById('mb-emp-status')?.addEventListener('change', syncMbEmploymentStatusUi);
+    document.getElementById('mb-emp-status')?.addEventListener('change', () => { syncMbEmploymentStatusUi(); updateConsentProgress(); });
+    DRAFT_FIELD_IDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('input', () => { saveDraft(activeToken); updateConsentProgress(); });
+        el.addEventListener('change', () => { saveDraft(activeToken); updateConsentProgress(); });
+      }
+    });
 
-    bindUploader();
+    if (!isSyncMode) bindUploader();
 
     const chk1 = document.getElementById('chk-identity');
     const chk2 = document.getElementById('chk-screening');
@@ -1286,12 +1528,14 @@
       const ready = chk1.checked && chk2.checked;
       btn.disabled = !ready;
       btn.setAttribute('aria-disabled', String(!ready));
+      updateConsentProgress();
     }
 
     chk1.addEventListener('change', syncBtn);
     chk2.addEventListener('change', syncBtn);
     syncBtn();
     applyTranslations();
+    updateConsentProgress();
 
     btn.addEventListener('click', async () => {
       if (!chk1.checked || !chk2.checked) return;
@@ -1307,6 +1551,7 @@
         }
         profilePayload = check.profile;
       }
+      const paymentPrefs = collectPaymentPrefs();
 
       btn.disabled = true;
       btn.dataset.submitting = '1';
@@ -1314,20 +1559,41 @@
       btn.textContent = t('submitting');
 
       try {
-        const reqBody = { token: consentToken, consent: true };
-        if (profilePayload) reqBody.profile = profilePayload;
+        let postResp, postJson;
+        if (isSyncMode) {
+          postResp = await fetch(`${baseUrl}/household-sync`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', apikey: anonKey },
+            body: JSON.stringify({
+              action: 'complete_member',
+              token: syncToken,
+              screening_consent: true,
+              consent_version: '2.0',
+              member_payload: profilePayload,
+              ...(paymentPrefs ? { payment_preferences: paymentPrefs } : {}),
+            }),
+          });
+          postJson = await postResp.json().catch(() => ({}));
+          if (!postResp.ok || !postJson.success) {
+            throw new Error(postJson.error || 'Could not save your details. Please try again.');
+          }
+        } else {
+          const reqBody = { token: consentToken, consent: true };
+          if (profilePayload) reqBody.profile = profilePayload;
+          if (paymentPrefs) reqBody.payment_preferences = paymentPrefs;
 
-        const postResp = await fetch(`${baseUrl}/confirm-co-applicant-screening`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            apikey: anonKey,
-          },
-          body: JSON.stringify(reqBody),
-        });
-        const postJson = await postResp.json().catch(() => ({}));
-        if (!postResp.ok || !postJson.success) {
-          throw new Error(postJson.error || 'Could not record consent. Please try again.');
+          postResp = await fetch(`${baseUrl}/confirm-co-applicant-screening`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: anonKey,
+            },
+            body: JSON.stringify(reqBody),
+          });
+          postJson = await postResp.json().catch(() => ({}));
+          if (!postResp.ok || !postJson.success) {
+            throw new Error(postJson.error || 'Could not record consent. Please try again.');
+          }
         }
 
         renderSuccessScreen(postJson, appId);

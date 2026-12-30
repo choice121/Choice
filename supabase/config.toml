@@ -69,6 +69,9 @@ verify_jwt = false
 [functions.household-sync]
 verify_jwt = false
 
+[functions.manage-household-invite]
+verify_jwt = false
+
 [functions.import-from-url]
 verify_jwt = false
 

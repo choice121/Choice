@@ -41,6 +41,7 @@ let _portalReceipts = [];
 let _portalIssuedDocs = [];
 let _portalLedgerSummary = null;
 let _portalDocToken = '';
+let _portalUploadToken = '';
 let _portalReservation = null;
 let _portalTours = [];
 let _portalUserEmail = '';
@@ -978,6 +979,16 @@ function renderHouseholdSection(app, applicants){
     const leaseBadge = showLeaseSig
       ? (a.lease_signature ? '<span class="badge b-approved">Lease Signed</span>' : '<span class="badge b-sent">Signature Pending</span>')
       : '';
+    const openCount = Number(a.invite_open_count || 0);
+    const linkStatusBadge = !a.is_primary
+      ? (a.screening_consent
+          ? '<span class="badge b-approved">Completed &amp; Consented</span>'
+          : (openCount > 0
+              ? `<span class="badge b-sent">Opened (${openCount}x)</span>`
+              : (a.submission_method === 'invited' && !a.info_completed
+                  ? '<span class="badge b-pending">Not Opened Yet</span>'
+                  : '')))
+      : '';
     const housingMeta = (!isPortalOccupyingRole(norm) && a.housing_status) ? ' · Housing: ' + a.housing_status : '';
     const prefMethods = [a.selected_payment_method, a.alternative_payment_method, a.third_choice_payment_method].filter(Boolean);
     const prefMethodMeta = prefMethods.length ? ' · Prefers: ' + prefMethods.join(', ') : '';
@@ -988,6 +999,7 @@ function renderHouseholdSection(app, applicants){
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         ${methodBadge}
+        ${linkStatusBadge}
         ${consentBadge}
         ${mPayBadge}
         ${leaseBadge}
@@ -1002,7 +1014,30 @@ function renderHouseholdSection(app, applicants){
     : payMode === 'member_covered'
       ? ('Covered by ' + (payerName || 'Designated Member'))
       : ('Combined — Paid by ' + (payerName || 'Primary Applicant'));
+  const payModeShort = payMode === 'split' ? 'Split ($50 each)' : payMode === 'member_covered' ? 'Member-covered' : 'Combined';
+
+  const nonPrimaryList = list.filter(a => !a.is_primary);
+  const completedCount = nonPrimaryList.filter(a => a.info_completed === true || a.submission_method !== 'invited').length;
+  const consentedCount = nonPrimaryList.filter(a => a.screening_consent === true).length;
+  const pendingMembers = nonPrimaryList.filter(a => a.screening_consent !== true);
+  const allReady = nonPrimaryList.length > 0 && pendingMembers.length === 0;
+  const readinessBar = nonPrimaryList.length > 0
+    ? `<div style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px;padding:9px 12px;border-radius:10px;background:${allReady ? 'var(--acc-success-bg)' : 'var(--acc-warn-bg)'};border:1px solid ${allReady ? 'var(--acc-success-border)' : 'var(--acc-warn-border)'};font-size:.76rem;color:${allReady ? 'var(--acc-success-text)' : 'var(--acc-warn-text)'}">
+        <strong>${allReady ? 'Household Ready for Screening' : 'Household Checklist'}</strong>
+        <span>Members: <strong>${completedCount}/${nonPrimaryList.length}</strong> complete</span>
+        <span>Consent: <strong>${consentedCount}/${nonPrimaryList.length}</strong> signed</span>
+        <span>Fee: <strong>${esc(payModeShort)}</strong></span>
+      </div>`
+    : '';
   const payModeBadgeHtml = `<div style="margin-bottom:8px;font-size:.76rem;color:var(--muted)">Fee Coordination: <strong style="color:var(--text)">${esc(payModeLabel)}</strong></div>`;
+
+  const shareHubHtml = pendingMembers.length > 0
+    ? `<div id="portal-hh-hub-wrap" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+        <div style="font-size:.82rem;font-weight:700;color:var(--text);margin-bottom:2px">Share Private Links &amp; Recovery</div>
+        <div style="font-size:.74rem;color:var(--muted);margin-bottom:6px">Copy, text, show an offline QR code, hand over this device privately, resend email, fix an email typo, or switch entry mode.</div>
+        <div id="portal-hh-hub-mount"><div style="font-size:.75rem;color:var(--muted);padding:6px 0">Loading invite links…</div></div>
+      </div>`
+    : '';
 
   const fin = calculatePortalFinancials(app, list);
   let incomeSummaryHtml = '';
@@ -1027,11 +1062,107 @@ function renderHouseholdSection(app, applicants){
   return `<div class="section">
     <div class="section-label">Household &amp; Financial Participants (${list.length || (Number(app.co_applicant_count || 0) + 1)})</div>
     <div class="card">
+      ${readinessBar}
       ${payModeBadgeHtml}
       <div class="household-list">${rows || '<p style="font-size:.82rem;color:var(--muted)">Household participant details are synced with our underwriting team.</p>'}</div>
+      ${shareHubHtml}
       ${incomeSummaryHtml}
     </div>
   </div>`;
+}
+
+async function callPortalInviteHub(payload){
+  const headers = {
+    'Content-Type': 'application/json',
+    'apikey': CONFIG.SUPABASE_ANON_KEY,
+  };
+  try {
+    const sb = getSB();
+    if (sb) {
+      const { data: sd } = await sb.auth.getSession();
+      const jwt = sd?.session?.access_token;
+      if (jwt) headers.Authorization = 'Bearer ' + jwt;
+    }
+  } catch (_) {}
+  const body = Object.assign({}, payload);
+  if (_portalUploadToken && !body.portal_token) body.portal_token = _portalUploadToken;
+  const res = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/manage-household-invite', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || 'Could not update invite link.');
+  }
+  return json;
+}
+
+async function hydratePortalHouseholdShareHub(app){
+  const mount = document.getElementById('portal-hh-hub-mount');
+  if (!mount || !app || !app.app_id) return;
+  if (!window.CPHouseholdShare || typeof window.CPHouseholdShare.renderHub !== 'function') {
+    mount.innerHTML = '';
+    return;
+  }
+  const appId = app.app_id;
+  const renderList = async () => {
+    try {
+      const data = await callPortalInviteHub({ action: 'list_links', app_id: appId });
+      const pending = (data.members || []).filter(m => !m.screening_consent);
+      if (!pending.length) {
+        mount.innerHTML = '<div style="font-size:.76rem;color:var(--acc-success-text)">All household members have completed authorization.</div>';
+        return;
+      }
+      window.CPHouseholdShare.renderHub(mount, {
+        members: pending,
+        propertyAddress: data.property_address || app.property_address || '',
+        onAction: async (act, member, extra) => {
+          if (act === 'generate' || act === 'rotate') {
+            await callPortalInviteHub({
+              action: 'get_or_rotate_link',
+              app_id: appId,
+              applicant_id: member.applicant_id,
+              rotate: act === 'rotate',
+            });
+            await renderList();
+            return { message: act === 'rotate' ? 'Fresh private link created. Old link revoked.' : 'Private link ready to share.' };
+          }
+          if (act === 'resend') {
+            const res = await callPortalInviteHub({ action: 'resend_email', app_id: appId, applicant_id: member.applicant_id });
+            await renderList();
+            return { message: res.email_sent ? 'Invite email resent.' : 'Link ready — email delivery could not be confirmed.' };
+          }
+          if (act === 'update-email') {
+            const res = await callPortalInviteHub({
+              action: 'update_email',
+              app_id: appId,
+              applicant_id: member.applicant_id,
+              email: extra?.email || '',
+              send_email: true,
+            });
+            await renderList();
+            return { message: res.email_sent ? 'Email updated and fresh link sent.' : 'Email updated and new link generated.' };
+          }
+          if (act === 'switch-primary' || act === 'switch-invited') {
+            const mode = act === 'switch-invited' ? 'invited' : 'primary_completed';
+            await callPortalInviteHub({
+              action: 'switch_mode',
+              app_id: appId,
+              applicant_id: member.applicant_id,
+              submission_method: mode,
+            });
+            await renderList();
+            return { message: mode === 'invited' ? 'Switched to Private Link mode.' : 'Switched to Primary Entry mode.' };
+          }
+          return null;
+        },
+      });
+    } catch (err) {
+      mount.innerHTML = `<div style="font-size:.75rem;color:var(--muted)">${esc((err && err.message) || 'Invite links are available once signed in.')}</div>`;
+    }
+  };
+  await renderList();
 }
 
 // ── Application credits (30-day re-apply credit policy) ───────────────────────
@@ -2376,6 +2507,7 @@ async function loadGuestApplication(appId){
     _portalIssuedDocs=Array.isArray(d.issued_documents)?d.issued_documents:[];
     _portalLedgerSummary=d.ledger_summary||null;
     _portalDocToken=d.portal_doc_token||'';
+    _portalUploadToken=d.portal_upload_token||'';
     _portalReservation=d.reservation||null;
     _portalTours=Array.isArray(d.tours)?d.tours:[];
 
@@ -2387,6 +2519,7 @@ async function loadGuestApplication(appId){
       populateDocChecklist(canonicalAppId, _portalDocs);
       loadSubmittedDocs(canonicalAppId);
       setupDropzone();
+      hydratePortalHouseholdShareHub(fullApp);
 
       if(d.property){
         const prop=Object.assign({},d.property,{_photo:d.property.property_photos?.[0]?.url||null});
@@ -2892,7 +3025,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
 
     const fetchApplicants = async () => {
       const baseCols='id,app_id,applicant_index,applicant_type,is_primary,role,first_name,last_name,email,screening_consent,screening_consent_timestamp,lease_signature,lease_signed_at';
-      const extCols=baseCols+',member_uid,selected_payment_method,alternative_payment_method,third_choice_payment_method,submission_method,info_completed,info_completed_at,housing_status,is_occupant,monthly_income,other_income,screening_fee_amount,payment_status,payment_amount,payment_transaction_ref,payment_confirmed_at';
+      const extCols=baseCols+',member_uid,selected_payment_method,alternative_payment_method,third_choice_payment_method,submission_method,info_completed,info_completed_at,housing_status,is_occupant,monthly_income,other_income,screening_fee_amount,payment_status,payment_amount,payment_transaction_ref,payment_confirmed_at,invite_opened_at,invite_last_opened_at,invite_open_count';
       let res=await sb.from('application_applicants').select(extCols).eq('app_id',appId).order('applicant_index',{ascending:true});
       if(res?.error && _isMissingColErr(res.error)){
         res=await sb.from('application_applicants').select(baseCols).eq('app_id',appId).order('applicant_index',{ascending:true});
@@ -2967,6 +3100,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
     populateDocChecklist(appId, _portalDocs.length ? _portalDocs : prefetchedDocs);
     loadSubmittedDocs(appId);
     setupDropzone();
+    hydratePortalHouseholdShareHub(fullApp);
 
     // Hydrate the property hero. When the portal-pulse RPC returned the
     // property + cover photo, render synchronously (zero extra round-trips).

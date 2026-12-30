@@ -173,6 +173,15 @@
             <span class="role-pill" id="applicant-role-pill">Co-Applicant</span>
           </div>
           <p id="form-main-sub">Required before Choice Properties can process your household rental application.</p>
+          <div id="consent-progress-wrap" style="margin-top:12px">
+            <div style="display:flex;justify-content:space-between;font-size:.72rem;font-weight:600;color:var(--muted);margin-bottom:5px">
+              <span id="consent-progress-text">Completion Progress</span>
+              <span id="consent-progress-pct">0%</span>
+            </div>
+            <div style="height:6px;border-radius:999px;background:var(--border);overflow:hidden">
+              <div id="consent-progress-fill" style="height:100%;width:0%;background:linear-gradient(90deg,#1d4ed8,#3b82f6);border-radius:999px;transition:width .25s ease"></div>
+            </div>
+          </div>
         </div>
         <div class="card-body">
           <div class="role-banner" id="role-banner"></div>
@@ -455,6 +464,50 @@
               <input type="file" id="doc-file-input" accept="image/jpeg,image/png,image/webp,application/pdf" style="display:none">
               <div class="upload-status" id="doc-upload-status" aria-live="polite"></div>
               <ul class="doc-list" id="doc-uploaded-list"></ul>
+            </div>
+          </div>
+
+          <!-- Payment-mode-aware fee notice & optional per-member payment preferences -->
+          <div class="section-block" id="member-payment-block" style="display:none">
+            <h3 class="section-block-title" id="member-pay-title">Application Fee Coordination</h3>
+            <p class="section-block-sub" id="member-pay-sub" style="margin-bottom:0"></p>
+            <div class="form-grid" id="member-pay-prefs-fields" style="display:none;margin-top:12px">
+              <div class="fg">
+                <label for="mb-pay-primary">1st Choice Payment Method</label>
+                <select id="mb-pay-primary">
+                  <option value="">Select payment method…</option>
+                  <option value="Cash App">Cash App</option>
+                  <option value="Venmo">Venmo</option>
+                  <option value="PayPal">PayPal</option>
+                  <option value="Apple Pay">Apple Pay</option>
+                  <option value="Chime">Chime</option>
+                  <option value="Debit / Credit Card">Debit / Credit Card</option>
+                </select>
+              </div>
+              <div class="fg">
+                <label for="mb-pay-alt">2nd Choice (Optional)</label>
+                <select id="mb-pay-alt">
+                  <option value="">None / Optional…</option>
+                  <option value="Cash App">Cash App</option>
+                  <option value="Venmo">Venmo</option>
+                  <option value="PayPal">PayPal</option>
+                  <option value="Apple Pay">Apple Pay</option>
+                  <option value="Chime">Chime</option>
+                  <option value="Debit / Credit Card">Debit / Credit Card</option>
+                </select>
+              </div>
+              <div class="fg form-col-full">
+                <label for="mb-pay-third">3rd Choice (Optional)</label>
+                <select id="mb-pay-third">
+                  <option value="">None / Optional…</option>
+                  <option value="Cash App">Cash App</option>
+                  <option value="Venmo">Venmo</option>
+                  <option value="PayPal">PayPal</option>
+                  <option value="Apple Pay">Apple Pay</option>
+                  <option value="Chime">Chime</option>
+                  <option value="Debit / Credit Card">Debit / Credit Card</option>
+                </select>
+              </div>
             </div>
           </div>
 

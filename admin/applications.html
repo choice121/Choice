@@ -21,6 +21,8 @@
 <script defer src="/js/cp-api.js?v=1798581036533" type="module"></script>
 <script defer src="/js/cp-chrome.js?v=1798581036533"></script>
 <script defer src="/js/cp-shell.js?v=1798581036533"></script>
+<script defer src="/js/cp-qr.js?v=20261229_hub"></script>
+<script defer src="/js/cp-household-share.js?v=20261229_hub"></script>
 <link rel="stylesheet" href="/css/admin/applications.css?v=1798581036533">
 </head>
 <body data-page-title="Applications" data-page-sub="Loading…">
@@ -39,6 +41,11 @@
         <option value="paid">Paid</option>
         <option value="waived">Waived</option>
         <option value="refunded">Refunded</option>
+      </select>
+      <select id="household-filter" aria-label="Household readiness filter">
+        <option value="">All households</option>
+        <option value="waiting">Waiting on Household</option>
+        <option value="ready">Ready for Screening</option>
       </select>
       <button class="btn btn-ghost btn-sm" id="btn-cleanup-drafts" title="Delete draft applications older than 7 days">🗑 Clean drafts</button>
       <button class="btn btn-ghost btn-sm" id="btn-nudge-drafts" title="Send expiry reminder emails to applicants whose draft expires in under 48 hours">📧 Nudge expiring</button>

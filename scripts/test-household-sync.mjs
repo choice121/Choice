@@ -106,4 +106,82 @@ await test('apply form and JS wire household payment coordination fields', () =>
   assert.ok(js.includes('householdPaymentModeCard'));
 });
 
+await test('cp-qr.js generates valid offline SVG QR markup', async () => {
+  const vm = await import('node:vm');
+  const code = read('js/cp-qr.js');
+  const ctx = { window: {}, globalThis: {} };
+  ctx.globalThis = ctx;
+  vm.runInNewContext(code, ctx);
+  assert.ok(ctx.window.CPQR && typeof ctx.window.CPQR.toSvg === 'function', 'CPQR.toSvg must exist');
+  const svg = ctx.window.CPQR.toSvg('https://choice-properties-site.pages.dev/co-applicant-consent.html#token=test_token_123456', { size: 180, margin: 3 });
+  assert.ok(svg.startsWith('<svg '), 'QR output must be an inline SVG');
+  assert.ok(svg.includes('</svg>'), 'QR SVG must be properly closed');
+  assert.ok(svg.includes('<path '), 'QR SVG must contain encoded path data');
+});
+
+await test('invite hub tracking migration is idempotent and has NO automated reminder/cron objects', () => {
+  const sql = read('supabase/migrations/20261229000006_household_invite_hub_tracking.sql');
+  assert.ok(sql.includes('ADD COLUMN IF NOT EXISTS opened_at'));
+  assert.ok(sql.includes('ADD COLUMN IF NOT EXISTS open_count'));
+  assert.ok(sql.includes('ADD COLUMN IF NOT EXISTS invite_token_enc'));
+  assert.ok(sql.includes('ADD COLUMN IF NOT EXISTS invite_opened_at'));
+  assert.ok(sql.includes('ADD COLUMN IF NOT EXISTS invite_open_count'));
+  assert.ok(!/\bDELETE\b/i.test(sql), 'migration must not delete rows');
+  assert.ok(!/\bDROP\b/i.test(sql), 'migration must not drop objects');
+  const ddlOnly = sql.split('\n').filter((line) => !line.trimStart().startsWith('--')).join('\n');
+  assert.ok(!/cron|reminder_queue|reminder_schedule|auto_remind/i.test(ddlOnly), 'must not include automated reminder or cron objects');
+});
+
+await test('manage-household-invite enforces auth, duplicate email checks, and config registration', () => {
+  const src = read('supabase/functions/manage-household-invite/index.ts');
+  assert.ok(src.includes("from('admin_roles')"), 'must verify admin JWT against admin_roles');
+  assert.ok(src.includes('userEmail === appEmail'), 'must verify authenticated primary applicant email');
+  assert.ok(src.includes('verifyPortalUploadToken'), 'must verify HMAC portal_upload_token');
+  assert.ok(src.includes("eq('application_id', applicationUuid)") && src.includes("ilike('email', nextEmail)"), 'must guard duplicate emails within the same app');
+  assert.ok(!/cron|reminder_queue|auto_remind/i.test(src), 'must not add automated reminders');
+
+  const toml = read('supabase/config.toml');
+  assert.match(toml, /\[functions\.manage-household-invite\][\s\S]*?verify_jwt\s*=\s*false/);
+});
+
+await test('receive-application seals invite_token_enc and returns pending_invites', () => {
+  const src = read('supabase/functions/receive-application/index.ts');
+  assert.ok(src.includes('invite_token_enc'), 'must store sealed invite token');
+  assert.ok(src.includes('pending_invites'), 'must return pending_invites for instant Share Hub');
+});
+
+await test('confirm-co-applicant-screening tracks opens and blocks disallowed payment methods', () => {
+  const src = read('supabase/functions/confirm-co-applicant-screening/index.ts');
+  assert.ok(src.includes('invite_opened_at'), 'must track applicant open timestamp');
+  assert.ok(src.includes('invite_open_count'), 'must track open count');
+  assert.ok(src.includes('zelle') && src.includes('other'), 'must block disallowed payment methods');
+});
+
+await test('unified co-applicant-consent supports sync_token, handoff, progress, and never stores raw SSN in draft storage', () => {
+  const html = read('co-applicant-consent.html');
+  assert.ok(html.includes('id="consent-progress-wrap"'));
+  assert.ok(html.includes('id="member-payment-block"'));
+  assert.ok(html.includes('id="mb-pay-primary"'));
+
+  const js = read('js/tenant/co-applicant-consent.js');
+  assert.ok(js.includes('sync_token'), 'must support pre-submit sync_token');
+  assert.ok(js.includes('handoff'), 'must support ?handoff=1 mode');
+  const draftMatch = js.match(/DRAFT_FIELD_IDS\s*=\s*\[([\s\S]*?)\]/);
+  assert.ok(draftMatch, 'must define DRAFT_FIELD_IDS');
+  assert.ok(!draftMatch[1].includes('mb-ssn'), 'DRAFT_FIELD_IDS must never include raw SSN field');
+});
+
+await test('Share Hub scripts and readiness controls are wired across success, apply, portal, and admin', () => {
+  for (const rel of ['apply/success.html', 'apply/index.html', 'tenant/portal.html', 'admin/applications.html']) {
+    const html = read(rel);
+    assert.ok(html.includes('/js/cp-qr.js'), `${rel} must load cp-qr.js`);
+    assert.ok(html.includes('/js/cp-household-share.js'), `${rel} must load cp-household-share.js`);
+  }
+  assert.ok(read('apply/success.html').includes('id="householdShareHubCard"'));
+  assert.ok(read('apply/index.html').includes('id="preSubmitSyncBox"'));
+  assert.ok(read('admin/applications.html').includes('id="household-filter"'));
+  assert.ok(read('js/tenant/portal.js').includes('hydratePortalHouseholdShareHub'));
+  assert.ok(read('js/admin/applications.js').includes('hydrateAdminHouseholdHub'));
+});
+
 console.log(`\nALL ${passed}/${passed} HOUSEHOLD SYNC TESTS PASSED`);

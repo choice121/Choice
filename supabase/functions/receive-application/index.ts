@@ -29,7 +29,7 @@ import {
   sanitizeClientOverrides,
   sha256Hex,
 } from '../_shared/batch-publishing.ts';
-import { unsealJson } from '../_shared/household-crypto.ts';
+import { sealString, unsealJson } from '../_shared/household-crypto.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -1376,6 +1376,19 @@ Deno.serve(async (req: Request) => {
   let coConsentInviteSent = false;
   let pendingInviteCount = 0;
   const coConsentJobs: Promise<void>[] = [];
+  const pendingInvites: Array<{
+    applicant_id: string;
+    name: string;
+    first_name: string;
+    email: string;
+    phone: string;
+    role: string;
+    role_label: string;
+    submission_method: string;
+    invite_url: string;
+    expires_at: string;
+    email_sent: boolean;
+  }> = [];
   const primaryFullName = `${firstName} ${lastName}`.trim();
   const propLabel = enforcedAddress || 'your chosen property';
 
@@ -1393,12 +1406,14 @@ Deno.serve(async (req: Request) => {
         const rawToken = btoa(String.fromCharCode(...tokenBytes))
           .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
         const tokenHash = await sha256Hex(rawToken);
+        const tokenEnc = await sealString(rawToken);
         const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
         const { error: tokErr } = await supabase.from('co_applicant_consent_tokens').insert({
           application_id: applicationUuid,
           applicant_id: row.id,
           token_hash: tokenHash,
+          invite_token_enc: tokenEnc,
           recipient_email: recipientEmail,
           expires_at: expiresAt,
         });
@@ -1439,6 +1454,19 @@ Deno.serve(async (req: Request) => {
         });
         await logEmail('co_applicant_consent_invitation', recipientEmail, res.ok ? 'sent' : 'failed', res.provider, res.ok ? null : (res.error || 'send failed'));
         if (res.ok) coConsentInviteSent = true;
+        pendingInvites.push({
+          applicant_id: String(row.id),
+          name: `${row.first_name || ''} ${row.last_name || ''}`.trim() || recipientEmail,
+          first_name: String(row.first_name || 'Applicant'),
+          email: recipientEmail,
+          phone: String((row as Record<string, unknown>).phone || ''),
+          role: String(row.role || roleDisp),
+          role_label: roleDisp,
+          submission_method: subMethod,
+          invite_url: consentLink,
+          expires_at: expiresAt,
+          email_sent: Boolean(res.ok),
+        });
       } catch (err) {
         console.error('Co-applicant consent invite error:', (err as Error).message);
       }
@@ -1692,6 +1720,7 @@ Deno.serve(async (req: Request) => {
     portal_login_url: portalUrl,
     co_applicant_count: coApplicants.length,
     pending_consent_count: pendingInviteCount,
+    pending_invites: pendingInvites,
     co_applicant_consent: coApplicants.length > 0 ? allCoAuthorized : null,
     enforced_fee: enforcedFee,
     initial_amount_due: initialAmountDue,

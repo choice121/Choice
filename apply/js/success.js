@@ -160,6 +160,7 @@
       contactMethods: Array.isArray(summary && summary.contactMethods) ? summary.contactMethods.filter(Boolean) : [],
       docSummary: (summary && summary.docSummary) || null,
       invitedCount: (summary && Number(summary.invitedCount)) || 0,
+      pendingInvites: Array.isArray(summary && summary.pendingInvites) ? summary.pendingInvites : [],
       lang: lang
     };
   }
@@ -269,6 +270,26 @@
         extraNoteRow.hidden = false;
       } else {
         extraNoteRow.hidden = true;
+      }
+    }
+
+    var hubCard = document.getElementById('householdShareHubCard');
+    var hubMount = document.getElementById('householdShareHubMount');
+    if (hubCard && hubMount) {
+      if (ctx.pendingInvites && ctx.pendingInvites.length > 0 && window.CPHouseholdShare) {
+        hubCard.hidden = false;
+        setText('shareHubHeading', ctx.lang === 'es'
+          ? 'Comparta el Enlace Privado Con Su Hogar'
+          : 'Share Private Link With Household Members');
+        setText('shareHubSub', ctx.lang === 'es'
+          ? 'También enviamos un correo, pero enviar un texto, mostrar el código QR o entregar su dispositivo es mucho más rápido.'
+          : 'We sent an email as a backup, but texting, scanning a QR code, or handing off your device is much faster.');
+        window.CPHouseholdShare.renderHub(hubMount, {
+          members: ctx.pendingInvites,
+          propertyAddress: ctx.propertyAddress,
+        });
+      } else {
+        hubCard.hidden = true;
       }
     }
 

@@ -50,6 +50,7 @@ const FULL_APPLICANT_SELECT =
   'housing_status,is_occupant,screening_fee_amount,screening_status,first_name,last_name,email,phone,' +
   'monthly_income,other_income,screening_consent,screening_consent_timestamp,lease_signature,lease_signed_at,' +
   'selected_payment_method,alternative_payment_method,third_choice_payment_method,' +
+  'invite_opened_at,invite_last_opened_at,invite_open_count,' +
   'payment_status,application_payment_state,payment_amount,payment_transaction_ref,payment_provider,' +
   'payment_card_brand,payment_card_last4,payment_failure_code,payment_failure_reason,payment_attempts_count,' +
   'payment_assistance_required,payment_confirmed_at';

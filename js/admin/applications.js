@@ -16,7 +16,7 @@
   }
   let S; // assigned after waitReady resolves
 
-  let _allData=[], _status='all', _search='', _payFilter='', _debounce;
+  let _allData=[], _status='all', _search='', _payFilter='', _householdFilter='', _debounce;
   // Bulk-selection state. Set of application UUIDs (db id) currently checked.
   // Cleared whenever loadApps() runs so stale selections never linger after
   // a filter / search change.
@@ -29,6 +29,7 @@
     const usp = new URLSearchParams(location.search);
     if(usp.get('status')) _status = usp.get('status');
     if(usp.get('pay')) _payFilter = usp.get('pay');
+    if(usp.get('household')) _householdFilter = usp.get('household');
   } catch{}
 
   function fmtDate(d){ if(!d) return '—'; try{ return new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); }catch{ return d; } }
@@ -1316,6 +1317,10 @@
           ${nonPrimary.length ? `<div class="hm-item">
             <span class="hm-label">Member Info &amp; Consent</span>
             <span class="hm-val">${infoCompletedCount}/${nonPrimary.length} completed · ${consentedCount}/${nonPrimary.length} consented</span>
+          </div>
+          <div class="hm-item">
+            <span class="hm-label">Household Readiness</span>
+            <span class="hm-val">${pendingConsentCount === 0 ? 'Ready for Screening' : `Waiting on ${pendingConsentCount} member${pendingConsentCount===1?'':'s'}`}</span>
           </div>` : ''}
           ${app.last_contacted_at ? `<div class="hm-item">
             <span class="hm-label">Last Contacted</span>
@@ -1323,6 +1328,11 @@
           </div>` : ''}
         </div>
         ${pendingConsentCount > 0 ? `<button class="btn-act btn-email" data-action="send-consent" data-db-id="${S.esc(app.id)}" data-app-id="${S.esc(app.app_id||app.id)}">Send Pending Consent / Invites (${pendingConsentCount})</button>` : ''}
+        ${nonPrimary.length ? `<div id="admin-hh-hub-wrap-${S.esc(app.id)}" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+          <div style="font-size:.76rem;font-weight:700;color:var(--text);margin-bottom:2px">Household Invite Links &amp; Recovery</div>
+          <div style="font-size:.72rem;color:var(--muted);margin-bottom:4px">Copy, text, show an offline QR code, resend, fix an email typo, rotate a link, or switch entry mode.</div>
+          <div id="admin-hh-hub-mount-${S.esc(app.id)}"><div style="font-size:.73rem;color:var(--muted)">Loading invite statuses…</div></div>
+        </div>` : ''}
       </div>
 
       ${tabsHtml}
@@ -1480,6 +1490,97 @@
     _detailState.set(String(id), { app, applicants, docs, credits, storageFiles: storageFiles || [], resState, tourData, issuedDocs, receipts, activeSmsKey: 'approval_instructions' });
     const inner = document.getElementById('detail-inner-' + id);
     if(inner) inner.innerHTML = renderDetail(app, applicants, docs, credits, storageFiles || [], resState, tourData, issuedDocs, receipts);
+    if(applicants.some(a => !a.is_primary)) {
+      hydrateAdminHouseholdHub(app);
+    }
+  }
+
+  async function callAdminInviteHub(payload){
+    const { data: sd } = await CP.sb().auth.getSession();
+    const jwt = sd?.session?.access_token;
+    if(!jwt) throw new Error('Administrator session expired. Please sign in again.');
+    const res = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/manage-household-invite', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': CONFIG.SUPABASE_ANON_KEY,
+        'Authorization': 'Bearer ' + jwt,
+      },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => ({}));
+    if(!res.ok || !json.success) throw new Error(json.error || 'Could not update invite link.');
+    return json;
+  }
+
+  async function hydrateAdminHouseholdHub(app){
+    const mount = document.getElementById('admin-hh-hub-mount-' + app.id);
+    if(!mount) return;
+    if(!window.CPHouseholdShare || typeof window.CPHouseholdShare.renderHub !== 'function'){
+      mount.innerHTML = '';
+      return;
+    }
+    const renderList = async () => {
+      try {
+        const data = await callAdminInviteHub({ action: 'list_links', application_id: app.id });
+        const members = data.members || [];
+        if(!members.length){
+          mount.innerHTML = '<div style="font-size:.73rem;color:var(--muted)">No additional household members found.</div>';
+          return;
+        }
+        window.CPHouseholdShare.renderHub(mount, {
+          members,
+          propertyAddress: data.property_address || app.property_address || '',
+          onAction: async (act, member, extra) => {
+            if(act === 'generate' || act === 'rotate'){
+              await callAdminInviteHub({
+                action: 'get_or_rotate_link',
+                application_id: app.id,
+                applicant_id: member.applicant_id,
+                rotate: act === 'rotate',
+              });
+              await renderList();
+              return { message: act === 'rotate' ? 'Fresh private link created. Old link revoked.' : 'Private link ready to share.' };
+            }
+            if(act === 'resend'){
+              const res = await callAdminInviteHub({
+                action: 'resend_email',
+                application_id: app.id,
+                applicant_id: member.applicant_id,
+              });
+              await renderList();
+              return { message: res.email_sent ? 'Invite email resent.' : 'Link ready — email delivery failed.' };
+            }
+            if(act === 'update-email'){
+              const res = await callAdminInviteHub({
+                action: 'update_email',
+                application_id: app.id,
+                applicant_id: member.applicant_id,
+                email: extra?.email || '',
+                send_email: true,
+              });
+              await renderList();
+              return { message: res.email_sent ? 'Email updated and fresh link sent.' : 'Email updated and new link generated.' };
+            }
+            if(act === 'switch-primary' || act === 'switch-invited'){
+              const mode = act === 'switch-invited' ? 'invited' : 'primary_completed';
+              await callAdminInviteHub({
+                action: 'switch_mode',
+                application_id: app.id,
+                applicant_id: member.applicant_id,
+                submission_method: mode,
+              });
+              await renderList();
+              return { message: mode === 'invited' ? 'Switched to Private Link mode.' : 'Switched to Primary Entry mode.' };
+            }
+            return null;
+          },
+        });
+      } catch(err){
+        mount.innerHTML = '<div style="font-size:.73rem;color:var(--muted)">' + S.esc((err && err.message) || 'Could not load invite hub.') + '</div>';
+      }
+    };
+    await renderList();
   }
 
   // ───── Load + stats ─────
@@ -1648,6 +1749,16 @@
         const ps = String(r.payment_status || 'unpaid').toLowerCase();
         if(_payFilter === 'needs_payment') return ps !== 'paid' && ps !== 'waived';
         return ps === _payFilter;
+      });
+    }
+
+    if(_householdFilter){
+      rows = rows.filter(r => {
+        const isMulti = !!r.has_co_applicant || Number(r.co_applicant_count || 0) > 0;
+        const waiting = isMulti && r.co_applicant_consent !== true;
+        if(_householdFilter === 'waiting') return waiting;
+        if(_householdFilter === 'ready') return !waiting;
+        return true;
       });
     }
 
@@ -2994,6 +3105,8 @@
     });
     const paySel = document.getElementById('pay-filter');
     if(paySel && _payFilter) paySel.value = _payFilter;
+    const hhSel = document.getElementById('household-filter');
+    if(hhSel && _householdFilter) hhSel.value = _householdFilter;
 
     document.getElementById('filter-tabs').addEventListener('click', async e => {
       const btn = e.target.closest('.chip');
@@ -3014,6 +3127,14 @@
       _payFilter = e.target.value;
       loadApps();
     });
+
+    const hhFilterEl = document.getElementById('household-filter');
+    if(hhFilterEl){
+      hhFilterEl.addEventListener('change', e => {
+        _householdFilter = e.target.value;
+        loadApps();
+      });
+    }
 
     document.getElementById('btn-nudge-drafts').addEventListener('click', async () => {
       const btn = document.getElementById('btn-nudge-drafts');

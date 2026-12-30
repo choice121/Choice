@@ -12,6 +12,7 @@ import {
   sealString,
   sha256Hex,
   unsealJson,
+  unsealString,
 } from '../_shared/household-crypto.ts';
 import { getSiteUrl } from '../_shared/config.ts';
 
@@ -70,6 +71,8 @@ function buildPublicMemberSummary(m: Record<string, unknown>) {
     status: String(m.status || 'draft'),
     screening_consent: m.screening_consent === true,
     completed_at: m.completed_at || null,
+    opened_at: m.opened_at || null,
+    open_count: Number(m.open_count || 0),
     has_invite: Boolean(m.invite_token_hash),
     has_payment_preferences: Boolean(m.payment_preferences),
   };
@@ -199,7 +202,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: members } = await supabase
       .from('household_sync_members')
-      .select('member_uid, member_index, role, applicant_type, submission_method, status, screening_consent, completed_at, invite_token_hash, payment_preferences')
+      .select('member_uid, member_index, role, applicant_type, submission_method, status, screening_consent, completed_at, opened_at, open_count, invite_token_hash, payment_preferences')
       .eq('session_id', session.id)
       .order('member_index', { ascending: true });
 
@@ -229,13 +232,27 @@ Deno.serve(async (req: Request) => {
 
     const { data: member } = await supabase
       .from('household_sync_members')
-      .select('id, status')
+      .select('id, status, invite_token_enc')
       .eq('session_id', session.id)
       .eq('member_uid', memberUid)
       .maybeSingle();
 
     if (!member) return jsonErr(404, 'Household member not found.');
     if (member.status === 'completed') return jsonErr(409, 'Member has already completed their section.');
+
+    // Reuse active unrevoked link unless explicit rotate=true was requested
+    if (body.rotate !== true && typeof member.invite_token_enc === 'string' && member.invite_token_enc.startsWith('hs1:')) {
+      try {
+        const existingRaw = await unsealString(member.invite_token_enc);
+        return jsonOk({
+          success: true,
+          member_uid: memberUid,
+          invite_url: `${getSiteUrl()}/co-applicant-consent.html?sync_token=${encodeURIComponent(existingRaw)}`,
+          expires_at: session.expires_at,
+          rotated: false,
+        });
+      } catch { /* fall through and mint a fresh token */ }
+    }
 
     const rawToken = generateUrlToken(32);
     const tokenHash = await sha256Hex(rawToken);
@@ -274,7 +291,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: member } = await supabase
       .from('household_sync_members')
-      .select('id, session_id, member_uid, member_index, role, applicant_type, submission_method, first_name, last_name, email, phone, status, member_payload, ssn_mode, ssn_last4, payment_preferences, screening_consent, completed_at')
+      .select('id, session_id, member_uid, member_index, role, applicant_type, submission_method, first_name, last_name, email, phone, status, member_payload, ssn_mode, ssn_last4, payment_preferences, screening_consent, completed_at, opened_at, open_count')
       .eq('invite_token_hash', tokenHash)
       .maybeSingle();
 
@@ -290,6 +307,18 @@ Deno.serve(async (req: Request) => {
 
     if (!session || new Date(session.expires_at).getTime() <= Date.now()) {
       return jsonErr(410, 'This household invitation has expired.');
+    }
+
+    if (member.status !== 'completed') {
+      const nowOpen = new Date().toISOString();
+      await supabase
+        .from('household_sync_members')
+        .update({
+          opened_at: member.opened_at || nowOpen,
+          last_opened_at: nowOpen,
+          open_count: (Number(member.open_count || 0) || 0) + 1,
+        })
+        .eq('id', member.id);
     }
 
     const unsealedPayload = await unsealJson(member.member_payload);
@@ -436,7 +465,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: members } = await supabase
       .from('household_sync_members')
-      .select('member_uid, member_index, role, applicant_type, submission_method, status, screening_consent, completed_at, invite_token_hash, payment_preferences')
+      .select('member_uid, member_index, role, applicant_type, submission_method, status, screening_consent, completed_at, opened_at, open_count, invite_token_hash, payment_preferences')
       .eq('session_id', session.id)
       .order('member_index', { ascending: true });
 

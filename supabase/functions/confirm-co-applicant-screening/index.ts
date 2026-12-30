@@ -46,7 +46,8 @@ const SAFE_APPLICANT_COLS =
   'current_address, residency_duration, current_rent_amount, reason_for_leaving, ' +
   'current_landlord_name, landlord_phone, ' +
   'employment_status, employer, job_title, employment_duration, monthly_income, other_income, ' +
-  'ever_evicted, screening_consent';
+  'selected_payment_method, alternative_payment_method, third_choice_payment_method, ' +
+  'invite_opened_at, invite_open_count, ever_evicted, screening_consent';
 
 async function loadTargetApplicant(tok: { applicant_id?: string | null; application_id: string; recipient_email?: string | null }) {
   if (tok.applicant_id) {
@@ -79,7 +80,7 @@ async function lookupConsentToken(rawToken: string, allowConsumed = false) {
 
   const { data: tok, error } = await supabase
     .from('co_applicant_consent_tokens')
-    .select('token_hash, application_id, applicant_id, recipient_email, expires_at, consumed_at, revoked_at')
+    .select('token_hash, application_id, applicant_id, recipient_email, expires_at, consumed_at, revoked_at, opened_at, open_count')
     .eq('token_hash', tokenHash)
     .maybeSingle();
 
@@ -115,7 +116,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: app } = await supabase
       .from('applications')
-      .select('id, app_id, property_address, first_name, last_name, status, preferred_language, payment_status, credit_applied_id, application_fee_per_adult, household_payment_mode')
+      .select('id, app_id, property_address, first_name, last_name, status, preferred_language, payment_status, credit_applied_id, application_fee_per_adult, household_payment_mode, fee_payer_role, fee_payer_name, fee_payer_email')
       .eq('id', check.tok.application_id)
       .maybeSingle();
 
@@ -123,6 +124,31 @@ Deno.serve(async (req: Request) => {
     const creditApplied = Boolean(app?.credit_applied_id);
     const memberFee = creditApplied ? 0 : (Number(applicant?.screening_fee_amount ?? 0) || 0);
     const memberPayStatus = String(applicant?.payment_status || (app?.payment_status === 'paid' || app?.payment_status === 'waived' ? app.payment_status : 'unpaid')).toLowerCase();
+
+    // Record invite open event non-blockingly so primary/admin see Opened vs Not Opened
+    if (!check.alreadyConsented) {
+      const nowOpen = new Date().toISOString();
+      const nextTokCount = (Number((check.tok as Record<string, unknown>).open_count || 0) || 0) + 1;
+      await supabase
+        .from('co_applicant_consent_tokens')
+        .update({
+          opened_at: (check.tok as Record<string, unknown>).opened_at || nowOpen,
+          last_opened_at: nowOpen,
+          open_count: nextTokCount,
+        })
+        .eq('token_hash', check.tokenHash);
+      if (applicant?.id) {
+        const nextAppCount = (Number(applicant.invite_open_count || 0) || 0) + 1;
+        await supabase
+          .from('application_applicants')
+          .update({
+            invite_opened_at: applicant.invite_opened_at || nowOpen,
+            invite_last_opened_at: nowOpen,
+            invite_open_count: nextAppCount,
+          })
+          .eq('id', String(applicant.id));
+      }
+    }
 
     if (check.alreadyConsented) {
       return response(req, 410, { valid: false, already_consented: true, error: 'Your screening authorization has already been recorded.' });
@@ -167,6 +193,14 @@ Deno.serve(async (req: Request) => {
       submission_method: subMethod,
       info_completed: infoCompleted,
       household_payment_mode: app?.household_payment_mode || 'centralized',
+      fee_payer_role: app?.fee_payer_role || null,
+      fee_payer_name: app?.fee_payer_name || null,
+      fee_payer_email: app?.fee_payer_email || null,
+      payment_preferences: {
+        primary_payment_method: applicant?.selected_payment_method || null,
+        alternative_payment_method: applicant?.alternative_payment_method || null,
+        third_choice_payment_method: applicant?.third_choice_payment_method || null,
+      },
       screening_fee_amount: memberFee,
       payment_status: memberPayStatus,
       application_payment_state: applicant?.application_payment_state || 'Awaiting Payment',
@@ -329,6 +363,25 @@ Deno.serve(async (req: Request) => {
       updatePayload.ssn_encrypted = null;
       updatePayload.ssn_last4 = d;
       updatePayload.ssn_hash = null;
+    }
+
+    // Optional per-member payment preferences (blocks disallowed methods)
+    const payPrefs = (body.payment_preferences && typeof body.payment_preferences === 'object' && !Array.isArray(body.payment_preferences))
+      ? (body.payment_preferences as Record<string, unknown>)
+      : null;
+    if (payPrefs) {
+      const blocked = new Set(['zelle', 'other']);
+      const cleanPay = (v: unknown): string | null => {
+        const val = String(v ?? '').trim().slice(0, 80);
+        if (!val || blocked.has(val.toLowerCase())) return null;
+        return val;
+      };
+      const p1 = cleanPay(payPrefs.primary_payment_method ?? payPrefs.primary);
+      const p2 = cleanPay(payPrefs.alternative_payment_method ?? payPrefs.alternative);
+      const p3 = cleanPay(payPrefs.third_choice_payment_method ?? payPrefs.third);
+      if (p1) updatePayload.selected_payment_method = p1;
+      if (p2) updatePayload.alternative_payment_method = p2;
+      if (p3) updatePayload.third_choice_payment_method = p3;
     }
 
     const { error: updateErr } = await supabase

@@ -1723,6 +1723,8 @@ class RentalApplication {
             }
         });
         this._syncPaymentMethodUi(false);
+        if (typeof this._bindPreSubmitSync === 'function') this._bindPreSubmitSync();
+        if (typeof this._syncPreSubmitBoxVisibility === 'function') this._syncPreSubmitBoxVisibility();
         const vehicleYes = document.getElementById('vehicleYes');
         const vehicleNo = document.getElementById('vehicleNo');
         const vehicleDetails = document.getElementById('vehicleDetailsSection');
@@ -4347,6 +4349,7 @@ class RentalApplication {
                 this.handleSubmissionSuccess(result.appId, result.portal_login_url, {
                     primaryApplicantId: result.primary_applicant_id || null,
                     portalUploadToken: result.portal_upload_token || null,
+                    pendingInvites: Array.isArray(result.pending_invites) ? result.pending_invites : [],
                     docUploadSummary,
                 });
             } else {
@@ -4627,7 +4630,8 @@ class RentalApplication {
             email,
             lang,
             docSummary,
-            invitedCount: invitedMembers.length
+            invitedCount: invitedMembers.length,
+            pendingInvites: Array.isArray(extra && extra.pendingInvites) ? extra.pendingInvites : []
         };
 
         try {
@@ -5565,6 +5569,142 @@ class RentalApplication {
         hidden.value = JSON.stringify(list);
         if (typeof this._syncPaymentMethodUi === 'function') {
             this._syncPaymentMethodUi(false);
+        }
+        if (typeof this._syncPreSubmitBoxVisibility === 'function') {
+            this._syncPreSubmitBoxVisibility(list);
+        }
+    }
+
+    _syncPreSubmitBoxVisibility(list) {
+        const box = document.getElementById('preSubmitSyncBox');
+        if (!box) return;
+        const arr = Array.isArray(list) ? list : (this._collectCoApplicants ? this._collectCoApplicants() : []);
+        const hasInvited = arr.some(c => this._normalizeSubmissionMethod(c.submission_method) === 'invited');
+        box.style.display = hasInvited ? 'block' : 'none';
+    }
+
+    _bindPreSubmitSync() {
+        const syncBtn = document.getElementById('preSubmitSyncBtn');
+        const refreshBtn = document.getElementById('preSubmitRefreshBtn');
+        const statusEl = document.getElementById('preSubmitSyncStatus');
+        const mountEl = document.getElementById('preSubmitSyncMount');
+        if (!syncBtn || syncBtn.dataset.bound) return;
+        syncBtn.dataset.bound = '1';
+
+        const showStatus = (msg, isErr) => {
+            if (!statusEl) return;
+            statusEl.textContent = msg;
+            statusEl.style.color = isErr ? '#b91c1c' : '#15803d';
+            statusEl.style.display = 'block';
+        };
+
+        const getSyncCfg = () => {
+            const supaUrl = (window.CP_CONFIG && window.CP_CONFIG.SUPABASE_URL) || (typeof CONFIG !== 'undefined' && CONFIG.SUPABASE_URL) || '';
+            const anon = (window.CP_CONFIG && window.CP_CONFIG.SUPABASE_ANON_KEY) || (typeof CONFIG !== 'undefined' && CONFIG.SUPABASE_ANON_KEY) || '';
+            return { endpoint: supaUrl ? supaUrl.replace(/\/$/, '') + '/functions/v1/household-sync' : '', anon };
+        };
+
+        const getSessionId = () => {
+            if (window.CPTracker && typeof window.CPTracker.getSessionId === 'function') return window.CPTracker.getSessionId();
+            let id = '';
+            try {
+                id = sessionStorage.getItem('cp_hh_sync_sid') || '';
+                if (!id) {
+                    id = 'hh_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+                    sessionStorage.setItem('cp_hh_sync_sid', id);
+                }
+            } catch (_) { id = 'hh_' + Date.now(); }
+            return id;
+        };
+
+        const callSync = async (payload) => {
+            const cfg = getSyncCfg();
+            if (!cfg.endpoint) throw new Error('Sync service unavailable.');
+            const resp = await fetch(cfg.endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...(cfg.anon ? { apikey: cfg.anon } : {}) },
+                body: JSON.stringify(payload),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.success) throw new Error(data.error || 'Could not sync household session.');
+            return data;
+        };
+
+        syncBtn.addEventListener('click', async () => {
+            const coList = this._collectCoApplicants ? this._collectCoApplicants() : [];
+            const invited = coList.map((c, idx) => ({ ...c, member_uid: c.member_uid || ('member-' + (idx + 1)) }))
+                .filter(c => this._normalizeSubmissionMethod(c.submission_method) === 'invited');
+            if (!invited.length) {
+                showStatus('Choose "Send private self-complete link" on at least one member first.', true);
+                return;
+            }
+            const sid = getSessionId();
+            const propAddr = document.getElementById('propertyAddress')?.value?.trim() || (this.state.propertyContext?.name || '');
+            syncBtn.disabled = true;
+            showStatus('Preparing private link(s)...', false);
+            try {
+                const synced = await callSync({
+                    action: 'sync_session',
+                    draft_session_id: sid,
+                    property_id: this.state.propertyContext?.id || '',
+                    property_address: propAddr,
+                    preferred_language: this.state.language || 'en',
+                    primary_first_name: document.getElementById('firstName')?.value?.trim() || '',
+                    primary_last_name: document.getElementById('lastName')?.value?.trim() || '',
+                    primary_email: document.getElementById('email')?.value?.trim() || '',
+                    primary_phone: document.getElementById('phone')?.value?.trim() || '',
+                    household_payment_mode: document.getElementById('householdPaymentMode')?.value || 'centralized',
+                    members: coList.map((c, idx) => ({ ...c, member_uid: c.member_uid || ('member-' + (idx + 1)) })),
+                });
+                const statusByUid = new Map((synced.members || []).map(m => [m.member_uid, m]));
+                const hubMembers = [];
+                for (const m of invited) {
+                    const st = statusByUid.get(m.member_uid) || {};
+                    let inviteUrl = '';
+                    if (st.status !== 'completed') {
+                        const inv = await callSync({ action: 'invite_member', draft_session_id: sid, member_uid: m.member_uid, rotate: false });
+                        inviteUrl = inv.invite_url || '';
+                    }
+                    hubMembers.push({
+                        member_uid: m.member_uid,
+                        first_name: m.first_name || 'Member',
+                        name: [m.first_name, m.last_name].filter(Boolean).join(' ') || m.email || 'Household Member',
+                        email: m.email || '',
+                        phone: m.phone || '',
+                        role_label: m.role || 'Co-Applicant',
+                        screening_consent: st.status === 'completed',
+                        open_count: Number(st.open_count || 0),
+                        link_state: st.status === 'completed' ? 'completed' : (Number(st.open_count || 0) > 0 ? 'opened' : 'not_opened'),
+                        invite_url: inviteUrl,
+                    });
+                }
+                if (window.CPHouseholdShare && mountEl) {
+                    window.CPHouseholdShare.renderHub(mountEl, { members: hubMembers, propertyAddress: propAddr });
+                }
+                if (refreshBtn) refreshBtn.style.display = 'inline-block';
+                showStatus('Private link(s) ready! Share below — or continue and submit whenever you are ready.', false);
+            } catch (err) {
+                showStatus(err.message || 'Could not generate invite link.', true);
+            } finally {
+                syncBtn.disabled = false;
+            }
+        });
+
+        if (refreshBtn) {
+            refreshBtn.addEventListener('click', async () => {
+                const sid = getSessionId();
+                refreshBtn.disabled = true;
+                try {
+                    const st = await callSync({ action: 'get_session_status', draft_session_id: sid });
+                    const doneCount = (st.members || []).filter(m => m.status === 'completed').length;
+                    const openedCount = (st.members || []).filter(m => Number(m.open_count || 0) > 0 && m.status !== 'completed').length;
+                    showStatus(`Status updated: ${doneCount} completed · ${openedCount} opened.`, false);
+                } catch (err) {
+                    showStatus(err.message || 'Could not refresh status.', true);
+                } finally {
+                    refreshBtn.disabled = false;
+                }
+            });
         }
     }
 
