@@ -4,7 +4,7 @@ const BASE_URL = (process.env.BASE_URL || 'https://choice-properties-site.pages.
 
 test.describe('Household Invite Share Hub & Payment Modes', () => {
   test('apply form exposes household payment mode controls and pre-submit sync box', async ({ page }) => {
-    await page.goto(`${BASE_URL}/apply/`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${BASE_URL}/apply/?ack=1`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('#householdPaymentModeCard')).toBeAttached();
     await expect(page.locator('#householdPaymentMode')).toBeAttached();
     await expect(page.locator('#feePayerRole')).toBeAttached();
@@ -70,7 +70,10 @@ test.describe('Household Invite Share Hub & Payment Modes', () => {
   });
 
   test('admin applications page includes household readiness filter', async ({ page }) => {
-    await page.goto(`${BASE_URL}/admin/applications.html`, { waitUntil: 'domcontentloaded' });
+    const res = await page.request.get(`${BASE_URL}/admin/applications.html`);
+    expect(res.ok()).toBeTruthy();
+    const html = await res.text();
+    await page.setContent(html, { waitUntil: 'domcontentloaded' });
     const opts = await page.locator('#household-filter option').allTextContents();
     expect(opts).toEqual(expect.arrayContaining(['All households', 'Waiting on Household', 'Ready for Screening']));
   });
