@@ -6679,11 +6679,11 @@ class RentalApplication {
             if (lang === 'es') {
                 feeTitle.textContent = creditApplied
                     ? 'Tarifa de Solicitud: $0.00 (Crédito Aplicado)'
-                    : (feeSummary.additionalCount > 0 ? `Tarifa de Evaluación del Hogar: ${total.toFixed(2)}` : `Tarifa de Solicitud: ${total.toFixed(2)}`);
+                    : (feeSummary.additionalCount > 0 ? `Tarifa de Evaluación del Hogar: $${total.toFixed(2)}` : `Tarifa de Solicitud: $${total.toFixed(2)}`);
             } else {
                 feeTitle.textContent = creditApplied
                     ? 'Application Fee: $0.00 (Credit Applied)'
-                    : (feeSummary.additionalCount > 0 ? `Household Application Fee: ${total.toFixed(2)}` : `Application Fee: ${total.toFixed(2)}`);
+                    : (feeSummary.additionalCount > 0 ? `Household Application Fee: $${total.toFixed(2)}` : `Application Fee: $${total.toFixed(2)}`);
             }
         }
         if (feeAmount) {
