@@ -9,7 +9,7 @@
   <title>Sign Your Lease — Choice Properties</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;0,6..72,700;1,6..72,400&display=swap">
   <link rel="stylesheet" href="/css/cp-design.css?v=1798662649117_lease">
   <script defer src="/config.js"></script>
   <script defer src="/js/tenant/lease-sign.js?v=1798662649117_lease"></script>
@@ -97,8 +97,21 @@
     .reader-btn{background:var(--surface);border:1px solid var(--border-strong);color:var(--text);font-size:.7rem;font-weight:700;padding:4px 9px;border-radius:6px;cursor:pointer;font-family:inherit;text-transform:none;letter-spacing:0;transition:border-color .15s,background .15s}
     .reader-btn:hover{border-color:var(--cp-gold)}
     .reader-btn.accent{background:var(--cp-navy);color:#efdfbe;border-color:var(--cp-navy)}
-    .lease-text-body{padding:20px 22px;max-height:380px;overflow-y:auto;font-size:var(--reader-font-size);line-height:1.72;color:var(--text);white-space:pre-wrap;font-family:'Georgia','Times New Roman',serif;background:var(--surface);transition:max-height .2s ease}
-    .lease-text-body.expanded{max-height:700px}
+    .lease-text-body{padding:26px 30px;max-height:440px;overflow-y:auto;font-size:var(--reader-font-size);line-height:1.74;color:var(--text);font-family:'Newsreader','Georgia','Times New Roman',serif;background:var(--surface);transition:max-height .2s ease}
+    .lease-text-body.expanded{max-height:780px}
+    /* Semantic Executive Legal Document Typography */
+    .legal-doc{max-width:100%}
+    .legal-masthead{font-family:'Inter',sans-serif;font-size:1.06em;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--cp-navy);padding-bottom:10px;margin:0 0 14px;border-bottom:2px solid var(--cp-gold)}
+    .legal-disclaimer{font-family:'Inter',sans-serif;font-size:.82em;line-height:1.58;color:#5c3d0c;background:var(--cp-gold-soft);border:1px solid #ecd9b0;border-left:3.5px solid var(--cp-gold);border-radius:8px;padding:11px 14px;margin:0 0 16px}
+    .legal-disclaimer strong{display:block;font-size:.78em;text-transform:uppercase;letter-spacing:.06em;color:var(--cp-navy);margin-bottom:3px}
+    .legal-kv-card{background:var(--surface-2);border:1px solid var(--border);border-radius:9px;padding:10px 14px;margin:10px 0 16px;display:grid;grid-template-columns:155px minmax(0,1fr);gap:6px 14px;align-items:baseline}
+    .legal-kv-k{font-family:'Inter',sans-serif;font-size:.74em;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+    .legal-kv-v{font-size:.97em;font-weight:600;color:var(--text);word-break:break-word}
+    .legal-rule{border:0;border-top:1px solid var(--border);margin:14px 0}
+    .legal-rule-gold{border:0;border-top:1.5px solid var(--cp-gold);margin:16px 0}
+    .legal-clause-head{font-family:'Newsreader','Georgia',serif;font-size:1.05em;font-weight:700;color:var(--cp-navy);border-left:3px solid var(--cp-gold);padding:2px 0 2px 10px;margin:16px 0 8px;line-height:1.35;letter-spacing:.01em}
+    .legal-para{margin:0 0 9px;color:var(--text);text-align:left}
+    .legal-sub{margin:0 0 8px 18px;padding-left:10px;border-left:1.5px solid var(--border);color:var(--text)}
 
     /* Required Addenda */
     .addenda-section{margin-bottom:22px}
@@ -117,7 +130,7 @@
     .addendum-titlebox .a-title{font-size:.88rem;font-weight:700;color:var(--text);line-height:1.3;margin-bottom:2px}
     .addendum-titlebox .a-citation{font-size:.7rem;color:var(--muted);font-style:italic;line-height:1.4;word-break:break-word}
     .addendum-toggle{flex-shrink:0;font-size:.7rem;color:var(--cp-navy);font-weight:700;align-self:center;padding:4px 10px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);cursor:pointer}
-    .addendum-body{padding:16px 18px;font-size:.8rem;line-height:1.68;color:var(--text);white-space:pre-wrap;font-family:'Georgia',serif;max-height:300px;overflow-y:auto;background:var(--surface);border-bottom:1px solid var(--border);display:none}
+    .addendum-body{padding:18px 22px;font-size:.86rem;line-height:1.68;color:var(--text);font-family:'Newsreader','Georgia',serif;max-height:340px;overflow-y:auto;background:var(--surface);border-bottom:1px solid var(--border);display:none}
     .addendum-body.expanded{display:block}
     .addendum-ack{padding:12px 16px;background:var(--surface);display:flex;align-items:flex-start;gap:10px;cursor:pointer}
     .addendum-card.acked .addendum-ack{background:#f0fdf4}
@@ -211,7 +224,11 @@
     html[data-theme="dark"] .sign-section h3,
     html[data-theme="dark"] .sig-preview.filled,
     html[data-theme="dark"] .pad-btn,
-    html[data-theme="dark"] .lease-text-header{color:#efdfbe}
+    html[data-theme="dark"] .lease-text-header,
+    html[data-theme="dark"] .legal-masthead,
+    html[data-theme="dark"] .legal-clause-head,
+    html[data-theme="dark"] .legal-disclaimer strong{color:#efdfbe}
+    html[data-theme="dark"] .legal-disclaimer{color:#f3dfb6;border-color:rgba(184,146,74,.45)}
     html[data-theme="dark"] .signer-banner.tenant{background:rgba(15,43,70,.55);color:#e2e8f0;border-color:rgba(184,146,74,.4)}
     html[data-theme="dark"] .consent-banner{background:rgba(15,43,70,.55);color:#e2e8f0;border-color:rgba(184,146,74,.4)}
     html[data-theme="dark"] .consent-banner strong{color:#efdfbe}
@@ -229,6 +246,9 @@
 
     @media(max-width:640px){
       .container{padding:0 12px 40px}
+      .lease-text-body{padding:18px 16px}
+      .legal-kv-card{grid-template-columns:1fr;gap:2px 0}
+      .legal-kv-k{margin-top:6px}
       .card-body,.card-header{padding:16px 18px}
       .header{padding:11px 14px}
       .pad-canvas{height:120px}

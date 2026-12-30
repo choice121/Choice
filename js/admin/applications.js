@@ -161,6 +161,7 @@
 
       <div class="card-actions">
         ${!isArchived && !isApproved   ? `<button class="btn-act btn-approve"  data-action="status" data-set="approved"   ${ds}><svg class="i i-sm"><use href="#i-check"/></svg> Approve</button>` : ''}
+        ${!isArchived && !isApproved && app.status!=='conditionally_approved' ? `<button class="btn-act btn-waitlist" data-action="cond-approve" ${ds} title="Grant conditional approval stating objective verification condition">Cond. Approve</button>` : ''}
         ${!isArchived && app.status!=='under_review' ? `<button class="btn-act btn-review" data-action="status" data-set="under_review" ${ds}><svg class="i i-sm"><use href="#i-clock"/></svg> Under Review</button>` : ''}
         ${!isArchived ? `<button class="btn-act btn-info-req" data-action="request-info" ${ds}>Request Info</button>` : ''}
         ${!isArchived && !isDenied     ? `<button class="btn-act btn-deny"     data-action="status" data-set="denied"     ${ds}><svg class="i i-sm"><use href="#i-x"/></svg> Not Approved</button>` : ''}
@@ -1361,6 +1362,10 @@
           <div class="detail-section-title" style="margin-bottom:0">Application Fee, Payments &amp; Official Receipts</div>
           <button type="button" class="btn-act btn-approve" data-action="issue-manual-receipt" data-id="${S.esc(app.id)}" data-app-id="${S.esc(app.app_id||app.id)}" data-name="${S.esc(((app.first_name||'')+' '+(app.last_name||'')).trim()||'Applicant')}">+ Record Payment / Issue Receipt</button>
         </div>
+        ${(app.status === 'conditionally_approved' || app.conditional_approval_note) ? `
+        <div class="pay-detail-alert pay-detail-alert--warn">
+          <strong>Conditional Approval Requirement:</strong> ${S.esc(app.conditional_approval_note || 'Pending satisfaction of conditional approval requirement.')}
+        </div>` : ''}
         ${(app.status === 'additional_info_required' || app.additional_info_note) ? `
         <div class="pay-detail-alert pay-detail-alert--warn">
           <strong>Additional Information Required:</strong> ${S.esc(app.additional_info_note || 'Pending additional verification from applicant.')}
@@ -1897,6 +1902,41 @@
     if(!ok){ S.toast('Error: ' + error, 'error'); if(card) card.style.opacity = '1'; return; }
     await autoSendEmail(appId, 'additional_info_required', note);
     S.toast('Status set to Additional Information Required.');
+    await loadApps();
+  }
+
+  async function openCondApproveSheet(dbId, appId, name){
+    const app = _allData.find(a => String(a.id) === String(dbId));
+    const data = await S.formSheet({
+      title: 'Conditional Approval · ' + (name || appId),
+      submit: 'Conditionally Approve & Notify',
+      fields: [
+        {
+          name: 'condition_text',
+          label: 'Objective condition(s) required for full approval',
+          type: 'textarea',
+          rows: 4,
+          required: true,
+          value: app?.conditional_approval_note || '',
+          placeholder: 'e.g. Upload updated pay stubs verifying 3x monthly rent income or add a qualified co-signer prior to lease execution.'
+        },
+        { name: 'due_date', label: 'Condition deadline (optional)', type: 'date', value: '' }
+      ]
+    });
+    if(!data) return;
+    const condText = String(data.condition_text || '').trim();
+    if(!condText){ S.toast('Please specify the required condition.', 'error'); return; }
+    const card = document.getElementById('card-' + dbId);
+    if(card) card.style.opacity = '.55';
+    const { ok, error } = await CP.Applications.updateStatus(dbId, 'conditionally_approved', undefined, {
+      sendEmail: false,
+      conditional_approval_note: condText,
+    });
+    if(!ok){ S.toast('Error: ' + error, 'error'); if(card) card.style.opacity = '1'; return; }
+    const extra = { condition_text: condText };
+    if(data.due_date) extra.due_date = data.due_date;
+    await autoSendEmail(appId, 'conditional_approval', condText, extra);
+    S.toast('Application conditionally approved.', 'success');
     await loadApps();
   }
 
@@ -3058,6 +3098,7 @@
     S.on('toggle',       (t) => toggleDetail(t.dataset.id));
     S.on('status',       (t) => setStatus(t.dataset.id, t.dataset.appId, t.dataset.set));
     S.on('request-info', (t) => requestAdditionalInfo(t.dataset.id, t.dataset.appId, t.dataset.name));
+    S.on('cond-approve', (t) => openCondApproveSheet(t.dataset.id, t.dataset.appId, t.dataset.name));
     S.on('pay',          (t) => openPaySheet(t.dataset.id, t.dataset.appId, t.dataset.name));
     S.on('unpay',        (t) => markUnpaid(t.dataset.id));
     S.on('refund',       (t) => openRefundSheet(t.dataset.id, t.dataset.name));

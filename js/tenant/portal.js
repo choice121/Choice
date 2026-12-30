@@ -500,7 +500,12 @@ function renderMaintenanceScheduleCard(schedule, prop){
       });
     }
     if (Array.isArray(prop.appliances) && prop.appliances.length) {
-      rows.push(['Appliances', prop.appliances.map(String).filter(Boolean).join(', ')]);
+      const cleanAppLabel = (raw) => String(raw || '')
+        .split(',')
+        .map(part => part.trim().replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s{2,}/g, ' '))
+        .filter(Boolean)
+        .join(', ');
+      rows.push(['Appliances', prop.appliances.map(cleanAppLabel).filter(Boolean).join(', ')]);
     }
     if (prop.hoa_fee != null && Number(prop.hoa_fee) > 0) {
       rows.push(['HOA', '$' + Number(prop.hoa_fee).toFixed(0) + (prop.hoa_fee_frequency ? ' / ' + String(prop.hoa_fee_frequency) : '')]);
@@ -1686,6 +1691,12 @@ function nextStepFor(app){
       sub:'Your Choice Properties leasing coordinator will share reservation terms and next steps shortly. Properties remain open until a reservation payment is verified and recorded.' };
   }
 
+  // Conditionally approved by underwriting
+  if(status === 'conditionally_approved'){
+    return { tone:'warn', eyebrow:'Conditional Approval', title:'Conditionally approved — action needed.',
+      sub: app.conditional_approval_note || 'Your application is conditionally approved. Please review and satisfy the requirement below to proceed to full approval and lease preparation.',
+      ctaLabel:'Upload Supporting Documents', ctaHref:'#doc-checklist-card', ctaIcon:'i-upload' };
+  }
   // Additional information requested by underwriting
   if(status === 'additional_info_required'){
     return { tone:'warn', eyebrow:'Action required', title:'Additional Information Required.',
@@ -2225,15 +2236,17 @@ function renderPortal(app){
     },
     {
       done:decisionDone,
-      active:status==='waitlisted',
-      label:status==='approved' ? 'Approved' : status==='denied' ? 'Not Approved' : status==='waitlisted' ? 'Waitlisted' : 'Application Decision',
+      active:status==='waitlisted' || status==='conditionally_approved',
+      label:status==='approved' ? 'Approved' : status==='conditionally_approved' ? 'Conditionally Approved' : status==='denied' ? 'Not Approved' : status==='waitlisted' ? 'Waitlisted' : 'Application Decision',
       sub:status==='approved'
         ? 'Your application was approved. Proceed to unit reservation and lease signing.'
-        : status==='denied'
-          ? 'Your application was not approved for this property.'
-          : status==='waitlisted'
-            ? 'You are on our waitlist. We will contact you if a unit opens.'
-            : 'Decisions typically arrive within 24 to 48 hours after screening completes.',
+        : status==='conditionally_approved'
+          ? (app.conditional_approval_note || 'Conditionally approved — please fulfill the condition noted below for full approval.')
+          : status==='denied'
+            ? 'Your application was not approved for this property.'
+            : status==='waitlisted'
+              ? 'You are on our waitlist. We will contact you if a unit opens.'
+              : 'Decisions typically arrive within 24 to 48 hours after screening completes.',
     },
     {
       done:(leaseStatus==='signed'||leaseStatus==='co_signed') && app.management_cosigned===true,
@@ -2274,6 +2287,15 @@ function renderPortal(app){
   const heroHtml = renderHero(app, nextStep);
   const progressHtml = renderProgress(steps);
 
+  // Conditional Approval amber banner
+  const condApproveHtml = status === 'conditionally_approved'
+    ? `<div class="info-req-card">
+        <div class="info-req-title">&#9888; Conditional Approval — Action Required</div>
+        <p style="font-size:.84rem;color:var(--text);margin:0;line-height:1.5">Your application has been conditionally approved subject to the following requirement:</p>
+        <div class="info-req-note">${esc(app.conditional_approval_note || 'Please contact Choice Properties or upload supporting verification below.')}</div>
+        <a href="#doc-checklist-card" class="btn-sign" style="display:inline-flex;background:#b45309;font-size:.82rem;padding:10px 16px">Upload Supporting Documents &darr;</a>
+      </div>`
+    : '';
   // Additional Information Required amber banner
   const infoReqHtml = status === 'additional_info_required'
     ? `<div class="info-req-card">
@@ -2350,6 +2372,7 @@ function renderPortal(app){
   return `
     <div id="prop-hero-slot"><div class="prop-hero"><div class="prop-hero-skel"></div></div></div>
     ${heroHtml}
+    ${condApproveHtml}
     ${infoReqHtml}
     ${tourCardHtml}
     ${reservationAgreementHtml}
@@ -3100,7 +3123,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
           'move_in_status,move_in_date_actual,move_in_notes,'+
           'tenant_sign_token,has_co_applicant,co_applicant_count,combined_monthly_income,monthly_income,credit_applied_id,last_contacted_at,desired_lease_term';
       const extAppSelect=baseAppSelect+
-          ',additional_info_note,payment_transaction_ref,holding_fee_credit_amount'+
+          ',additional_info_note,conditional_approval_note,payment_transaction_ref,holding_fee_credit_amount'+
           ',household_monthly_income,guarantor_monthly_income,co_signer_monthly_income,total_financial_support,occupying_adult_count,guarantor_count,co_signer_count,fee_breakdown,household_payment_mode,fee_payer_role,fee_payer_name,fee_payer_email';
       let {data:legacyApp,error:fetchErr}=await sb.from('applications').select(extAppSelect).eq('app_id',appId).maybeSingle();
       if(!legacyApp && !fetchErr){

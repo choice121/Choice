@@ -1,49 +1,56 @@
-import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1';
-import {
-  renderTemplate,
-  renderTemplateSync,
-  type PartialResolver,
-} from './template-engine.ts';
-import {
-  applyMaintenanceScheduleFallback,
-  buildLeaseRenderContext,
-} from './lease-context.ts';
+// Choice Properties -- Shared: pdf.ts
+// Executive Legal Lease PDF Generator (pdf-lib).
+//
+// Design architecture:
+//   * Dual-font hierarchy: Times-Roman legal serif for contract clauses &
+//     addenda bodies; Helvetica sans-serif for structural headers, badges,
+//     schedule grids, tables, and audit metadata.
+//   * Automatic structural normalization of all 51 state templates:
+//       - Converts raw ASCII divider lines (--- / ===) into crisp vector rules.
+//       - Normalizes erratic template indentation while preserving sub-clauses.
+//       - Frames the statutory non-attorney-review disclosure in a subtle
+//         cream/gold legal notice callout.
+//       - Renders an Executive Parties, Premises & Financial Schedule card
+//         at the top of Page 1 of the Agreement.
+//       - Prevents orphaned section headings across page breaks.
+//   * Embeds drawn PNG/JPEG signature images alongside typed E-SIGN names.
+//   * Appends each required state/federal addendum cleanly + EPA pamphlet.
+
+import { PDFDocument, rgb, StandardFonts } from 'npm:pdf-lib@1.17.1';
+import { renderTemplateSync, type PartialResolver } from './template-engine.ts';
+import { buildLeaseRenderContext, applyMaintenanceScheduleFallback } from './lease-context.ts';
 import type { RenderedAddendum } from './lease-addenda.ts';
 import {
   appendCertificateOfCompletion,
   generateQrVerifyToken,
   sha256Hex,
-  type CertOptions,
   type CertSigner,
   type CertEsignConsent,
+  type CertOptions,
 } from './audit-certificate.ts';
 
-// Phase 06 -- re-export so callers can import the cert helpers from
-// the same surface as buildLeasePDF.
 export {
   appendCertificateOfCompletion,
   generateQrVerifyToken,
   sha256Hex,
 } from './audit-certificate.ts';
 export type { CertOptions, CertSigner, CertEsignConsent } from './audit-certificate.ts';
-
-// Re-export so callers that need the partial-resolver type can grab it
-// from the same module they're already importing buildLeasePDF from.
 export type { PartialResolver } from './template-engine.ts';
 export { createSupabasePartialResolver } from './template-engine.ts';
 
-// Executive Choice Properties PDF palette
+// Executive Choice Properties palette
 const NAVY       = rgb(0.059, 0.169, 0.275); // #0f2b46
 const MID_NAVY   = rgb(0.098, 0.231, 0.361); // #193b5c
 const GOLD       = rgb(0.722, 0.573, 0.290); // #b8924a
 const GOLD_LIGHT = rgb(0.937, 0.875, 0.745); // #efdfbe
+const GOLD_BG    = rgb(0.988, 0.969, 0.929); // #fcf7ed
 const EMERALD    = rgb(0.051, 0.431, 0.306); // #0d6e4e
+const EMERALD_BG = rgb(0.929, 0.980, 0.957); // #edfafa
 const INK        = rgb(0.082, 0.118, 0.169); // #151e2b
 const MUTED      = rgb(0.392, 0.455, 0.545); // #64748b
-const WHITE      = rgb(1, 1, 1);
-const PANEL      = rgb(0.973, 0.980, 0.992); // #f8fafc
-const GOLD_BG    = rgb(0.992, 0.976, 0.941); // #fdf9f0
+const PANEL      = rgb(0.973, 0.980, 0.992); // #f8fafd
 const BORDER     = rgb(0.847, 0.878, 0.918); // #d8e0ea
+const WHITE      = rgb(1, 1, 1);
 
 const WINANSI_SPECIALS = new Set([
   0x20AC, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6,
@@ -52,8 +59,7 @@ const WINANSI_SPECIALS = new Set([
   0x0153, 0x017E, 0x0178,
 ]);
 
-/** Replace non-WinAnsi characters safely so pdf-lib never throws */
-function sanitizeForPDF(text: string): string {
+export function sanitizeForPDF(text: string): string {
   const pre = String(text ?? '')
     .replace(/[\u2500-\u257F]/g, '-')
     .replace(/\u2192/g, '->')
@@ -75,7 +81,6 @@ function sanitizeForPDF(text: string): string {
   return out;
 }
 
-// Word-wrap helper (pdf-lib doesn't auto-wrap)
 function wrapText(
   text: string,
   maxWidth: number,
@@ -86,7 +91,7 @@ function wrapText(
   const lines: string[] = [];
   for (const para of paragraphs) {
     if (para.trim() === '') { lines.push(''); continue; }
-    const words = para.split(' ');
+    const words = para.split(/\s+/).filter(Boolean);
     let current = '';
     for (const word of words) {
       const test = current ? current + ' ' + word : word;
@@ -103,12 +108,44 @@ function wrapText(
   return lines;
 }
 
+function isDividerLine(line: string): 'gold' | 'rule' | null {
+  const t = line.trim();
+  if (/^={5,}$/.test(t)) return 'gold';
+  if (/^[-_~]{5,}$/.test(t)) return 'rule';
+  return null;
+}
+
 function isHeadingLine(line: string): boolean {
   const t = line.trim();
-  if (!t || t.length > 72) return false;
-  if (/^(ARTICLE|SECTION)\s+[A-Z0-9IVX]+/i.test(t)) return true;
-  if (/^\d{1,2}\.\s+[A-Z][A-Z0-9\s,&/\-]{3,60}$/.test(t)) return true;
+  if (!t || t.length > 96) return false;
+  if (/^(ARTICLE|SECTION|ARTÍCULO|SECCIÓN)\s+[A-Z0-9IVX]+/i.test(t)) return true;
+  if (/^\d{1,2}\.\s+[A-ZÁÉÍÓÚÑ]{2,}[A-ZÁÉÍÓÚÑ0-9\s,&/\-'§.]{1,76}(?:\s*\([^)]{1,48}\))?:?$/.test(t)) return true;
+  if (/^(PARTIES\s*&\s*PROPERTY|HOME SYSTEMS,\s*APPLIANCES\s*&\s*MAINTENANCE SCHEDULE|SPECIAL PROVISIONS(?:\s*&\s*MEMORANDUM[^:]*)?|REQUIRED ADDENDA AND DISCLOSURES|LANDLORD\s*\/\s*MANAGEMENT ACKNOWLEDGMENT|LANDLORD SIGNATURE|TENANT ELECTRONIC SIGNATURE BLOCK|ELECTRONIC SIGNATURES|LEAD WARNING STATEMENT|SEX OFFENDER REGISTRY NOTIFICATION|LESSOR'S DISCLOSURE(?:\s*\([^)]+\))?):?$/i.test(t)) return true;
+  if (/^[A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9\s,&/\-'()]{3,64}:$/.test(t) && !/^(LANDLORD|LANDLORD ADDRESS|TENANT|EMAIL|EMAIL ON FILE|PHONE|PHONE ON FILE|APPLICATION ID|ADDRESS|Signed by|Address|Date|Tenant|Premises):/i.test(t)) return true;
   return false;
+}
+
+function isDocumentMastheadLine(line: string): boolean {
+  const t = line.trim();
+  return t.length <= 76 && /^[A-Z][A-Z\s\-—]{8,}(?:RESIDENTIAL LEASE AGREEMENT|LEASE AGREEMENT|COMPREHENSIVE)[A-Z\s\-—]*$/.test(t);
+}
+
+function isStatutoryDisclaimerLine(line: string): boolean {
+  const t = line.trim();
+  return /^This document is statute-derived/i.test(t) && /not a law firm/i.test(t);
+}
+
+function parseMetadataKV(line: string): { key: string; value: string } | null {
+  const t = line.trim();
+  const m = t.match(/^(LANDLORD|LANDLORD ADDRESS|TENANT|EMAIL|EMAIL ON FILE|PHONE|PHONE ON FILE|APPLICATION ID|ADDRESS|LEASE START|LEASE END|MONTHLY RENT|SECURITY DEPOSIT|MOVE-IN COSTS|PREMISES|APPLICABLE STATE):\s*(.+)$/i);
+  if (!m) return null;
+  return { key: m[1].toUpperCase(), value: m[2].trim() };
+}
+
+function normalizeParaIndent(raw: string): string {
+  // Strip artificial 2-4 space left margin common in older TX/MI plain templates,
+  // while flagging true sub-bullets gracefully.
+  return raw.replace(/^[ \t]+/, '');
 }
 
 function fmtDateTime(d: string | null | undefined): string {
@@ -120,20 +157,26 @@ function fmtDateTime(d: string | null | undefined): string {
   } catch { return d; }
 }
 
-/**
- * @deprecated Phase 01 - prefer `renderTemplate` from
- * `_shared/template-engine.ts` together with `buildLeaseRenderContext`
- * from `_shared/lease-context.ts`.
- */
+function fmtShortDate(d: unknown): string {
+  if (!d) return '—';
+  try {
+    return new Date(String(d)).toLocaleDateString('en-US', {
+      year: 'numeric', month: 'short', day: 'numeric',
+    });
+  } catch { return String(d); }
+}
+
+function fmtMoneyShort(v: unknown): string {
+  if (v == null || v === '') return '—';
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return '—';
+  return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 export function substituteVars(template: string, app: Record<string, unknown>): string {
   return renderTemplateSync(template, buildLeaseRenderContext(app));
 }
 
-/**
- * Convert a data-URL signature image to raw bytes for embedding.
- * Returns null on any failure - the typed name remains the legally
- * binding signature so a missing image is never fatal.
- */
 function decodeDataUrl(dataUrl: string | null | undefined): { mime: string; bytes: Uint8Array } | null {
   if (!dataUrl || typeof dataUrl !== 'string') return null;
   const m = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg));base64,(.+)$/i);
@@ -146,9 +189,6 @@ function decodeDataUrl(dataUrl: string | null | undefined): { mime: string; byte
   } catch { return null; }
 }
 
-/**
- * Try to fetch and embed an attached PDF asset (e.g. EPA lead pamphlet).
- */
 async function copyAttachedPdf(
   pdfDoc: import('npm:pdf-lib@1.17.1').PDFDocument,
   attachedPath: string,
@@ -181,9 +221,7 @@ async function copyAttachedPdf(
 
 export interface BuildLeasePDFOptions {
   partials?:            PartialResolver;
-  /** Phase 04 - addenda already rendered (use selectRequiredAddenda upstream). */
   addenda?:             RenderedAddendum[];
-  /** Phase 04 - base URL for fetching attached_pdf_path assets (e.g. site URL). */
   addendaAssetBaseUrl?: string;
 }
 
@@ -193,9 +231,16 @@ export async function buildLeasePDF(
   opts?: BuildLeasePDFOptions,
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
-  const fontNormal = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const fontBold   = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-  const fontItalic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
+
+  // Structural sans-serif fonts (banners, schedule cards, metadata, running headers)
+  const sansNormal = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const sansBold   = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const sansItalic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
+
+  // Classic legal serif fonts (contract clauses, recitals, addenda body)
+  const serifNormal = await pdfDoc.embedFont(StandardFonts.TimesRoman);
+  const serifBold   = await pdfDoc.embedFont(StandardFonts.TimesRomanBold);
+  const serifItalic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic);
 
   const margin = 56;
   const bottomMargin = 54;
@@ -203,12 +248,10 @@ export async function buildLeasePDF(
   const pageWidth = 612;
   const pageHeight = 792;
   const contentWidth = pageWidth - margin * 2;
-  const bodySize = 10;
+  const bodySize = 10.2;
+  const bodyGap = 4.2;
 
-  // Track which page indices belong to Choice Properties (so we never stamp
-  // running headers/footers onto embedded external PDFs like the EPA pamphlet).
   const ownPageIndices = new Set<number>();
-
   function addPage(isFirst = false) {
     const p = pdfDoc.addPage([pageWidth, pageHeight]);
     ownPageIndices.add(pdfDoc.getPageCount() - 1);
@@ -217,53 +260,6 @@ export async function buildLeasePDF(
 
   let { page, y } = addPage(true);
 
-  function drawText(
-    text: string,
-    size: number,
-    font: import('npm:pdf-lib@1.17.1').PDFFont,
-    extra = 0,
-    color = INK,
-  ) {
-    if (y - size < bottomMargin) ({ page, y } = addPage(false));
-    page.drawText(sanitizeForPDF(text), { x: margin, y: y - size, size, font, color });
-    y -= size + extra;
-  }
-
-  function drawWrapped(
-    text: string,
-    size: number,
-    font: import('npm:pdf-lib@1.17.1').PDFFont,
-    gap = 4.5,
-    color = INK,
-    styleHeadings = false,
-  ) {
-    const paragraphs = text.split('\n');
-    for (const para of paragraphs) {
-      if (para.trim() === '') {
-        y -= Math.round(size * 0.75);
-        continue;
-      }
-      if (styleHeadings && isHeadingLine(para)) {
-        if (y - (size + 14) < bottomMargin) ({ page, y } = addPage(false));
-        y -= 4;
-        page.drawText(sanitizeForPDF(para.trim()), {
-          x: margin, y: y - size, size: size + 0.5, font: fontBold, color: NAVY,
-        });
-        y -= size + gap + 2;
-        continue;
-      }
-      const lines = wrapText(para, contentWidth, size, font);
-      for (const line of lines) {
-        if (y - size < bottomMargin) ({ page, y } = addPage(false));
-        if (line !== '') {
-          page.drawText(line, { x: margin, y: y - size, size, font, color });
-        }
-        y -= size + gap;
-      }
-    }
-  }
-
-  /** Force a fresh page (used at the top of each addendum so they don't bleed together). */
   function newPage() {
     ({ page, y } = addPage(false));
   }
@@ -279,36 +275,259 @@ export async function buildLeasePDF(
     y -= spacingAfter;
   }
 
+  function drawSubtleRule(spacingAfter = 9) {
+    if (y - 10 < bottomMargin) ({ page, y } = addPage(false));
+    page.drawLine({
+      start: { x: margin, y: y - 2 },
+      end:   { x: pageWidth - margin, y: y - 2 },
+      thickness: 0.5,
+      color: BORDER,
+    });
+    y -= spacingAfter;
+  }
+
+  function drawText(
+    text: string,
+    size: number,
+    font: import('npm:pdf-lib@1.17.1').PDFFont,
+    extra = 0,
+    color = INK,
+  ) {
+    if (y - size < bottomMargin) ({ page, y } = addPage(false));
+    page.drawText(sanitizeForPDF(text), { x: margin, y: y - size, size, font, color });
+    y -= size + extra;
+  }
+
+  function drawNoticeCallout(noticeText: string) {
+    const clean = sanitizeForPDF(noticeText.trim());
+    const nLines = wrapText(clean, contentWidth - 26, 8, sansItalic);
+    const boxH = 14 + nLines.length * 10.8;
+    if (y - boxH < bottomMargin) ({ page, y } = addPage(false));
+    page.drawRectangle({
+      x: margin, y: y - boxH, width: contentWidth, height: boxH,
+      color: GOLD_BG, borderColor: BORDER, borderWidth: 0.6,
+    });
+    page.drawRectangle({ x: margin, y: y - boxH, width: 3, height: boxH, color: GOLD });
+    let ny = y - 12;
+    for (const nl of nLines) {
+      page.drawText(nl, { x: margin + 12, y: ny, size: 8, font: sansItalic, color: INK });
+      ny -= 10.8;
+    }
+    y -= boxH + 10;
+  }
+
+  function drawWrapped(
+    text: string,
+    size: number,
+    font: import('npm:pdf-lib@1.17.1').PDFFont,
+    gap = bodyGap,
+    color = INK,
+    legalFormat = false,
+  ) {
+    const paragraphs = text.split('\n');
+    let consecutiveBlanks = 0;
+
+    for (let idx = 0; idx < paragraphs.length; idx++) {
+      const rawPara = paragraphs[idx];
+      const para = legalFormat ? normalizeParaIndent(rawPara) : rawPara;
+
+      if (para.trim() === '') {
+        consecutiveBlanks++;
+        if (consecutiveBlanks <= 1) {
+          y -= Math.round(size * 0.55);
+        }
+        continue;
+      }
+      consecutiveBlanks = 0;
+
+      if (legalFormat) {
+        const div = isDividerLine(para);
+        if (div === 'gold') {
+          y -= 2;
+          drawGoldRule(1, 9);
+          continue;
+        }
+        if (div === 'rule') {
+          y -= 1;
+          drawSubtleRule(8);
+          continue;
+        }
+
+        if (idx < 6 && isDocumentMastheadLine(para)) {
+          const cleanM = sanitizeForPDF(para.trim());
+          if (y - 26 < bottomMargin) ({ page, y } = addPage(false));
+          y -= 2;
+          page.drawText(cleanM, { x: margin, y: y - 11.5, size: 11.5, font: sansBold, color: NAVY });
+          page.drawLine({
+            start: { x: margin, y: y - 16 }, end: { x: pageWidth - margin, y: y - 16 },
+            thickness: 1.1, color: GOLD,
+          });
+          y -= 23;
+          continue;
+        }
+
+        if (isStatutoryDisclaimerLine(para)) {
+          drawNoticeCallout('STATUTORY & NON-ATTORNEY-REVIEW NOTICE: ' + para.trim());
+          continue;
+        }
+
+        if (isHeadingLine(para)) {
+          const cleanH = sanitizeForPDF(para.trim());
+          const hLines = wrapText(cleanH, contentWidth - 10, size + 0.5, serifBold);
+          const blockH = hLines.length * (size + gap) + 18;
+          if (y - blockH < bottomMargin) ({ page, y } = addPage(false));
+          y -= 5;
+          const tickH = hLines.length * (size + gap) - 2;
+          page.drawRectangle({ x: margin, y: y - tickH - 1, width: 2.5, height: tickH + 2, color: GOLD });
+          for (const hl of hLines) {
+            page.drawText(hl, {
+              x: margin + 8, y: y - size, size: size + 0.5, font: serifBold, color: NAVY,
+            });
+            y -= size + gap;
+          }
+          y -= 3;
+          continue;
+        }
+
+        const kv = parseMetadataKV(para);
+        if (kv) {
+          const labelStr = sanitizeForPDF(kv.key + ':');
+          const valStr = sanitizeForPDF(kv.value);
+          const labelColW = 128;
+          const valLines = wrapText(valStr, contentWidth - labelColW, size - 0.4, serifNormal);
+          const neededH = Math.max(1, valLines.length) * (size + gap);
+          if (y - neededH < bottomMargin) ({ page, y } = addPage(false));
+          page.drawText(labelStr, {
+            x: margin + 6, y: y - (size - 0.8), size: 7.8, font: sansBold, color: MUTED,
+          });
+          for (const vl of valLines) {
+            page.drawText(vl, {
+              x: margin + labelColW, y: y - (size - 0.2), size: size - 0.2, font: serifNormal, color: INK,
+            });
+            y -= size + gap - 0.6;
+          }
+          continue;
+        }
+      }
+
+      // Detect sub-clause indentation like "(a) " or "a. " or "* "
+      const isBullet = /^(\*|-|\([a-z0-9]+\)|[a-z]\.)\s+/i.test(para.trim());
+      const xOffset = isBullet && legalFormat ? 12 : 0;
+      const effWidth = contentWidth - xOffset;
+      const lines = wrapText(para, effWidth, size, font);
+      for (const line of lines) {
+        if (y - size < bottomMargin) ({ page, y } = addPage(false));
+        if (line !== '') {
+          page.drawText(line, { x: margin + xOffset, y: y - size, size, font, color });
+        }
+        y -= size + gap;
+      }
+    }
+  }
+
   // ---- Page 1 Executive Navy & Gold Banner ------------------------------
   const BANNER_H = 62;
   page.drawRectangle({ x: 0, y: pageHeight - BANNER_H, width: pageWidth, height: BANNER_H, color: NAVY });
   page.drawRectangle({ x: 0, y: pageHeight - BANNER_H - 3, width: pageWidth, height: 3, color: GOLD });
-
   page.drawText('RESIDENTIAL LEASE AGREEMENT', {
-    x: margin, y: pageHeight - 31, size: 15, font: fontBold, color: WHITE,
+    x: margin, y: pageHeight - 31, size: 15, font: sansBold, color: WHITE,
   });
   page.drawText('Choice Properties  |  Legally Binding Electronic Contract', {
-    x: margin, y: pageHeight - 47, size: 8, font: fontNormal, color: GOLD_LIGHT,
+    x: margin, y: pageHeight - 47, size: 8, font: sansNormal, color: GOLD_LIGHT,
   });
 
   const appIdStr = sanitizeForPDF(String(app.app_id || '')).trim();
   const stateStr = sanitizeForPDF(String(app.lease_state_code || '')).trim().toUpperCase();
   if (appIdStr) {
     const rightTxt = stateStr ? `Ref: ${appIdStr}  |  ${stateStr}` : `Ref: ${appIdStr}`;
-    const rw = fontBold.widthOfTextAtSize(rightTxt, 7.5) + 14;
+    const rw = sansBold.widthOfTextAtSize(rightTxt, 7.5) + 14;
     page.drawRectangle({
       x: pageWidth - margin - rw, y: pageHeight - 39, width: rw, height: 17,
       color: MID_NAVY, borderColor: GOLD, borderWidth: 0.6,
     });
     page.drawText(rightTxt, {
-      x: pageWidth - margin - rw + 7, y: pageHeight - 33, size: 7.5, font: fontBold, color: GOLD_LIGHT,
+      x: pageWidth - margin - rw + 7, y: pageHeight - 33, size: 7.5, font: sansBold, color: GOLD_LIGHT,
     });
   }
 
-  y = pageHeight - BANNER_H - 22;
+  y = pageHeight - BANNER_H - 18;
+
+  // ---- Executive Agreement Caption & Schedule Card ---------------------
+  const renderCtx = buildLeaseRenderContext(app);
+  const partyLandlord = sanitizeForPDF(String(renderCtx.landlord_name || 'Choice Properties Management'));
+  const partyResidents = sanitizeForPDF(String(renderCtx.all_applicants_names || renderCtx.tenant_full_name || 'Resident'));
+  const propAddr = sanitizeForPDF(String(renderCtx.property_address || app.property_address || '—'));
+  const termRange = `${fmtShortDate(app.lease_start_date)} to ${fmtShortDate(app.lease_end_date)}`;
+  const monthlyRentStr = fmtMoneyShort(app.monthly_rent);
+  const depositStr = fmtMoneyShort(app.security_deposit);
+  const resCreditNum = app.holding_fee_paid === true
+    ? Math.max(0, Number(app.holding_fee_credit_amount ?? app.holding_fee_amount ?? 0) || 0)
+    : 0;
+  const moveInGross = renderCtx.move_in_total ? String(renderCtx.move_in_total) : fmtMoneyShort(app.move_in_costs);
+  const netBalanceStr = renderCtx.remaining_move_in_balance
+    ? `${String(renderCtx.remaining_move_in_balance)} (after ${fmtMoneyShort(resCreditNum)} reservation credit)`
+    : moveInGross;
+
+  const schedLeft: [string, string][] = [
+    ['LANDLORD / AGENT', partyLandlord],
+    ['RESIDENT(S)', partyResidents],
+    ['PREMISES', propAddr],
+  ];
+  const schedRight: [string, string][] = [
+    ['LEASE TERM', termRange],
+    ['MONTHLY RENT', `${monthlyRentStr} (Due Day ${String(renderCtx.rent_due_day_of_month || '1')})`],
+    ['SECURITY DEPOSIT', depositStr],
+    ['DUE AT MOVE-IN', netBalanceStr || 'Per Lease Terms'],
+  ];
+
+  const cardH = 104;
+  page.drawRectangle({
+    x: margin, y: y - cardH, width: contentWidth, height: cardH,
+    color: PANEL, borderColor: BORDER, borderWidth: 0.75,
+  });
+  page.drawRectangle({ x: margin, y: y - cardH, width: 3.5, height: cardH, color: NAVY });
+  page.drawRectangle({ x: margin + 3.5, y: y - 19, width: contentWidth - 3.5, height: 19, color: WHITE });
+  page.drawLine({
+    start: { x: margin, y: y - 19 }, end: { x: pageWidth - margin, y: y - 19 },
+    thickness: 0.6, color: GOLD,
+  });
+  page.drawText('EXECUTIVE AGREEMENT SUMMARY & SCHEDULE OF PARTIES', {
+    x: margin + 11, y: y - 13, size: 7.2, font: sansBold, color: NAVY,
+  });
+  if (stateStr) {
+    const gTxt = `Governing Law: ${stateStr}`;
+    const gw = sansBold.widthOfTextAtSize(gTxt, 7);
+    page.drawText(gTxt, { x: pageWidth - margin - gw - 10, y: y - 13, size: 7, font: sansBold, color: GOLD });
+  }
+
+  const midX = margin + contentWidth * 0.51;
+  page.drawLine({
+    start: { x: midX - 8, y: y - 24 }, end: { x: midX - 8, y: y - cardH + 6 },
+    thickness: 0.5, color: BORDER,
+  });
+
+  let syL = y - 32;
+  for (const [k, v] of schedLeft) {
+    page.drawText(k, { x: margin + 11, y: syL, size: 6.2, font: sansBold, color: MUTED });
+    const vLines = wrapText(v, (midX - margin) - 26, 8.3, serifBold).slice(0, 2);
+    for (let li = 0; li < vLines.length; li++) {
+      page.drawText(vLines[li], { x: margin + 11, y: syL - 10 - li * 9.5, size: 8.3, font: serifBold, color: INK });
+    }
+    syL -= vLines.length > 1 ? 28 : 22;
+  }
+
+  let syR = y - 32;
+  for (const [k, v] of schedRight) {
+    page.drawText(k, { x: midX + 4, y: syR, size: 6.2, font: sansBold, color: MUTED });
+    const vVal = wrapText(v, (pageWidth - margin - midX) - 10, 8.2, sansBold)[0] || '—';
+    const vCol = k === 'DUE AT MOVE-IN' && resCreditNum > 0 ? EMERALD : NAVY;
+    page.drawText(vVal, { x: midX + 4, y: syR - 9.5, size: 8.2, font: sansBold, color: vCol });
+    syR -= 19.5;
+  }
+
+  y -= cardH + 14;
 
   // Lease body - Phase 01 templating engine.
-  const renderCtx = buildLeaseRenderContext(app);
   const renderedBody = await renderTemplate(
     templateText,
     renderCtx,
@@ -316,7 +535,8 @@ export async function buildLeasePDF(
   );
   const renderedWithMaint = applyMaintenanceScheduleFallback(renderedBody, templateText, renderCtx);
   const rendered = sanitizeForPDF(renderedWithMaint);
-  drawWrapped(rendered, bodySize, fontNormal, 4.5, INK, true);
+
+  drawWrapped(rendered, bodySize, serifNormal, bodyGap, INK, true);
 
   // ----- Framed Electronic Signature Cards --------------------------------
   const tenantSig  = app.tenant_signature             as string | undefined;
@@ -359,22 +579,20 @@ export async function buildLeasePDF(
     const cardTop = y;
     const cardBottom = cardTop - cardH;
 
-    // Outer card + left accent bar
     page.drawRectangle({
       x: margin, y: cardBottom, width: contentWidth, height: cardH,
       color: PANEL, borderColor: BORDER, borderWidth: 0.75,
     });
     page.drawRectangle({ x: margin, y: cardBottom, width: 4, height: cardH, color: card.accentColor });
 
-    // Role title strip
     page.drawText(sanitizeForPDF(card.roleLabel).toUpperCase(), {
-      x: margin + 14, y: cardTop - 15, size: 7.5, font: fontBold, color: card.accentColor,
+      x: margin + 14, y: cardTop - 15, size: 7.5, font: sansBold, color: card.accentColor,
     });
     if (card.signedAt) {
       const dtStr = sanitizeForPDF(card.signedAt);
-      const dtW = fontNormal.widthOfTextAtSize(dtStr, 7.5);
+      const dtW = sansNormal.widthOfTextAtSize(dtStr, 7.5);
       page.drawText(dtStr, {
-        x: margin + contentWidth - 12 - dtW, y: cardTop - 15, size: 7.5, font: fontNormal, color: MUTED,
+        x: margin + contentWidth - 12 - dtW, y: cardTop - 15, size: 7.5, font: sansNormal, color: MUTED,
       });
     }
 
@@ -390,11 +608,11 @@ export async function buildLeasePDF(
 
     const prefix = card.namePrefix || 'Typed Legal Signature: ';
     page.drawText(sanitizeForPDF(prefix), {
-      x: margin + 14, y: cy - 11, size: 8, font: fontNormal, color: MUTED,
+      x: margin + 14, y: cy - 11, size: 8, font: sansNormal, color: MUTED,
     });
-    const prefW = fontNormal.widthOfTextAtSize(sanitizeForPDF(prefix), 8);
+    const prefW = sansNormal.widthOfTextAtSize(sanitizeForPDF(prefix), 8);
     page.drawText(sanitizeForPDF(card.typedName), {
-      x: margin + 14 + prefW, y: cy - 11, size: 11, font: fontItalic, color: NAVY,
+      x: margin + 14 + prefW, y: cy - 11, size: 11.5, font: serifItalic, color: NAVY,
     });
     cy -= 18;
 
@@ -403,13 +621,14 @@ export async function buildLeasePDF(
     if (card.ipAddress) metaParts.push('IP: ' + card.ipAddress);
     if (metaParts.length > 0) {
       page.drawText(sanitizeForPDF(metaParts.join('   |   ')), {
-        x: margin + 14, y: cy - 8, size: 7.5, font: fontNormal, color: MUTED,
+        x: margin + 14, y: cy - 8, size: 7.5, font: sansNormal, color: MUTED,
       });
       cy -= 12;
     }
+
     if (notesText) {
       page.drawText('Notes: ' + notesText, {
-        x: margin + 14, y: cy - 8, size: 7.5, font: fontItalic, color: MUTED,
+        x: margin + 14, y: cy - 8, size: 7.5, font: sansItalic, color: MUTED,
       });
     }
 
@@ -419,7 +638,7 @@ export async function buildLeasePDF(
   if (tenantSig || coAppSig || mgmtSigned) {
     y -= 14;
     if (y - 90 < bottomMargin) ({ page, y } = addPage(false));
-    drawText('ELECTRONIC SIGNATURES', 11.5, fontBold, 6, NAVY);
+    drawText('ELECTRONIC SIGNATURES', 11.5, sansBold, 6, NAVY);
     drawGoldRule(1.2, 12);
   }
 
@@ -437,7 +656,6 @@ export async function buildLeasePDF(
   const signedCoApplicants = Array.isArray(app._co_applicants)
     ? (app._co_applicants as Array<Record<string, unknown>>).filter(c => !!c.lease_signature)
     : [];
-
   if (signedCoApplicants.length > 0) {
     for (const ca of signedCoApplicants) {
       const t = String(ca.applicant_type || ca.role || '').toLowerCase();
@@ -478,25 +696,11 @@ export async function buildLeasePDF(
   }
 
   if (tenantSig || coAppSig || mgmtSigned) {
-    const noticeTxt = sanitizeForPDF(
+    drawNoticeCallout(
       'This document was electronically signed via the Choice Properties Resident Signing Portal. ' +
       'Each typed signature above constitutes a legally binding electronic signature under the ' +
       'federal E-SIGN Act (15 U.S.C. \u00a77001) and applicable state Uniform Electronic Transactions Act.',
     );
-    const nLines = wrapText(noticeTxt, contentWidth - 24, 7.8, fontNormal);
-    const boxH = 14 + nLines.length * 10.5;
-    if (y - boxH < bottomMargin) ({ page, y } = addPage(false));
-    page.drawRectangle({
-      x: margin, y: y - boxH, width: contentWidth, height: boxH,
-      color: GOLD_BG, borderColor: BORDER, borderWidth: 0.6,
-    });
-    page.drawRectangle({ x: margin, y: y - boxH, width: 3, height: boxH, color: GOLD });
-    let ny = y - 12;
-    for (const nl of nLines) {
-      page.drawText(nl, { x: margin + 12, y: ny, size: 7.8, font: fontNormal, color: INK });
-      ny -= 10.5;
-    }
-    y -= boxH + 10;
   }
 
   // ===========================================================
@@ -507,12 +711,12 @@ export async function buildLeasePDF(
     y -= 10;
     if (y - 75 < bottomMargin) ({ page, y } = addPage(false));
     drawGoldRule(1.2, 10);
-    drawText('REQUIRED ADDENDA AND DISCLOSURES', 11.5, fontBold, 6, NAVY);
+    drawText('REQUIRED ADDENDA AND DISCLOSURES', 11.5, sansBold, 6, NAVY);
     drawWrapped(
       'The following ' + addenda.length + ' addendum(a) form an integral part of this Lease. ' +
       'Each is governed by the cited federal, state, or local authority and must be acknowledged ' +
       'separately by Tenant.',
-      9, fontItalic, 4, MUTED
+      9.4, serifItalic, 4, MUTED, false,
     );
 
     let n = 0;
@@ -520,26 +724,23 @@ export async function buildLeasePDF(
       n++;
       newPage();
 
-      // Styled Addendum Page Header Card
       const jur = sanitizeForPDF(String(a.jurisdiction || 'STATE').toUpperCase());
       const badgeTxt = sanitizeForPDF(`ADDENDUM ${n} OF ${addenda.length}  |  ${jur}`);
-      const bw = fontBold.widthOfTextAtSize(badgeTxt, 7.5) + 16;
+      const bw = sansBold.widthOfTextAtSize(badgeTxt, 7.5) + 16;
       page.drawRectangle({
         x: margin, y: y - 18, width: bw, height: 18, color: NAVY,
       });
       page.drawText(badgeTxt, {
-        x: margin + 8, y: y - 12.5, size: 7.5, font: fontBold, color: GOLD_LIGHT,
+        x: margin + 8, y: y - 12.5, size: 7.5, font: sansBold, color: GOLD_LIGHT,
       });
       y -= 26;
 
-      drawWrapped(sanitizeForPDF(a.title), 13, fontBold, 4, NAVY);
-      drawWrapped(sanitizeForPDF('Authority: ' + a.citation), 8.2, fontItalic, 4, MUTED);
+      drawWrapped(sanitizeForPDF(a.title), 13, sansBold, 4, NAVY, false);
+      drawWrapped(sanitizeForPDF('Authority: ' + a.citation), 8.6, serifItalic, 4, MUTED, false);
       drawGoldRule(1, 10);
 
-      // Body
-      drawWrapped(sanitizeForPDF(a.rendered_body), bodySize, fontNormal, 4.5, INK);
+      drawWrapped(sanitizeForPDF(a.rendered_body), bodySize, serifNormal, bodyGap, INK, true);
 
-      // Optional embedded PDF (e.g. EPA lead pamphlet)
       let embeddedPages = 0;
       if (a.attached_pdf_path) {
         const r = await copyAttachedPdf(pdfDoc, a.attached_pdf_path, opts?.addendaAssetBaseUrl);
@@ -548,19 +749,18 @@ export async function buildLeasePDF(
           newPage();
           drawText(
             sanitizeForPDF('(' + embeddedPages + '-page official informational pamphlet attached on preceding pages)'),
-            8.5, fontItalic, 10, MUTED
+            8.5, serifItalic, 10, MUTED,
           );
         } else {
           if (y - 30 < bottomMargin) newPage();
           drawWrapped(
             sanitizeForPDF('NOTE: The official pamphlet referenced above will be provided separately. ' +
                            'Tenant may also access it online.'),
-            8.5, fontItalic, 6, MUTED
+            8.5, serifItalic, 6, MUTED, false,
           );
         }
       }
 
-      // Per-addendum signature / initials lines (clean vector baselines)
       if (a.signature_required) {
         if (y - 68 < bottomMargin) newPage();
         y -= 12;
@@ -569,19 +769,19 @@ export async function buildLeasePDF(
           thickness: 0.6, color: BORDER,
         });
         y -= 22;
-        page.drawText('Tenant Signature:', { x: margin, y, size: 8.5, font: fontBold, color: NAVY });
+        page.drawText('Tenant Signature:', { x: margin, y, size: 8.5, font: sansBold, color: NAVY });
         page.drawLine({
           start: { x: margin + 92, y: y - 2 }, end: { x: margin + 335, y: y - 2 },
           thickness: 0.75, color: INK,
         });
-        page.drawText('Date:', { x: margin + 350, y, size: 8.5, font: fontBold, color: NAVY });
+        page.drawText('Date:', { x: margin + 350, y, size: 8.5, font: sansBold, color: NAVY });
         page.drawLine({
           start: { x: margin + 382, y: y - 2 }, end: { x: pageWidth - margin, y: y - 2 },
           thickness: 0.75, color: INK,
         });
         y -= 20;
         if (a.initials_required) {
-          page.drawText('Tenant Initials:', { x: margin, y, size: 8.5, font: fontBold, color: NAVY });
+          page.drawText('Tenant Initials:', { x: margin, y, size: 8.5, font: sansBold, color: NAVY });
           page.drawLine({
             start: { x: margin + 92, y: y - 2 }, end: { x: margin + 160, y: y - 2 },
             thickness: 0.75, color: INK,
@@ -599,16 +799,15 @@ export async function buildLeasePDF(
     if (!ownPageIndices.has(i)) continue;
     const p = allPages[i];
 
-    // Subtle running header on pages 2..N (page 1 has the full Navy banner)
     if (i > 0) {
       p.drawText('CHOICE PROPERTIES  |  RESIDENTIAL LEASE AGREEMENT', {
-        x: margin, y: pageHeight - 30, size: 6.5, font: fontBold, color: MUTED,
+        x: margin, y: pageHeight - 30, size: 6.5, font: sansBold, color: MUTED,
       });
       if (appIdStr) {
         const refHeader = `Ref: ${appIdStr}`;
-        const rw = fontNormal.widthOfTextAtSize(refHeader, 6.5);
+        const rw = sansNormal.widthOfTextAtSize(refHeader, 6.5);
         p.drawText(refHeader, {
-          x: pageWidth - margin - rw, y: pageHeight - 30, size: 6.5, font: fontNormal, color: MUTED,
+          x: pageWidth - margin - rw, y: pageHeight - 30, size: 6.5, font: sansNormal, color: MUTED,
         });
       }
       p.drawLine({
@@ -619,7 +818,6 @@ export async function buildLeasePDF(
       });
     }
 
-    // Running footer on every Choice Properties page
     p.drawLine({
       start: { x: margin, y: 38 },
       end:   { x: pageWidth - margin, y: 38 },
@@ -630,21 +828,17 @@ export async function buildLeasePDF(
       ? `Choice Properties  |  Ref: ${appIdStr}  |  Electronic Lease Record`
       : 'Choice Properties  |  Electronic Lease Record';
     p.drawText(sanitizeForPDF(leftFoot), {
-      x: margin, y: 26, size: 6.5, font: fontNormal, color: MUTED,
+      x: margin, y: 26, size: 6.5, font: sansNormal, color: MUTED,
     });
     const pgTxt = `Page ${i + 1} of ${totalPages}`;
-    const pgW = fontBold.widthOfTextAtSize(pgTxt, 6.8);
+    const pgW = sansBold.widthOfTextAtSize(pgTxt, 6.8);
     p.drawText(pgTxt, {
-      x: pageWidth - margin - pgW, y: 26, size: 6.8, font: fontBold, color: NAVY,
+      x: pageWidth - margin - pgW, y: 26, size: 6.8, font: sansBold, color: NAVY,
     });
   }
 
   return pdfDoc.save();
 }
-
-// =====================================================================
-// Phase 06 -- Finalized PDF helper
-// =====================================================================
 
 export interface FinalizedPdf {
   bytes:                Uint8Array;
@@ -676,7 +870,6 @@ export async function buildLeasePDFFinalized(
   templateText: string,
   opts: BuildLeasePDFFinalizedOptions,
 ): Promise<FinalizedPdf> {
-  // 1. Body
   const bodyBytes = await buildLeasePDF(app, templateText, {
     partials:            opts.partials,
     addenda:             opts.addenda,
@@ -684,7 +877,6 @@ export async function buildLeasePDFFinalized(
   });
   const body_sha256 = await sha256Hex(bodyBytes);
 
-  // 2. Optionally append cert
   if (!opts.certificate) {
     return {
       bytes:                bodyBytes,
@@ -698,7 +890,6 @@ export async function buildLeasePDFFinalized(
   const c = opts.certificate;
   const qrToken = c.qr_verify_token || generateQrVerifyToken();
   const verifyUrl = `${c.site_url.replace(/\/+$/, '')}/verify-lease.html?t=${qrToken}`;
-
   const certOpts: CertOptions = {
     app_id:            c.app_id,
     state_code:        c.state_code,

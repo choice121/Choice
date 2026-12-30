@@ -12,6 +12,74 @@
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
     })[c]);
+
+  function formatLegalDocumentHtml(rawText) {
+    const src = String(rawText || "").replace(/\r\n?/g, "\n");
+    if (!src.trim()) return "";
+    const lines = src.split("\n");
+    const out = ["<div class=\"legal-doc\">"];
+    let kvBuffer = [];
+    const flushKv = () => {
+      if (!kvBuffer.length) return;
+      out.push("<div class=\"legal-kv-card\">");
+      for (const kv of kvBuffer) {
+        out.push(`<span class="legal-kv-k">${esc(kv.k)}</span><span class="legal-kv-v">${esc(kv.v)}</span>`);
+      }
+      out.push("</div>");
+      kvBuffer = [];
+    };
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].replace(/^[ \t]+/, "").trimEnd();
+      const t = trimmed.trim();
+      if (!t) {
+        flushKv();
+        continue;
+      }
+      if (/^={5,}$/.test(t)) {
+        flushKv();
+        out.push("<hr class=\"legal-rule-gold\">");
+        continue;
+      }
+      if (/^[-_~]{5,}$/.test(t)) {
+        flushKv();
+        out.push("<hr class=\"legal-rule\">");
+        continue;
+      }
+      if (i < 6 && t.length <= 76 && /^[A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ\s\-—]{8,}(?:RESIDENTIAL LEASE AGREEMENT|LEASE AGREEMENT|CONTRATO DE ARRENDAMIENTO|COMPREHENSIVE)[A-ZÁÉÍÓÚÑ\s\-—]*$/.test(t)) {
+        flushKv();
+        out.push(`<h4 class="legal-masthead">${esc(t)}</h4>`);
+        continue;
+      }
+      if ((/^This document is statute-derived/i.test(t) && /not a law firm/i.test(t)) || (/^Este documento se deriva/i.test(t) && /bufete/i.test(t))) {
+        flushKv();
+        out.push(`<div class="legal-disclaimer"><strong>Statutory Notice &amp; Review Disclosure</strong>${esc(t)}</div>`);
+        continue;
+      }
+      const kvM = t.match(/^(LANDLORD|LANDLORD ADDRESS|TENANT|EMAIL|EMAIL ON FILE|PHONE|PHONE ON FILE|APPLICATION ID|ADDRESS|LEASE START|LEASE END|MONTHLY RENT|SECURITY DEPOSIT|MOVE-IN COSTS|PREMISES|APPLICABLE STATE|ARRENDADOR|ARRENDATARIO|INMUEBLE):\s*(.+)$/i);
+      if (kvM) {
+        kvBuffer.push({ k: kvM[1].toUpperCase(), v: kvM[2].trim() });
+        continue;
+      }
+      flushKv();
+      const isHeading =
+        (/^(ARTICLE|SECTION|ARTÍCULO|SECCIÓN)\s+[A-Z0-9IVX]+/i.test(t)) ||
+        (/^\d{1,2}\.\s+[A-ZÁÉÍÓÚÑ]{2,}[A-ZÁÉÍÓÚÑ0-9\s,&/\-'§.]{1,76}(?:\s*\([^)]{1,48}\))?:?$/.test(t)) ||
+        (/^(PARTIES\s*&\s*PROPERTY|HOME SYSTEMS,\s*APPLIANCES\s*&\s*MAINTENANCE SCHEDULE|SPECIAL PROVISIONS(?:\s*&\s*MEMORANDUM[^:]*)?|REQUIRED ADDENDA AND DISCLOSURES|LANDLORD\s*\/\s*MANAGEMENT ACKNOWLEDGMENT|LANDLORD SIGNATURE|TENANT ELECTRONIC SIGNATURE BLOCK|ELECTRONIC SIGNATURES|LEAD WARNING STATEMENT|SEX OFFENDER REGISTRY NOTIFICATION|LESSOR'S DISCLOSURE(?:\s*\([^)]+\))?):?$/i.test(t)) ||
+        (t.length <= 72 && /^[A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9\s,&/\-'()]{3,64}:$/.test(t));
+      if (isHeading) {
+        out.push(`<div class="legal-clause-head">${esc(t)}</div>`);
+        continue;
+      }
+      if (/^(\*|-|\([a-z0-9]+\)|[a-z]\.)\s+/i.test(t)) {
+        out.push(`<p class="legal-sub">${esc(t)}</p>`);
+        continue;
+      }
+      out.push(`<p class="legal-para">${esc(t)}</p>`);
+    }
+    flushKv();
+    out.push("</div>");
+    return out.join("");
+  }
   }
 
   // ---- Bilingual UI Dictionary (EN / ES) --------------------------------
@@ -635,7 +703,7 @@
             </div>
             <button type="button" class="addendum-toggle" data-toggle="${bodyId}" aria-expanded="false" aria-controls="${bodyId}">${esc(T('addendum_read'))}</button>
           </div>
-          <div class="addendum-body" id="${bodyId}" role="region" aria-label="${esc(a.title)}">${esc(a.body || '')}</div>
+          <div class="addendum-body" id="${bodyId}" role="region" aria-label="${esc(a.title)}">${formatLegalDocumentHtml(a.body || '')}</div>
           <label class="addendum-ack" for="${ackId}">
             <input type="checkbox" id="${ackId}" data-slug="${esc(a.slug)}" aria-describedby="addenda-counter"${isAcked ? ' checked' : ''}>
             <span>${esc(ackLbl)}</span>
@@ -880,13 +948,14 @@
 
     if (_isAmendmentSession) {
       _mode = 'amendment';
-      document.getElementById('lease-text-body').textContent =
-        `${json.amendment.title}\n\n${json.amendment.body}`;
+      document.getElementById('lease-text-body').innerHTML =
+        formatLegalDocumentHtml(`${json.amendment.title}\n${"=".repeat(40)}\n\n${json.amendment.body}`);
     } else {
       _mode = json.signer?.type || 'tenant';
       const rendered = json.rendered_lease || '';
-      document.getElementById('lease-text-body').textContent =
-        rendered || 'Lease template unavailable. Please contact Choice Properties.';
+      document.getElementById('lease-text-body').innerHTML = rendered
+        ? formatLegalDocumentHtml(rendered)
+        : '<p class="legal-para">Lease template unavailable. Please contact Choice Properties.</p>';
     }
 
     renderLoadedContent(false);

@@ -2234,7 +2234,8 @@ async function updateNav() {
       if (adminNotes !== undefined) basePatch.admin_notes = adminNotes;
       const extPatch = { ...basePatch };
       if (opts.additional_info_note !== undefined) extPatch.additional_info_note = opts.additional_info_note;
-      let { data, error } = await sb().from('applications').update(extPatch).eq('id', id).select('id,app_id,status,admin_notes,additional_info_note,updated_at').single();
+      if (opts.conditional_approval_note !== undefined) extPatch.conditional_approval_note = opts.conditional_approval_note;
+      let { data, error } = await sb().from('applications').update(extPatch).eq('id', id).select('id,app_id,status,admin_notes,additional_info_note,conditional_approval_note,updated_at').single();
       if (error && _isMissingColumnError(error)) {
         ({ data, error } = await sb().from('applications').update(basePatch).eq('id', id).select('id,app_id,status,admin_notes,updated_at').single());
       }

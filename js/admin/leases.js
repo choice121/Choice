@@ -452,7 +452,12 @@
     // Keep the leases lifecycle mirror table in sync
     try {
       await sb.from('leases')
-        .update({ status:'voided', updated_at: now })
+        .update({
+          lease_status: 'voided',
+          cancelled_at: now,
+          cancellation_reason: 'voided_by_admin',
+          updated_at: now,
+        })
         .eq('application_id', id);
     } catch(_) {}
 

@@ -305,12 +305,34 @@ export function buildLeaseRenderContext(app: Record<string, unknown>): RenderCon
     });
   }
 
+  const humanizePropToken = (raw: unknown): string => {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    return str
+      .split(',')
+      .map((part) => {
+        const trimmed = part.trim();
+        const colonIdx = trimmed.indexOf(':');
+        const fmtPart = (tok: string) => tok
+          .replace(/_/g, ' ')
+          .replace(/([a-z])([A-Z])/g, '$1 $2')
+          .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+        if (colonIdx > 0) {
+          return fmtPart(trimmed.slice(0, colonIdx)) + ': ' + fmtPart(trimmed.slice(colonIdx + 1));
+        }
+        return fmtPart(trimmed);
+      })
+      .filter(Boolean)
+      .join(', ');
+  };
   const appRepair = (mpUpk.appliance_repair && typeof mpUpk.appliance_repair === 'object') ? mpUpk.appliance_repair : {};
   const includedApps: string[] = Array.isArray(appRepair.included_appliances) && appRepair.included_appliances.length
-    ? appRepair.included_appliances.map((x: unknown) => String(x || '').trim()).filter(Boolean)
-    : (Array.isArray(linkedProp.appliances) ? linkedProp.appliances.map((x: unknown) => String(x || '').trim()).filter(Boolean) : []);
+    ? appRepair.included_appliances.map((x: unknown) => humanizePropToken(x)).filter(Boolean)
+    : (Array.isArray(linkedProp.appliances) ? linkedProp.appliances.map((x: unknown) => humanizePropToken(x)).filter(Boolean) : []);
   const tenantSuppliedApps: string[] = Array.isArray(appRepair.tenant_supplied)
-    ? appRepair.tenant_supplied.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+    ? appRepair.tenant_supplied.map((x: unknown) => humanizePropToken(x)).filter(Boolean)
     : [];
 
   if (includedApps.length || tenantSuppliedApps.length) {

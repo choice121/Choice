@@ -489,6 +489,7 @@
             fully_signed:     'badge warn',
             draft:            'badge',
             void:             'badge error',
+            voided:           'badge error',
             superseded:       'badge',
             terminated:       'badge error',
             ended:            'badge',
