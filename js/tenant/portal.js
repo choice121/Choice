@@ -3207,7 +3207,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
 
     let switcherHtml='';
     if(myApps.length>1){
-      const statusColor={pending:'#a16207',under_review:'#1d4ed8',additional_info_required:'#d97706',approved:'#15803d',denied:'#b91c1c',waitlisted:'#7e22ce',withdrawn:'#64748b'};
+      const statusColor={pending:'#a16207',under_review:'#1d4ed8',additional_info_required:'#d97706',conditionally_approved:'#d97706',approved:'#15803d',denied:'#b91c1c',waitlisted:'#7e22ce',withdrawn:'#64748b'};
       const pills=myApps.map(a=>{
         const aId=a.app_id||a.id;
         const isActive=aId===appId;

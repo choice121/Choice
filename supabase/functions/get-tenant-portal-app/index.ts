@@ -33,7 +33,7 @@ const FULL_APP_SELECT =
   'last_contacted_at,credit_applied_id,move_in_status,move_in_date_actual,move_in_notes';
 
 const LEGACY_APP_SELECT =
-  'id,app_id,created_at,updated_at,status,payment_status,payment_date,application_fee,' +
+  'id,app_id,created_at,updated_at,status,additional_info_note,conditional_approval_note,payment_status,payment_date,application_fee,' +
   'primary_payment_method,primary_payment_method_other,alternative_payment_method,alternative_payment_method_other,' +
   'third_choice_payment_method,third_choice_payment_method_other,' +
   'payment_amount_recorded,payment_method_recorded,payment_notes,' +
