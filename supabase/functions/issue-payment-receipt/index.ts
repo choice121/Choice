@@ -52,6 +52,7 @@ Deno.serve(async (req: Request) => {
 
   let body: {
     app_id?: string;
+    applicant_id?: string | null;
     receipt_type?: ReceiptType;
     amount?: number;
     payment_method?: string;
@@ -63,6 +64,10 @@ Deno.serve(async (req: Request) => {
   };
   try { body = await req.json(); } catch { return jsonErr(400, 'Invalid JSON body', req); }
 
+  if (body.payment_method && body.payment_method.trim().toLowerCase() === 'zelle') {
+    return jsonErr(400, 'Zelle is not a supported payment method. Please select Cash App, Venmo, PayPal, Apple Pay, Chime, ACH, Card, or Money Order.', req);
+  }
+
   const rType = body.receipt_type;
   if (!body.app_id || !rType || !ALL_RECEIPT_TYPES.includes(rType)) {
     return jsonErr(400, 'Valid app_id and receipt_type are required', req);
@@ -71,6 +76,18 @@ Deno.serve(async (req: Request) => {
   const { data: app, error: appError } = await supabase.from('applications')
     .select('*').eq('app_id', body.app_id).maybeSingle();
   if (appError || !app) return jsonErr(404, 'Application not found', req);
+
+  let targetApplicant: Record<string, unknown> | null = null;
+  if (body.applicant_id) {
+    const { data: member } = await supabase
+      .from('application_applicants')
+      .select('id, first_name, last_name, email, screening_fee_amount, payment_status')
+      .eq('id', body.applicant_id)
+      .eq('application_id', app.id)
+      .maybeSingle();
+    if (!member) return jsonErr(404, 'Selected household member not found on this application', req);
+    targetApplicant = member as Record<string, unknown>;
+  }
 
   try {
     const isAutoBaseType = (rType === 'application_fee' || rType === 'holding_deposit')
@@ -85,6 +102,7 @@ Deno.serve(async (req: Request) => {
     if (isAutoBaseType) {
       receipt = await issuePaymentReceipt(supabase, app as Record<string, unknown>, rType, user.id, {
         actorEmail: user.email || null,
+        applicantId: targetApplicant ? String(targetApplicant.id) : null,
       });
     } else {
       const manualAmount = body.amount != null
@@ -92,7 +110,7 @@ Deno.serve(async (req: Request) => {
         : (rType === 'holding_deposit'
             ? Number(app.holding_fee_amount || 0)
             : rType === 'application_fee'
-              ? Number(app.payment_amount_collected || app.application_fee || 50)
+              ? Number(targetApplicant?.screening_fee_amount || app.payment_amount_collected || app.application_fee || 50)
               : rType === 'security_deposit'
                 ? Number(app.security_deposit || app.monthly_rent || 0)
                 : rType === 'monthly_rent'
@@ -101,10 +119,17 @@ Deno.serve(async (req: Request) => {
       if (!Number.isFinite(manualAmount) || manualAmount <= 0) {
         return jsonErr(400, 'A valid payment amount greater than $0.00 is required', req);
       }
+      const targetName = targetApplicant
+        ? [targetApplicant.first_name, targetApplicant.last_name].filter(Boolean).join(' ').trim() || null
+        : null;
+      const targetEmail = targetApplicant?.email ? String(targetApplicant.email) : null;
       const res = await issueManualPaymentReceipt(supabase, app as Record<string, unknown>, {
         receiptType: rType,
         amount: manualAmount,
         paymentMethod: body.payment_method || String(app.payment_method_confirmed || app.holding_fee_payment_method || 'Recorded Payment'),
+        applicantId: targetApplicant ? String(targetApplicant.id) : null,
+        payerNameOverride: targetName,
+        payerEmailOverride: targetEmail,
         transactionRef: body.transaction_ref || null,
         paidAt: body.paid_at || null,
         notes: body.notes || null,
@@ -122,7 +147,9 @@ Deno.serve(async (req: Request) => {
     }
 
     let emailSent = false;
-    if (body.send_email && app.email) {
+    const recipientEmail = (targetApplicant?.email ? String(targetApplicant.email).trim() : '') || String(app.email || '').trim();
+    const recipientFirstName = (targetApplicant?.first_name ? String(targetApplicant.first_name).trim() : '') || String(app.first_name || 'Resident');
+    if (body.send_email && recipientEmail) {
       const locale: 'en' | 'es' = String(app.negotiation_language || app.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
       const rAccess = await mintReceiptAccessToken(String(app.app_id));
       const directReceiptUrl = `${getSiteUrl()}/receipt.html?app_id=${encodeURIComponent(String(app.app_id))}&receipt_id=${encodeURIComponent(receipt.id)}${rAccess ? `&rt=${encodeURIComponent(rAccess)}` : ''}`;
@@ -133,7 +160,7 @@ Deno.serve(async (req: Request) => {
         ? `Su comprobante oficial (${docTitle}) por ${amountFormatted} ha sido emitido y registrado en su historial financiero de Choice Properties.`
         : `Your official ${docTitle} for ${amountFormatted} has been issued and recorded on your Choice Properties financial ledger.`;
       const html = buildInstitutionalDocEmailHtml({
-        recipientName: String(app.first_name || 'Resident'),
+        recipientName: recipientFirstName,
         docTitle,
         docNumber: docNumber || receipt.receipt_number,
         propertyAddress: app.property_address || null,
@@ -144,7 +171,7 @@ Deno.serve(async (req: Request) => {
         locale,
       });
       const mailRes = await sendEmail({
-        to: String(app.email),
+        to: recipientEmail,
         subject: `${docTitle} — Choice Properties (${app.app_id})`,
         html,
       });
@@ -153,7 +180,7 @@ Deno.serve(async (req: Request) => {
         await supabase.from('email_logs').insert({
           app_id: app.app_id,
           type: `receipt_${rType}`,
-          recipient: app.email,
+          recipient: recipientEmail,
           status: mailRes.ok ? 'sent' : 'failed',
           provider: mailRes.provider,
           error_msg: mailRes.ok ? null : (mailRes.error || 'failed'),

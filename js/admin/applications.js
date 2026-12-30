@@ -2037,7 +2037,6 @@
         { name:'amount', label:'Refund amount ($)', type:'number', value:amtStr, placeholder:'e.g. 50.00' },
         { name:'method', label:'Refund method', type:'select', value: app?.primary_payment_method || 'Original Payment Method', options:[
           { value:'Original Payment Method', label:'Original Payment Method' },
-          { value:'Zelle', label:'Zelle' },
           { value:'Cash App', label:'Cash App' },
           { value:'Venmo', label:'Venmo' },
           { value:'PayPal', label:'PayPal' },
@@ -2831,36 +2830,55 @@
   }
 
   async function openManualReceiptSheet(dbId, appId, name){
+    const state = _detailState.get(String(dbId)) || {};
+    const members = Array.isArray(state.applicants) ? state.applicants.filter(a => a && a.id) : [];
+    const fields = [
+      { name:'receipt_type', label:'Payment / Ledger Category', type:'select', value:'move_in_balance', options:[
+        { value:'move_in_balance',  label:'Move-In Balance Payment' },
+        { value:'security_deposit', label:'Security Deposit' },
+        { value:'monthly_rent',     label:'Monthly Rent' },
+        { value:'holding_deposit',  label:'Holding Deposit' },
+        { value:'application_fee',  label:'Application Screening Fee' },
+        { value:'late_fee',         label:'Late Payment Fee' },
+        { value:'refund',           label:'Official Refund Issued (100% Credit/Return)' },
+      ]},
+    ];
+    if(members.length > 1){
+      fields.push({
+        name:'applicant_id',
+        label:'Paying Household Member (optional — for split fees)',
+        type:'select',
+        value:'',
+        options:[
+          { value:'', label:'Whole Household / Primary Applicant' },
+          ...members.map(m => ({
+            value: String(m.id),
+            label: ([m.first_name, m.last_name].filter(Boolean).join(' ') || m.email || 'Member') + (m.is_primary ? ' (Primary)' : ' (' + (m.role || m.applicant_type || 'Member') + ')') + (m.payment_status === 'paid' ? ' · Paid' : '')
+          })),
+        ],
+      });
+    }
+    fields.push(
+      { name:'amount', label:'Amount ($)', type:'number', required:true, placeholder:'e.g. 50.00' },
+      { name:'payment_method', label:'Payment Method', type:'select', value:'Cash App', options:[
+        { value:'Cash App', label:'Cash App' },
+        { value:'Venmo', label:'Venmo' },
+        { value:'Apple Pay', label:'Apple Pay' },
+        { value:'PayPal', label:'PayPal' },
+        { value:'Chime', label:'Chime' },
+        { value:'ACH Transfer', label:'ACH / Bank Transfer' },
+        { value:'Card', label:'Debit / Credit Card' },
+        { value:'Money Order / Cashier Check', label:'Money Order / Cashier\'s Check' },
+      ]},
+      { name:'transaction_ref', label:'Transaction / Confirmation Reference', placeholder:'External transaction ID or check #' },
+      { name:'paid_at', label:'Payment Date (YYYY-MM-DD)', value:new Date().toISOString().slice(0,10) },
+      { name:'notes', label:'Ledger Notes (optional)', type:'textarea', rows:2, placeholder:'e.g. Credited toward move-in settlement balance' },
+      { name:'send_email', type:'checkbox', label:'Delivery', checkLabel:'Email receipt PDF to payer immediately', value:true },
+    );
     const form = await S.formSheet({
       title: 'Record Payment / Issue Official Receipt · ' + (name || appId),
       submit: 'Issue Numbered Receipt',
-      fields: [
-        { name:'receipt_type', label:'Payment / Ledger Category', type:'select', value:'move_in_balance', options:[
-          { value:'move_in_balance',  label:'Move-In Balance Payment' },
-          { value:'security_deposit', label:'Security Deposit' },
-          { value:'monthly_rent',     label:'Monthly Rent' },
-          { value:'holding_deposit',  label:'Holding Deposit' },
-          { value:'application_fee',  label:'Application Screening Fee' },
-          { value:'late_fee',         label:'Late Payment Fee' },
-          { value:'refund',           label:'Official Refund Issued (100% Credit/Return)' },
-        ]},
-        { name:'amount', label:'Amount ($)', type:'number', required:true, placeholder:'e.g. 1500.00' },
-        { name:'payment_method', label:'Payment Method', type:'select', value:'Zelle', options:[
-          { value:'Zelle', label:'Zelle' },
-          { value:'Cash App', label:'Cash App' },
-          { value:'Venmo', label:'Venmo' },
-          { value:'Apple Pay', label:'Apple Pay' },
-          { value:'PayPal', label:'PayPal' },
-          { value:'Chime', label:'Chime' },
-          { value:'ACH Transfer', label:'ACH / Bank Transfer' },
-          { value:'Card', label:'Debit / Credit Card' },
-          { value:'Money Order / Cashier Check', label:'Money Order / Cashier\'s Check' },
-        ]},
-        { name:'transaction_ref', label:'Transaction / Confirmation Reference', placeholder:'External transaction ID or check #' },
-        { name:'paid_at', label:'Payment Date (YYYY-MM-DD)', value:new Date().toISOString().slice(0,10) },
-        { name:'notes', label:'Ledger Notes (optional)', type:'textarea', rows:2, placeholder:'e.g. Credited toward move-in settlement balance' },
-        { name:'send_email', type:'checkbox', label:'Delivery', checkLabel:'Email receipt PDF to resident immediately', value:true },
-      ]
+      fields,
     });
     if(!form) return;
     const amt = Number(form.amount);
@@ -2868,6 +2886,7 @@
     S.toast('Issuing official receipt PDF…');
     const res = await S.callFn('/issue-payment-receipt', {
       app_id: appId,
+      applicant_id: (form.applicant_id || '').trim() || undefined,
       receipt_type: form.receipt_type,
       amount: amt,
       payment_method: form.payment_method,
@@ -2960,7 +2979,7 @@
       fields.push({ name:'amount', label:'Amount ($, if applicable)', type:'number', placeholder:'0.00' });
     }
     if(docKindRaw === 'holding_refund_release'){
-      fields.push({ name:'payment_method', label:'Refund Method', placeholder:'e.g. Zelle / ACH / Original Method' });
+      fields.push({ name:'payment_method', label:'Refund Method', placeholder:'e.g. Cash App / Venmo / ACH / Original Method' });
       fields.push({ name:'transaction_ref', label:'Refund Reference #', placeholder:'Optional confirmation reference' });
     }
     if(docKindRaw === 'key_surrender_receipt'){

@@ -1223,9 +1223,15 @@ class RentalApplication {
         const householdPaymentMode = coList.length > 0
             ? (rawMode === 'split' || rawMode === 'member_covered' ? rawMode : 'centralized')
             : 'centralized';
-        const initialAmountDue = householdPaymentMode === 'split'
-            ? (creditApplied ? 0 : perPersonFee)
-            : totalFee;
+        const rawPayerRole = String(document.getElementById('feePayerRole')?.value || '').trim().toLowerCase();
+        const isCoveredByOtherMember = householdPaymentMode === 'member_covered' && Boolean(rawPayerRole) && rawPayerRole !== 'primary';
+        const initialAmountDue = creditApplied
+            ? 0
+            : householdPaymentMode === 'split'
+                ? Math.min(perPersonFee, totalFee)
+                : isCoveredByOtherMember
+                    ? 0
+                    : totalFee;
         const paidScreeningCount = items.filter(i => i.fee > 0).length;
 
         return {
@@ -5113,6 +5119,8 @@ class RentalApplication {
             sourceUrl: resolvedSourceUrl,
             shareToken,
             totalFeeDue: Number(feeSummary.totalFee) || 0,
+            primaryAmountDue: Number(feeSummary.initialAmountDue ?? feeSummary.totalFee) || 0,
+            perPersonFee: Number(feeSummary.perPersonFee) || 50,
             creditApplied,
             remainingCreditsAfter,
             paymentPrefs,

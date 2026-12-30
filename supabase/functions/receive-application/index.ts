@@ -592,10 +592,20 @@ Deno.serve(async (req: Request) => {
       ca.emergency_contact_name = pstr('emergency_contact_name', ca.emergency_contact_name);
       ca.emergency_contact_phone = pstr('emergency_contact_phone', ca.emergency_contact_phone);
       ca.emergency_contact_relationship = pstr('emergency_contact_relationship', ca.emergency_contact_relationship);
-      if (typeof unsealed.ever_evicted === 'boolean') ca.ever_evicted = unsealed.ever_evicted;
-      if (typeof unsealed.has_bankruptcy === 'boolean') ca.has_bankruptcy = unsealed.has_bankruptcy;
+      const toBoolOpt = (raw: unknown): boolean | undefined => {
+        if (typeof raw === 'boolean') return raw;
+        const s = String(raw ?? '').trim().toLowerCase();
+        if (s === 'yes' || s === 'true' || s === '1' || s === 'sí' || s === 'si') return true;
+        if (s === 'no' || s === 'false' || s === '0') return false;
+        return undefined;
+      };
+      const evBool = toBoolOpt(unsealed.ever_evicted);
+      const bkBool = toBoolOpt(unsealed.has_bankruptcy);
+      const crBool = toBoolOpt(unsealed.has_criminal_history);
+      if (evBool !== undefined) ca.ever_evicted = evBool;
+      if (bkBool !== undefined) ca.has_bankruptcy = bkBool;
       ca.bankruptcy_explanation = pstr('bankruptcy_explanation', ca.bankruptcy_explanation);
-      if (typeof unsealed.has_criminal_history === 'boolean') ca.has_criminal_history = unsealed.has_criminal_history;
+      if (crBool !== undefined) ca.has_criminal_history = crBool;
       ca.criminal_history_explanation = pstr('criminal_history_explanation', ca.criminal_history_explanation);
       const payPrefs = (sm.payment_preferences && typeof sm.payment_preferences === 'object')
         ? (sm.payment_preferences as Record<string, unknown>)
@@ -888,6 +898,17 @@ Deno.serve(async (req: Request) => {
   const enforcedFee = feeSummary.totalFee;
   const screenedAdultCount = feeSummary.screenedAdultCount;
 
+  const rawPayMode = fv(fields['Household Payment Mode'] || fields['household_payment_mode']);
+  const householdPaymentMode = coApplicants.length > 0
+    ? normalizeHouseholdPaymentMode(rawPayMode)
+    : 'centralized';
+  const rawFeePayerRole = fv(fields['Fee Payer Role'] || fields['fee_payer_role']);
+  const rawFeePayerName = fv(fields['Fee Payer Name'] || fields['fee_payer_name']);
+  const rawFeePayerEmail = fv(fields['Fee Payer Email'] || fields['fee_payer_email']).toLowerCase();
+  const isCoveredByOtherMember = householdPaymentMode === 'member_covered'
+    && Boolean(rawFeePayerRole)
+    && rawFeePayerRole.toLowerCase() !== 'primary';
+
   const primaryPaymentMethod = fv(fields['Primary Payment Method'] || fields['primary_payment_method']);
   const altPaymentMethod = fv(fields['Alternative Payment Method'] || fields['alternative_payment_method']);
   const thirdPaymentMethod = fv(fields['Third Choice Payment Method'] || fields['third_choice_payment_method']);
@@ -895,7 +916,7 @@ Deno.serve(async (req: Request) => {
   const DISALLOWED_PAYMENT_METHODS = new Set(['zelle', 'other']);
   const isDisallowedPaymentMethod = (m: string) => DISALLOWED_PAYMENT_METHODS.has(m.trim().toLowerCase());
 
-  if (!appliedCreditId && enforcedFee > 0 && !primaryPaymentMethod) {
+  if (!appliedCreditId && enforcedFee > 0 && !isCoveredByOtherMember && !primaryPaymentMethod) {
     return jsonErr(400, locale === 'es' ? 'Por favor seleccione un método de pago principal.' : 'Please select a primary payment method.');
   }
   if (
@@ -921,13 +942,6 @@ Deno.serve(async (req: Request) => {
     preSyncMetaByIndex.has(idx) ? ca.screening_consent === true : isMemberAuthorizedByPrimary(ca, termsConsent)
   );
 
-  const rawPayMode = fv(fields['Household Payment Mode'] || fields['household_payment_mode']);
-  const householdPaymentMode = coApplicants.length > 0
-    ? normalizeHouseholdPaymentMode(rawPayMode)
-    : 'centralized';
-  const rawFeePayerRole = fv(fields['Fee Payer Role'] || fields['fee_payer_role']);
-  const rawFeePayerName = fv(fields['Fee Payer Name'] || fields['fee_payer_name']);
-  const rawFeePayerEmail = fv(fields['Fee Payer Email'] || fields['fee_payer_email']).toLowerCase();
   const feePayerRole = householdPaymentMode === 'split'
     ? null
     : (rawFeePayerRole || 'primary').slice(0, 60);
@@ -937,7 +951,13 @@ Deno.serve(async (req: Request) => {
   const feePayerEmail = householdPaymentMode === 'split'
     ? null
     : (rawFeePayerEmail || email || null);
-  const initialAmountDue = appliedCreditId ? 0 : enforcedFee;
+  const initialAmountDue = appliedCreditId
+    ? 0
+    : householdPaymentMode === 'split'
+      ? Math.min(feeSummary.perPersonFee || 50, enforcedFee)
+      : isCoveredByOtherMember
+        ? 0
+        : enforcedFee;
 
   const formattedPrimaryPhone = formatPhoneWithExtras(
     fv(fields['Phone']),

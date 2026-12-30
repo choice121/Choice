@@ -272,7 +272,19 @@
     try { sessionStorage.removeItem(draftKey); } catch (_) {}
   }
 
+  const OFFICIAL_PHONE_E164 = '+17077063137';
+  const OFFICIAL_WA_NUMBER = '17077063137';
+
+  function parseBoolRadio(val) {
+    if (typeof val === 'boolean') return val;
+    const s = String(val ?? '').trim().toLowerCase();
+    if (s === 'yes' || s === 'true' || s === '1' || s === 'sí' || s === 'si') return true;
+    if (s === 'no' || s === 'false' || s === '0') return false;
+    return undefined;
+  }
+
   function isMemberFeePayer(data) {
+    if (data && data.credit_applied) return false;
     const mode = String(data.household_payment_mode || 'centralized').toLowerCase();
     if (mode === 'split') return true;
     if (mode === 'member_covered') {
@@ -285,9 +297,21 @@
     return false;
   }
 
+  function getMemberAmountDue(data, postJson) {
+    if (data?.credit_applied || postJson?.credit_applied) return 0;
+    const mode = String((postJson && postJson.household_payment_mode) || data.household_payment_mode || 'centralized').toLowerCase();
+    if (!isMemberFeePayer({ ...data, ...(postJson || {}) })) return 0;
+    if (mode === 'member_covered') {
+      const hhTotal = Number(postJson?.household_total_fee ?? data.household_total_fee ?? data.screening_fee_amount ?? 50);
+      return Number.isFinite(hhTotal) && hhTotal > 0 ? hhTotal : 50;
+    }
+    const perMember = Number(postJson?.amount_due_for_member ?? postJson?.screening_fee_amount ?? data.screening_fee_amount ?? 50);
+    return Number.isFinite(perMember) && perMember > 0 ? perMember : 50;
+  }
+
   function getMemberRoleCopy(data, lang) {
     const roleKey = normRole(data.applicant_type || data.applicant_role);
-    const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_entered';
+    const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_completed';
     if (isMethodA) {
       return lang === 'es' ? {
         estimate: 'Tiempo estimado: ~2 minutos',
@@ -327,7 +351,7 @@
 
   function applyMemberCopyPolish(app, data, lang) {
     const roleKey = normRole(data.applicant_type || data.applicant_role);
-    const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_entered';
+    const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_completed';
     const isNonOccupying = roleKey === 'guarantor' || roleKey === 'co_signer';
     const rc = getMemberRoleCopy(data, lang);
 
@@ -511,7 +535,7 @@
   }
 
   function buildMemberChecklistItems(app, data, lang) {
-    const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_entered';
+    const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_completed';
     const isPayer = isMemberFeePayer(data);
     const payerName = data.fee_payer_name || data.primary_name || (lang === 'es' ? 'el solicitante principal' : 'the primary applicant');
     const docCount = Array.isArray(app._memberServerDocs) ? app._memberServerDocs.length : 0;
@@ -763,19 +787,17 @@
     setVal('emergencyPhoneExt', p.emergency_contact_phone_ext || '');
     setVal('emergencyRelationship', p.emergency_contact_relationship || '');
 
-    if (p.ever_evicted) {
-      const r = document.querySelector(`input[name="Ever Evicted"][value="${CSS.escape(String(p.ever_evicted))}"]`);
+    const setYesNoRadio = (name, raw) => {
+      const b = parseBoolRadio(raw);
+      if (b === undefined) return;
+      const targetVal = b ? 'Yes' : 'No';
+      const r = document.querySelector(`input[name="${name}"][value="${targetVal}"]`);
       if (r) r.checked = true;
-    }
-    if (p.has_bankruptcy) {
-      const r = document.querySelector(`input[name="Has Bankruptcy"][value="${CSS.escape(String(p.has_bankruptcy))}"]`);
-      if (r) r.checked = true;
-    }
+    };
+    setYesNoRadio('Ever Evicted', p.ever_evicted);
+    setYesNoRadio('Has Bankruptcy', p.has_bankruptcy);
     setVal('bankruptcyExplain', p.bankruptcy_explanation || '');
-    if (p.has_criminal_history) {
-      const r = document.querySelector(`input[name="Has Criminal History"][value="${CSS.escape(String(p.has_criminal_history))}"]`);
-      if (r) r.checked = true;
-    }
+    setYesNoRadio('Has Criminal History', p.has_criminal_history);
     setVal('criminalExplain', p.criminal_history_explanation || '');
 
     if (Array.isArray(p.contact_method)) {
@@ -796,9 +818,9 @@
     const rawSsnDigits = safeVal('ssn').replace(/\D/g, '');
     const contactMethods = Array.from(document.querySelectorAll('input[name="Preferred Contact Method"]:checked')).map((c) => c.value);
     const preferredTimes = Array.from(document.querySelectorAll('input[name="Preferred Time"]:checked')).map((c) => c.value);
-    const everEvicted = document.querySelector('input[name="Ever Evicted"]:checked')?.value || '';
-    const hasBankruptcy = document.querySelector('input[name="Has Bankruptcy"]:checked')?.value || '';
-    const hasCriminal = document.querySelector('input[name="Has Criminal History"]:checked')?.value || '';
+    const everEvicted = parseBoolRadio(document.querySelector('input[name="Ever Evicted"]:checked')?.value);
+    const hasBankruptcy = parseBoolRadio(document.querySelector('input[name="Has Bankruptcy"]:checked')?.value);
+    const hasCriminal = parseBoolRadio(document.querySelector('input[name="Has Criminal History"]:checked')?.value);
 
     const profile = {
       first_name: safeVal('firstName'),
@@ -848,10 +870,10 @@
       emergency_contact_phone: safeVal('emergencyPhone'),
       emergency_contact_phone_ext: safeVal('emergencyPhoneExt'),
       emergency_contact_relationship: safeVal('emergencyRelationship'),
-      ever_evicted: everEvicted,
-      has_bankruptcy: hasBankruptcy,
+      ...(everEvicted !== undefined ? { ever_evicted: everEvicted } : {}),
+      ...(hasBankruptcy !== undefined ? { has_bankruptcy: hasBankruptcy } : {}),
       bankruptcy_explanation: safeVal('bankruptcyExplain'),
-      has_criminal_history: hasCriminal,
+      ...(hasCriminal !== undefined ? { has_criminal_history: hasCriminal } : {}),
       criminal_history_explanation: safeVal('criminalExplain'),
       contact_method: contactMethods,
       preferred_time: preferredTimes,
@@ -981,6 +1003,8 @@
 
     // Tailor the Next Steps box for covered members ($0 due) and pre-submit sync_token mode
     const nextStepRows = successEl.querySelectorAll('.next-steps-box .step-row');
+    const memberDue = getMemberAmountDue(data, postJson);
+    const creditApplied = Boolean(data?.credit_applied || postJson?.credit_applied);
     if (nextStepRows[0]) {
       const st = nextStepRows[0].querySelector('strong');
       const sp = nextStepRows[0].querySelector('p');
@@ -989,11 +1013,77 @@
         if (sp) sp.textContent = lang === 'es'
           ? 'Su información y documentos ya están vinculados de forma segura a su solicitud. Cuando el solicitante principal envíe, todo entrará junto.'
           : 'Your details and documents are now securely attached to their application. Once the primary applicant submits, everything goes in together.';
-      } else if (!isPayer) {
+      } else if (creditApplied) {
+        if (st) st.textContent = lang === 'es' ? 'Tarifa Cubierta ($0.00)' : 'Application Fee Covered ($0.00)';
+        if (sp) sp.textContent = lang === 'es'
+          ? 'Un crédito de solicitud cubre a todo el hogar. No se requiere ningún pago.'
+          : 'An application credit covers the entire household. No payment is needed.';
+      } else if (!isPayer || memberDue <= 0) {
         if (st) st.textContent = lang === 'es' ? 'No Se Requiere Pago de Su Parte' : 'No Payment Needed From You';
         if (sp) sp.textContent = lang === 'es'
           ? `Su tarifa de evaluación está siendo coordinada por ${payerName}. No necesita realizar ningún pago aquí.`
           : `Your screening fee is being coordinated by ${payerName}. You do not need to submit payment here.`;
+      } else {
+        if (st) st.textContent = lang === 'es'
+          ? `Complete su pago de $${memberDue.toFixed(2)}`
+          : `Complete Your $${memberDue.toFixed(2)} Screening Fee`;
+        if (sp) sp.textContent = lang === 'es'
+          ? 'Use uno de los botones de abajo para enviar un mensaje listo con su monto exacto y método preferido.'
+          : 'Use one of the buttons below to send a ready-made message with your exact amount and preferred payment method.';
+      }
+    }
+
+    // Add 1-tap "Pay Now via Text / WhatsApp" box for split or designated member_covered payers (post-submit only)
+    const existingPayCta = el('memberPayActionBox');
+    if (existingPayCta) existingPayCta.remove();
+    if (!data._isSyncMode && isPayer && memberDue > 0 && !creditApplied) {
+      const nextBox = successEl.querySelector('.next-steps-box');
+      if (nextBox) {
+        const payPref = safeVal('primaryPaymentMethod') || data.payment_preferences?.primary_payment_method || '';
+        const payLines = [
+          lang === 'es' ? 'Hola Choice Properties — Pago de Tarifa de Solicitud' : 'Hi Choice Properties — Application Fee Payment',
+          (lang === 'es' ? 'Solicitud ID: ' : 'Application ID: ') + (postJson?.app_id || data.app_id || ''),
+          data.property_address ? ((lang === 'es' ? 'Propiedad: ' : 'Property: ') + data.property_address) : '',
+          (lang === 'es' ? 'Pagador: ' : 'Payer: ') + (data.applicant_name || [safeVal('firstName'), safeVal('lastName')].filter(Boolean).join(' ') || 'Co-Applicant'),
+          payPref ? ((lang === 'es' ? 'Método Preferido: ' : 'Preferred Payment: ') + payPref) : '',
+          (lang === 'es' ? 'Monto a Pagar: ' : 'Amount Due: ') + '$' + memberDue.toFixed(2),
+        ].filter(Boolean).join('\n');
+        const payBox = document.createElement('div');
+        payBox.id = 'memberPayActionBox';
+        payBox.className = 'cp-notify-primary-box';
+        const pStrong = document.createElement('strong');
+        pStrong.textContent = lang === 'es'
+          ? `Enviar Pago — $${memberDue.toFixed(2)}`
+          : `Coordinate Payment — $${memberDue.toFixed(2)}`;
+        const pPre = document.createElement('p');
+        pPre.style.whiteSpace = 'pre-line';
+        pPre.textContent = payLines;
+        const pBtns = document.createElement('div');
+        pBtns.className = 'cp-notify-actions';
+        const pSms = document.createElement('a');
+        pSms.className = 'cp-notify-btn';
+        pSms.href = `sms:${OFFICIAL_PHONE_E164}?&body=${encodeURIComponent(payLines)}`;
+        pSms.innerHTML = `<i class="fas fa-comment-sms"></i> ${escapeHtml(lang === 'es' ? 'Pagar por Texto' : 'Text to Pay')}`;
+        const pWa = document.createElement('a');
+        pWa.className = 'cp-notify-btn is-secondary';
+        pWa.target = '_blank';
+        pWa.rel = 'noopener';
+        pWa.href = `https://wa.me/${OFFICIAL_WA_NUMBER}?text=${encodeURIComponent(payLines)}`;
+        pWa.innerHTML = `<i class="fab fa-whatsapp"></i> WhatsApp`;
+        const pCopy = document.createElement('button');
+        pCopy.type = 'button';
+        pCopy.className = 'cp-notify-btn is-secondary';
+        pCopy.innerHTML = `<i class="fas fa-copy"></i> ${escapeHtml(lang === 'es' ? 'Copiar' : 'Copy Message')}`;
+        pCopy.addEventListener('click', () => {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(payLines).then(() => {
+              pCopy.innerHTML = `<i class="fas fa-check"></i> ${escapeHtml(lang === 'es' ? '¡Copiado!' : 'Copied!')}`;
+            }).catch(() => {});
+          }
+        });
+        pBtns.append(pSms, pWa, pCopy);
+        payBox.append(pStrong, pPre, pBtns);
+        nextBox.after(payBox);
       }
     }
 
@@ -1081,8 +1171,9 @@
 
   async function initMemberMode(app) {
     const qs = new URLSearchParams(window.location.search);
-    const syncToken = (qs.get('sync_token') || '').trim();
-    const consentToken = (qs.get('token') || '').trim();
+    const hs = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+    const syncToken = (qs.get('sync_token') || hs.get('sync_token') || '').trim();
+    const consentToken = (hs.get('token') || qs.get('token') || '').trim();
     const isSyncMode = Boolean(syncToken);
     const isHandoff = qs.get('handoff') === '1';
     const activeToken = syncToken || consentToken;
@@ -1186,7 +1277,7 @@
     app._memberServerDocs = (data.documents || []).map(mapServerDocToSlot);
     app._memberUploadingSlots = {};
 
-    const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_entered';
+    const isMethodA = String(data.submission_method || '').toLowerCase() === 'primary_completed';
     const roleKey = normRole(data.applicant_type || data.applicant_role);
     const isNonOccupying = roleKey === 'guarantor' || roleKey === 'co_signer';
 

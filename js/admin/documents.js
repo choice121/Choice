@@ -279,7 +279,7 @@
       fields.push({ name: 'effective_date', label: 'Effective / Action Date (YYYY-MM-DD)', value: new Date().toISOString().slice(0, 10) });
     }
     if (tpl.kind === 'holding_refund_release') {
-      fields.push({ name: 'payment_method', label: 'Refund Method', placeholder: 'e.g. Zelle / ACH / Original Method' });
+      fields.push({ name: 'payment_method', label: 'Refund Method', placeholder: 'e.g. Cash App / Venmo / ACH / Original Method' });
       fields.push({ name: 'transaction_ref', label: 'Refund Transaction Reference', placeholder: 'Optional ref #' });
     }
     if (tpl.kind === 'key_surrender_receipt') {

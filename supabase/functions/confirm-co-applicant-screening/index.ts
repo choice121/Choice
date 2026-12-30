@@ -121,14 +121,21 @@ Deno.serve(async (req: Request) => {
 
     const { data: app } = await supabase
       .from('applications')
-      .select('id, app_id, property_address, first_name, last_name, status, preferred_language, payment_status, credit_applied_id, application_fee_per_adult, household_payment_mode, fee_payer_role, fee_payer_name, fee_payer_email')
+      .select('id, app_id, property_address, first_name, last_name, status, preferred_language, payment_status, credit_applied_id, application_fee, application_fee_per_adult, household_payment_mode, fee_payer_role, fee_payer_name, fee_payer_email')
       .eq('id', check.tok.application_id)
       .maybeSingle();
 
     const applicant = await loadTargetApplicant(check.tok);
     const creditApplied = Boolean(app?.credit_applied_id);
-    const memberFee = creditApplied ? 0 : (Number(applicant?.screening_fee_amount ?? 0) || 0);
+    const householdTotalFee = creditApplied ? 0 : (Number(app?.application_fee ?? 0) || 50);
+    const memberFee = creditApplied ? 0 : (Number(applicant?.screening_fee_amount ?? 50) || 50);
     const memberPayStatus = String(applicant?.payment_status || (app?.payment_status === 'paid' || app?.payment_status === 'waived' ? app.payment_status : 'unpaid')).toLowerCase();
+    const payMode = String(app?.household_payment_mode || 'centralized').toLowerCase();
+    const isDesignatedPayer = payMode === 'split'
+      || (payMode === 'member_covered' && app?.fee_payer_email && applicant?.email && String(app.fee_payer_email).toLowerCase() === String(applicant.email).toLowerCase());
+    const amountDueForMember = creditApplied || memberPayStatus === 'paid' || memberPayStatus === 'waived' || !isDesignatedPayer
+      ? 0
+      : (payMode === 'member_covered' ? householdTotalFee : memberFee);
 
     // Record invite open event non-blockingly so primary/admin see Opened vs Not Opened
     if (!check.alreadyConsented) {
@@ -216,9 +223,11 @@ Deno.serve(async (req: Request) => {
         third_choice_payment_method: applicant?.third_choice_payment_method || null,
       },
       screening_fee_amount: memberFee,
+      household_total_fee: householdTotalFee,
+      amount_due_for_member: amountDueForMember,
       payment_status: memberPayStatus,
       application_payment_state: applicant?.application_payment_state || 'Awaiting Payment',
-      payment_required: false,
+      payment_required: amountDueForMember > 0,
       credit_applied: creditApplied,
       pay_url: null,
       has_ssn: Boolean(applicant?.ssn_last4),
@@ -346,6 +355,20 @@ Deno.serve(async (req: Request) => {
       if (!nextIncome) return response(req, 400, { error: 'Monthly gross income is required.' });
     }
 
+    const toBoolOrUndefined = (raw: unknown): boolean | undefined => {
+      if (typeof raw === 'boolean') return raw;
+      const s = String(raw ?? '').trim().toLowerCase();
+      if (s === 'yes' || s === 'true' || s === '1' || s === 'sí' || s === 'si') return true;
+      if (s === 'no' || s === 'false' || s === '0') return false;
+      return undefined;
+    };
+    const withExt = (phoneKey: string, extKey: string): string => {
+      const p = str(phoneKey);
+      const ext = str(extKey).replace(/\D/g, '');
+      if (!p) return '';
+      return ext ? `${p} ext. ${ext}` : p;
+    };
+
     const updatePayload: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     };
@@ -364,14 +387,17 @@ Deno.serve(async (req: Request) => {
     if (str('employment_start_date')) updatePayload.employment_start_date = str('employment_start_date');
     if (str('employment_duration')) updatePayload.employment_duration = str('employment_duration');
     if (str('supervisor_name')) updatePayload.supervisor_name = str('supervisor_name');
-    if (str('supervisor_phone')) updatePayload.supervisor_phone = str('supervisor_phone');
+    if (withExt('supervisor_phone', 'supervisor_phone_ext')) updatePayload.supervisor_phone = withExt('supervisor_phone', 'supervisor_phone_ext');
     if (nextIncome) updatePayload.monthly_income = nextIncome;
     if (str('other_income')) updatePayload.other_income = str('other_income');
     if (str('reference_1_name')) updatePayload.reference_1_name = str('reference_1_name');
-    if (str('reference_1_phone')) updatePayload.reference_1_phone = str('reference_1_phone');
+    if (withExt('reference_1_phone', 'reference_1_phone_ext')) updatePayload.reference_1_phone = withExt('reference_1_phone', 'reference_1_phone_ext');
     if (str('reference_1_relationship')) updatePayload.reference_1_relationship = str('reference_1_relationship');
+    if (str('reference_2_name')) updatePayload.reference_2_name = str('reference_2_name');
+    if (withExt('reference_2_phone', 'reference_2_phone_ext')) updatePayload.reference_2_phone = withExt('reference_2_phone', 'reference_2_phone_ext');
+    if (str('reference_2_relationship')) updatePayload.reference_2_relationship = str('reference_2_relationship');
     if (str('emergency_contact_name')) updatePayload.emergency_contact_name = str('emergency_contact_name');
-    if (str('emergency_contact_phone')) updatePayload.emergency_contact_phone = str('emergency_contact_phone');
+    if (withExt('emergency_contact_phone', 'emergency_contact_phone_ext')) updatePayload.emergency_contact_phone = withExt('emergency_contact_phone', 'emergency_contact_phone_ext');
     if (str('emergency_contact_relationship')) updatePayload.emergency_contact_relationship = str('emergency_contact_relationship');
 
     if (appType === 'guarantor' || appType === 'co_signer') {
@@ -381,15 +407,18 @@ Deno.serve(async (req: Request) => {
       if (str('current_rent_amount')) updatePayload.current_rent_amount = str('current_rent_amount');
       if (str('reason_for_leaving')) updatePayload.reason_for_leaving = str('reason_for_leaving');
       if (str('current_landlord_name')) updatePayload.current_landlord_name = str('current_landlord_name');
-      if (str('landlord_phone')) updatePayload.landlord_phone = str('landlord_phone');
+      if (withExt('landlord_phone', 'landlord_phone_ext')) updatePayload.landlord_phone = withExt('landlord_phone', 'landlord_phone_ext');
       if (str('previous_address')) updatePayload.previous_address = str('previous_address');
       if (str('previous_residency_duration')) updatePayload.previous_residency_duration = str('previous_residency_duration');
       if (str('previous_landlord_name')) updatePayload.previous_landlord_name = str('previous_landlord_name');
-      if (str('previous_landlord_phone')) updatePayload.previous_landlord_phone = str('previous_landlord_phone');
-      if (typeof profile?.ever_evicted === 'boolean') updatePayload.ever_evicted = profile.ever_evicted;
-      if (typeof profile?.has_bankruptcy === 'boolean') updatePayload.has_bankruptcy = profile.has_bankruptcy;
+      if (withExt('previous_landlord_phone', 'previous_landlord_phone_ext')) updatePayload.previous_landlord_phone = withExt('previous_landlord_phone', 'previous_landlord_phone_ext');
+      const evictedBool = toBoolOrUndefined(profile?.ever_evicted);
+      const bankBool = toBoolOrUndefined(profile?.has_bankruptcy);
+      const crimBool = toBoolOrUndefined(profile?.has_criminal_history);
+      if (evictedBool !== undefined) updatePayload.ever_evicted = evictedBool;
+      if (bankBool !== undefined) updatePayload.has_bankruptcy = bankBool;
       if (str('bankruptcy_explanation')) updatePayload.bankruptcy_explanation = str('bankruptcy_explanation');
-      if (typeof profile?.has_criminal_history === 'boolean') updatePayload.has_criminal_history = profile.has_criminal_history;
+      if (crimBool !== undefined) updatePayload.has_criminal_history = crimBool;
       if (str('criminal_history_explanation')) updatePayload.criminal_history_explanation = str('criminal_history_explanation');
     }
 
@@ -454,14 +483,21 @@ Deno.serve(async (req: Request) => {
 
   const { data: appInfo } = await supabase
     .from('applications')
-    .select('app_id, payment_status, credit_applied_id, application_fee_per_adult, household_payment_mode')
+    .select('app_id, payment_status, credit_applied_id, application_fee, application_fee_per_adult, household_payment_mode, fee_payer_name, fee_payer_email')
     .eq('id', appUuid)
     .maybeSingle();
 
   const creditApplied = Boolean(appInfo?.credit_applied_id);
-  const memberFee = creditApplied ? 0 : (Number(applicant?.screening_fee_amount ?? 0) || 0);
+  const householdTotalFee = creditApplied ? 0 : (Number(appInfo?.application_fee ?? 0) || 50);
+  const memberFee = creditApplied ? 0 : (Number(applicant?.screening_fee_amount ?? 50) || 50);
   const memberPayStatus = String(applicant?.payment_status || (appInfo?.payment_status === 'paid' || appInfo?.payment_status === 'waived' ? appInfo.payment_status : 'unpaid')).toLowerCase();
   const resolvedApplicantId = String(applicant?.id || check.tok.applicant_id || '');
+  const payMode = String(appInfo?.household_payment_mode || 'centralized').toLowerCase();
+  const isDesignatedPayer = payMode === 'split'
+    || (payMode === 'member_covered' && appInfo?.fee_payer_email && applicant?.email && String(appInfo.fee_payer_email).toLowerCase() === String(applicant.email).toLowerCase());
+  const amountDueForMember = creditApplied || memberPayStatus === 'paid' || memberPayStatus === 'waived' || !isDesignatedPayer
+    ? 0
+    : (payMode === 'member_covered' ? householdTotalFee : memberFee);
 
   return response(req, 200, {
     success: true,
@@ -469,9 +505,14 @@ Deno.serve(async (req: Request) => {
     app_id: appInfo?.app_id || '',
     applicant_id: resolvedApplicantId || null,
     household_payment_mode: appInfo?.household_payment_mode || 'centralized',
+    fee_payer_name: appInfo?.fee_payer_name || null,
+    fee_payer_email: appInfo?.fee_payer_email || null,
+    credit_applied: creditApplied,
+    household_total_fee: householdTotalFee,
     screening_fee_amount: memberFee,
+    amount_due_for_member: amountDueForMember,
     payment_status: memberPayStatus,
-    payment_required: false,
+    payment_required: amountDueForMember > 0,
     pay_url: null,
     message: 'Your details and screening authorization have been recorded.',
   });

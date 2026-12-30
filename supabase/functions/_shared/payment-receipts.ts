@@ -320,6 +320,9 @@ export async function issueManualPaymentReceipt(
     receiptType: ReceiptType;
     amount: number;
     paymentMethod: string;
+    applicantId?: string | null;
+    payerNameOverride?: string | null;
+    payerEmailOverride?: string | null;
     transactionRef?: string | null;
     paidAt?: string | null;
     notes?: string | null;
@@ -345,15 +348,15 @@ export async function issueManualPaymentReceipt(
   const receiptNumber = `CP-REC-${code}-${appId}-${uniqueSuffix}`;
   const qrVerifyToken = generateQrVerifyToken();
   const receiptLocale: 'en' | 'es' = String(app.negotiation_language || app.preferred_language || '').toLowerCase().startsWith('es') ? 'es' : 'en';
-  const payerName = [app.first_name, app.last_name].filter(Boolean).join(' ') || 'Resident';
-  const payerEmail = app.email ? String(app.email) : null;
+  const payerName = (params.payerNameOverride || '').trim() || [app.first_name, app.last_name].filter(Boolean).join(' ') || 'Resident';
+  const payerEmail = (params.payerEmailOverride || '').trim() || (app.email ? String(app.email) : null);
   const paymentMethodLabel = (params.paymentMethod || '').trim() || 'Recorded Payment';
   const txRefLabel = (params.transactionRef || '').trim() || `LEDGER-${code}`;
   const cleanNotes = (params.notes || '').trim() || null;
 
   const baseInsert = {
     app_id: appId,
-    applicant_id: null,
+    applicant_id: params.applicantId || null,
     receipt_type: params.receiptType,
     receipt_number: receiptNumber,
     amount,

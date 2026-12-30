@@ -189,10 +189,15 @@
       lines.push((isEs ? 'Método Preferido: ' : 'Preferred Payment: ') + ctx.paymentPrefs.join(' / '));
     }
 
-    if (ctx.totalFeeDue > 0) {
-      lines.push((isEs ? 'Total: ' : 'Total Amount: ') + '$' + Number(ctx.totalFeeDue).toFixed(2));
-    } else if (ctx.creditApplied) {
-      lines.push((isEs ? 'Total: ' : 'Total Amount: ') + (isEs ? '$0.00 (Crédito Aplicado)' : '$0.00 (Credit Applied)'));
+    var payableNow = typeof ctx.primaryAmountDue === 'number' ? ctx.primaryAmountDue : ctx.totalFeeDue;
+    if (ctx.creditApplied || ctx.totalFeeDue <= 0) {
+      lines.push((isEs ? 'Total: ' : 'Total Amount: ') + (isEs ? '$0.00 (Crédito Aplicado — Todo el Hogar)' : '$0.00 (Credit Applied — Entire Household)'));
+    } else if (payableNow > 0) {
+      if (ctx.paymentMode === 'split' && ctx.totalFeeDue > payableNow) {
+        lines.push((isEs ? 'Mi Parte a Pagar: ' : 'My Share Due: ') + '$' + Number(payableNow).toFixed(2) + (isEs ? ' (Total del hogar: $' : ' (Household total: $') + Number(ctx.totalFeeDue).toFixed(2) + ')');
+      } else {
+        lines.push((isEs ? 'Total: ' : 'Total Amount: ') + '$' + Number(payableNow).toFixed(2));
+      }
     }
 
     return lines.join('\n');
@@ -272,6 +277,18 @@
         if (params.has('fee') && Number.isFinite(Number(params.get('fee')))) return Number(params.get('fee'));
         if (summary && typeof summary.totalFeeDue === 'number') return summary.totalFeeDue;
         return params.get('credit') === '1' ? 0 : 50;
+      })(),
+      primaryAmountDue: (function () {
+        if (params.get('credit') === '1' || Boolean(summary && summary.creditApplied)) return 0;
+        if (summary && typeof summary.primaryAmountDue === 'number') return summary.primaryAmountDue;
+        var mode = (summary && summary.paymentMode) || 'centralized';
+        var role = String((summary && summary.feePayerRole) || '').toLowerCase();
+        var total = (params.has('fee') && Number.isFinite(Number(params.get('fee'))))
+          ? Number(params.get('fee'))
+          : ((summary && typeof summary.totalFeeDue === 'number') ? summary.totalFeeDue : 50);
+        if (mode === 'split') return Math.min(Number(summary && summary.perPersonFee) || 50, total);
+        if (mode === 'member_covered' && role && role !== 'primary') return 0;
+        return total;
       })(),
       creditApplied: Boolean((summary && summary.creditApplied) || params.get('credit') === '1'),
       remainingCreditsAfter: (function () {
@@ -360,18 +377,29 @@
       }
     }
 
+    var payableNow = typeof ctx.primaryAmountDue === 'number' ? ctx.primaryAmountDue : ctx.totalFeeDue;
+    var coveredByOther = !ctx.creditApplied && ctx.totalFeeDue > 0 && payableNow === 0 && ctx.paymentMode === 'member_covered';
     var feeAmountEl = document.getElementById('feeAmount');
     if (feeAmountEl) {
-      feeAmountEl.textContent = ctx.totalFeeDue > 0
-        ? '$' + Number(ctx.totalFeeDue).toFixed(2)
-        : (ctx.creditApplied ? t.feeCreditApplied(ctx.remainingCreditsAfter) : t.feeWaived);
+      if (ctx.creditApplied || ctx.totalFeeDue <= 0) {
+        feeAmountEl.textContent = ctx.creditApplied ? t.feeCreditApplied(ctx.remainingCreditsAfter) : t.feeWaived;
+      } else if (coveredByOther) {
+        var payerLbl = ctx.feePayerName || (ctx.lang === 'es' ? 'co-solicitante' : 'co-applicant');
+        feeAmountEl.textContent = ctx.lang === 'es'
+          ? '$0.00 hoy · Cubierto por ' + payerLbl
+          : '$0.00 due from you · Covered by ' + payerLbl;
+      } else if (ctx.paymentMode === 'split' && ctx.totalFeeDue > payableNow) {
+        feeAmountEl.textContent = '$' + Number(payableNow).toFixed(2) + (ctx.lang === 'es' ? ' (tu parte)' : ' (your share)');
+      } else {
+        feeAmountEl.textContent = '$' + Number(payableNow).toFixed(2);
+      }
     }
 
     var prefsRow = document.getElementById('prefsRow');
     var prefsChips = document.getElementById('prefsChips');
     if (prefsRow && prefsChips) {
       prefsChips.replaceChildren();
-      if (ctx.paymentPrefs.length > 0 && ctx.totalFeeDue > 0) {
+      if (ctx.paymentPrefs.length > 0 && payableNow > 0) {
         ctx.paymentPrefs.slice(0, 3).forEach(function (pref, idx) {
           var chip = document.createElement('span');
           chip.className = 'pref-chip' + (idx === 0 ? ' pref-chip--primary' : '');
@@ -386,8 +414,13 @@
 
     var nextStepEl = document.getElementById('nextStepSummary');
     if (nextStepEl) {
-      if (ctx.totalFeeDue <= 0) {
+      if (ctx.creditApplied || ctx.totalFeeDue <= 0) {
         nextStepEl.textContent = t.timelineFree;
+      } else if (coveredByOther) {
+        var whoCovers = ctx.feePayerName || (ctx.lang === 'es' ? 'el pagador designado' : 'your designated fee payer');
+        nextStepEl.textContent = ctx.lang === 'es'
+          ? whoCovers + ' recibirá las instrucciones para pagar el total de $' + Number(ctx.totalFeeDue).toFixed(2) + ' al completar su enlace.'
+          : whoCovers + ' will receive payment instructions for the $' + Number(ctx.totalFeeDue).toFixed(2) + ' household total after completing their link.';
       } else {
         nextStepEl.textContent = hasPendingInvites ? t.timelineFeeHousehold : t.timelineFee;
       }
@@ -436,7 +469,7 @@
     var payGate = document.getElementById('paymentGateBanner');
     var showPayCard = false;
     if (payCard) {
-      if (ctx.totalFeeDue > 0) {
+      if (payableNow > 0) {
         showPayCard = true;
         currentPayMessage = buildPaymentMessage(ctx);
         payCard.hidden = false;

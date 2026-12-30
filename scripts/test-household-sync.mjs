@@ -217,4 +217,47 @@ await test('admin readiness filter queries live application_applicants rows and 
   assert.ok(fs.existsSync(path.join(root, 'tests/household-hub.spec.mjs')));
 });
 
+await test('co-applicant consent links parse #token= hash, use primary_completed, and coerce screening booleans', () => {
+  const applyHtml = read('apply/index.html');
+  assert.ok(applyHtml.includes("hs.get('token')"), 'apply/index.html must redirect #token= hash links');
+
+  const consentJs = read('js/tenant/co-applicant-consent.js');
+  assert.ok(consentJs.includes("hs.get('token')"), 'co-applicant-consent.js must parse #token= hash');
+  assert.ok(!consentJs.includes("'primary_entered'"), 'co-applicant-consent.js must not check legacy primary_entered');
+  assert.ok(consentJs.includes("'primary_completed'"), 'co-applicant-consent.js must check primary_completed');
+  assert.ok(consentJs.includes('parseBoolRadio'), 'co-applicant-consent.js must coerce Yes/No radio answers to booleans');
+  assert.ok(consentJs.includes('memberPayActionBox'), 'co-applicant-consent.js must show payment CTA for split/designated payers');
+
+  const confirmFn = read('supabase/functions/confirm-co-applicant-screening/index.ts');
+  assert.ok(confirmFn.includes('toBoolOrUndefined'), 'confirm-co-applicant-screening must coerce string Yes/No to boolean');
+  assert.ok(confirmFn.includes('reference_2_name'), 'confirm-co-applicant-screening must persist reference_2_* fields');
+  assert.ok(confirmFn.includes('amount_due_for_member'), 'confirm-co-applicant-screening must return amount_due_for_member');
+});
+
+await test('fee math, household credit, Zelle removal, and per-applicant receipts are aligned end-to-end', () => {
+  const receiveFn = read('supabase/functions/receive-application/index.ts');
+  assert.ok(receiveFn.includes('toBoolOpt'), 'receive-application must coerce pre-sync boolean strings');
+  assert.ok(receiveFn.includes('isCoveredByOtherMember'), 'receive-application must support member_covered without forcing primary payment method');
+
+  const scriptJs = read('apply/js/script.js');
+  assert.ok(scriptJs.includes('primaryAmountDue'), 'apply/js/script.js must pass primaryAmountDue into lastSuccessSummary');
+  assert.ok(scriptJs.includes('isCoveredByOtherMember'), 'apply/js/script.js must compute $0 primary due for member_covered');
+
+  const successJs = read('apply/js/success.js');
+  assert.ok(successJs.includes('primaryAmountDue'), 'apply/js/success.js must show and message exact primaryAmountDue');
+  assert.ok(successJs.includes('Entire Household'), 'apply/js/success.js must reflect household-wide credit');
+
+  const adminJs = read('js/admin/applications.js');
+  assert.ok(!/value:\s*'Zelle'/i.test(adminJs), 'admin applications.js must not offer Zelle option');
+  assert.ok(!/Zelle\s*\/\s*ACH/i.test(adminJs), 'admin applications.js placeholder must not suggest Zelle');
+  assert.ok(adminJs.includes("name:'applicant_id'"), 'admin manual receipt sheet must allow selecting paying member');
+
+  const receiptFn = read('supabase/functions/issue-payment-receipt/index.ts');
+  assert.ok(receiptFn.includes("=== 'zelle'"), 'issue-payment-receipt must block Zelle');
+  assert.ok(receiptFn.includes('applicant_id'), 'issue-payment-receipt must accept optional applicant_id');
+
+  const receiptShared = read('supabase/functions/_shared/payment-receipts.ts');
+  assert.ok(receiptShared.includes('applicantId?: string | null'), 'issueManualPaymentReceipt must support applicantId');
+});
+
 console.log(`\nALL ${passed}/${passed} HOUSEHOLD SYNC TESTS PASSED`);
