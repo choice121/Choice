@@ -1081,6 +1081,57 @@ class RentalApplication {
             if (hasCo && mode === 'member_covered') payerNameEl.setAttribute('required', 'required');
             else payerNameEl.removeAttribute('required');
         }
+        if (typeof this._renderHouseholdPaymentPreview === 'function') {
+            this._renderHouseholdPaymentPreview();
+        }
+    }
+
+    _renderHouseholdPaymentPreview(feeSummaryOverride) {
+        const previewEl = document.getElementById('householdPaymentPreview');
+        if (!previewEl) return;
+        const lang = this.state.language || 'en';
+        const coList = window.__CP_MEMBER_MODE ? [] : (this._collectCoApplicants ? this._collectCoApplicants() : []);
+        if (!coList.length) {
+            previewEl.classList.remove('is-visible');
+            previewEl.replaceChildren();
+            return;
+        }
+        const feeSummary = feeSummaryOverride || this._calculateHouseholdFee(coList);
+        const total = feeSummary.totalFee;
+        const perFee = this.state.applicationFee > 0 ? this.state.applicationFee : 50;
+        const hhMode = document.getElementById('householdPaymentMode')?.value || 'centralized';
+        const payerName = (document.getElementById('feePayerName')?.value || '').trim();
+        const payerRole = document.getElementById('feePayerRole')?.value || 'co_applicant';
+        let msg = '';
+        if (hhMode === 'split') {
+            const parts = (feeSummary.feeBreakdown || []).map((item) => {
+                const shortName = String(item.name || '').trim().split(/\s+/)[0] || item.role_label;
+                return lang === 'es'
+                    ? `${shortName}: $${item.fee.toFixed(0)}`
+                    : `${shortName} pays $${item.fee.toFixed(0)}`;
+            });
+            msg = parts.length
+                ? parts.join(' · ')
+                : (lang === 'es' ? `Cada adulto paga $${perFee.toFixed(0)} por separado.` : `Each adult pays $${perFee.toFixed(0)} individually.`);
+        } else if (hhMode === 'member_covered') {
+            const who = payerName || (payerRole === 'primary'
+                ? (lang === 'es' ? 'Solicitante Principal' : 'Primary Applicant')
+                : this._getShortRoleLabel(payerRole, lang));
+            msg = lang === 'es'
+                ? `${who} cubre el total de $${total.toFixed(0)} del hogar.`
+                : `${who} covers $${total.toFixed(0)} total for the household.`;
+        } else {
+            msg = lang === 'es'
+                ? `Tú pagas $${total.toFixed(0)} en total (${feeSummary.feeBreakdown.length} persona${feeSummary.feeBreakdown.length === 1 ? '' : 's'} × $${perFee.toFixed(0)}).`
+                : `You pay $${total.toFixed(0)} combined (${feeSummary.feeBreakdown.length} applicant${feeSummary.feeBreakdown.length === 1 ? '' : 's'} × $${perFee.toFixed(0)}).`;
+        }
+        const icon = document.createElement('i');
+        icon.className = 'fas fa-receipt';
+        icon.setAttribute('aria-hidden', 'true');
+        const span = document.createElement('span');
+        span.textContent = msg;
+        previewEl.replaceChildren(icon, span);
+        previewEl.classList.add('is-visible');
     }
 
     _calculateHouseholdFee(coListOverride) {
@@ -1486,7 +1537,33 @@ class RentalApplication {
             window.scrollTo({ top: 0, behavior: 'smooth' });
             this.updateFieldsRemainingHint(sectionNumber);
             this._updateStartOverBtn(sectionNumber);
+            if (typeof this._updatePropertyContextChip === 'function') {
+                this._updatePropertyContextChip(sectionNumber);
+            }
+            if (sectionNumber === 5 && typeof this._renderHouseholdPaymentPreview === 'function') {
+                this._renderHouseholdPaymentPreview();
+            }
         }
+    }
+
+    _updatePropertyContextChip(sectionNumber) {
+        const chip = document.getElementById('applyPropertyContextChip');
+        const textEl = document.getElementById('applyPropertyContextChipText');
+        if (!chip || !textEl) return;
+        if (window.__CP_MEMBER_MODE || sectionNumber <= 1) {
+            chip.classList.remove('is-visible');
+            return;
+        }
+        const ctx = this.state.propertyContext || {};
+        const addrInput = document.getElementById('propertyAddress')?.value?.trim() || '';
+        const label = addrInput || ctx.addr || ctx.name || '';
+        if (!label) {
+            chip.classList.remove('is-visible');
+            return;
+        }
+        const prefix = this.state.language === 'es' ? 'Aplicando para: ' : "You're applying for: ";
+        textEl.textContent = prefix + label;
+        chip.classList.add('is-visible');
     }
 
     // ---------- Start Over ----------
@@ -1819,11 +1896,16 @@ class RentalApplication {
 
                 cards.forEach((card) => {
                     this._syncCardFieldVisibility(card);
+                    const wasCollapsed = card.classList.contains('is-collapsed');
+                    if (wasCollapsed) card.classList.remove('is-collapsed');
+                    let cardHasErr = false;
+
                     const reqEls = card.querySelectorAll('input[required], select[required], textarea[required]');
                     reqEls.forEach((el) => {
                         if (el.type !== 'hidden' && !el.offsetParent) return;
                         if (!this.validateField(el)) {
                             isStepValid = false;
+                            cardHasErr = true;
                             if (!firstInvalidField) firstInvalidField = el;
                         }
                     });
@@ -1838,6 +1920,7 @@ class RentalApplication {
                             this.showError(emailEl, dupMsg);
                             emailEl.classList.add('is-invalid');
                             isStepValid = false;
+                            cardHasErr = true;
                             if (!firstInvalidField) firstInvalidField = emailEl;
                         } else {
                             seenEmails.add(em);
@@ -1853,8 +1936,17 @@ class RentalApplication {
                         this.showError(consentEl, consentErr);
                         consentEl.classList.add('is-invalid');
                         isStepValid = false;
+                        cardHasErr = true;
                         if (!firstInvalidField) firstInvalidField = consentEl;
                     }
+
+                    if (wasCollapsed && !cardHasErr) {
+                        card.classList.add('is-collapsed');
+                    } else if (cardHasErr) {
+                        const colBtn = card.querySelector('.co-collapse-btn');
+                        if (colBtn) colBtn.setAttribute('aria-expanded', 'true');
+                    }
+                    if (typeof this._updateCoCardSummary === 'function') this._updateCoCardSummary(card);
                 });
                 this._syncCoApplicantsJson();
             }
@@ -1924,13 +2016,47 @@ class RentalApplication {
     setupConditionalFields() {
         const hasCoApplicantCheck = document.getElementById('hasCoApplicant');
         const coApplicantSection = document.getElementById('coApplicantSection');
+        const soloCard = document.getElementById('soloApplyCard');
+        const addCard = document.getElementById('addMembersCard');
+        const syncSoloAddCards = (isAdding) => {
+            if (soloCard) {
+                soloCard.classList.toggle('active', !isAdding);
+                soloCard.setAttribute('aria-pressed', String(!isAdding));
+            }
+            if (addCard) {
+                addCard.classList.toggle('active', isAdding);
+                addCard.setAttribute('aria-pressed', String(isAdding));
+            }
+        };
+        this._syncSoloAddCards = syncSoloAddCards;
         if (hasCoApplicantCheck && coApplicantSection) {
+            if (soloCard) {
+                soloCard.addEventListener('click', () => {
+                    if (hasCoApplicantCheck.checked) {
+                        hasCoApplicantCheck.checked = false;
+                        hasCoApplicantCheck.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                    syncSoloAddCards(false);
+                });
+            }
+            if (addCard) {
+                addCard.addEventListener('click', () => {
+                    if (!hasCoApplicantCheck.checked) {
+                        hasCoApplicantCheck.checked = true;
+                        hasCoApplicantCheck.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                    syncSoloAddCards(true);
+                });
+            }
             hasCoApplicantCheck.addEventListener('change', (e) => {
-                coApplicantSection.style.display = e.target.checked ? 'block' : 'none';
-                if (e.target.checked) {
+                const isAdding = !!e.target.checked;
+                syncSoloAddCards(isAdding);
+                coApplicantSection.style.display = isAdding ? 'block' : 'none';
+                if (isAdding) {
                     const container = document.getElementById('coApplicantsContainer');
                     if (container && container.children.length === 0) {
-                        this._addCoApplicantCard({});
+                        const newCard = this._addCoApplicantCard({});
+                        if (newCard) this._focusAndScrollCoCard(newCard);
                     }
                 } else {
                     const container = document.getElementById('coApplicantsContainer');
@@ -1939,7 +2065,9 @@ class RentalApplication {
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
                 this._updateOccupantsCountSync();
+                this.updateFieldsRemainingHint(4);
             });
+            syncSoloAddCards(hasCoApplicantCheck.checked);
         }
         ['primaryPaymentMethod', 'alternativePaymentMethod', 'thirdChoicePaymentMethod'].forEach((id) => {
             const el = document.getElementById(id);
@@ -1958,11 +2086,19 @@ class RentalApplication {
                 this.saveProgress();
             });
         }
+        let feePayerSaveTimer = null;
         ['feePayerRole', 'feePayerName', 'feePayerEmail'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) {
-                el.addEventListener('input', () => this.saveProgress());
-                el.addEventListener('change', () => this.saveProgress());
+                el.addEventListener('input', () => {
+                    if (typeof this._renderHouseholdPaymentPreview === 'function') this._renderHouseholdPaymentPreview();
+                    clearTimeout(feePayerSaveTimer);
+                    feePayerSaveTimer = setTimeout(() => this.saveProgress(), 350);
+                });
+                el.addEventListener('change', () => {
+                    if (typeof this._renderHouseholdPaymentPreview === 'function') this._renderHouseholdPaymentPreview();
+                    this.saveProgress();
+                });
             }
         });
         this._syncPaymentMethodUi(false);
@@ -3482,14 +3618,10 @@ class RentalApplication {
         }
     }
 
-    async saveProgress() {
+    saveProgress() {
         if (window.__CP_MEMBER_MODE) return;
         const data = this._buildSanitizedDraftPayload();
-        try {
-            data._documents = await this._collectDocumentsForDraft();
-        } catch (_) {
-            data._documents = [];
-        }
+        data._documents = [];
         try { localStorage.setItem(this.config.LOCAL_STORAGE_KEY, JSON.stringify(data)); } catch (e) {}
         this._flashAutoSave();
     }
@@ -4184,6 +4316,8 @@ class RentalApplication {
             this._renderWhatYouNeedCard();
             this._updateStepIntros();
             this._refreshAllCoApplicantCardsLanguage();
+            if (typeof this._refreshStep4StaticLanguage === 'function') this._refreshStep4StaticLanguage();
+            if (typeof this._updatePropertyContextChip === 'function') this._updatePropertyContextChip(this.getCurrentSection());
             if (typeof this._renderCreditNoticeText === 'function') this._renderCreditNoticeText();
             if (typeof this._syncPrimarySsnModeUi === 'function') this._syncPrimarySsnModeUi();
             if (typeof this._syncPaymentMethodUi === 'function') this._syncPaymentMethodUi(false);
@@ -5011,21 +5145,184 @@ class RentalApplication {
     // MULTI-APPLICANT REPEATER & APPLICATION CREDIT METHODS
     // ================================================================
     setupCoApplicantsRepeater() {
-        const addBtn = document.getElementById('addCoApplicantBtn');
-        if (addBtn) {
-            addBtn.addEventListener('click', () => {
-                this._addCoApplicantCard({});
+        const quickBtns = document.querySelectorAll('[data-quick-role]');
+        quickBtns.forEach((btn) => {
+            if (btn.dataset.boundQuickAdd) return;
+            btn.dataset.boundQuickAdd = '1';
+            btn.addEventListener('click', () => {
+                const role = btn.dataset.quickRole || 'Co-Applicant';
+                const hasCo = document.getElementById('hasCoApplicant');
+                const coSec = document.getElementById('coApplicantSection');
+                if (hasCo && !hasCo.checked) hasCo.checked = true;
+                if (coSec) coSec.style.display = 'block';
+                if (typeof this._syncSoloAddCards === 'function') this._syncSoloAddCards(true);
+                const newCard = this._addCoApplicantCard({ role });
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
                 this._updateOccupantsCountSync();
+                this.updateFieldsRemainingHint(4);
                 this.saveProgress();
+                if (newCard) this._focusAndScrollCoCard(newCard);
                 if (window.CPTracker) {
                     const cnt = document.querySelectorAll('.co-applicant-card').length;
                     window.CPTracker.setCounts({ co_applicant_count: cnt });
-                    window.CPTracker.track('co_applicant_added', { step: this.getCurrentSection(), meta: { total: cnt } });
+                    window.CPTracker.track('co_applicant_added', { step: this.getCurrentSection(), meta: { total: cnt, role } });
                 }
             });
+        });
+        this._refreshStep4StaticLanguage();
+    }
+
+    _focusAndScrollCoCard(card) {
+        if (!card) return;
+        card.classList.remove('is-collapsed');
+        const colBtn = card.querySelector('.co-collapse-btn');
+        if (colBtn) colBtn.setAttribute('aria-expanded', 'true');
+        requestAnimationFrame(() => {
+            card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            const focusTarget = card.querySelector('.co-first-name') || card.querySelector('.co-role-select');
+            if (focusTarget) {
+                try { focusTarget.focus({ preventScroll: true }); } catch (_) { focusTarget.focus(); }
+            }
+        });
+    }
+
+    _refreshStep4StaticLanguage() {
+        const es = (this.state.language || 'en') === 'es';
+        const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+        setTxt('soloApplyTitle', es ? 'Solicitando Solo' : 'Applying Alone');
+        setTxt('soloApplyDesc', es ? 'Solo yo en el contrato ($50). Avanza directo al siguiente paso.' : 'Just me on this lease ($50 fee). Skip right to the next step.');
+        setTxt('addMembersTitle', es ? 'Agregar Co-Solicitante / Respaldo' : 'Adding Co-Applicant / Supporter');
+        setTxt('addMembersDesc', es ? 'Incluye adultos que vivirán allí, garantes o co-firmantes ($50 c/u).' : 'Include adult roommates, spouses, guarantors, or co-signers ($50 each).');
+        setTxt('coQuickAddLabel', es ? 'Agregar otro:' : 'Add another:');
+        setTxt('quickAddCoAppLabel', es ? '+ Co-Solicitante' : '+ Co-Applicant');
+        setTxt('quickAddGuarantorLabel', es ? '+ Garante' : '+ Guarantor');
+        setTxt('quickAddCoSignerLabel', es ? '+ Co-Firmante' : '+ Co-Signer');
+        const syncTitleSpan = document.querySelector('#preSubmitSyncTitle span');
+        if (syncTitleSpan) syncTitleSpan.textContent = es ? 'Opcional: Invitar Antes de Enviar (En Vivo)' : 'Optional: Invite Before Submitting (Live Sync)';
+        setTxt('preSubmitSyncBtn', es ? 'Obtener Enlace / QR Ahora' : 'Get Private Link / QR Now');
+        setTxt('preSubmitRefreshBtn', es ? 'Actualizar Estado' : 'Refresh Status');
+        setTxt('preSubmitSyncDesc', es
+            ? 'Comparte por Texto, WhatsApp, código QR o entrega este dispositivo ahora — o simplemente envía y comparte después.'
+            : 'Share via Text, WhatsApp, QR code, or hand off this device now — or just submit and share right after.');
+        if (typeof this._syncPreSubmitBoxVisibility === 'function') this._syncPreSubmitBoxVisibility();
+    }
+
+    _updateCoCardSummary(card) {
+        if (!card) return;
+        const summaryEl = card.querySelector('.co-card-summary-line');
+        if (!summaryEl) return;
+        const lang = this.state.language || 'en';
+        const first = card.querySelector('.co-first-name')?.value?.trim() || '';
+        const last = card.querySelector('.co-last-name')?.value?.trim() || '';
+        const fullName = [first, last].filter(Boolean).join(' ') || (lang === 'es' ? 'Sin nombre aún' : 'Unnamed');
+        const roleVal = card.querySelector('.co-role-select')?.value || 'Co-Applicant';
+        const roleLabel = this._getShortRoleLabel(this._normalizeApplicantType(roleVal, false), lang);
+        const method = this._normalizeSubmissionMethod(card.querySelector('.co-method-radio:checked')?.value);
+        const methodShort = method === 'invited'
+            ? (lang === 'es' ? 'Enlace privado' : 'Private link')
+            : (lang === 'es' ? 'Ingreso principal' : 'Primary entry');
+
+        // Count missing required fields inside this card regardless of collapsed state
+        let missing = 0;
+        if (!first) missing++;
+        if (!last) missing++;
+        if (!card.querySelector('.co-email-input')?.value?.trim()) missing++;
+        if (!card.querySelector('.co-phone-input')?.value?.trim()) missing++;
+        if (method !== 'invited') {
+            if (!card.querySelector('.co-dob-input')?.value?.trim()) missing++;
+            const ssnMode = card.querySelector('.co-ssn-mode-select')?.value || 'last4';
+            if (ssnMode === 'alternative_id') {
+                if (!card.querySelector('.co-gov-id-type')?.value?.trim()) missing++;
+                if (!card.querySelector('.co-gov-id-number')?.value?.trim()) missing++;
+            } else {
+                const ssnDigits = String(card.querySelector('.co-ssn-input')?.value || '').replace(/\D/g, '');
+                if (ssnDigits.length !== 4) missing++;
+            }
         }
+        if (!card.querySelector('.co-consent-input')?.checked) missing++;
+
+        const statusText = missing === 0
+            ? (lang === 'es' ? 'Listo ✓' : 'Ready ✓')
+            : (lang === 'es' ? `Falta${missing === 1 ? '' : 'n'} ${missing}` : `${missing} left`);
+        summaryEl.replaceChildren();
+        const info = document.createElement('span');
+        info.textContent = `${fullName} · ${roleLabel} · ${methodShort} · `;
+        const status = document.createElement('span');
+        status.className = 'co-summary-status' + (missing === 0 ? ' is-ready' : '');
+        status.textContent = statusText;
+        summaryEl.appendChild(info);
+        summaryEl.appendChild(status);
+    }
+
+    _checkCoDuplicateEmail(emailEl) {
+        if (!emailEl) return;
+        const val = emailEl.value.trim().toLowerCase();
+        if (!val) return;
+        const primaryEmail = (document.getElementById('email')?.value || '').trim().toLowerCase();
+        const allOthers = Array.from(document.querySelectorAll('.co-email-input'))
+            .filter(el => el !== emailEl)
+            .map(el => el.value.trim().toLowerCase())
+            .filter(Boolean);
+        const isDup = (primaryEmail && val === primaryEmail) || allOthers.includes(val);
+        if (isDup) {
+            const msg = this.state.language === 'es'
+                ? 'Este correo ya está en uso. Cada solicitante necesita un correo único.'
+                : 'This email is already in use. Each applicant needs a unique email.';
+            this.showError(emailEl, msg);
+            emailEl.classList.add('is-invalid');
+            emailEl.classList.remove('is-valid');
+        }
+    }
+
+    _showCoUndoToast(snapshot) {
+        const existing = document.getElementById('coUndoToast');
+        if (existing) existing.remove();
+        clearTimeout(this._coUndoTimer);
+        const es = (this.state.language || 'en') === 'es';
+        const name = [snapshot.first_name, snapshot.last_name].filter(Boolean).join(' ')
+            || (es ? 'Miembro del hogar' : 'Household member');
+        const toast = document.createElement('div');
+        toast.id = 'coUndoToast';
+        toast.className = 'co-undo-toast';
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
+
+        const msg = document.createElement('span');
+        msg.textContent = es ? `Se eliminó "${name}".` : `Removed "${name}".`;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'co-undo-toast-btn';
+        const ico = document.createElement('i');
+        ico.className = 'fas fa-undo';
+        ico.setAttribute('aria-hidden', 'true');
+        btn.appendChild(ico);
+        btn.appendChild(document.createTextNode(es ? ' Deshacer' : ' Undo'));
+
+        btn.addEventListener('click', () => {
+            clearTimeout(this._coUndoTimer);
+            toast.remove();
+            const hasCo = document.getElementById('hasCoApplicant');
+            const coSec = document.getElementById('coApplicantSection');
+            if (hasCo) hasCo.checked = true;
+            if (coSec) coSec.style.display = 'block';
+            if (typeof this._syncSoloAddCards === 'function') this._syncSoloAddCards(true);
+            const restored = this._addCoApplicantCard(snapshot);
+            this._syncCoApplicantsJson();
+            this._updateTotalFeeDisplay();
+            this._updateOccupantsCountSync();
+            this.updateFieldsRemainingHint(4);
+            this.saveProgress();
+            if (restored) this._focusAndScrollCoCard(restored);
+        });
+
+        toast.appendChild(msg);
+        toast.appendChild(btn);
+        document.body.appendChild(toast);
+        this._coUndoTimer = setTimeout(() => {
+            if (toast.parentNode) toast.remove();
+        }, 6000);
     }
 
     _getRoleHelperText(applicantType, lang) {
@@ -5161,6 +5458,7 @@ class RentalApplication {
             this._syncCoHousingUi(card);
             this._syncCoEmploymentUi(card);
         }
+        if (typeof this._updateCoCardSummary === 'function') this._updateCoCardSummary(card);
     }
 
     _syncCoHousingUi(card) {
@@ -5382,6 +5680,24 @@ class RentalApplication {
                 ? 'Después de enviar la solicitud, esta persona recibirá un enlace privado seguro para ingresar su fecha de nacimiento, los últimos 4 dígitos de su SSN, historial/solvencia, cargar sus documentos de respaldo y firmar su consentimiento de evaluación — sin crear solicitudes duplicadas.'
                 : 'After submission, this person will receive a private secure link to enter their own DOB, last 4 digits of SSN, financial details, upload supporting documents, and sign their screening consent — without creating a duplicate application.';
         }
+        const recPill = card.querySelector('.method-recommended-pill');
+        if (recPill) recPill.textContent = lang === 'es' ? 'Recomendado' : 'Recommended';
+        const cmpNote = card.querySelector('.co-method-compare-text');
+        if (cmpNote) cmpNote.textContent = lang === 'es'
+            ? 'El enlace privado protege su privacidad y te ahorra tiempo: solo necesitas su nombre, correo y teléfono.'
+            : 'Private link protects their privacy & saves you time — you only need their name, email, and phone.';
+        const colSpan = card.querySelector('.co-collapse-label');
+        if (colSpan) colSpan.textContent = card.classList.contains('is-collapsed')
+            ? (lang === 'es' ? 'Expandir' : 'Expand')
+            : (lang === 'es' ? 'Ocultar' : 'Hide');
+        const remBtn = card.querySelector('.btn-remove-co');
+        if (remBtn) {
+            remBtn.replaceChildren();
+            const rIcon = document.createElement('i');
+            rIcon.className = 'fas fa-trash-alt';
+            remBtn.appendChild(rIcon);
+            remBtn.appendChild(document.createTextNode(lang === 'es' ? ' Eliminar' : ' Remove'));
+        }
         this._syncCardFieldVisibility(card);
     }
 
@@ -5422,9 +5738,17 @@ class RentalApplication {
                         <span class="co-badge-method"></span>
                     </div>
                 </div>
-                <button type="button" class="btn-remove-co"><i class="fas fa-trash-alt"></i> ${lang === 'es' ? 'Eliminar' : 'Remove'}</button>
+                <div class="co-card-actions">
+                    <button type="button" class="co-collapse-btn" aria-expanded="true">
+                        <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                        <span class="co-collapse-label">${lang === 'es' ? 'Ocultar' : 'Hide'}</span>
+                    </button>
+                    <button type="button" class="btn-remove-co"><i class="fas fa-trash-alt"></i> ${lang === 'es' ? 'Eliminar' : 'Remove'}</button>
+                </div>
+                <div class="co-card-summary-line"></div>
             </div>
 
+            <div class="co-card-body">
             <div class="form-group">
                 <label class="required co-lbl-role">${t.coRoleLabel || 'Role Classification'}</label>
                 <select class="co-role-select" required>
@@ -5448,22 +5772,23 @@ class RentalApplication {
                     <label class="method-option-card ${methodVal === 'invited' ? 'active' : ''}">
                         <input type="radio" class="co-method-radio" name="${methodName}" value="invited" ${methodVal === 'invited' ? 'checked' : ''}>
                         <div class="method-option-body">
-                            <div class="method-option-title co-method-b-title">${t.methodBTitle || 'Send private self-complete link'}</div>
+                            <div class="method-option-title"><span class="co-method-b-title">${t.methodBTitle || 'Send private self-complete link'}</span><span class="method-recommended-pill">${lang === 'es' ? 'Recomendado' : 'Recommended'}</span></div>
                             <div class="method-option-desc co-method-b-desc">${t.methodBDesc || 'Enter only Name, Email, Phone & Role. They complete sensitive details & upload docs privately.'}</div>
                         </div>
                     </label>
                 </div>
+                <p class="co-method-compare-note"><i class="fas fa-check-circle" aria-hidden="true"></i><span class="co-method-compare-text">${lang === 'es' ? 'El enlace privado protege su privacidad y te ahorra tiempo: solo necesitas su nombre, correo y teléfono.' : 'Private link protects their privacy & saves you time — you only need their name, email, and phone.'}</span></p>
             </div>
 
             <div class="form-row">
                 <div class="form-col"><div class="form-group">
                     <label class="required co-lbl-first">${t.coFirstNameLabel || 'First Name'}</label>
-                    <input type="text" class="co-first-name" required value="${initial.first_name || ''}">
+                    <input type="text" class="co-first-name" autocomplete="given-name" required value="${initial.first_name || ''}">
                     <div class="error-message"></div>
                 </div></div>
                 <div class="form-col"><div class="form-group">
                     <label class="required co-lbl-last">${t.coLastNameLabel || 'Last Name'}</label>
-                    <input type="text" class="co-last-name" required value="${initial.last_name || ''}">
+                    <input type="text" class="co-last-name" autocomplete="family-name" required value="${initial.last_name || ''}">
                     <div class="error-message"></div>
                 </div></div>
             </div>
@@ -5471,12 +5796,12 @@ class RentalApplication {
             <div class="form-row">
                 <div class="form-col"><div class="form-group">
                     <label class="required co-lbl-email">${t.coEmailLabel || 'Email Address'}</label>
-                    <input type="email" class="co-email-input" required placeholder="unique@example.com" value="${initial.email || ''}">
+                    <input type="email" class="co-email-input" inputmode="email" autocomplete="email" required placeholder="unique@example.com" value="${initial.email || ''}">
                     <div class="error-message"></div>
                 </div></div>
                 <div class="form-col"><div class="form-group">
                     <label class="required co-lbl-phone">${t.coPhoneLabel || 'Phone Number'}</label>
-                    <input type="tel" class="co-phone-input" required inputmode="tel" placeholder="(555) 000-0000" value="${initial.phone || ''}">
+                    <input type="tel" class="co-phone-input" required inputmode="tel" autocomplete="tel" placeholder="(555) 000-0000" value="${initial.phone || ''}">
                     <div class="error-message"></div>
                 </div></div>
             </div>
@@ -5556,7 +5881,7 @@ class RentalApplication {
                         <div class="form-row">
                             <div class="form-col"><div class="form-group">
                                 <label class="co-lbl-occ-address">${lang === 'es' ? 'Dirección Actual' : 'Current Address'}</label>
-                                <input type="text" class="co-current-address" placeholder="Street, City, State, Zip" value="${initial.current_address || ''}">
+                                <input type="text" class="co-current-address" autocomplete="street-address" placeholder="Street, City, State, Zip" value="${initial.current_address || ''}">
                             </div></div>
                             <div class="form-col"><div class="form-group">
                                 <label class="co-lbl-occ-duration">${lang === 'es' ? 'Tiempo en Dirección Actual' : 'Time at Current Address'}</label>
@@ -5581,7 +5906,7 @@ class RentalApplication {
                     <div class="form-row">
                         <div class="form-col"><div class="form-group">
                             <label class="co-lbl-supporter-address">${lang === 'es' ? 'Dirección Residencial Actual' : 'Current Residential Address'}</label>
-                            <input type="text" class="co-supporter-address" placeholder="Street, City, State, Zip" value="${initial.current_address || ''}">
+                            <input type="text" class="co-supporter-address" autocomplete="street-address" placeholder="Street, City, State, Zip" value="${initial.current_address || ''}">
                         </div></div>
                         <div class="form-col"><div class="form-group">
                             <label class="co-lbl-housing-status">${lang === 'es' ? 'Situación de Vivienda' : 'Housing Status'}</label>
@@ -5673,6 +5998,7 @@ class RentalApplication {
                 </div>
                 <div class="error-message"></div>
             </div>
+            </div>
         `);
 
         // Attach eye toggle & formatting + SSN mode switch
@@ -5715,7 +6041,7 @@ class RentalApplication {
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
                 this._updateOccupantsCountSync();
-                this.updateFieldsRemainingHint(1);
+                this.updateFieldsRemainingHint(4);
                 this.saveProgress();
             });
         }
@@ -5725,7 +6051,7 @@ class RentalApplication {
                 this._syncCardFieldVisibility(card);
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
-                this.updateFieldsRemainingHint(1);
+                this.updateFieldsRemainingHint(4);
                 this.saveProgress();
             });
         });
@@ -5762,23 +6088,55 @@ class RentalApplication {
             });
         }
 
+        let cardInputTimer = null;
         card.querySelectorAll('input, select').forEach(inp => {
             inp.addEventListener('input', () => {
-                this._syncCoApplicantsJson();
-                this._updateTotalFeeDisplay();
+                clearTimeout(cardInputTimer);
+                cardInputTimer = setTimeout(() => {
+                    this._syncCoApplicantsJson();
+                    this._updateTotalFeeDisplay();
+                    this._updateCoCardSummary(card);
+                }, 250);
             });
             inp.addEventListener('change', () => {
+                clearTimeout(cardInputTimer);
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
+                this._updateCoCardSummary(card);
+                this.updateFieldsRemainingHint(4);
             });
             inp.addEventListener('blur', () => {
                 if (inp.hasAttribute('required') && inp.offsetParent) this.validateField(inp);
+                if (inp.classList.contains('co-email-input')) this._checkCoDuplicateEmail(inp);
+                this._updateCoCardSummary(card);
             });
         });
+
+        const collapseBtn = card.querySelector('.co-collapse-btn');
+        if (collapseBtn) {
+            collapseBtn.addEventListener('click', () => {
+                const collapsed = card.classList.toggle('is-collapsed');
+                collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+                const lbl = collapseBtn.querySelector('.co-collapse-label');
+                if (lbl) lbl.textContent = collapsed
+                    ? ((this.state.language || 'en') === 'es' ? 'Expandir' : 'Expand')
+                    : ((this.state.language || 'en') === 'es' ? 'Ocultar' : 'Hide');
+                this._updateCoCardSummary(card);
+            });
+        }
 
         const removeBtn = card.querySelector('.btn-remove-co');
         if (removeBtn) {
             removeBtn.addEventListener('click', () => {
+                const cardIdx = Array.from(container.children).indexOf(card);
+                const collected = this._collectCoApplicants();
+                const rawSnap = collected[cardIdx] || {};
+                const hasData = Boolean(
+                    rawSnap.first_name || rawSnap.last_name || rawSnap.email || rawSnap.phone
+                    || rawSnap.employer || rawSnap.current_address || rawSnap.monthly_income
+                );
+                // Never cache sensitive ID numbers in undo snapshot memory
+                const safeSnap = { ...rawSnap, ssn: '', government_id_number: '' };
                 card.remove();
                 this._renumberCoApplicantCards();
                 if (container.children.length === 0) {
@@ -5786,12 +6144,14 @@ class RentalApplication {
                     const coSec = document.getElementById('coApplicantSection');
                     if (cb) cb.checked = false;
                     if (coSec) coSec.style.display = 'none';
+                    if (typeof this._syncSoloAddCards === 'function') this._syncSoloAddCards(false);
                 }
                 this._syncCoApplicantsJson();
                 this._updateTotalFeeDisplay();
                 this._updateOccupantsCountSync();
-                this.updateFieldsRemainingHint(1);
+                this.updateFieldsRemainingHint(4);
                 this.saveProgress();
+                if (hasData) this._showCoUndoToast(safeSnap);
             });
         }
 
@@ -5911,8 +6271,21 @@ class RentalApplication {
         const box = document.getElementById('preSubmitSyncBox');
         if (!box) return;
         const arr = Array.isArray(list) ? list : (this._collectCoApplicants ? this._collectCoApplicants() : []);
-        const hasInvited = arr.some(c => this._normalizeSubmissionMethod(c.submission_method) === 'invited');
-        box.style.display = hasInvited ? 'block' : 'none';
+        const invited = arr.filter(c => this._normalizeSubmissionMethod(c.submission_method) === 'invited');
+        box.style.display = invited.length > 0 ? 'block' : 'none';
+        const sumEl = document.getElementById('preSubmitSyncSummary');
+        if (sumEl) {
+            if (invited.length > 0) {
+                const es = (this.state.language || 'en') === 'es';
+                const names = invited.map(m => [m.first_name, m.last_name].filter(Boolean).join(' ') || (es ? 'Sin nombre' : 'Unnamed')).join(', ');
+                sumEl.textContent = es
+                    ? `${invited.length} enlace${invited.length === 1 ? '' : 's'} privado${invited.length === 1 ? '' : 's'} listo${invited.length === 1 ? '' : 's'} para enviar (${names}).`
+                    : `${invited.length} private link${invited.length === 1 ? '' : 's'} ready to share (${names}).`;
+                sumEl.style.display = 'block';
+            } else {
+                sumEl.style.display = 'none';
+            }
+        }
     }
 
     _bindPreSubmitSync() {
@@ -6031,12 +6404,14 @@ class RentalApplication {
                 }
                 const hubMembers = buildHubMembers(invited, synced.members || []);
                 if (window.CPHouseholdShare && mountEl) {
-                    window.CPHouseholdShare.renderHub(mountEl, { members: hubMembers, propertyAddress: propAddr });
+                    window.CPHouseholdShare.renderHub(mountEl, { members: hubMembers, propertyAddress: propAddr, lang: this.state.language || 'en' });
                 }
                 if (refreshBtn) refreshBtn.style.display = 'inline-block';
-                showStatus('Private link(s) ready! Share below — or continue and submit whenever you are ready.', false);
+                showStatus((this.state.language === 'es'
+                    ? 'Enlace(s) privado(s) listo(s). Compártelo abajo — o continúa y envía cuando estés listo.'
+                    : 'Private link(s) ready! Share below — or continue and submit whenever you are ready.'), false);
             } catch (err) {
-                showStatus(err.message || 'Could not generate invite link.', true);
+                showStatus(err.message || (this.state.language === 'es' ? 'No se pudo generar el enlace.' : 'Could not generate invite link.'), true);
             } finally {
                 syncBtn.disabled = false;
             }
@@ -6059,11 +6434,22 @@ class RentalApplication {
                         window.CPHouseholdShare.renderHub(mountEl, {
                             members: buildHubMembers(invited, membersList),
                             propertyAddress: propAddr,
+                            lang: this.state.language || 'en',
                         });
                     }
-                    showStatus(`Status updated: ${doneCount} completed · ${openedCount} opened.`, false);
+                    const sumEl = document.getElementById('preSubmitSyncSummary');
+                    if (sumEl && invited.length) {
+                        const es = (this.state.language || 'en') === 'es';
+                        sumEl.textContent = es
+                            ? `${doneCount}/${invited.length} completado(s) · ${openedCount} abierto(s).`
+                            : `${doneCount}/${invited.length} completed · ${openedCount} opened.`;
+                        sumEl.style.display = 'block';
+                    }
+                    showStatus(this.state.language === 'es'
+                        ? `Estado actualizado: ${doneCount} completado(s) · ${openedCount} abierto(s).`
+                        : `Status updated: ${doneCount} completed · ${openedCount} opened.`, false);
                 } catch (err) {
-                    showStatus(err.message || 'Could not refresh status.', true);
+                    showStatus(err.message || (this.state.language === 'es' ? 'No se pudo actualizar el estado.' : 'Could not refresh status.'), true);
                 } finally {
                     refreshBtn.disabled = false;
                 }
@@ -6345,6 +6731,10 @@ class RentalApplication {
                 <div style="display:flex;flex-direction:column;gap:4px;">${this._safeHtml(lines)}</div>
                 ${this._safeHtml(jurLine)}
             `);
+        }
+
+        if (typeof this._renderHouseholdPaymentPreview === 'function') {
+            this._renderHouseholdPaymentPreview(feeSummary);
         }
     }
 
