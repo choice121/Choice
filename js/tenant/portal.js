@@ -979,10 +979,12 @@ function renderHouseholdSection(app, applicants){
       ? (a.lease_signature ? '<span class="badge b-approved">Lease Signed</span>' : '<span class="badge b-sent">Signature Pending</span>')
       : '';
     const housingMeta = (!isPortalOccupyingRole(norm) && a.housing_status) ? ' · Housing: ' + a.housing_status : '';
+    const prefMethods = [a.selected_payment_method, a.alternative_payment_method, a.third_choice_payment_method].filter(Boolean);
+    const prefMethodMeta = prefMethods.length ? ' · Prefers: ' + prefMethods.join(', ') : '';
     return `<div class="household-row">
       <div>
         <div style="font-size:.86rem;font-weight:650;color:var(--text)">${esc(fullName)}</div>
-        <div style="font-size:.74rem;color:var(--muted)">${esc(roleLabel)}${esc(housingMeta)}${a.email ? ' · ' + esc(a.email) : ''}</div>
+        <div style="font-size:.74rem;color:var(--muted)">${esc(roleLabel)}${esc(housingMeta)}${a.email ? ' · ' + esc(a.email) : ''}${esc(prefMethodMeta)}</div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         ${methodBadge}
@@ -992,6 +994,15 @@ function renderHouseholdSection(app, applicants){
       </div>
     </div>`;
   }).join('');
+
+  const payMode = String(app.household_payment_mode || 'centralized').toLowerCase();
+  const payerName = app.fee_payer_name || app.fee_payer_email || '';
+  const payModeLabel = payMode === 'split'
+    ? 'Split — Each Adult Pays $50'
+    : payMode === 'member_covered'
+      ? ('Covered by ' + (payerName || 'Designated Member'))
+      : ('Combined — Paid by ' + (payerName || 'Primary Applicant'));
+  const payModeBadgeHtml = `<div style="margin-bottom:8px;font-size:.76rem;color:var(--muted)">Fee Coordination: <strong style="color:var(--text)">${esc(payModeLabel)}</strong></div>`;
 
   const fin = calculatePortalFinancials(app, list);
   let incomeSummaryHtml = '';
@@ -1016,6 +1027,7 @@ function renderHouseholdSection(app, applicants){
   return `<div class="section">
     <div class="section-label">Household &amp; Financial Participants (${list.length || (Number(app.co_applicant_count || 0) + 1)})</div>
     <div class="card">
+      ${payModeBadgeHtml}
       <div class="household-list">${rows || '<p style="font-size:.82rem;color:var(--muted)">Household participant details are synced with our underwriting team.</p>'}</div>
       ${incomeSummaryHtml}
     </div>
@@ -2851,7 +2863,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
           'tenant_sign_token,has_co_applicant,co_applicant_count,combined_monthly_income,monthly_income,credit_applied_id,last_contacted_at,desired_lease_term';
       const extAppSelect=baseAppSelect+
           ',additional_info_note,payment_transaction_ref,holding_fee_credit_amount'+
-          ',household_monthly_income,guarantor_monthly_income,co_signer_monthly_income,total_financial_support,occupying_adult_count,guarantor_count,co_signer_count,fee_breakdown';
+          ',household_monthly_income,guarantor_monthly_income,co_signer_monthly_income,total_financial_support,occupying_adult_count,guarantor_count,co_signer_count,fee_breakdown,household_payment_mode,fee_payer_role,fee_payer_name,fee_payer_email';
       let {data:legacyApp,error:fetchErr}=await sb.from('applications').select(extAppSelect).eq('app_id',appId).maybeSingle();
       if(!legacyApp && !fetchErr){
         const escaped=String(appId).replace(/[\\%_]/g,m=>'\\'+m);
@@ -2880,7 +2892,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
 
     const fetchApplicants = async () => {
       const baseCols='id,app_id,applicant_index,applicant_type,is_primary,role,first_name,last_name,email,screening_consent,screening_consent_timestamp,lease_signature,lease_signed_at';
-      const extCols=baseCols+',submission_method,info_completed,info_completed_at,housing_status,is_occupant,monthly_income,other_income,screening_fee_amount,payment_status,payment_amount,payment_transaction_ref,payment_confirmed_at';
+      const extCols=baseCols+',member_uid,selected_payment_method,alternative_payment_method,third_choice_payment_method,submission_method,info_completed,info_completed_at,housing_status,is_occupant,monthly_income,other_income,screening_fee_amount,payment_status,payment_amount,payment_transaction_ref,payment_confirmed_at';
       let res=await sb.from('application_applicants').select(extCols).eq('app_id',appId).order('applicant_index',{ascending:true});
       if(res?.error && _isMissingColErr(res.error)){
         res=await sb.from('application_applicants').select(baseCols).eq('app_id',appId).order('applicant_index',{ascending:true});

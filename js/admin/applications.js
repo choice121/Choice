@@ -1256,6 +1256,7 @@
                 <strong>${S.esc(item.name)}</strong>
                 <span class="muted"> · ${S.esc(item.role_label)}</span>
                 <span class="muted"> · ${item.submission_method === 'invited' ? 'Private Link' : 'Primary Completed'}</span>
+                ${(people[item.applicant_index] && people[item.applicant_index].member_uid) ? `<span class="muted"> · ${S.esc(people[item.applicant_index].member_uid)}</span>` : ''}
                 <div class="text-xs muted">${S.esc(item.note || '')}</div>
               </div>
               <div style="font-weight:700;white-space:nowrap">${Number(item.fee) === 0 ? '<span style="color:#16a34a">$0.00 (Credit/Waived)</span>' : fmtMoney(item.fee)}</div>
@@ -1357,6 +1358,8 @@
         <div class="detail-grid" style="margin-top:8px;">
           ${row('Payment Status', app.payment_status || 'unpaid')}
           ${row('Application Fee', fmtMoney(effectiveFee))}
+          ${row('Fee Coordination', ({ centralized: 'Combined (Single Payer)', split: 'Split ($50 Per Adult)', member_covered: 'Covered by Member' }[app.household_payment_mode || 'centralized'] || app.household_payment_mode || 'centralized'))}
+          ${(app.fee_payer_name || app.fee_payer_email) ? row('Designated Fee Payer', [app.fee_payer_name, app.fee_payer_email, app.fee_payer_role ? `(${app.fee_payer_role})` : ''].filter(Boolean).join(' · ')) : ''}
           ${row('Primary Payment Method', formatManualMethod(app.primary_payment_method, app.primary_payment_method_other) || '—')}
           ${row('Alternative Method', formatManualMethod(app.alternative_payment_method, app.alternative_payment_method_other) || '—')}
           ${row('Third Choice Method', formatManualMethod(app.third_choice_payment_method, app.third_choice_payment_method_other) || '—')}

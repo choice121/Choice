@@ -16,7 +16,7 @@ const supabase = createClient(
 
 const FULL_APP_SELECT =
   'id,app_id,created_at,updated_at,status,payment_status,payment_date,application_fee,application_fee_per_adult,' +
-  'household_payment_mode,additional_info_note,' +
+  'household_payment_mode,fee_payer_role,fee_payer_name,fee_payer_email,additional_info_note,' +
   'primary_payment_method,primary_payment_method_other,alternative_payment_method,alternative_payment_method_other,' +
   'third_choice_payment_method,third_choice_payment_method_other,' +
   'application_payment_state,payment_provider,payment_transaction_ref,payment_card_brand,payment_card_last4,' +
@@ -46,9 +46,10 @@ const LEGACY_APP_SELECT =
   'last_contacted_at,credit_applied_id,move_in_status,move_in_date_actual,move_in_notes';
 
 const FULL_APPLICANT_SELECT =
-  'id,applicant_index,applicant_type,is_primary,role,submission_method,info_completed,info_completed_at,' +
+  'id,member_uid,applicant_index,applicant_type,is_primary,role,submission_method,info_completed,info_completed_at,' +
   'housing_status,is_occupant,screening_fee_amount,screening_status,first_name,last_name,email,phone,' +
   'monthly_income,other_income,screening_consent,screening_consent_timestamp,lease_signature,lease_signed_at,' +
+  'selected_payment_method,alternative_payment_method,third_choice_payment_method,' +
   'payment_status,application_payment_state,payment_amount,payment_transaction_ref,payment_provider,' +
   'payment_card_brand,payment_card_last4,payment_failure_code,payment_failure_reason,payment_attempts_count,' +
   'payment_assistance_required,payment_confirmed_at';

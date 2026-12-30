@@ -1,8 +1,17 @@
 export type ApplicantRole = 'primary' | 'co_applicant' | 'guarantor' | 'co_signer';
 export type SubmissionMethod = 'primary_completed' | 'invited';
+export type HouseholdPaymentMode = 'centralized' | 'split' | 'member_covered';
+
+export function normalizeHouseholdPaymentMode(input: unknown): HouseholdPaymentMode {
+  const raw = String(input || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (raw === 'split' || raw === 'individual' || raw === 'each_adult' || raw === 'per_applicant') return 'split';
+  if (raw === 'member_covered' || raw === 'covered_by_member' || raw === 'designated_payer' || raw === 'co_applicant_pays') return 'member_covered';
+  return 'centralized';
+}
 
 export interface HouseholdMemberInput {
   id?: string | null;
+  member_uid?: string | null;
   applicant_index?: number;
   is_primary?: boolean;
   applicant_type?: string | null;

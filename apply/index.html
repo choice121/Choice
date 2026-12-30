@@ -1051,6 +1051,39 @@
                         <span data-i18n="paymentDupWarn">You selected the same payment method more than once. Consider picking a different backup method in case one option is unavailable.</span>
                     </div>
 
+                    <div class="payment-card optional" id="householdPaymentModeCard" style="display:none;">
+                        <span class="card-badge">Household Fee Option</span>
+                        <h4>How Will Your Household Pay the Application Fee?</h4>
+                        <p>Each adult applicant has a $50 screening fee. Choose how your household prefers to coordinate it after submission.</p>
+                        <div class="form-group">
+                            <label for="householdPaymentMode">Household Payment Mode</label>
+                            <select id="householdPaymentMode" name="Household Payment Mode">
+                                <option value="centralized">Combined — One person pays the full household fee</option>
+                                <option value="split">Split — Each adult pays $50 individually</option>
+                                <option value="member_covered">Designated Member — Another household member covers the full fee</option>
+                            </select>
+                        </div>
+                        <div id="feePayerDetails" style="display:none;margin-top:12px;">
+                            <div class="form-group">
+                                <label for="feePayerRole">Designated Fee Payer Role</label>
+                                <select id="feePayerRole" name="Fee Payer Role">
+                                    <option value="co_applicant">Co-Applicant</option>
+                                    <option value="guarantor">Guarantor</option>
+                                    <option value="co_signer">Co-Signer</option>
+                                    <option value="primary">Primary Applicant</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="feePayerName">Fee Payer Full Name</label>
+                                <input type="text" id="feePayerName" name="Fee Payer Name" maxlength="120" placeholder="Full name of the person covering the fee">
+                            </div>
+                            <div class="form-group">
+                                <label for="feePayerEmail">Fee Payer Email</label>
+                                <input type="email" id="feePayerEmail" name="Fee Payer Email" maxlength="180" placeholder="email@example.com">
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="payment-reminder">
                         <i class="fas fa-handshake"></i>
                         <div>

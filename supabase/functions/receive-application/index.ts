@@ -19,6 +19,7 @@ import {
   getRoleDisplayLabel,
   isOccupyingRole,
   normalizeApplicantType as normalizeRoleType,
+  normalizeHouseholdPaymentMode,
   normalizeSubmissionMethod,
   type ApplicantRole,
   type SubmissionMethod,
@@ -28,6 +29,7 @@ import {
   sanitizeClientOverrides,
   sha256Hex,
 } from '../_shared/batch-publishing.ts';
+import { unsealJson } from '../_shared/household-crypto.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -162,9 +164,13 @@ function normalizeApplicantType(rawRole: string): Exclude<ApplicantRole, 'primar
 }
 
 interface NormalizedCoApplicant {
+  member_uid: string;
   role: string;
   applicant_type: Exclude<ApplicantRole, 'primary'>;
   submission_method: SubmissionMethod;
+  selected_payment_method: string;
+  alternative_payment_method: string;
+  third_choice_payment_method: string;
   housing_status: string;
   financial_support_notes: string;
   same_address: boolean;
@@ -247,10 +253,19 @@ function parseCoApplicants(fields: Record<string, unknown>): NormalizedCoApplica
     if (!first && !last && !em) continue;
     const hasExplicitConsent = item.screening_consent !== undefined && item.screening_consent !== null && item.screening_consent !== '';
     const parsedConsent = fBool(item.screening_consent as string) === true;
+    const rawUid = fv(item.member_uid as string);
+    const safeUid = /^[A-Za-z0-9_-]{1,40}$/.test(rawUid) ? rawUid : `member-${list.length + 1}`;
+    const memberPay = (item.payment_preferences && typeof item.payment_preferences === 'object')
+      ? (item.payment_preferences as Record<string, unknown>)
+      : {};
     list.push({
+      member_uid: safeUid,
       role: fv(item.role as string) || defaultRoleDisplay(appType),
       applicant_type: appType,
       submission_method: subMethod,
+      selected_payment_method: fv((item.selected_payment_method ?? memberPay.primary_payment_method) as string),
+      alternative_payment_method: fv((item.alternative_payment_method ?? memberPay.alternative_payment_method) as string),
+      third_choice_payment_method: fv((item.third_choice_payment_method ?? memberPay.third_choice_payment_method) as string),
       housing_status: fv(item.housing_status as string),
       financial_support_notes: fv(item.financial_support_notes as string),
       same_address: fBool(item.same_address as string) === true,
@@ -312,9 +327,13 @@ function parseCoApplicants(fields: Record<string, unknown>): NormalizedCoApplica
     const em = fv(fields['Co-Applicant Email'] as string).toLowerCase();
     if (first || last || em) {
       list.push({
+        member_uid: 'member-1',
         role: roleStr,
         applicant_type: appType,
         submission_method: normalizeSubmissionMethod(fields['Co-Applicant Submission Method']),
+        selected_payment_method: '',
+        alternative_payment_method: '',
+        third_choice_payment_method: '',
         housing_status: fv(fields['Co-Applicant Housing Status'] as string),
         financial_support_notes: '',
         same_address: false,
@@ -790,7 +809,22 @@ Deno.serve(async (req: Request) => {
   const firstCoSsn = coSsnValidated[0] || null;
   const allCoAuthorized = coApplicants.length > 0 && coApplicants.every((ca) => isMemberAuthorizedByPrimary(ca, termsConsent));
 
-  const householdPaymentMode = 'centralized';
+  const rawPayMode = fv(fields['Household Payment Mode'] || fields['household_payment_mode']);
+  const householdPaymentMode = coApplicants.length > 0
+    ? normalizeHouseholdPaymentMode(rawPayMode)
+    : 'centralized';
+  const rawFeePayerRole = fv(fields['Fee Payer Role'] || fields['fee_payer_role']);
+  const rawFeePayerName = fv(fields['Fee Payer Name'] || fields['fee_payer_name']);
+  const rawFeePayerEmail = fv(fields['Fee Payer Email'] || fields['fee_payer_email']).toLowerCase();
+  const feePayerRole = householdPaymentMode === 'split'
+    ? null
+    : (rawFeePayerRole || 'primary').slice(0, 60);
+  const feePayerName = householdPaymentMode === 'split'
+    ? null
+    : (rawFeePayerName || `${firstName} ${lastName}`.trim() || null);
+  const feePayerEmail = householdPaymentMode === 'split'
+    ? null
+    : (rawFeePayerEmail || email || null);
   const initialAmountDue = appliedCreditId ? 0 : enforcedFee;
 
   const formattedPrimaryPhone = formatPhoneWithExtras(
@@ -886,6 +920,9 @@ Deno.serve(async (req: Request) => {
     co_signer_count: financials.coSignerCount,
     application_fee_per_adult: perAdultFee,
     household_payment_mode: householdPaymentMode,
+    fee_payer_role: feePayerRole,
+    fee_payer_name: feePayerName,
+    fee_payer_email: feePayerEmail,
     combined_monthly_income: householdIncomeRounded,
     household_monthly_income: householdIncomeRounded,
     guarantor_monthly_income: guarantorIncomeRounded,
@@ -1039,6 +1076,7 @@ Deno.serve(async (req: Request) => {
       application_id: applicationUuid,
       app_id: appId,
       applicant_index: 0,
+      member_uid: 'primary',
       applicant_type: 'primary',
       is_primary: true,
       role: 'Primary Applicant',
@@ -1049,6 +1087,9 @@ Deno.serve(async (req: Request) => {
       screening_fee_amount: feeSummary.feeBreakdown[0]?.fee ?? perAdultFee,
       payment_status: appliedCreditId ? 'waived' : 'unpaid',
       application_payment_state: appliedCreditId ? 'Payment Successful' : 'Awaiting Payment',
+      selected_payment_method: primaryPaymentMethod || null,
+      alternative_payment_method: altPaymentMethod || null,
+      third_choice_payment_method: thirdPaymentMethod || null,
       screening_status: 'consented',
       first_name: firstName,
       last_name: lastName,
@@ -1109,6 +1150,7 @@ Deno.serve(async (req: Request) => {
         application_id: applicationUuid,
         app_id: appId,
         applicant_index: idx + 1,
+        member_uid: ca.member_uid || `member-${idx + 1}`,
         applicant_type: ca.applicant_type,
         is_primary: false,
         role: ca.role,
@@ -1120,6 +1162,9 @@ Deno.serve(async (req: Request) => {
         screening_fee_amount: feeLine?.fee ?? perAdultFee,
         payment_status: appliedCreditId ? 'waived' : 'unpaid',
         application_payment_state: appliedCreditId ? 'Payment Successful' : 'Awaiting Payment',
+        selected_payment_method: ca.selected_payment_method || (householdPaymentMode === 'centralized' ? (primaryPaymentMethod || null) : null),
+        alternative_payment_method: ca.alternative_payment_method || (householdPaymentMode === 'centralized' ? (altPaymentMethod || null) : null),
+        third_choice_payment_method: ca.third_choice_payment_method || (householdPaymentMode === 'centralized' ? (thirdPaymentMethod || null) : null),
         screening_status: ca.submission_method === 'invited' ? 'invited' : (methodAAuthorized ? 'consented' : 'pending_consent'),
         financial_support_notes: ca.financial_support_notes || null,
         first_name: ca.first_name,
@@ -1526,6 +1571,110 @@ Deno.serve(async (req: Request) => {
         .from('draft_applications')
         .update({ converted_app_id: appId })
         .eq('session_id', trackingSessionId);
+
+      // Finalize any matching pre-submission household_sync session & promote uploaded docs
+      const { data: syncSession } = await supabase
+        .from('household_sync_sessions')
+        .select('id, primary_status')
+        .eq('draft_session_id', trackingSessionId)
+        .maybeSingle();
+      if (syncSession?.id && syncSession.primary_status !== 'submitted') {
+        // Hydrate any completed member data not already populated on submission
+        const uidToApplicantId = new Map<string, string>();
+        if (applicantIdByIndex.get(0)) uidToApplicantId.set('primary', applicantIdByIndex.get(0)!);
+        coApplicants.forEach((ca, idx) => {
+          const aid = applicantIdByIndex.get(idx + 1);
+          if (aid) {
+            uidToApplicantId.set(`member-${idx + 1}`, aid);
+            if (ca.member_uid) uidToApplicantId.set(ca.member_uid, aid);
+          }
+        });
+
+        const { data: syncMembers } = await supabase
+          .from('household_sync_members')
+          .select('member_uid, member_index, member_payload, ssn_mode, ssn_last4, payment_preferences, screening_consent, consent_version, consent_ip, completed_at, status')
+          .eq('session_id', syncSession.id);
+        for (const sm of (syncMembers || [])) {
+          if (sm.status !== 'completed') continue;
+          const uidKey = sm.member_uid ? String(sm.member_uid) : '';
+          const targetAppId = (uidKey && uidToApplicantId.get(uidKey))
+            || applicantIdByIndex.get(Number(sm.member_index || 1));
+          if (!targetAppId) continue;
+          if (uidKey) uidToApplicantId.set(uidKey, targetAppId);
+          const unsealed = await unsealJson<Record<string, unknown>>(sm.member_payload);
+          const payPrefs = (sm.payment_preferences && typeof sm.payment_preferences === 'object')
+            ? (sm.payment_preferences as Record<string, unknown>)
+            : {};
+          const patch: Record<string, unknown> = {
+            info_completed: true,
+            info_completed_at: sm.completed_at || nowConv,
+            screening_consent: sm.screening_consent === true,
+            screening_consent_timestamp: sm.screening_consent ? (sm.completed_at || nowConv) : null,
+            screening_consent_version: sm.consent_version || consentVer,
+            screening_consent_ip: sm.consent_ip || null,
+            screening_status: sm.screening_consent ? 'consented' : 'pending_consent',
+            updated_at: nowConv,
+          };
+          if (typeof sm.ssn_last4 === 'string' && sm.ssn_last4.trim()) patch.ssn_last4 = sm.ssn_last4.trim();
+          if (typeof payPrefs.primary_payment_method === 'string' && payPrefs.primary_payment_method.trim()) {
+            patch.selected_payment_method = payPrefs.primary_payment_method.trim();
+          }
+          if (typeof payPrefs.alternative_payment_method === 'string' && payPrefs.alternative_payment_method.trim()) {
+            patch.alternative_payment_method = payPrefs.alternative_payment_method.trim();
+          }
+          if (typeof payPrefs.third_choice_payment_method === 'string' && payPrefs.third_choice_payment_method.trim()) {
+            patch.third_choice_payment_method = payPrefs.third_choice_payment_method.trim();
+          }
+          if (typeof unsealed?.current_address === 'string' && unsealed.current_address.trim()) {
+            patch.current_address = unsealed.current_address.trim();
+          }
+          if (typeof unsealed?.employment_status === 'string' && unsealed.employment_status.trim()) {
+            patch.employment_status = unsealed.employment_status.trim();
+          }
+          if (typeof unsealed?.monthly_income === 'string' && unsealed.monthly_income.trim()) {
+            patch.monthly_income = unsealed.monthly_income.trim();
+          }
+          await supabase
+            .from('application_applicants')
+            .update(patch)
+            .eq('id', targetAppId);
+        }
+
+        const { data: stagedDocs } = await supabase
+          .from('household_sync_documents')
+          .select('member_uid, bucket, storage_path, original_file_name, mime_type, file_size_bytes, doc_type, doc_side, uploaded_by_email')
+          .eq('session_id', syncSession.id)
+          .eq('status', 'uploaded');
+        if (Array.isArray(stagedDocs) && stagedDocs.length > 0) {
+          await supabase.from('application_documents').insert(
+            stagedDocs.map((d) => ({
+              application_id: applicationUuid,
+              app_id: appId,
+              applicant_id: uidToApplicantId.get(String(d.member_uid || 'primary')) || applicantIdByIndex.get(0) || null,
+              bucket: d.bucket || 'application-docs',
+              storage_path: d.storage_path,
+              original_file_name: d.original_file_name,
+              mime_type: d.mime_type,
+              file_size_bytes: d.file_size_bytes || null,
+              doc_type: d.doc_type || 'applicant_upload',
+              doc_side: d.doc_side || null,
+              uploaded_by_email: d.uploaded_by_email || null,
+            })),
+          );
+        }
+
+        await supabase
+          .from('household_sync_sessions')
+          .update({
+            primary_status: 'submitted',
+            submitted_app_id: appId,
+            submitted_application_id: applicationUuid,
+            submitted_portal_url: portalUrl,
+            submitted_at: nowConv,
+            updated_at: nowConv,
+          })
+          .eq('id', syncSession.id);
+      }
     } catch (_) {}
   }
 
@@ -1537,6 +1686,9 @@ Deno.serve(async (req: Request) => {
     primary_applicant_id: applicantIdByIndex.get(0) || null,
     portal_upload_token: portalUploadToken,
     household_payment_mode: householdPaymentMode,
+    fee_payer_role: feePayerRole,
+    fee_payer_name: feePayerName,
+    fee_payer_email: feePayerEmail,
     portal_login_url: portalUrl,
     co_applicant_count: coApplicants.length,
     pending_consent_count: pendingInviteCount,

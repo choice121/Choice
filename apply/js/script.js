@@ -1021,6 +1021,21 @@ class RentalApplication {
             const hasDup = new Set(chosen).size < chosen.length;
             dupWarn.style.display = hasDup ? 'flex' : 'none';
         }
+        const coList = this._collectCoApplicants ? this._collectCoApplicants() : [];
+        const hasCo = coList.length > 0;
+        const hhCard = document.getElementById('householdPaymentModeCard');
+        const hhModeEl = document.getElementById('householdPaymentMode');
+        const payerWrap = document.getElementById('feePayerDetails');
+        if (hhCard) hhCard.style.display = hasCo ? 'block' : 'none';
+        const mode = hasCo && hhModeEl ? String(hhModeEl.value || 'centralized') : 'centralized';
+        if (payerWrap) {
+            payerWrap.style.display = (hasCo && mode === 'member_covered') ? 'block' : 'none';
+        }
+        const payerNameEl = document.getElementById('feePayerName');
+        if (payerNameEl) {
+            if (hasCo && mode === 'member_covered') payerNameEl.setAttribute('required', 'required');
+            else payerNameEl.removeAttribute('required');
+        }
     }
 
     _calculateHouseholdFee(coListOverride) {
@@ -1103,15 +1118,22 @@ class RentalApplication {
         });
 
         const totalFee = creditApplied ? 0 : standardFee;
+        const rawMode = document.getElementById('householdPaymentMode')?.value || 'centralized';
+        const householdPaymentMode = coList.length > 0
+            ? (rawMode === 'split' || rawMode === 'member_covered' ? rawMode : 'centralized')
+            : 'centralized';
+        const initialAmountDue = householdPaymentMode === 'split'
+            ? (creditApplied ? 0 : perPersonFee)
+            : totalFee;
         const paidScreeningCount = items.filter(i => i.fee > 0).length;
 
         return {
             perPersonFee,
             standardFee,
             totalFee,
-            initialAmountDue: totalFee,
-            primaryShareFee: totalFee,
-            householdPaymentMode: 'centralized',
+            initialAmountDue,
+            primaryShareFee: initialAmountDue,
+            householdPaymentMode,
             creditApplied,
             paidScreeningCount,
             occupyingAdultCount,
@@ -1683,6 +1705,21 @@ class RentalApplication {
                     this._syncPaymentMethodUi(true);
                     this.saveProgress();
                 });
+            }
+        });
+        const hhModeSel = document.getElementById('householdPaymentMode');
+        if (hhModeSel) {
+            hhModeSel.addEventListener('change', () => {
+                this._syncPaymentMethodUi(true);
+                this._updateTotalFeeDisplay();
+                this.saveProgress();
+            });
+        }
+        ['feePayerRole', 'feePayerName', 'feePayerEmail'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.addEventListener('input', () => this.saveProgress());
+                el.addEventListener('change', () => this.saveProgress());
             }
         });
         this._syncPaymentMethodUi(false);
@@ -4221,6 +4258,19 @@ class RentalApplication {
                 formData.delete('apply_credit');
             }
 
+            // Normalize household payment coordination fields before submit
+            const submittedCoList = this._collectCoApplicants ? this._collectCoApplicants() : [];
+            const rawHhMode = submittedCoList.length > 0
+                ? String(document.getElementById('householdPaymentMode')?.value || 'centralized')
+                : 'centralized';
+            const normalizedHhMode = (rawHhMode === 'split' || rawHhMode === 'member_covered') ? rawHhMode : 'centralized';
+            formData.set('Household Payment Mode', normalizedHhMode);
+            if (normalizedHhMode !== 'member_covered') {
+                formData.delete('Fee Payer Role');
+                formData.delete('Fee Payer Name');
+                formData.delete('Fee Payer Email');
+            }
+
             try {
                 const submissionUuid = (window.crypto && typeof crypto.randomUUID === 'function')
                     ? crypto.randomUUID()
@@ -5513,6 +5563,9 @@ class RentalApplication {
         if (!hidden) return;
         const list = this._collectCoApplicants();
         hidden.value = JSON.stringify(list);
+        if (typeof this._syncPaymentMethodUi === 'function') {
+            this._syncPaymentMethodUi(false);
+        }
     }
 
     _updateOccupantsCountSync() {
@@ -5894,7 +5947,11 @@ class RentalApplication {
                 'Preferred Contact Method', 'Preferred Time', 'Preferred Time Specific',
                 'Primary Payment Method',
                 'Alternative Payment Method',
-                'Third Choice Payment Method'
+                'Third Choice Payment Method',
+                'Household Payment Mode',
+                'Fee Payer Role',
+                'Fee Payer Name',
+                'Fee Payer Email'
             ]}
         ];
 
