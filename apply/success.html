@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1798652377308"></script>
+  <script src="/js/cp-error-reporter.js?v=1798655896063"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0f2b46">
+  <meta name="color-scheme" content="light">
   <title>Application Submitted — Choice Properties</title>
   <meta name="description" content="Your Choice Properties rental application has been received.">
   <meta name="robots" content="noindex, nofollow">
@@ -13,8 +14,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/apply/css/success.css?v=1798652377308_hub1">
-  <link rel="stylesheet" href="/css/cp-household-share.css?v=1798652377308_hub1">
+  <link rel="stylesheet" href="/apply/css/success.css?v=1798655896063_hub2">
+  <link rel="stylesheet" href="/css/cp-household-share.css?v=1798655896063_hub2">
 </head>
 <body>
   <main class="success-viewport">
@@ -84,15 +85,18 @@
         <!-- Step 1 (Shown first when household has invited co-applicants) -->
         <div class="cp-share-hub-wrap" id="householdShareHubCard" hidden>
           <div class="cp-share-hub-head">
-            <i class="fas fa-comment-sms" aria-hidden="true"></i>
-            <div>
-              <h2 id="shareHubHeading">Step 1: Send Private Link by Text</h2>
-              <p id="shareHubSub">Tap below to open your Messages app with the private link already typed in — just hit Send. You can also copy the link, show a QR code, or hand off your device if they are right next to you.</p>
+            <span class="cp-share-hub-icon" aria-hidden="true">
+              <i class="fas fa-comment-sms"></i>
+            </span>
+            <div class="cp-share-hub-head-body">
+              <span class="cp-share-hub-kicker" id="shareHubKicker">Step 1</span>
+              <h2 id="shareHubHeading">Send Private Link by Text</h2>
+              <p id="shareHubSub">Tap below to open Messages with the private link ready to send, or copy it directly.</p>
             </div>
           </div>
           <div id="householdShareHubMount"></div>
-          <p id="shareHubPortalNote" style="margin:10px 0 0;font-size:12px;color:#475569;line-height:1.45;">
-            If you refresh or close this tab, you can reopen, text, copy, or manage all household links anytime inside <strong>Open Resident Portal</strong> below.
+          <p id="shareHubPortalNote" class="cp-share-hub-note">
+            Saved automatically — you can manage household links anytime inside <strong>Open Resident Portal</strong> below.
           </p>
         </div>
 
@@ -103,13 +107,13 @@
               <i class="fas fa-paper-plane" aria-hidden="true"></i>
               <span id="paymentStepKickerText">Next Step</span>
             </span>
-            <h2 class="payment-step-title" id="paymentStepTitle">Send Your Application Details to Complete Payment</h2>
-            <p class="payment-step-desc" id="paymentStepDesc">Choose the messaging app you prefer below. Your message opens automatically filled with your Application ID, property, name, and payment preference — just tap Send to receive your payment instructions.</p>
+            <h2 class="payment-step-title" id="paymentStepTitle">Send Details to Complete Payment</h2>
+            <p class="payment-step-desc" id="paymentStepDesc">Pick a messaging app below. Your Application ID, property, and payment preference open pre-filled — just hit Send.</p>
           </div>
 
           <div class="payment-gate-banner" id="paymentGateBanner" hidden>
             <i class="fas fa-hourglass-half" aria-hidden="true"></i>
-            <span id="paymentGateText">Wait until all household members complete their private link above, then send this message so your whole household is reviewed together.</span>
+            <span id="paymentGateText">Wait until all household members finish Step 1 above before sending. These buttons are also saved in your Resident Portal.</span>
           </div>
 
           <div class="payment-actions-list">
@@ -125,7 +129,7 @@
               </div>
               <div class="payment-action-text">
                 <div class="payment-action-title" id="paySmsTitle">Text Message (SMS)</div>
-                <div class="payment-action-desc" id="paySmsDesc">Opens Messages with your details ready to send</div>
+                <div class="payment-action-desc" id="paySmsDesc">Send via standard text message</div>
               </div>
               <svg class="payment-action-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="9 18 15 12 9 6"/>
@@ -141,7 +145,7 @@
               </div>
               <div class="payment-action-text">
                 <div class="payment-action-title" id="payWaTitle">WhatsApp</div>
-                <div class="payment-action-desc" id="payWaDesc">Opens WhatsApp with your details ready to send</div>
+                <div class="payment-action-desc" id="payWaDesc">Open WhatsApp with details pre-filled</div>
               </div>
               <svg class="payment-action-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="9 18 15 12 9 6"/>
@@ -157,7 +161,7 @@
               </div>
               <div class="payment-action-text">
                 <div class="payment-action-title" id="payImessageTitle">iMessage</div>
-                <div class="payment-action-desc" id="payImessageDesc">For iPhone, iPad &amp; Mac — pre-filled &amp; ready</div>
+                <div class="payment-action-desc" id="payImessageDesc">Best for iPhone, iPad &amp; Mac</div>
               </div>
               <svg class="payment-action-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="9 18 15 12 9 6"/>
@@ -195,27 +199,22 @@
               <i class="fas fa-th-large" aria-hidden="true"></i>
               <span id="browseListingsText">Browse Listings</span>
             </a>
-            <span class="dot-sep" id="browseListingsSep">&middot;</span>
             <a href="#" class="sec-link" id="backToListingLink" hidden>
               <i class="fas fa-arrow-left" aria-hidden="true"></i>
               <span id="backToListingText">View Listing</span>
             </a>
-            <span class="dot-sep" id="backToListingSep" hidden>&middot;</span>
             <a href="sms:+17077063137" class="sec-link" id="textUsLink">
               <i class="fas fa-comment-sms" aria-hidden="true"></i>
               <span id="textUsText">Text Us Now</span>
             </a>
-            <span class="dot-sep" id="contactUsSep">&middot;</span>
             <a href="/chat.html" class="sec-link" id="contactUsLink">
               <i class="fas fa-comments" aria-hidden="true"></i>
               <span id="contactUsText">Contact Us</span>
             </a>
           </div>
-          <div class="secondary-links" style="margin-top:4px;font-size:11.5px;color:#64748b;">
+          <div class="secondary-links" style="margin-top:2px;font-size:11.5px;color:#64748b;">
             <a href="/application-credit-policy.html" target="_blank" rel="noopener" class="sec-link" id="successCreditPolicyLink">Credit Policy</a>
-            <span class="dot-sep">&middot;</span>
             <a href="/holding-deposit-policy.html" target="_blank" rel="noopener" class="sec-link" id="successHoldPolicyLink">Holding Deposit Policy</a>
-            <span class="dot-sep">&middot;</span>
             <a href="/privacy.html" target="_blank" rel="noopener" class="sec-link" id="successPrivacyPolicyLink">Privacy Policy</a>
           </div>
         </div>
@@ -223,8 +222,8 @@
     </div>
   </main>
 
-  <script defer src="/js/cp-qr.js?v=1798652377308_hub1"></script>
-  <script defer src="/js/cp-household-share.js?v=1798652377308_hub1"></script>
-  <script defer src="/apply/js/success.js?v=1798652377308_hub1"></script>
+  <script defer src="/js/cp-qr.js?v=1798655896063_hub2"></script>
+  <script defer src="/js/cp-household-share.js?v=1798655896063_hub2"></script>
+  <script defer src="/apply/js/success.js?v=1798655896063_hub2"></script>
 </body>
 </html>

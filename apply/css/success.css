@@ -1,5 +1,6 @@
 /* Mobile-first single-viewport dedicated confirmation page */
 :root {
+  color-scheme: light;
   --navy: #0f2b46;
   --navy-mid: #193b5c;
   --blue: #1a4b7a;
@@ -21,11 +22,14 @@
 }
 
 html, body {
-  height: 100%;
+  min-height: 100%;
+  height: auto;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background:
-    radial-gradient(900px 420px at 50% -120px, rgba(13, 33, 55, 0.14), transparent 70%),
+  background-color: #eef2f7;
+  background-image:
+    radial-gradient(900px 420px at 50% -120px, rgba(13, 33, 55, 0.12), transparent 70%),
     linear-gradient(180deg, #F1F5F9 0%, #E2E8F0 100%);
+  background-attachment: fixed;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
@@ -37,7 +41,7 @@ html, body {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: max(16px, env(safe-area-inset-top)) 14px max(28px, env(safe-area-inset-bottom));
+  padding: max(12px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom));
 }
 
 .success-shell {
@@ -46,7 +50,7 @@ html, body {
   margin: auto 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 /* Compact top brand bar */
@@ -54,7 +58,11 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 4px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #CBD5E1;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
 }
 
 .brand-link {
@@ -112,14 +120,14 @@ html, body {
 .confirmation-card {
   background: var(--surface);
   border: 1px solid rgba(226, 232, 240, 0.95);
-  border-radius: 22px;
-  padding: clamp(18px, 3.2vh, 28px) clamp(16px, 4vw, 28px);
+  border-radius: 20px;
+  padding: clamp(16px, 2.8vh, 24px) clamp(14px, 3.8vw, 24px);
   box-shadow:
     0 20px 44px -16px rgba(15, 23, 42, 0.14),
     0 4px 12px -2px rgba(15, 23, 42, 0.05);
   display: flex;
   flex-direction: column;
-  gap: clamp(12px, 2vh, 18px);
+  gap: 12px;
 }
 
 /* Hero status */
@@ -398,8 +406,15 @@ html, body {
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px 10px;
   font-size: 12.5px;
+}
+
+.secondary-links > .sec-link + .sec-link::before {
+  content: '·';
+  color: #94A3B8;
+  font-weight: 700;
+  margin-right: 10px;
 }
 
 .sec-link {
@@ -409,12 +424,16 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 4px;
+  padding: 2px 0;
 }
 
 .sec-link:hover {
   color: var(--blue);
   text-decoration: underline;
+}
+
+.sec-link[hidden] {
+  display: none !important;
 }
 
 .sec-link i {
@@ -423,7 +442,7 @@ html, body {
 }
 
 .dot-sep {
-  color: #94A3B8;
+  display: none;
 }
 
 @media (min-width: 640px) {
@@ -445,66 +464,58 @@ html, body {
 .payment-step-card {
   background: var(--surface-muted);
   border: 1.5px solid #cbd5e1;
-  border-radius: 16px;
-  padding: 16px;
+  border-radius: 14px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .payment-step-card.is-gated {
-  border-color: #f59e0b;
-  background: #fffbeb;
+  background: #f8fafc;
+  border-color: #cbd5e1;
 }
 
 .payment-step-head {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .payment-step-kicker {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--blue);
 }
 
-.payment-step-card.is-gated .payment-step-kicker {
-  color: #92400e;
-}
-
 .payment-step-title {
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 700;
   color: var(--navy);
   line-height: 1.25;
 }
 
 .payment-step-desc {
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: 12.5px;
+  color: #475569;
   line-height: 1.45;
-}
-
-.payment-step-card.is-gated .payment-step-desc {
-  color: #78350f;
 }
 
 .payment-gate-banner {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 9px 11px;
   border-radius: 10px;
-  background: #fef3c7;
+  background: #fffbeb;
   border: 1px solid #fcd34d;
   color: #78350f;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.4;
   font-weight: 500;
 }
@@ -519,20 +530,20 @@ html, body {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .payment-action-card {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 13px 16px;
+  border-radius: 12px;
+  padding: 11px 13px;
   text-decoration: none;
   color: var(--text);
-  box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.14), 0 2px 6px -2px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 4px 12px -8px rgba(15, 23, 42, 0.14), 0 1px 4px -1px rgba(15, 23, 42, 0.05);
   transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
   cursor: pointer;
   width: 100%;
@@ -542,8 +553,8 @@ html, body {
 
 .payment-action-card:hover {
   transform: translateY(-1px);
-  box-shadow: 0 12px 24px -8px rgba(15, 23, 42, 0.16);
-  border-color: #006aff;
+  box-shadow: 0 10px 20px -8px rgba(15, 23, 42, 0.16);
+  border-color: var(--navy-mid);
 }
 
 .payment-action-card:active {
@@ -551,8 +562,8 @@ html, body {
 }
 
 .payment-icon-wrapper {
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border-radius: 11px;
   display: flex;
   align-items: center;
@@ -562,12 +573,12 @@ html, body {
 }
 
 .payment-icon-wrapper svg {
-  width: 22px;
-  height: 22px;
+  width: 21px;
+  height: 21px;
 }
 
 .payment-icon-sms {
-  background: linear-gradient(135deg, #006aff 0%, #004dc7 100%);
+  background: linear-gradient(135deg, #0f2b46 0%, #193b5c 100%);
 }
 
 .payment-icon-whatsapp {
@@ -575,7 +586,7 @@ html, body {
 }
 
 .payment-icon-imessage {
-  background: linear-gradient(135deg, #34c759 0%, #28a745 100%);
+  background: linear-gradient(135deg, #007aff 0%, #0055cc 100%);
 }
 
 .payment-action-text {

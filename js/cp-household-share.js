@@ -186,16 +186,19 @@
     var t = I18N[lang];
     var prop = opts.propertyAddress || '';
     var allowManage = typeof opts.onAction === 'function';
-    var btnStyle = 'display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer;line-height:1.2;font-family:inherit';
-    var primaryBtnStyle = 'display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid #1d4ed8;background:#1d4ed8;color:#fff;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer;line-height:1.2;font-family:inherit';
+    var btnClass = 'cp-hub-btn';
+    var primaryBtnClass = 'cp-hub-btn cp-hub-btn--primary';
+    var subtleBtnClass = 'cp-hub-btn cp-hub-btn--subtle';
+    var btnStyle = 'display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f2b46;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer;line-height:1.2;font-family:inherit';
+    var primaryBtnStyle = 'display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid #0f2b46;background:#0f2b46;color:#fff;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer;line-height:1.2;font-family:inherit';
 
     var completedCount = members.filter(function (m) {
       return m.screening_consent === true || m.link_state === 'completed';
     }).length;
     var allCompleteBanner = '';
     if (completedCount === members.length && members.length > 0) {
-      allCompleteBanner = '<div role="status" aria-live="polite" style="display:flex;align-items:flex-start;gap:10px;margin-top:8px;padding:11px 13px;border-radius:10px;background:#ecfdf5;border:1px solid #86efac;color:#14532d">'
-        + '<span aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;background:#16a34a;color:#fff;font-size:12px;font-weight:700;flex-shrink:0">&#10003;</span>'
+      allCompleteBanner = '<div class="cp-hub-complete-banner" role="status" aria-live="polite">'
+        + '<span class="cp-hub-complete-dot" aria-hidden="true">&#10003;</span>'
         + '<div style="font-size:12.5px;line-height:1.4">'
         + '<div style="font-weight:700;color:#14532d">' + esc(t.allCompleteTitle) + '</div>'
         + '<div style="color:#166534">' + esc(t.allCompleteDesc(members.length)) + '</div>'
@@ -208,29 +211,31 @@
       var done = m.screening_consent === true || m.link_state === 'completed';
       var showShare = !done && Boolean(url);
       var roleText = m.role_label || m.role || t.roleDefault;
-      var emailLine = m.email ? (' · ' + esc(m.email)) : '';
+      var emailHtml = m.email ? ('<div class="cp-hub-member-email">' + esc(m.email) + '</div>') : '';
 
       var actionsHtml = '';
       if (showShare) {
         var firstNameForBtn = String(m.first_name || '').trim() || String(m.name || '').trim().split(/\s+/)[0] || '';
-        actionsHtml += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">'
-          + '<a href="' + esc(buildSmsHref(m, prop, lang)) + '" data-hub-sms="' + idx + '" style="' + primaryBtnStyle + '">' + esc(t.textLinkTo(firstNameForBtn)) + '</a>'
-          + '<button type="button" data-hub-copy="' + idx + '" style="' + btnStyle + '">' + esc(t.copyLink) + '</button>'
-          + '<button type="button" data-hub-qr="' + idx + '" style="' + btnStyle + '">' + esc(t.qrCode) + '</button>'
-          + (typeof navigator.share === 'function'
-              ? '<button type="button" data-hub-native="' + idx + '" style="' + btnStyle + '">' + esc(t.share) + '</button>'
-              : '<a href="' + esc(buildWhatsAppHref(m, prop, lang)) + '" target="_blank" rel="noopener" style="' + btnStyle + '">' + esc(t.whatsapp) + '</a>')
-          + '<a href="' + esc(buildHandoffUrl(url)) + '" style="' + btnStyle + '">' + esc(t.handOff) + '</a>'
+        actionsHtml += '<div class="cp-hub-actions-primary">'
+          + '<a href="' + esc(buildSmsHref(m, prop, lang)) + '" data-hub-sms="' + idx + '" class="' + primaryBtnClass + '">' + esc(t.textLinkTo(firstNameForBtn)) + '</a>'
+          + '<button type="button" data-hub-copy="' + idx + '" class="' + btnClass + '">' + esc(t.copyLink) + '</button>'
           + '</div>'
-          + '<div data-hub-qr-box="' + idx + '" style="display:none;margin-top:10px;padding:12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;text-align:center">'
+          + '<div class="cp-hub-actions-secondary">'
+          + '<button type="button" data-hub-qr="' + idx + '" class="' + subtleBtnClass + '">' + esc(t.qrCode) + '</button>'
+          + (typeof navigator.share === 'function'
+              ? '<button type="button" data-hub-native="' + idx + '" class="' + subtleBtnClass + '">' + esc(t.share) + '</button>'
+              : '<a href="' + esc(buildWhatsAppHref(m, prop, lang)) + '" target="_blank" rel="noopener" class="' + subtleBtnClass + '">' + esc(t.whatsapp) + '</a>')
+          + '<a href="' + esc(buildHandoffUrl(url)) + '" class="' + subtleBtnClass + '">' + esc(t.handOff) + '</a>'
+          + '</div>'
+          + '<div data-hub-qr-box="' + idx + '" class="cp-hub-qr-box">'
           + '<div data-hub-qr-svg="' + idx + '" style="display:inline-block"></div>'
-          + '<div style="font-size:11px;color:#475569;margin-top:6px">' + esc(t.qrScanPrefix + (m.first_name || t.qrTheir) + t.qrScanSuffix) + '</div>'
+          + '<div class="cp-hub-qr-caption">' + esc(t.qrScanPrefix + (m.first_name || t.qrTheir) + t.qrScanSuffix) + '</div>'
           + '</div>';
       }
 
       var manageHtml = '';
       if (allowManage && !done) {
-        manageHtml += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:8px;border-top:1px dashed #e2e8f0">'
+        manageHtml += '<div class="cp-hub-manage-row">'
           + (url ? '' : '<button type="button" data-hub-act="generate" data-idx="' + idx + '" style="' + primaryBtnStyle + '">' + esc(t.generateLink) + '</button>')
           + '<button type="button" data-hub-act="resend" data-idx="' + idx + '" style="' + btnStyle + '">' + esc(t.resendEmail) + '</button>'
           + '<button type="button" data-hub-act="edit-email" data-idx="' + idx + '" style="' + btnStyle + '">' + esc(t.editEmail) + '</button>'
@@ -252,11 +257,14 @@
           + '<div data-hub-msg="' + idx + '" role="status" aria-live="polite" style="font-size:11.5px;margin-top:6px;color:#475569;display:none"></div>';
       }
 
-      return '<div style="border:1px solid #cbd5e1;border-radius:12px;padding:12px;background:#f8fafc;color:#0f172a;margin-top:8px">'
-        + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">'
-        + '<div style="min-width:0"><div style="font-size:13.5px;font-weight:700;color:#0f172a">' + esc(m.name || m.first_name || t.memberDefault) + '</div>'
-        + '<div style="font-size:11.5px;color:#475569">' + esc(roleText) + emailLine + '</div></div>'
-        + '<span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;' + badge.cls + '">' + esc(badge.text) + '</span>'
+      return '<div class="cp-hub-member-card">'
+        + '<div class="cp-hub-member-top">'
+        + '<div class="cp-hub-member-info">'
+        + '<div class="cp-hub-member-name">' + esc(m.name || m.first_name || t.memberDefault) + '</div>'
+        + '<div class="cp-hub-member-role">' + esc(roleText) + '</div>'
+        + emailHtml
+        + '</div>'
+        + '<span class="cp-hub-badge" style="' + badge.cls + '">' + esc(badge.text) + '</span>'
         + '</div>'
         + actionsHtml
         + manageHtml

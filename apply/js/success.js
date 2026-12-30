@@ -20,24 +20,25 @@
           : '$0.00 (1 Credit Applied)';
       },
       preferred: 'Preferred:',
-      timelineFee: 'Tap your preferred messaging app below — your message opens pre-filled with your application details so you can receive payment instructions right away.',
-      timelineFeeHousehold: 'First text your household member(s) their private link above. Once everyone finishes, tap a messaging app below to send your details and receive payment instructions.',
+      timelineFee: 'Tap a messaging app below to send your pre-filled details and receive payment instructions right away.',
+      timelineFeeHousehold: 'Send the private link in Step 1 below. Once everyone finishes, complete payment in Step 2.',
       timelineFree: 'Your application is in review. Decisions are typically made within 24–48 hours — we will update you shortly.',
-      shareStepTitle: 'Step 1: Send Private Link by Text',
-      shareStepSub: 'Tap below to open your Messages app with the private link already typed in — just hit Send. You can also copy the link, show a QR code, or hand off your device if they are right next to you.',
-      sharePortalNoteHtml: 'If you refresh or close this tab, you can reopen, text, copy, or manage all household links anytime inside <strong>Open Resident Portal</strong> below.',
+      shareStepKicker: 'Step 1',
+      shareStepTitle: 'Send Private Link by Text',
+      shareStepSub: 'Tap below to open Messages with the private link ready to send, or copy it directly.',
+      sharePortalNoteHtml: 'Saved automatically — you can manage household links anytime inside <strong>Open Resident Portal</strong> below.',
       payKickerSolo: 'Next Step',
       payKickerHousehold: 'Step 2: Complete Payment',
-      payTitle: 'Send Your Application Details to Complete Payment',
-      payDesc: 'Choose the messaging app you prefer below. Your message opens automatically filled with your Application ID, property, name, and payment preference — just tap Send to receive your payment instructions.',
-      payGateText: 'Wait until all household members complete their private link above, then send this message so your whole household is reviewed together.',
+      payTitle: 'Send Details to Complete Payment',
+      payDesc: 'Pick a messaging app below. Your Application ID, property, and payment preference open pre-filled — just hit Send.',
+      payGateText: 'Wait until all household members finish Step 1 above before sending. These buttons are also saved in your Resident Portal.',
       paySmsTitle: 'Text Message (SMS)',
-      paySmsDesc: 'Opens Messages with your details ready to send',
+      paySmsDesc: 'Send via standard text message',
       payWaTitle: 'WhatsApp',
-      payWaDesc: 'Opens WhatsApp with your details ready to send',
+      payWaDesc: 'Open WhatsApp with details pre-filled',
       payImessageTitle: 'iMessage',
-      payImessageDescApple: 'For iPhone, iPad & Mac — pre-filled & ready',
-      payImessageDescOther: 'Opens your default messaging app — pre-filled',
+      payImessageDescApple: 'Best for iPhone, iPad & Mac',
+      payImessageDescOther: 'Opens your default messaging app',
       copyMsg: 'Copy Message',
       copiedMsg: 'Message Copied!',
       desktopTip: 'On desktop? Copy the message or open WhatsApp above.',
@@ -52,10 +53,10 @@
       textUs: 'Text Us Now',
       contactUs: 'Contact Us',
       docsUploaded: function (ok, total) {
-        return ok + '/' + total + ' supporting document(s) attached';
+        return ok + '/' + total + ' supporting ' + (total === 1 ? 'document' : 'documents') + ' attached';
       },
       invitedNote: function (n) {
-        return n + ' private link(s) ready to text below';
+        return n + ' private ' + (n === 1 ? 'link' : 'links') + ' ready below';
       },
       modeLabel: {
         centralized: 'Combined (one payment for household)',
@@ -78,23 +79,24 @@
           : '$0.00 (1 Crédito Aplicado)';
       },
       preferred: 'Preferido:',
-      timelineFee: 'Toca tu app de mensajería preferida abajo — tu mensaje se abrirá ya llenado con los datos de tu solicitud para recibir las instrucciones de pago al instante.',
-      timelineFeeHousehold: 'Primero envía por texto el enlace privado a cada miembro del hogar arriba. Cuando todos terminen, toca una app abajo para enviar tus datos y recibir las instrucciones de pago.',
+      timelineFee: 'Toca una app abajo para enviar tus datos pre-llenados y recibir las instrucciones de pago al instante.',
+      timelineFeeHousehold: 'Envía el enlace privado en el Paso 1 abajo. Cuando todos terminen, completa el pago en el Paso 2.',
       timelineFree: 'Su solicitud está en revisión. Las decisiones suelen emitirse en 24–48 horas — le notificaremos con una actualización.',
-      shareStepTitle: 'Paso 1: Envíe el Enlace Privado por Texto',
-      shareStepSub: 'Toca abajo para abrir Mensajes con el enlace privado listo para enviar. También puedes copiarlo, mostrar el código QR o entregar tu dispositivo si están contigo.',
-      sharePortalNoteHtml: 'Si recarga o cierra esta pestaña, puede volver a abrir, copiar, enviar por texto o administrar todos los enlaces en cualquier momento desde <strong>Abrir Portal del Residente</strong>.',
+      shareStepKicker: 'Paso 1',
+      shareStepTitle: 'Envíe el Enlace Privado por Texto',
+      shareStepSub: 'Toca abajo para abrir Mensajes con el enlace listo para enviar, o cópialo directamente.',
+      sharePortalNoteHtml: 'Guardado automáticamente — puede administrar sus enlaces del hogar en <strong>Abrir Portal del Residente</strong> abajo.',
       payKickerSolo: 'Siguiente Paso',
       payKickerHousehold: 'Paso 2: Completar el Pago',
-      payTitle: 'Envíe los Datos de Su Solicitud para Completar el Pago',
-      payDesc: 'Elija su app de mensajería preferida abajo. El mensaje se abre automáticamente con su Referencia, propiedad, nombre y método preferido — solo toque Enviar para recibir las instrucciones de pago.',
-      payGateText: 'Espere a que todos los miembros del hogar completen su enlace privado arriba, y luego envíe este mensaje para revisar todo el hogar junto.',
+      payTitle: 'Envíe sus Datos para Completar el Pago',
+      payDesc: 'Elija una app abajo. Su Referencia, propiedad y método preferido se abren pre-llenados — solo toque Enviar.',
+      payGateText: 'Espere a que todos terminen el Paso 1 antes de enviar. Estos botones también quedan guardados en su Portal del Residente.',
       paySmsTitle: 'Mensaje de Texto (SMS)',
-      paySmsDesc: 'Abre Mensajes con sus datos listos para enviar',
+      paySmsDesc: 'Enviar por mensaje de texto estándar',
       payWaTitle: 'WhatsApp',
-      payWaDesc: 'Abre WhatsApp con sus datos listos para enviar',
+      payWaDesc: 'Abre WhatsApp con los datos listos',
       payImessageTitle: 'iMessage',
-      payImessageDescApple: 'Para iPhone, iPad y Mac — listo para enviar',
+      payImessageDescApple: 'Ideal para iPhone, iPad y Mac',
       payImessageDescOther: 'Abre su app de mensajería predeterminada',
       copyMsg: 'Copiar Mensaje',
       copiedMsg: '¡Mensaje Copiado!',
@@ -110,10 +112,10 @@
       textUs: 'Envíenos un Texto',
       contactUs: 'Contáctenos',
       docsUploaded: function (ok, total) {
-        return ok + '/' + total + ' documento(s) de respaldo adjuntos';
+        return ok + '/' + total + ' ' + (total === 1 ? 'documento de respaldo adjunto' : 'documentos de respaldo adjuntos');
       },
       invitedNote: function (n) {
-        return n + ' enlace(s) privado(s) listo(s) para enviar por texto abajo';
+        return n + ' ' + (n === 1 ? 'enlace privado listo abajo' : 'enlaces privados listos abajo');
       },
       modeLabel: {
         centralized: 'Combinado (un solo pago del hogar)',
@@ -414,6 +416,7 @@
     if (hubCard && hubMount) {
       if (hasPendingInvites) {
         hubCard.hidden = false;
+        setText('shareHubKicker', t.shareStepKicker);
         setText('shareHubHeading', t.shareStepTitle);
         setText('shareHubSub', t.shareStepSub);
         var noteEl = document.getElementById('shareHubPortalNote');
@@ -431,8 +434,10 @@
     // Copied chat-card 3-channel payment completion CTA
     var payCard = document.getElementById('paymentStepCard');
     var payGate = document.getElementById('paymentGateBanner');
+    var showPayCard = false;
     if (payCard) {
       if (ctx.totalFeeDue > 0) {
+        showPayCard = true;
         currentPayMessage = buildPaymentMessage(ctx);
         payCard.hidden = false;
         payCard.classList.toggle('is-gated', hasPendingInvites);
@@ -468,19 +473,21 @@
       }
     }
 
+    var textUsLink = document.getElementById('textUsLink');
+    var contactUsLink = document.getElementById('contactUsLink');
+    if (textUsLink) textUsLink.hidden = showPayCard;
+    if (contactUsLink) contactUsLink.hidden = showPayCard;
+
     var portalCta = document.getElementById('portalCta');
     if (portalCta) portalCta.href = ctx.trackUrl;
 
     var backLink = document.getElementById('backToListingLink');
-    var backSep = document.getElementById('backToListingSep');
-    if (backLink && backSep) {
+    if (backLink) {
       if (ctx.sourceUrl) {
         backLink.href = ctx.sourceUrl;
         backLink.hidden = false;
-        backSep.hidden = false;
       } else {
         backLink.hidden = true;
-        backSep.hidden = true;
       }
     }
   }

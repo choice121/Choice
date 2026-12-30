@@ -854,14 +854,97 @@ function renderPaymentStatus(app){
       <p style="color:var(--muted);font-size:.83rem">Your application fee has been refunded. Please contact us with any questions.</p>
       ${receiptsListHtml}${supportRowHtml}</div></div>`);
   } else if(status==='unpaid'&&fee){
+    const isApple = /(Mac|iPhone|iPod|iPad)/i.test(navigator.userAgent || navigator.platform || '');
+    const smsSep = isApple ? '&' : '?';
+    const primaryName = [app.first_name, app.last_name].filter(Boolean).join(' ').trim();
+    const others = (Array.isArray(_portalApplicants) ? _portalApplicants : []).filter(a => !a.is_primary);
+    const pendingConsents = others.filter(a => a.screening_consent !== true).length;
+    const totalAdults = 1 + others.length;
+    const modeMap = {
+      centralized: 'Combined (one payment for household)',
+      split: 'Split (each adult pays separately)',
+      member_covered: 'Designated Member covers fee',
+    };
+    const msgLines = [
+      'Hi Choice Properties, I submitted my rental application and I am ready to complete my application fee payment. Please send payment instructions for my preferred method.',
+      '',
+      'Application ID: ' + (app.app_id || ''),
+    ];
+    if (app.property_address) msgLines.push('Property: ' + app.property_address);
+    if (primaryName) msgLines.push('Applicant: ' + primaryName);
+    if (totalAdults > 1) {
+      const names = [];
+      if (primaryName) names.push(primaryName);
+      others.forEach(a => {
+        const nm = [a.first_name, a.last_name].filter(Boolean).join(' ').trim();
+        if (nm) names.push(nm);
+      });
+      msgLines.push('Household: ' + totalAdults + ' adults' + (names.length ? ' — ' + names.join(', ') : ''));
+      const pMode = app.household_payment_mode || '';
+      if (pMode && modeMap[pMode]) {
+        let modeStr = modeMap[pMode];
+        if (pMode === 'member_covered' && app.fee_payer_name) modeStr += ' (' + app.fee_payer_name + ')';
+        msgLines.push('Payment Mode: ' + modeStr);
+      }
+    }
+    if (prefs.length > 0) msgLines.push('Preferred Payment: ' + prefs.map(p => p.value).join(' / '));
+    msgLines.push('Total Amount: ' + fmtMoney(rollup.remaining || fee));
+    const payMsg = msgLines.join('\n');
+    window._lastPortalPayMsg = payMsg;
+    const smsHref = 'sms:+17077063137' + smsSep + 'body=' + encodeURIComponent(payMsg);
+    const waHref = 'https://wa.me/17077063137?text=' + encodeURIComponent(payMsg);
+    const gateBannerHtml = pendingConsents > 0
+      ? `<div class="portal-pay-gate"><span>&#9203;</span><span>Wait until all household members complete their private link (${pendingConsents} pending), then tap below so your whole household is reviewed together.</span></div>`
+      : '';
+
     blocks.push(`<div class="section"><div class="section-label">Payment</div>
       <div class="pay-unpaid-card">
         <div class="pay-unpaid-title">Application Fee Pending — ${fmtMoney(rollup.remaining || fee)}</div>
-        <p style="color:var(--muted);font-size:.83rem;margin-bottom:8px;line-height:1.55">Screening fees are <strong>$50.00 per adult applicant, co-applicant, guarantor, or co-signer</strong>. Total household fee: <strong>${fmtMoney(fee)}</strong>.</p>
+        <p style="color:var(--muted);font-size:.83rem;margin-bottom:8px;line-height:1.5">Screening fees are <strong>$50.00 per adult applicant, co-applicant, guarantor, or co-signer</strong>. Total household fee: <strong>${fmtMoney(fee)}</strong>.</p>
         ${prefsHtml}
         ${breakdownHtml}
-        <p style="color:var(--text);font-size:.82rem;line-height:1.55;margin-bottom:8px">A Choice Properties leasing coordinator will text or message you <strong>shortly</strong> to arrange payment using your preferred method — or <a href="sms:+17077063137" style="color:#1d4ed8;font-weight:700;text-decoration:none">text us directly</a>.</p>
-        <p style="color:var(--muted);font-size:.77rem;line-height:1.5;margin-bottom:10px">Need to use a different supported option (Cash App, Venmo, PayPal, Apple Pay, Chime, or Debit / Credit Card)? Just let your coordinator know — multiple options help avoid delays from card limits or temporary gateway issues. Official instructions come directly from Choice Properties, and your receipt will appear here once confirmed.</p>
+        <div class="portal-pay-box">
+          <div class="portal-pay-box-title">Send Details to Complete Payment</div>
+          <p class="portal-pay-box-sub">Pick a messaging app below. Your Application ID, property, and payment preference open pre-filled — just hit Send to receive official payment instructions.</p>
+          ${gateBannerHtml}
+          <div class="portal-pay-actions">
+            <a href="${smsHref}" class="portal-pay-card">
+              <div class="portal-pay-icon portal-pay-icon--sms">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="10" x2="8.01" y2="10"/><line x1="12" y1="10" x2="12.01" y2="10"/><line x1="16" y1="10" x2="16.01" y2="10"/></svg>
+              </div>
+              <div class="portal-pay-text">
+                <div class="portal-pay-title">Text Message (SMS)</div>
+                <div class="portal-pay-desc">Send via standard text message</div>
+              </div>
+              <svg class="portal-pay-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+            <a href="${waHref}" class="portal-pay-card" target="_blank" rel="noopener noreferrer">
+              <div class="portal-pay-icon portal-pay-icon--wa">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.15 1.59 5.95L0 24l6.33-1.66a11.88 11.88 0 0 0 5.73 1.46h.01c6.55 0 11.89-5.34 11.9-11.9a11.8 11.8 0 0 0-3.45-8.42zM12.06 21.8h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.75.98 1-3.66-.24-.37a9.86 9.86 0 0 1-1.51-5.26C2.16 6.45 6.6 2 12.06 2a9.82 9.82 0 0 1 7 2.9 9.82 9.82 0 0 1 2.9 7c0 5.45-4.44 9.9-9.9 9.9zm5.43-7.42c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.21 5.08 4.5.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>
+              </div>
+              <div class="portal-pay-text">
+                <div class="portal-pay-title">WhatsApp</div>
+                <div class="portal-pay-desc">Open WhatsApp with details pre-filled</div>
+              </div>
+              <svg class="portal-pay-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+            <a href="${smsHref}" class="portal-pay-card">
+              <div class="portal-pay-icon portal-pay-icon--im">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 5.92 2 10.75c0 2.59 1.3 4.92 3.36 6.53L4.5 22l4.74-2.2c.88.18 1.8.28 2.76.28 5.52 0 10-3.92 10-8.75S17.52 2 12 2z"/></svg>
+              </div>
+              <div class="portal-pay-text">
+                <div class="portal-pay-title">iMessage</div>
+                <div class="portal-pay-desc">${isApple ? 'Best for iPhone, iPad &amp; Mac' : 'Opens your default messaging app'}</div>
+              </div>
+              <svg class="portal-pay-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+          </div>
+          <div class="portal-pay-footer">
+            <button type="button" class="portal-pay-copy" data-action="copy-portal-pay-msg">Copy Message</button>
+            <span class="portal-pay-tip">On desktop? Copy or use WhatsApp.</span>
+          </div>
+        </div>
+        <p style="color:var(--muted);font-size:.77rem;line-height:1.5;margin-bottom:10px">Need to use a different supported option (Cash App, Venmo, PayPal, Apple Pay, Chime, or Debit / Credit Card)? Mention it in your message — official instructions come directly from Choice Properties, and your receipt will appear here once confirmed.</p>
         ${receiptsListHtml}${supportRowHtml}
       </div></div>`);
   } else if(_portalReceipts.length){
@@ -2738,6 +2821,26 @@ document.addEventListener('click', function(e){
     case 'copy-verify-url': {
       const u = btn.dataset.url;
       if(u && navigator.clipboard){ navigator.clipboard.writeText(u).then(()=>showToast('Verification link copied!','success')).catch(()=>showToast('Could not copy automatically.','warn')); }
+      return;
+    }
+    case 'copy-portal-pay-msg': {
+      const m = window._lastPortalPayMsg || '';
+      if(!m) return;
+      const done = () => {
+        btn.classList.add('copied');
+        btn.textContent = 'Message Copied!';
+        if(typeof showToast === 'function') showToast('Payment message copied!','success');
+        setTimeout(()=>{ btn.classList.remove('copied'); btn.textContent = 'Copy Message'; }, 2200);
+      };
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(m).then(done).catch(()=>{
+          const ta=document.createElement('textarea');ta.value=m;ta.style.position='fixed';ta.style.opacity='0';
+          document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(_){}document.body.removeChild(ta);done();
+        });
+      } else {
+        const ta=document.createElement('textarea');ta.value=m;ta.style.position='fixed';ta.style.opacity='0';
+        document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(_){}document.body.removeChild(ta);done();
+      }
       return;
     }
     case 'download-tour-ics':   return downloadTourIcs(btn.dataset.tourIdx);

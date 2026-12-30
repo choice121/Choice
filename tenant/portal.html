@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1798597104269"></script>
+  <script src="/js/cp-error-reporter.js?v=1798655896063"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
@@ -13,14 +13,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@1,9..144,400;1,9..144,500&display=swap">
-<link rel="stylesheet" href="/css/cp-design.css?v=1798597104269">
+<link rel="stylesheet" href="/css/cp-design.css?v=1798655896063">
+<link rel="stylesheet" href="/css/cp-household-share.css?v=1798655896063_pay1">
 <script defer src="/config.js"></script>
-<script defer src="/js/supabase.min.js?v=1798597104269"></script>
-<script defer src="/js/cp-ui.js?v=1798597104269"></script>
-<script defer src="/js/cp-chrome.js?v=1798597104269"></script>
-<script defer src="/js/cp-shell.js?v=1798597104269"></script>
-<script defer src="/js/cp-qr.js?v=20261229_hub"></script>
-<script defer src="/js/cp-household-share.js?v=20261229_hub"></script>
+<script defer src="/js/supabase.min.js?v=1798655896063"></script>
+<script defer src="/js/cp-ui.js?v=1798655896063"></script>
+<script defer src="/js/cp-chrome.js?v=1798655896063"></script>
+<script defer src="/js/cp-shell.js?v=1798655896063"></script>
+<script defer src="/js/cp-qr.js?v=1798655896063_hub"></script>
+<script defer src="/js/cp-household-share.js?v=1798655896063_pay1"></script>
 <style>
 /* ═══════════════════════════════════════════════════════════════════════════
    PORTAL — premium design pass
@@ -279,6 +280,56 @@ body[data-portal="tenant"] .mono{font-family:var(--font-mono)}
   font-size:.88rem;font-weight:700;color:var(--acc-warn-text);
   margin-bottom:var(--sp-2);display:flex;align-items:center;gap:var(--sp-2);
 }
+.portal-pay-box{
+  margin:12px 0 10px;padding:12px;border-radius:var(--r-md);
+  background:var(--surface-2);border:1px solid var(--hairline);
+}
+.portal-pay-box-title{
+  font-size:.82rem;font-weight:700;color:var(--text);margin-bottom:3px;
+}
+.portal-pay-box-sub{
+  font-size:.77rem;color:var(--muted);line-height:1.45;margin:0 0 10px;
+}
+.portal-pay-gate{
+  display:flex;align-items:flex-start;gap:7px;padding:8px 10px;
+  border-radius:9px;margin-bottom:10px;
+  background:#fffbeb;border:1px solid #fcd34d;color:#78350f;
+  font-size:.75rem;line-height:1.4;font-weight:500;
+}
+.portal-pay-actions{
+  display:flex;flex-direction:column;gap:8px;
+}
+.portal-pay-card{
+  display:flex;align-items:center;gap:11px;padding:10px 12px;
+  background:var(--surface);border:1px solid var(--hairline);border-radius:11px;
+  text-decoration:none;color:var(--text);
+  transition:border-color .15s ease,transform .15s ease;
+}
+.portal-pay-card:hover{border-color:#0f2b46;transform:translateY(-1px);}
+.portal-pay-icon{
+  width:36px;height:36px;border-radius:9px;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;color:#fff;
+}
+.portal-pay-icon svg{width:18px;height:18px;}
+.portal-pay-icon--sms{background:linear-gradient(135deg,#0f2b46 0%,#193b5c 100%);}
+.portal-pay-icon--wa{background:linear-gradient(135deg,#25d366 0%,#128c7e 100%);}
+.portal-pay-icon--im{background:linear-gradient(135deg,#007aff 0%,#0055cc 100%);}
+.portal-pay-text{flex:1;min-width:0;}
+.portal-pay-title{font-size:.82rem;font-weight:700;color:var(--text);line-height:1.25;}
+.portal-pay-desc{font-size:.73rem;color:var(--muted);margin-top:1px;}
+.portal-pay-arrow{width:14px;height:14px;color:var(--muted);flex-shrink:0;}
+.portal-pay-footer{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  margin-top:10px;padding-top:9px;border-top:1px dashed var(--hairline);
+}
+.portal-pay-copy{
+  display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:8px;
+  border:1px solid var(--hairline);background:var(--surface);color:var(--text);
+  font-size:.75rem;font-weight:600;font-family:inherit;cursor:pointer;
+}
+.portal-pay-copy:hover{border-color:#0f2b46;}
+.portal-pay-copy.copied{border-color:#16a34a;color:#15803d;background:#f0fdf4;}
+.portal-pay-tip{font-size:.71rem;color:var(--muted);}
 .denied-card,.waitlist-card{
   background:var(--surface);border-radius:var(--r-lg);
   padding:var(--sp-5) var(--sp-6);margin-top:var(--sp-4);
@@ -1097,7 +1148,7 @@ body[data-portal="tenant"] .mono{font-family:var(--font-mono)}
 </div>
 <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false"></div>
 
-<script defer src="/js/tenant/portal.js?v=1798597104269_maint"></script>
+<script defer src="/js/tenant/portal.js?v=1798655896063_maint"></script>
 
 <footer class="portal-footer">
   <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a>

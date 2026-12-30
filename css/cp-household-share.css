@@ -1,0 +1,238 @@
+/* Shared Share Hub UI styles for household member invites (apply/success, portal, admin) */
+
+.cp-share-hub-wrap {
+  background: #f8fafc;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cp-share-hub-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cp-share-hub-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #0f2b46;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.cp-share-hub-head-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.cp-share-hub-kicker {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #1a4b7a;
+  margin-bottom: 2px;
+}
+
+.cp-share-hub-head h2 {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f2b46;
+  line-height: 1.25;
+  margin: 0;
+}
+
+.cp-share-hub-head p {
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.45;
+  margin: 4px 0 0;
+}
+
+.cp-hub-member-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cp-hub-member-card + .cp-hub-member-card {
+  margin-top: 8px;
+}
+
+.cp-hub-member-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.cp-hub-member-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.cp-hub-member-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f2b46;
+  line-height: 1.25;
+}
+
+.cp-hub-member-role {
+  font-size: 12px;
+  color: #475569;
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.cp-hub-member-email {
+  font-size: 11.5px;
+  color: #64748b;
+  margin-top: 1px;
+  word-break: break-all;
+}
+
+.cp-hub-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.3;
+}
+
+.cp-hub-actions-primary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.cp-hub-actions-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cp-hub-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f2b46;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  line-height: 1.2;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.cp-hub-btn:hover {
+  border-color: #0f2b46;
+  background: #f8fafc;
+}
+
+.cp-hub-btn--primary {
+  border-color: #0f2b46;
+  background: #0f2b46;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.cp-hub-btn--primary:hover {
+  border-color: #193b5c;
+  background: #193b5c;
+}
+
+.cp-hub-btn--subtle {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  border-color: #e2e8f0;
+  background: #f8fafc;
+  border-radius: 8px;
+}
+
+.cp-hub-btn--subtle:hover {
+  color: #0f2b46;
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+}
+
+.cp-hub-qr-box {
+  display: none;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  text-align: center;
+}
+
+.cp-hub-qr-caption {
+  font-size: 11.5px;
+  color: #475569;
+  margin-top: 6px;
+}
+
+.cp-hub-manage-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.cp-hub-complete-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  border: 1px solid #86efac;
+  color: #14532d;
+}
+
+.cp-hub-complete-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #0d6e4e;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.cp-share-hub-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: #64748b;
+  line-height: 1.45;
+}
