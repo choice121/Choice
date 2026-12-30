@@ -960,7 +960,7 @@ function renderProperty(p) {
     descEl.closest('.detail-section')?.appendChild(mediaWrap);
   }
 
-  let hasAmenities = false, hasUtilities = false, hasLease = false;
+  let hasAmenities = false, hasLease = false;
 
   const cleanChipList = (list) => list.filter(item => {
     const s = String(item ?? '').trim();
@@ -1023,180 +1023,7 @@ function renderProperty(p) {
       .map(f => `<div class="amenity-item"><i class="fas fa-layer-group"></i>${esc(amenityLabel(f))}</div>`).join('');
   }
 
-  const _CP_UTILITY_LABELS = [
-    ['electric',            'Electric'],
-    ['gas',                 'Gas'],
-    ['heating_fuel',        'Heating Fuel (Propane / Oil)'],
-    ['water',               'Water'],
-    ['well_water',          'Well Water'],
-    ['sewer',               'Sewer'],
-    ['septic_service',      'Septic Service'],
-    ['trash',               'Trash / Garbage'],
-    ['valet_trash',         'Valet Trash'],
-    ['recycling',           'Recycling'],
-    ['stormwater_drainage', 'Stormwater / Drainage'],
-    ['internet',            'Internet'],
-    ['cable',               'Cable / Satellite TV'],
-    ['rbp_tech_package',    'Resident Benefits / Tech Pkg'],
-    ['hoa',                 'HOA Dues'],
-    ['lawn_care',           'Lawn Care'],
-    ['snow_removal',        'Snow Removal'],
-    ['pest_control',        'Pest Control'],
-    ['pool_maintenance',    'Pool Maintenance'],
-    ['gutter_cleaning',     'Gutter Cleaning'],
-    ['hvac_filter_service', 'HVAC Filter Service'],
-    ['renters_insurance',   'Renters Insurance'],
-  ];
-  const utilDetails = (p.utility_details && typeof p.utility_details === 'object') ? p.utility_details : {};
-  const normalizedMatrix = {};
-  const rawMatrix = (utilDetails.utility_matrix && typeof utilDetails.utility_matrix === 'object' && !Array.isArray(utilDetails.utility_matrix))
-    ? utilDetails.utility_matrix
-    : ((utilDetails.matrix && typeof utilDetails.matrix === 'object' && !Array.isArray(utilDetails.matrix))
-        ? utilDetails.matrix
-        : {});
-  const _mapUtilKey = (raw) => {
-    const t = String(raw || '').toLowerCase();
-    if (/electric/.test(t)) return 'electric';
-    if (/\bgas\b|natural gas/.test(t)) return 'gas';
-    if (/propane|heating\s*oil|fuel\s*oil/.test(t)) return 'heating_fuel';
-    if (/well\s*water|private\s*well/.test(t)) return 'well_water';
-    if (/water/.test(t)) return 'water';
-    if (/septic/.test(t)) return 'septic_service';
-    if (/sewer/.test(t)) return 'sewer';
-    if (/valet\s*trash/.test(t)) return 'valet_trash';
-    if (/trash|garbage|refuse/.test(t)) return 'trash';
-    if (/recycl/.test(t)) return 'recycling';
-    if (/storm\s*water|drainage/.test(t)) return 'stormwater_drainage';
-    if (/internet|wi-?fi|broadband|fiber/.test(t)) return 'internet';
-    if (/cable|satellite|\btv\b/.test(t)) return 'cable';
-    if (/resident\s*benefit|rbp|tech\s*package/.test(t)) return 'rbp_tech_package';
-    if (/\bhoa\b|homeowner/.test(t)) return 'hoa';
-    if (/lawn|yard|landscap/.test(t)) return 'lawn_care';
-    if (/snow/.test(t)) return 'snow_removal';
-    if (/pest|extermin/.test(t)) return 'pest_control';
-    if (/pool/.test(t)) return 'pool_maintenance';
-    if (/gutter/.test(t)) return 'gutter_cleaning';
-    if (/hvac\s*filter|air\s*filter/.test(t)) return 'hvac_filter_service';
-    if (/renters?\s*insurance/.test(t)) return 'renters_insurance';
-    return null;
-  };
-  const _normResp = (v) => {
-    if (v && typeof v === 'object') return _normResp(v.responsibility);
-    const s = String(v || '').trim().toLowerCase();
-    if (s === 'tenant' || s === 'landlord' || s === 'shared') return s;
-    return 'n/a';
-  };
-  Object.keys(rawMatrix).forEach(k => {
-    const val = rawMatrix[k];
-    const resp = _normResp(val);
-    const obj = (val && typeof val === 'object') ? val : {};
-    const notes = typeof obj.notes === 'string' ? obj.notes.trim() : '';
-    const billing = typeof obj.billing_method === 'string' ? obj.billing_method.trim().toLowerCase() : '';
-    const amount = (obj.monthly_amount != null && Number.isFinite(Number(obj.monthly_amount))) ? Number(obj.monthly_amount) : null;
-    const tier = typeof obj.verification_tier === 'string' ? obj.verification_tier.trim().toLowerCase() : '';
-    if (billing === 'not_applicable') return;
-    if (resp !== 'n/a' || notes || billing || amount != null) {
-      normalizedMatrix[k] = { responsibility: resp, notes, billing_method: billing, monthly_amount: amount, verification_tier: tier };
-    }
-  });
-  const markIncluded = (val) => {
-    const clean = String(val || '').trim();
-    if (!clean || /^(yes|no|true|false|none)$/i.test(clean) || /smok/i.test(clean)) return;
-    const key = _mapUtilKey(clean);
-    if (key && !normalizedMatrix[key]) {
-      normalizedMatrix[key] = { responsibility: 'landlord', notes: 'Included in rent', billing_method: 'included', verification_tier: 'confirmed' };
-    }
-  };
-  (p.utilities_included || []).forEach(markIncluded);
-  safeArr(utilDetails.utilities_included_confirmed).forEach(markIncluded);
-
-  const matrixRowsHtml = [];
-  const respBadge = (r, billing) => {
-    if (billing === 'hoa_covered') return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(16,185,129,.14);color:#047857">Covered via HOA</span>';
-    if (r === 'landlord') return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(16,185,129,.14);color:#047857">Included (Landlord)</span>';
-    if (r === 'tenant')   return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(59,130,246,.14);color:#1d4ed8">Tenant</span>';
-    if (r === 'shared')   return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(245,158,11,.16);color:#b45309">Shared</span>';
-    return '<span style="display:inline-block;padding:2px 8px;font-size:12px;color:var(--m-muted)">—</span>';
-  };
-  const billingLabelMap = {
-    flat_monthly_fee: 'Flat monthly fee',
-    rubs_shared: 'RUBS / allocated share',
-    owner_account_billback: 'Owner account bill-back',
-    direct_provider: 'Direct provider account',
-    hoa_covered: 'Included via HOA',
-    included: 'Included in rent',
-  };
-  const hasAnyMatrix = Object.keys(normalizedMatrix).length > 0;
-  if (hasAnyMatrix) {
-    _CP_UTILITY_LABELS.forEach(([key, label]) => {
-      const entry = normalizedMatrix[key];
-      if (!entry) return;
-      const noteParts = [];
-      if (entry.monthly_amount != null && entry.monthly_amount > 0) {
-        noteParts.push(`$${Number(entry.monthly_amount).toLocaleString()}/mo`);
-      }
-      if (entry.billing_method && billingLabelMap[entry.billing_method]) {
-        noteParts.push(billingLabelMap[entry.billing_method]);
-      }
-      if (entry.notes) noteParts.push(entry.notes);
-      const tierTag = '';
-      matrixRowsHtml.push(
-        `<tr>` +
-          `<td style="padding:8px 10px;border-bottom:1px solid var(--m-border,rgba(0,0,0,.08));font-weight:600;font-size:13px">${esc(label)}</td>` +
-          `<td style="padding:8px 10px;border-bottom:1px solid var(--m-border,rgba(0,0,0,.08))">${respBadge(entry.responsibility, entry.billing_method)}</td>` +
-          `<td style="padding:8px 10px;border-bottom:1px solid var(--m-border,rgba(0,0,0,.08));font-size:12px;color:var(--m-muted)">${esc(noteParts.join(' · ') || '—')}${tierTag}</td>` +
-        `</tr>`
-      );
-    });
-  }
-
-  const utilRows = [];
-  const fmtUtilVal = (v) => Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean).join(', ') : String(v ?? '').trim();
-  const utilServiceMap = [
-    ['electric', 'Electric Service', 'fa-plug'],
-    ['gas', 'Gas Service', 'fa-fire-flame-simple'],
-    ['water_source', 'Water Source', 'fa-droplet'],
-    ['sewer', 'Sewer Service', 'fa-faucet-drip'],
-    ['utilities', 'Utility Hookups / Services', 'fa-network-wired'],
-  ];
-  utilServiceMap.forEach(([key, label, icon]) => {
-    const val = fmtUtilVal(utilDetails[key]);
-    if (val && !/^(none|no|false)$/i.test(val) && !/smok/i.test(val)) {
-      utilRows.push(`<div class="amenity-item"><i class="fas ${icon}"></i>${label}: ${esc(val)}</div>`);
-    }
-  });
-  const _handledUtilKeys = new Set(['electric', 'gas', 'water_source', 'sewer', 'utilities', 'utility_matrix', 'matrix', 'utilities_included_confirmed']);
-  Object.keys(utilDetails).forEach((k) => {
-    if (_handledUtilKeys.has(k)) return;
-    if (/(?:pet|smok|lease_term|available_date|zestimate|agent|broker|source|admin|showing|listing_id)/i.test(k)) return;
-    const rawVal = utilDetails[k];
-    if (rawVal != null && typeof rawVal === 'object' && !Array.isArray(rawVal)) return;
-    const val = fmtUtilVal(rawVal);
-    if (!val || /^(none|no|false|null)$/i.test(val) || /smok|pet/i.test(val)) return;
-    const lbl = k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-    utilRows.push(`<div class="amenity-item"><i class="fas fa-bolt"></i>${esc(lbl)}: ${esc(val)}</div>`);
-  });
-  if (p.ev_charging && p.ev_charging !== 'none') {
-    utilRows.push(`<div class="amenity-item"><i class="fas fa-charging-station icon-teal"></i>EV Charging: ${esc(amenityLabel(p.ev_charging))}</div>`);
-  }
-
-  if (matrixRowsHtml.length || utilRows.length) {
-    hasUtilities = true;
-    const gridEl = document.getElementById('utilitiesGrid');
-    const matrixBlock = matrixRowsHtml.length
-      ? `<div style="grid-column:1/-1;overflow-x:auto;border:1px solid var(--m-border,rgba(0,0,0,.1));border-radius:10px;background:var(--m-surface,transparent)">` +
-          `<table style="width:100%;border-collapse:collapse;text-align:left">` +
-            `<thead><tr style="background:rgba(15,43,70,.05)">` +
-              `<th style="padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--m-muted)">Utility / Service</th>` +
-              `<th style="padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--m-muted)">Paid By</th>` +
-              `<th style="padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--m-muted)">Billing / Notes</th>` +
-            `</tr></thead><tbody>${matrixRowsHtml.join('')}</tbody>` +
-          `</table>` +
-        `</div>` +
-        `<div style="grid-column:1/-1;font-size:12px;color:var(--m-muted);line-height:1.5">Final utility responsibilities and any provider accounts are confirmed in your written lease agreement before signing. Heating, cooling, laundry, and parking details appear below under Property Details.</div>`
-      : '';
-    gridEl.innerHTML = matrixBlock + utilRows.join('');
-  }
+  // Utilities are stated inside the listing description when available rather than in a separate UI table/fields.
 
   const leaseItems = [];
   const rawFeeDisplay = String(p.application_fee_display || 'structured_only').toLowerCase();
@@ -1225,12 +1052,11 @@ function renderProperty(p) {
   const detailTabsSection = document.getElementById('detailTabsSection');
   const detailTabsBar = document.getElementById('detailTabs');
   const panelAmenities = document.getElementById('panelAmenities');
-  if (hasAmenities || hasUtilities || hasLease) {
+  if (hasAmenities || hasLease) {
     detailTabsSection.style.display = '';
     if (detailTabsBar) detailTabsBar.style.display = 'none';
     const tabConfig = [
       { tabId: 'tabAmenities', panelId: 'panelAmenities', has: hasAmenities },
-      { tabId: 'tabUtilities', panelId: 'panelUtilities', has: hasUtilities },
       { tabId: 'tabLease',     panelId: 'panelLease',     has: hasLease     },
     ];
     tabConfig.forEach(({ panelId, has }) => {
@@ -1239,22 +1065,20 @@ function renderProperty(p) {
       panelEl.classList.toggle('active', Boolean(has));
       panelEl.style.display = has ? 'block' : 'none';
     });
-    const utilSub = document.getElementById('utilitiesSubhead');
-    if (utilSub) utilSub.style.marginTop = hasAmenities ? '22px' : '0';
     const leaseSub = document.getElementById('leaseSubhead');
-    if (leaseSub) leaseSub.style.marginTop = (hasAmenities || hasUtilities) ? '22px' : '0';
+    if (leaseSub) leaseSub.style.marginTop = hasAmenities ? '22px' : '0';
   } else {
     detailTabsSection.style.display = '';
-    detailTabsBar.style.display = 'none';
+    if (detailTabsBar) detailTabsBar.style.display = 'none';
     document.querySelectorAll('.detail-tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
     document.querySelectorAll('.detail-tab-panel').forEach(pl => pl.classList.remove('active'));
     if (panelAmenities) {
       panelAmenities.classList.add('active');
       panelAmenities.innerHTML = `
         <div class="prop-denied-box" style="margin-top:0">
-          <strong>Full feature &amp; utility sheet confirmed before signing.</strong>
+          <strong>Full feature list confirmed before signing.</strong>
           <p style="margin:10px 0 0;color:var(--m-muted);line-height:1.65">
-            Exact utility responsibilities, appliances, and home systems are verified and itemized directly in your written lease agreement so there are no surprises before you sign.
+            Included appliances, home systems, and lease details are itemized directly in your written lease agreement before you sign.
           </p>
         </div>`;
     }
@@ -4596,30 +4420,6 @@ function renderMoveInEstimator(p) {
     };
   };
 
-  // Utility summary line
-  const ud = (p.utility_details && typeof p.utility_details === 'object') ? p.utility_details : {};
-  const mx = (ud.utility_matrix && typeof ud.utility_matrix === 'object' && !Array.isArray(ud.utility_matrix))
-    ? ud.utility_matrix
-    : ((ud.matrix && typeof ud.matrix === 'object' && !Array.isArray(ud.matrix)) ? ud.matrix : {});
-  const includedList = [];
-  const tenantList = [];
-  Object.entries(mx).forEach(([k, v]) => {
-    const resp = v && typeof v === 'object' ? String(v.responsibility || '').toLowerCase() : String(v || '').toLowerCase();
-    const billing = v && typeof v === 'object' ? String(v.billing_method || '').toLowerCase() : '';
-    if (billing === 'not_applicable' || billing === 'confirm_in_lease') return;
-    const label = k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-    if (resp === 'landlord') includedList.push(label);
-    if (resp === 'tenant') tenantList.push(label);
-  });
-  (p.utilities_included || []).forEach(u => {
-    const clean = String(u || '').trim();
-    if (clean && !includedList.some(x => x.toLowerCase() === clean.toLowerCase())) includedList.push(clean);
-  });
-  const utilSummary = [
-    includedList.length ? `Included: ${includedList.join(', ')}` : '',
-    tenantList.length ? `Tenant pays: ${tenantList.join(', ')}` : '',
-  ].filter(Boolean).join(' · ') || 'Utilities confirmed in your written lease before signing.';
-
   // Default to the 1st of next month
   const now = new Date();
   const def = new Date(now.getFullYear(), now.getMonth() + 1, 1);
@@ -4875,8 +4675,6 @@ function renderPropFacts(p) {
       mRow('Cooling System', sys.hvac_cooling?.value, sys.hvac_cooling?.status),
       mRow('HVAC Air Filter Care', filterTxt, filterInfo?.status),
       mRow('Water Heater', sys.water_heater?.value, sys.water_heater?.status),
-      mRow('Water Supply', sys.water_supply, ''),
-      mRow('Sewer / Septic', sys.sewer_type, ''),
       mRow('Water Filtration / Softener', sys.water_softener_filtration?.value, sys.water_softener_filtration?.status),
       mRow('Sprinklers / Irrigation', env.sprinklers_irrigation?.value, env.sprinklers_irrigation?.status),
       (() => { const u = upkText(upk.lawn_care); return mRow('Lawn & Yard Care', u.text, u.status); })(),
