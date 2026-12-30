@@ -3781,18 +3781,18 @@ class RentalApplication {
                 govIdTypeLabel: 'Government ID Type (Optional)',
                 govIdNumberLabel: 'Government ID Number (Optional)',
                 coApplicantCheckbox: 'Include additional adult applicant(s), guarantor(s), or co-signer(s)',
-                coApplicantSectionHint: 'Add all adults (18+) who will reside in the home or provide financial support ($50 application fee per person). For each person, choose whether you enter their details & authorize screening on their behalf now or send them a private email link to finish their own details & consent.',
+                coApplicantSectionHint: 'Add all adults (18+) who will reside in the home or provide financial support ($50 application fee per person). For each person, either send them a private link by text after submitting or enter their info and sign for them right here.',
                 addAnotherApplicant: 'Add Another Co-Applicant / Guarantor / Co-Signer',
                 coApplicantInfo: 'Additional Household Member / Supporter',
                 coRoleLabel: 'Role Classification',
                 roleCoApplicant: 'Co-Applicant (Occupying Adult)',
                 roleGuarantor: 'Guarantor (Non-Occupying Financial Support)',
                 roleCoSigner: 'Co-Signer (Financial Support)',
-                coMethodLabel: 'Information Submission Method',
-                methodATitle: 'Primary enters & authorizes now',
-                methodADesc: 'You complete their details and authorize screening on their behalf right here — no private link or involvement required from them.',
-                methodBTitle: 'Send private self-complete link',
-                methodBDesc: 'Enter only Name, Email, Phone & Role. They complete sensitive details & upload docs privately.',
+                coMethodLabel: 'How should we collect their information?',
+                methodATitle: "I'll enter their info & sign for them",
+                methodADesc: 'Faster if you already have their SSN (last 4), ID, income, and permission right now.',
+                methodBTitle: 'Send them a private link',
+                methodBDesc: 'After you submit, tap once to text them the link. They fill in their own details & sign.',
                 coFirstNameLabel: 'First Name',
                 coLastNameLabel: 'Last Name',
                 coEmailLabel: 'Email Address',
@@ -3807,7 +3807,7 @@ class RentalApplication {
                 coEmploymentDurationLabel: 'Duration of Employment',
                 coEmploymentDurationPlaceholder: 'e.g., 2 years',
                 coConsentLabelMethodA: 'I certify that I have this person’s explicit permission and legal authority to submit their personal, SSN, and financial details, and I directly authorize Choice Properties and its consumer reporting agencies to conduct credit, background, eviction, and income screening checks on their behalf (no private link or action from them is required).',
-                coConsentLabelMethodB: 'I confirm this person has agreed to be added to this rental application and understand they will receive a private link to complete their details and sign their own screening consent.',
+                coConsentLabelMethodB: 'I confirm this person has agreed to be added to this rental application. After submitting, I will text them their private link so they can finish their details and sign their own screening consent.',
                 coConsentLabel: 'I certify that I have this person’s explicit permission and legal authority to submit their personal, SSN, and financial details, and I directly authorize Choice Properties and its consumer reporting agencies to conduct credit, background, eviction, and income screening checks on their behalf (no private link or action from them is required).',
                 contactPrefsHeader: 'Contact Preferences',
                 prefContactMethod: 'Preferred Contact Method',
@@ -4079,18 +4079,18 @@ class RentalApplication {
                 govIdTypeLabel: 'Tipo de Identificación Oficial (Opcional)',
                 govIdNumberLabel: 'Número de Identificación Oficial (Opcional)',
                 coApplicantCheckbox: 'Incluir co-solicitante(s), garante(s) o co-firmante(s) adultos adicionales',
-                coApplicantSectionHint: 'Agregue a todos los adultos (18+) que residirán en la vivienda o brindarán respaldo financiero ($50 por persona). Para cada persona, elija si ingresa sus datos y autoriza la evaluación en su nombre ahora o si le envía un enlace privado por correo para completar sus propios datos y consentimiento.',
+                coApplicantSectionHint: 'Agregue a todos los adultos (18+) que residirán en la vivienda o brindarán respaldo financiero ($50 por persona). Para cada persona, envíele un enlace privado por texto después de enviar o ingrese sus datos y firme por ellos aquí mismo.',
                 addAnotherApplicant: 'Agregar Otro Co-Solicitante / Garante / Co-Firmante',
                 coApplicantInfo: 'Miembro Adicional / Respaldo Financiero',
                 coRoleLabel: 'Clasificación de Rol',
                 roleCoApplicant: 'Co-Solicitante (Adulto Ocupante)',
                 roleGuarantor: 'Garante (Apoyo Financiero No Ocupante)',
                 roleCoSigner: 'Co-Firmante (Apoyo Financiero)',
-                coMethodLabel: 'Método de Envío de Información',
-                methodATitle: 'El principal ingresa y autoriza ahora',
-                methodADesc: 'Usted completa sus datos y autoriza la evaluación en su nombre aquí mismo — no se enviará enlace privado ni deberán intervenir.',
-                methodBTitle: 'Enviar enlace privado para autocompletar',
-                methodBDesc: 'Ingrese solo Nombre, Correo, Teléfono y Rol. Ellos completan datos sensibles y documentos en privado.',
+                coMethodLabel: '¿Cómo recopilamos su información?',
+                methodATitle: 'Ingresaré sus datos y firmaré por ellos',
+                methodADesc: 'Más rápido si ya tienes su SSN (últimos 4), ID, ingresos y permiso ahora mismo.',
+                methodBTitle: 'Enviarles un enlace privado',
+                methodBDesc: 'Después de enviar, toca una vez para enviarles el enlace por texto. Ellos completan y firman.',
                 coFirstNameLabel: 'Nombre',
                 coLastNameLabel: 'Apellido',
                 coEmailLabel: 'Correo Electrónico',
@@ -4105,7 +4105,7 @@ class RentalApplication {
                 coEmploymentDurationLabel: 'Tiempo en el empleo',
                 coEmploymentDurationPlaceholder: 'ej., 2 años',
                 coConsentLabelMethodA: 'Certifico que cuento con el permiso expreso y la autoridad legal de esta persona para enviar sus datos personales, SSN e ingresos, y autorizo directamente a Choice Properties y a sus agencias de informes al consumidor a realizar verificaciones de crédito, antecedentes, desalojos e ingresos en su nombre (sin requerir enlace privado ni acción de su parte).',
-                coConsentLabelMethodB: 'Confirmo que esta persona aceptó ser incluida en esta solicitud y entiendo que recibirá un enlace privado para completar sus datos y autorizar su propia verificación.',
+                coConsentLabelMethodB: 'Confirmo que esta persona aceptó ser incluida en esta solicitud. Después de enviar, le enviaré su enlace privado por texto para que complete sus datos y firme su consentimiento.',
                 coConsentLabel: 'Certifico que cuento con el permiso expreso y la autoridad legal de esta persona para enviar sus datos personales, SSN e ingresos, y autorizo directamente a Choice Properties y a sus agencias de informes al consumidor a realizar verificaciones de crédito, antecedentes, desalojos e ingresos en su nombre (sin requerir enlace privado ni acción de su parte).',
                 contactPrefsHeader: 'Preferencias de Contacto',
                 prefContactMethod: 'Método de Contacto Preferido',
@@ -5371,14 +5371,20 @@ class RentalApplication {
         if (methodBadge) {
             methodBadge.classList.toggle('co-badge-method--invited', method === 'invited');
             methodBadge.textContent = method === 'invited'
-                ? (lang === 'es' ? 'Enlace Privado' : 'Private Link')
-                : (lang === 'es' ? 'Autorizado por Principal' : 'Authorized by Primary');
+                ? (lang === 'es' ? 'Enlace por Texto' : 'Private Link (Text)')
+                : (lang === 'es' ? 'Tú ingresas y firmas' : 'You enter & sign');
         }
         const t = this.getTranslations();
+        const emailLbl = card.querySelector('.co-lbl-email');
+        if (emailLbl) {
+            emailLbl.textContent = method === 'invited'
+                ? (lang === 'es' ? 'Correo Electrónico (para el expediente)' : 'Email Address (for application record)')
+                : (t.coEmailLabel || 'Email Address');
+        }
         const consentTextEl = card.querySelector('.co-consent-text');
         if (consentTextEl) {
             consentTextEl.textContent = method === 'invited'
-                ? (t.coConsentLabelMethodB || 'I confirm this person has agreed to be added to this rental application and understand they will receive a private link to complete their details and sign their own screening consent.')
+                ? (t.coConsentLabelMethodB || 'I confirm this person has agreed to be added to this rental application. After submitting, I will text them their private link so they can finish their details and sign their own screening consent.')
                 : (t.coConsentLabelMethodA || 'I certify that I have this person’s explicit permission and legal authority to submit their personal, SSN, and financial details, and I directly authorize Choice Properties and its consumer reporting agencies to conduct credit, background, eviction, and income screening checks on their behalf (no private link or action from them is required).');
         }
         const helperEl = card.querySelector('.co-role-helper');
@@ -5677,15 +5683,15 @@ class RentalApplication {
         const methodBText = card.querySelector('.co-method-b-text');
         if (methodBText) {
             methodBText.textContent = lang === 'es'
-                ? 'Después de enviar la solicitud, esta persona recibirá un enlace privado seguro para ingresar su fecha de nacimiento, los últimos 4 dígitos de su SSN, historial/solvencia, cargar sus documentos de respaldo y firmar su consentimiento de evaluación — sin crear solicitudes duplicadas.'
-                : 'After submission, this person will receive a private secure link to enter their own DOB, last 4 digits of SSN, financial details, upload supporting documents, and sign their screening consent — without creating a duplicate application.';
+                ? 'Envía esta solicitud primero y luego toca un botón para enviarle el enlace privado por texto desde tu teléfono. Ellos completan sus datos sensibles, suben su ID y firman en privado.'
+                : 'Submit your application first, then tap once to text them their private link from your phone. They enter their own private details, upload ID, and sign on their phone.';
         }
         const recPill = card.querySelector('.method-recommended-pill');
         if (recPill) recPill.textContent = lang === 'es' ? 'Recomendado' : 'Recommended';
         const cmpNote = card.querySelector('.co-method-compare-text');
         if (cmpNote) cmpNote.textContent = lang === 'es'
-            ? 'El enlace privado protege su privacidad y te ahorra tiempo: solo necesitas su nombre, correo y teléfono.'
-            : 'Private link protects their privacy & saves you time — you only need their name, email, and phone.';
+            ? 'El enlace privado protege su privacidad y te ahorra tiempo: solo necesitas su nombre, teléfono y correo para el expediente.'
+            : 'Private link protects their privacy & saves you time — you only need their name, phone, and email for the record.';
         const colSpan = card.querySelector('.co-collapse-label');
         if (colSpan) colSpan.textContent = card.classList.contains('is-collapsed')
             ? (lang === 'es' ? 'Expandir' : 'Expand')
@@ -5760,24 +5766,24 @@ class RentalApplication {
             </div>
 
             <div class="form-group">
-                <label class="required co-lbl-method">${t.coMethodLabel || 'Information Submission Method'}</label>
+                <label class="required co-lbl-method">${t.coMethodLabel || 'How should we collect their information?'}</label>
                 <div class="method-selector-grid">
                     <label class="method-option-card ${methodVal === 'primary_completed' ? 'active' : ''}">
                         <input type="radio" class="co-method-radio" name="${methodName}" value="primary_completed" ${methodVal === 'primary_completed' ? 'checked' : ''}>
                         <div class="method-option-body">
-                            <div class="method-option-title co-method-a-title">${t.methodATitle || 'Primary enters & authorizes now'}</div>
-                            <div class="method-option-desc co-method-a-desc">${t.methodADesc || 'You complete their details and authorize screening on their behalf right here — no private link or involvement required from them.'}</div>
+                            <div class="method-option-title co-method-a-title">${t.methodATitle || "I'll enter their info & sign for them"}</div>
+                            <div class="method-option-desc co-method-a-desc">${t.methodADesc || 'Faster if you already have their SSN (last 4), ID, income, and permission right now.'}</div>
                         </div>
                     </label>
                     <label class="method-option-card ${methodVal === 'invited' ? 'active' : ''}">
                         <input type="radio" class="co-method-radio" name="${methodName}" value="invited" ${methodVal === 'invited' ? 'checked' : ''}>
                         <div class="method-option-body">
-                            <div class="method-option-title"><span class="co-method-b-title">${t.methodBTitle || 'Send private self-complete link'}</span><span class="method-recommended-pill">${lang === 'es' ? 'Recomendado' : 'Recommended'}</span></div>
-                            <div class="method-option-desc co-method-b-desc">${t.methodBDesc || 'Enter only Name, Email, Phone & Role. They complete sensitive details & upload docs privately.'}</div>
+                            <div class="method-option-title"><span class="co-method-b-title">${t.methodBTitle || 'Send them a private link'}</span><span class="method-recommended-pill">${lang === 'es' ? 'Recomendado' : 'Recommended'}</span></div>
+                            <div class="method-option-desc co-method-b-desc">${t.methodBDesc || 'After you submit, tap once to text them the link. They fill in their own details & sign.'}</div>
                         </div>
                     </label>
                 </div>
-                <p class="co-method-compare-note"><i class="fas fa-check-circle" aria-hidden="true"></i><span class="co-method-compare-text">${lang === 'es' ? 'El enlace privado protege su privacidad y te ahorra tiempo: solo necesitas su nombre, correo y teléfono.' : 'Private link protects their privacy & saves you time — you only need their name, email, and phone.'}</span></p>
+                <p class="co-method-compare-note"><i class="fas fa-check-circle" aria-hidden="true"></i><span class="co-method-compare-text">${lang === 'es' ? 'El enlace privado protege su privacidad y te ahorra tiempo: solo necesitas su nombre, teléfono y correo para el expediente.' : 'Private link protects their privacy & saves you time — you only need their name, phone, and email for the record.'}</span></p>
             </div>
 
             <div class="form-row">
@@ -5807,10 +5813,10 @@ class RentalApplication {
             </div>
 
             <div class="method-b-notice co-method-b-notice" style="display:none;">
-                <i class="fas fa-envelope-open-text"></i>
+                <i class="fas fa-comment-dots"></i>
                 <div class="co-method-b-text">${lang === 'es'
-                    ? 'Después de enviar la solicitud, esta persona recibirá un enlace privado seguro para ingresar su fecha de nacimiento, los últimos 4 dígitos de su SSN, historial/solvencia, cargar sus documentos de respaldo y firmar su consentimiento de evaluación — sin crear solicitudes duplicadas.'
-                    : 'After submission, this person will receive a private secure link to enter their own DOB, last 4 digits of SSN, financial details, upload supporting documents, and sign their screening consent — without creating a duplicate application.'}</div>
+                    ? 'Envía esta solicitud primero y luego toca un botón para enviarle el enlace privado por texto desde tu teléfono. Ellos completan sus datos sensibles, suben su ID y firman en privado.'
+                    : 'Submit your application first, then tap once to text them their private link from your phone. They enter their own private details, upload ID, and sign on their phone.'}</div>
             </div>
 
             <div class="co-method-a-only">
@@ -5994,7 +6000,7 @@ class RentalApplication {
             <div class="form-group" style="margin-top:10px;">
                 <div class="custom-checkbox">
                     <input type="checkbox" class="co-consent-input" required ${initial.screening_consent ? 'checked' : ''}>
-                    <label class="co-consent-text">${methodVal === 'invited' ? (t.coConsentLabelMethodB || 'I confirm this person has agreed to be added to this rental application and understand they will receive a private link to complete their details and sign their own screening consent.') : (t.coConsentLabelMethodA || t.coConsentLabel || 'I certify that I have this person’s explicit permission and legal authority to submit their personal, SSN, and financial details, and I directly authorize Choice Properties and its consumer reporting agencies to conduct credit, background, eviction, and income screening checks on their behalf (no private link or action from them is required).')}</label>
+                    <label class="co-consent-text">${methodVal === 'invited' ? (t.coConsentLabelMethodB || 'I confirm this person has agreed to be added to this rental application. After submitting, I will text them their private link so they can finish their details and sign their own screening consent.') : (t.coConsentLabelMethodA || t.coConsentLabel || 'I certify that I have this person’s explicit permission and legal authority to submit their personal, SSN, and financial details, and I directly authorize Choice Properties and its consumer reporting agencies to conduct credit, background, eviction, and income screening checks on their behalf (no private link or action from them is required).')}</label>
                 </div>
                 <div class="error-message"></div>
             </div>
@@ -6267,25 +6273,13 @@ class RentalApplication {
         }
     }
 
-    _syncPreSubmitBoxVisibility(list) {
+    _syncPreSubmitBoxVisibility() {
+        // Single-path UX: always send links right after submit (Text Link primary button).
+        // Keep #preSubmitSyncBox in DOM hidden for backwards-compatibility with E2E assertions.
         const box = document.getElementById('preSubmitSyncBox');
         if (!box) return;
-        const arr = Array.isArray(list) ? list : (this._collectCoApplicants ? this._collectCoApplicants() : []);
-        const invited = arr.filter(c => this._normalizeSubmissionMethod(c.submission_method) === 'invited');
-        box.style.display = invited.length > 0 ? 'block' : 'none';
-        const sumEl = document.getElementById('preSubmitSyncSummary');
-        if (sumEl) {
-            if (invited.length > 0) {
-                const es = (this.state.language || 'en') === 'es';
-                const names = invited.map(m => [m.first_name, m.last_name].filter(Boolean).join(' ') || (es ? 'Sin nombre' : 'Unnamed')).join(', ');
-                sumEl.textContent = es
-                    ? `${invited.length} enlace${invited.length === 1 ? '' : 's'} privado${invited.length === 1 ? '' : 's'} listo${invited.length === 1 ? '' : 's'} para enviar (${names}).`
-                    : `${invited.length} private link${invited.length === 1 ? '' : 's'} ready to share (${names}).`;
-                sumEl.style.display = 'block';
-            } else {
-                sumEl.style.display = 'none';
-            }
-        }
+        box.style.display = 'none';
+        box.hidden = true;
     }
 
     _bindPreSubmitSync() {

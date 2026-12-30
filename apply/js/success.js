@@ -37,7 +37,7 @@
         return ok + '/' + total + ' supporting document(s) attached';
       },
       invitedNote: function (n) {
-        return n + ' private co-applicant invite link(s) dispatched';
+        return n + ' private link(s) ready to text below';
       }
     },
     es: {
@@ -75,7 +75,7 @@
         return ok + '/' + total + ' documento(s) de respaldo adjuntos';
       },
       invitedNote: function (n) {
-        return n + ' enlace(s) privado(s) de co-solicitante enviado(s)';
+        return n + ' enlace(s) privado(s) listo(s) para enviar por texto abajo';
       }
     }
   };
@@ -279,20 +279,21 @@
       if (ctx.pendingInvites && ctx.pendingInvites.length > 0 && window.CPHouseholdShare) {
         hubCard.hidden = false;
         setText('shareHubHeading', ctx.lang === 'es'
-          ? 'Comparta el Enlace Privado Con Su Hogar'
-          : 'Share Private Link With Household Members');
+          ? 'Envíe el Enlace Privado por Texto'
+          : 'Send Private Link by Text');
         setText('shareHubSub', ctx.lang === 'es'
-          ? 'También enviamos un correo, pero enviar un texto, mostrar el código QR o entregar su dispositivo es mucho más rápido.'
-          : 'We sent an email as a backup, but texting, scanning a QR code, or handing off your device is much faster.');
+          ? 'Toca abajo para abrir Mensajes con el enlace privado listo para enviar. También puedes copiarlo, mostrar el código QR o entregar tu dispositivo si están contigo.'
+          : 'Tap below to open your Messages app with the private link already typed in — just hit Send. You can also copy the link, show a QR code, or hand off your device if they are right next to you.');
         var noteEl = document.getElementById('shareHubPortalNote');
         if (noteEl) {
           noteEl.innerHTML = ctx.lang === 'es'
             ? 'Si recarga o cierra esta pestaña, puede volver a abrir, copiar, enviar por texto o administrar todos los enlaces en cualquier momento desde <strong>Abrir Portal del Residente</strong>.'
-            : 'If you refresh or close this tab, you can reopen, copy, text, or manage all household links anytime inside <strong>Open Resident Portal</strong> below.';
+            : 'If you refresh or close this tab, you can reopen, text, copy, or manage all household links anytime inside <strong>Open Resident Portal</strong> below.';
         }
         window.CPHouseholdShare.renderHub(hubMount, {
           members: ctx.pendingInvites,
           propertyAddress: ctx.propertyAddress,
+          lang: ctx.lang,
         });
       } else {
         hubCard.hidden = true;

@@ -16,10 +16,10 @@
       shareMsgTail: ' using this link: ',
       copyLink: 'Copy Link',
       copied: 'Copied!',
-      textSms: 'Text (SMS)',
+      textLinkTo: function (name) { return name ? ('Text Link to ' + name) : 'Text Link'; },
       share: 'Share',
       whatsapp: 'WhatsApp',
-      qrCode: 'QR Code',
+      qrCode: 'Show QR',
       handOff: 'Hand Off Privately',
       qrScanPrefix: 'Scan with ',
       qrScanSuffix: "'s phone camera to open privately.",
@@ -57,10 +57,10 @@
       shareMsgTail: ' usando este enlace: ',
       copyLink: 'Copiar Enlace',
       copied: '¡Copiado!',
-      textSms: 'Texto (SMS)',
+      textLinkTo: function (name) { return name ? ('Enviar Texto a ' + name) : 'Enviar por Texto'; },
       share: 'Compartir',
       whatsapp: 'WhatsApp',
-      qrCode: 'Código QR',
+      qrCode: 'Ver QR',
       handOff: 'Entregar Dispositivo',
       qrScanPrefix: 'Escanea con la cámara del teléfono de ',
       qrScanSuffix: ' para abrirlo en privado.',
@@ -212,13 +212,14 @@
 
       var actionsHtml = '';
       if (showShare) {
+        var firstNameForBtn = String(m.first_name || '').trim() || String(m.name || '').trim().split(/\s+/)[0] || '';
         actionsHtml += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">'
-          + '<button type="button" data-hub-copy="' + idx + '" style="' + primaryBtnStyle + '">' + esc(t.copyLink) + '</button>'
-          + '<a href="' + esc(buildSmsHref(m, prop, lang)) + '" style="' + btnStyle + '">' + esc(t.textSms) + '</a>'
+          + '<a href="' + esc(buildSmsHref(m, prop, lang)) + '" data-hub-sms="' + idx + '" style="' + primaryBtnStyle + '">' + esc(t.textLinkTo(firstNameForBtn)) + '</a>'
+          + '<button type="button" data-hub-copy="' + idx + '" style="' + btnStyle + '">' + esc(t.copyLink) + '</button>'
+          + '<button type="button" data-hub-qr="' + idx + '" style="' + btnStyle + '">' + esc(t.qrCode) + '</button>'
           + (typeof navigator.share === 'function'
               ? '<button type="button" data-hub-native="' + idx + '" style="' + btnStyle + '">' + esc(t.share) + '</button>'
               : '<a href="' + esc(buildWhatsAppHref(m, prop, lang)) + '" target="_blank" rel="noopener" style="' + btnStyle + '">' + esc(t.whatsapp) + '</a>')
-          + '<button type="button" data-hub-qr="' + idx + '" style="' + btnStyle + '">' + esc(t.qrCode) + '</button>'
           + '<a href="' + esc(buildHandoffUrl(url)) + '" style="' + btnStyle + '">' + esc(t.handOff) + '</a>'
           + '</div>'
           + '<div data-hub-qr-box="' + idx + '" style="display:none;margin-top:10px;padding:12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;text-align:center">'
