@@ -103,6 +103,7 @@ export const CLIENT_SAFE_PROPERTY_FIELDS = [
   'garage_spaces',
   'monthly_rent',
   'security_deposit',
+  'move_in_special_config',
   'last_months_rent',
   'application_fee',
   'admin_fee',
@@ -748,12 +749,19 @@ export function projectClientSafeProperty(
     if (computed !== null) safe.security_deposit = computed;
   }
 
+  // Preserve validated move_in_special_config from row or clientOverrides (only if no reduced deposit conflict)
+  const resolvedSpecialCfg = sanitizeMoveInSpecialConfig(co?.move_in_special_config ?? row.move_in_special_config);
+  if (resolvedSpecialCfg) {
+    safe.move_in_special_config = resolvedSpecialCfg;
+  } else {
+    delete safe.move_in_special_config;
+  }
+
   // Never emit card/detail promo or screening badges in client-safe API responses
   for (const hiddenKey of [
     'benefit_summary',
     'screening_policy',
     'move_in_special',
-    'move_in_special_config',
     'deposit_policy',
     'lease_terms',
     'minimum_lease_months',

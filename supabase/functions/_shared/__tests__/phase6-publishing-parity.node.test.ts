@@ -309,7 +309,6 @@ test('CLIENT_SAFE property column lists stay synchronized across backend project
     'benefit_summary',
     'screening_policy',
     'move_in_special',
-    'move_in_special_config',
     'deposit_policy',
     'lease_terms',
     'minimum_lease_months',

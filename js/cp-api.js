@@ -546,7 +546,7 @@ const CLIENT_SAFE_PROPERTY_COLUMNS = [
   'year_built', 'floors', 'total_units', 'bedrooms',
   'bathrooms', 'half_bathrooms', 'total_bathrooms', 'square_footage',
   'lot_size_sqft', 'garage_spaces', 'monthly_rent', 'security_deposit',
-  'last_months_rent', 'application_fee', 'admin_fee', 'cleaning_fee',
+  'move_in_special_config', 'last_months_rent', 'application_fee', 'admin_fee', 'cleaning_fee',
   'cleaning_fee_refundable', 'key_deposit', 'hoa_fee', 'hoa_fee_frequency',
   'parking', 'parking_fee', 'ev_charging', 'amenities',
   'appliances', 'utilities_included', 'utility_details', 'structural_details',

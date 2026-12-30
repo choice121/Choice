@@ -427,10 +427,11 @@ Deno.serve(async (req) => {
 
   const action = typeof body.action === "string" ? body.action.trim() : "";
   const mode = typeof body.mode === "string" ? body.mode.trim() : "";
-  const isPublishEnrich = internalAuth && (mode === "publish_enrich" || action === "enrich_google_places");
+  const isApifyBatchEnrich = internalAuth && (mode === "publish_enrich" || action === "enrich_google_places");
+  const isGeoapifyWarmup = internalAuth && (mode === "geoapify_baseline" || action === "warmup_geoapify");
 
-  // Internal publish-time batch enrichment (called non-blocking from publish-batch)
-  if (isPublishEnrich && Array.isArray(body.property_ids)) {
+  // Internal publish-time batch location enrichment (Geoapify-only warmup by default; Apify only when explicitly requested)
+  if ((isApifyBatchEnrich || isGeoapifyWarmup) && Array.isArray(body.property_ids)) {
     const propIds = Array.from(
       new Set(
         body.property_ids
@@ -463,7 +464,7 @@ Deno.serve(async (req) => {
       const res = await resolveAndPersistForProperty(
         admin,
         { id: String(prop.id), lat: prop.lat, lng: prop.lng, city: prop.city, state: prop.state },
-        { publishEnrich: true, cellCache },
+        { publishEnrich: isApifyBatchEnrich, cellCache },
       );
       results.push({
         property_id: String(prop.id),

@@ -28,14 +28,11 @@ import {
 import { extractPosterProfileSignal } from '../_shared/apify-normalizer.ts';
 import { matchProhibitedProfiles, type ProhibitedProfileRule } from '../_shared/property-validation.ts';
 import {
-  computeCompletenessAndAnomalies,
   computePortalHealthAlerts,
   computePublicContextFlags,
   computeRecordDriftDiff,
   computeSourceSnapshotHash,
-  fetchFemaFloodZone,
   mergeSecondarySourceFacts,
-  type PhotoAnnotation,
 } from '../_shared/import-intelligence.ts';
 import {
   cleanMisclassifiedExteriorFeatures,
@@ -1049,8 +1046,6 @@ Deno.serve(async (req) => {
 
     const prevConflicts = Array.isArray(primary.verification_conflicts) ? primary.verification_conflicts : [];
     const nextConflicts = [...prevConflicts, ...fusion.conflicts];
-    const annotations = Array.isArray(primary.photo_annotations) ? primary.photo_annotations as PhotoAnnotation[] : [];
-    const nextComp = computeCompletenessAndAnomalies(fusion.merged, annotations);
     const nextCtx = computePublicContextFlags(fusion.merged);
     const nextHash = computeSourceSnapshotHash(fusion.merged);
 
@@ -1058,9 +1053,6 @@ Deno.serve(async (req) => {
       field_provenance: nextFp,
       verification_conflicts: nextConflicts,
       public_context: nextCtx,
-      completeness_score: nextComp.score,
-      missing_critical_fields: nextComp.missing_critical_fields,
-      anomaly_flags: nextComp.anomaly_flags,
       source_snapshot_hash: nextHash,
       updated_at: new Date().toISOString(),
     };
@@ -1085,7 +1077,6 @@ Deno.serve(async (req) => {
       secondary_id: secondaryId,
       filled_fields: fusion.filled_fields,
       conflicts_added: fusion.conflicts.length,
-      completeness_score: nextComp.score,
     }, req);
   }
 
@@ -1223,9 +1214,10 @@ Deno.serve(async (req) => {
         invariants_note: {
           application_fee: 50,
           application_fee_in_description: false,
-          security_deposit_policy: 'Respect deposit_policy (e.g., $0, $500, $1,000, 0.5x, 1x monthly_rent, split). Default 1x when unset.',
+          security_deposit_in_description: false,
+          security_deposit_policy: 'Majority standard 1x monthly_rent deposit; select properties $1,000 flat OR move-in special (never stacked together). Deposit displays cleanly in its own tag outside the description.',
           preserve_original_description: true,
-          description_standard: 'Write a unique manual AI description grounded in authentic facts with zero $50/$59 fee mentions and zero contradictions.',
+          description_standard: 'Write a rich, factual, plain-spoken human description (zero AI clichés or bolding) including confirmed utilities and zero deposit amounts. Mention prior evictions only when recommended_assignment.second_chance_mention_in_description is true, using short neutral wording with zero extra conditions.',
           unknown_fallback_status: 'unknown_confirm_in_lease',
         },
       };
@@ -1615,8 +1607,6 @@ Deno.serve(async (req) => {
     fp.last_enrichment_at = nowIso;
     fp.last_enriched_by = verifiedBy;
 
-    const annotations = Array.isArray(r.photo_annotations) ? (r.photo_annotations as PhotoAnnotation[]) : [];
-    const comp = computeCompletenessAndAnomalies(r, annotations);
     const ctx = computePublicContextFlags(r);
     const snapHash = computeSourceSnapshotHash(r);
     const qScore = qualityScore(r);
@@ -1658,9 +1648,6 @@ Deno.serve(async (req) => {
       maintenance_facts_raw: extracted.facts_raw,
       missing_detail_stage: body.clear_missing_detail_stage === true ? false : Boolean(r.missing_detail_stage),
       field_provenance: fp,
-      completeness_score: comp.score,
-      missing_critical_fields: comp.missing_critical_fields,
-      anomaly_flags: comp.anomaly_flags,
       public_context: ctx,
       source_snapshot_hash: snapHash,
       data_quality_score: qScore,
@@ -1686,7 +1673,6 @@ Deno.serve(async (req) => {
       applied_slots: appliedSlots,
       skipped_locked: skippedLocked,
       verification_summary: profile.verification_summary,
-      completeness_score: comp.score,
       data_quality_score: qScore,
       maintenance_profile: profile,
     }, req);
@@ -1731,9 +1717,6 @@ Deno.serve(async (req) => {
       }
       const verSummary = row.maintenance_profile?.verification_summary || {};
       const missingSlots = Array.isArray(verSummary.missing_maintenance_slots) ? verSummary.missing_maintenance_slots : [];
-      if (missingSlots.length > 0) {
-        warnings.push(`unverified_maintenance_slots (${missingSlots.length}): use apply_verified_enrichment with evidence_quote or unknown_confirm_in_lease (non-blocking)`);
-      }
 
       return {
         pipeline_id: row.id,
@@ -2665,17 +2648,6 @@ Deno.serve(async (req) => {
             } catch (_) {}
           })());
         }
-        if (lat != null && lng != null) {
-          jobs.push((async () => {
-            const fema = await fetchFemaFloodZone(lat, lng);
-            if (fema) {
-              const prevCtx = (entry.item.public_context && typeof entry.item.public_context === 'object' && !Array.isArray(entry.item.public_context))
-                ? (entry.item.public_context as Record<string, unknown>)
-                : {};
-              entry.item.public_context = { ...prevCtx, fema_flood_zone: fema.flood_zone, fema_sfha: fema.sfha, fema_checked_at: fema.checked_at };
-            }
-          })());
-        }
         if (jobs.length > 0) await Promise.all(jobs);
       }));
     }
@@ -3210,17 +3182,6 @@ Deno.serve(async (req) => {
         }
       })());
     }
-  }
-  if (lat != null && lng != null) {
-    enrichJobs.push((async () => {
-      const fema = await fetchFemaFloodZone(lat, lng);
-      if (fema) {
-        const prevCtx = (body.public_context && typeof body.public_context === 'object' && !Array.isArray(body.public_context))
-          ? (body.public_context as Record<string, unknown>)
-          : {};
-        body.public_context = { ...prevCtx, fema_flood_zone: fema.flood_zone, fema_sfha: fema.sfha, fema_checked_at: fema.checked_at };
-      }
-    })());
   }
   if (enrichJobs.length > 0) await Promise.all(enrichJobs);
 

@@ -152,10 +152,19 @@ test('conflicts: blocks invalid forced laundry_type values', () => {
   assert.ok(!good.some((c) => c.code === 'invalid_laundry_type'));
 });
 
-test('rotation: default cue enforces $50 fee, omits eviction, respects HOA and admin_fee', () => {
+test('conflicts: blocks stacking reduced deposit with a move-in special', () => {
+  const stacked = checkTermsConflicts({
+    sourceFacts: null,
+    depositPolicy: { mode: 'fixed_amount', amount: 1000, refundable: true },
+    moveInSpecial: { type: 'first_month_discount_flat', amount: 250, label: "$250 off first month's rent" },
+  });
+  assert.ok(stacked.some((c) => c.code === 'cannot_stack_deposit_benefit_and_move_in_special' && c.severity === 'block'));
+});
+
+test('rotation: default cue uses 60% 1x deposit, 20% $1000 deposit only, 20% move-in special only with no stacking', () => {
   const items = Array.from({ length: 10 }, (_, i) => ({
     id: `p-${i + 1}`,
-    admin_fee: i === 4 ? 150 : 0,
+    admin_fee: i === 8 ? 150 : 0,
     monthly_rent: 1600,
     hoa_min_12mo: i === 0,
   }));
@@ -167,25 +176,45 @@ test('rotation: default cue enforces $50 fee, omits eviction, respects HOA and a
   const archetypes = new Set(snap.assignments.map((a) => a.description_archetype));
   assert.equal(archetypes.size, 6, 'Expected all 6 description archetypes rotated');
   let zeroDepCount = 0;
+  let standardDepCount = 0;
+  let reducedDepCount = 0;
+  let specialCount = 0;
   for (const a of snap.assignments) {
     assert.equal(a.application_fee, 50);
     assert.equal(a.application_fee_display, 'structured_only');
     assert.equal(a.screening_policy.eviction_policy, undefined);
     assert.equal(a.screening_policy.broken_lease_policy, undefined);
-    if (a.move_in_special_config?.type === 'waived_admin_fee') {
-      assert.equal(a.pipeline_id, 'p-5', 'waived_admin_fee must only apply when admin_fee > 0');
-    }
+    assert.equal(a.second_chance_mention_in_description, false);
+    assert.equal(a.second_chance_line, null);
+    assert.ok(a.writer_persona && a.writer_persona.id, 'Expected writer_persona on assignment');
+    if (a.deposit_policy.mode === 'one_month_rent') standardDepCount++;
+    if (a.deposit_policy.mode === 'fixed_amount') reducedDepCount++;
     if (a.deposit_policy.mode === 'zero_deposit') zeroDepCount++;
+    if (a.move_in_special_config) {
+      specialCount++;
+      assert.equal(a.deposit_policy.mode, 'one_month_rent', 'Move-in special must pair with standard 1x deposit');
+    }
+    if (a.move_in_special_config?.type === 'waived_admin_fee') {
+      assert.equal(a.pipeline_id, 'p-9', 'waived_admin_fee must only apply when admin_fee > 0');
+    }
+    assert.notEqual(a.move_in_special_config?.type, 'utility_credit', 'Default rotation should not auto-add utility setup credits');
   }
-  assert.ok(zeroDepCount <= 2, 'Expected $0 deposit to remain sparse in a 10-home batch');
+  assert.equal(zeroDepCount, 0, 'Expected $0 deposit to stay opt-in (zero on default batches)');
+  assert.equal(standardDepCount, 8, 'Expected 60% standard-only + 20% special-with-1x-deposit');
+  assert.equal(reducedDepCount, 2, 'Expected 20% $1,000 flat deposit');
+  assert.equal(specialCount, 2, 'Expected 20% move-in special');
 });
 
-test('rotation: eviction_friendly cue opts in, flags source no-evictions conflict, keeps HOA 12mo', () => {
+test('rotation: eviction_friendly cue keeps 60/20/20 terms, neutral selective second-chance lines (~50%), and HOA 12mo', () => {
   assert.equal(sanitizeClientCue('second-chance'), 'eviction_friendly');
-  const snap = assignBatchRotation([
-    { id: 'hoa-1', admin_fee: 0, monthly_rent: 1500, hoa_min_12mo: true, source_no_evictions: true },
-    { id: 'free-1', admin_fee: 175, monthly_rent: 1500, hoa_min_12mo: false, source_no_evictions: false },
-  ], 'eviction-friendly');
+  const items = Array.from({ length: 10 }, (_, i) => ({
+    id: `sc-${i + 1}`,
+    admin_fee: i === 8 ? 175 : 0,
+    monthly_rent: 1500,
+    hoa_min_12mo: i === 0,
+    source_no_evictions: i === 0,
+  }));
+  const snap = assignBatchRotation(items, 'eviction-friendly');
   assert.equal(snap.eviction_opted_in, true);
   assert.equal(snap.assignments[0].screening_policy.eviction_policy, 'case_by_case');
   assert.equal(snap.assignments[0].screening_policy.broken_lease_policy, 'case_by_case');
@@ -194,13 +223,21 @@ test('rotation: eviction_friendly cue opts in, flags source no-evictions conflic
   assert.equal(snap.assignments[0].benefit_summary, '');
   assert.equal(snap.assignments[0].source_conflict, true);
   assert.equal(snap.assignments[0].recommended_action, 'confirm_authorization_or_swap');
+  assert.equal(snap.assignments[0].second_chance_mention_in_description, false, 'Source conflict property must not get second-chance copy');
   assert.equal(snap.assignments[0].minimum_lease_months, 12, 'HOA 12mo minimum must be preserved');
-  assert.equal(snap.assignments[1].source_conflict, false);
-  assert.equal(snap.assignments[1].recommended_action, 'ready');
-  assert.equal(snap.assignments[1].minimum_lease_months, 6);
-  assert.equal(snap.assignments[1].move_in_special_config?.type, 'waived_admin_fee');
-  assert.equal(snap.assignments[1].application_fee, 50);
+  assert.equal(snap.assignments[8].source_conflict, false);
+  assert.equal(snap.assignments[8].recommended_action, 'ready');
+  assert.equal(snap.assignments[8].minimum_lease_months, 6);
+  assert.equal(snap.assignments[8].move_in_special_config?.type, 'waived_admin_fee');
+  assert.equal(snap.assignments[8].deposit_policy.mode, 'one_month_rent');
+  assert.equal(snap.assignments[8].application_fee, 50);
   assert.ok(snap.assignments[0].word_count_band.min >= 135, 'Expected richer word-count bands');
+
+  const mentioned = snap.assignments.filter((a) => a.second_chance_mention_in_description);
+  assert.equal(mentioned.length, 4, 'Expected slots [2,4,7,9] (slot 0 had source_no_evictions conflict)');
+  for (const a of mentioned) {
+    assert.ok(a.second_chance_line && !/\b(?:friendly|welcome|fresh start)\b/i.test(a.second_chance_line));
+  }
 });
 
 test('conflicts: blocks Zillow no-evictions / no-broken-leases during eviction_friendly batch', () => {
@@ -217,7 +254,7 @@ test('conflicts: blocks Zillow no-evictions / no-broken-leases during eviction_f
 });
 
 // ── 4. validateManualDescription ─────────────────────────────────────────────
-test('description: blocks $50 and waived application fee leaks in prose', () => {
+test('description: blocks $50, waived application fee, and security deposit leaks in prose', () => {
   const res = validateManualDescription({
     description: 'Bright three-bedroom brick home near quiet residential streets with a fenced yard, covered patio, and updated kitchen counters. Application Fee: $50. Schedule your review today and settle into comfortable living with practical storage throughout.',
   });
@@ -228,6 +265,12 @@ test('description: blocks $50 and waived application fee leaks in prose', () => 
   });
   assert.equal(resWaived.ok, false);
   assert.ok(resWaived.blockers.some((b) => b.startsWith('application_fee_in_description')));
+
+  const resDep = validateManualDescription({
+    description: 'Sunny three-bedroom brick house with oak flooring, fenced backyard, and wide driveway parking close to groceries. Security deposit is $1,000 for move-in.',
+  });
+  assert.equal(resDep.ok, false);
+  assert.ok(resDep.blockers.some((b) => b.startsWith('deposit_in_description')));
 });
 
 test('description: blocks conditional approval and guaranteed approval prose everywhere', () => {
@@ -246,22 +289,30 @@ test('description: blocks conditional approval and guaranteed approval prose eve
   assert.ok(guar.blockers.some((b) => b.startsWith('guaranteed_approval_claim')));
 });
 
-test('description: blocks eviction/second-chance on default batch, allows welcoming phrasing on opt-in batch', () => {
-  const prose = 'Clean three-bedroom house featuring a wide living room, fenced backyard, and driveway parking near local schools and grocery stores. Second-chance individualized review welcomes applicants looking to focus on current stability.';
-  const defRes = validateManualDescription({ description: prose, clientCue: 'default' });
+test('description: enforces neutral condition-free second-chance line on opt-in batch and blocks extra conditions or default leaks', () => {
+  const neutralProse = 'Clean three-bedroom house featuring a wide living room, fenced backyard, and driveway parking near local schools and grocery stores. Prior evictions accepted. Practical kitchen counters and covered porch round out the layout.';
+  const defRes = validateManualDescription({ description: neutralProse, clientCue: 'default' });
   assert.equal(defRes.ok, false);
   assert.ok(defRes.blockers.some((b) => b.startsWith('eviction_or_second_chance_in_description')));
 
-  const optRes = validateManualDescription({ description: prose, clientCue: 'eviction_friendly' });
-  assert.equal(optRes.ok, true, `Expected opt-in description to pass: ${optRes.blockers.join(', ')}`);
+  const optRes = validateManualDescription({ description: neutralProse, clientCue: 'eviction_friendly' });
+  assert.equal(optRes.ok, true, `Expected neutral opt-in description to pass: ${optRes.blockers.join(', ')}`);
+  assert.equal(optRes.warnings.some((w) => w.startsWith('second_chance_tone_should_be_neutral')), false);
+
+  const extraCond = validateManualDescription({
+    clientCue: 'eviction_friendly',
+    description: 'Clean three-bedroom house with a wide driveway and fenced yard near schools. Prior evictions accepted with verified current income and landlord review.',
+  });
+  assert.equal(extraCond.ok, false);
+  assert.ok(extraCond.blockers.some((b) => b.startsWith('second_chance_has_extra_condition')));
 });
 
-test('description: blocks duplicate opening phrase with batch peer', () => {
+test('description: warns (does not block) on duplicate opening phrase with batch peer', () => {
   const peer = 'Tucked along Maple Street, this corner brick house pairs an open kitchen with a covered back porch, wide driveway parking, and generous closet space near neighborhood parks and groceries.';
   const candidate = 'Tucked along Maple Street, a single-story craftsman opens to warm oak flooring, stainless steel appliances, shaded yard space, and quiet access to schools and commuter routes.';
   const res = validateManualDescription({ description: candidate, peerDescriptions: [peer] });
-  assert.equal(res.ok, false);
-  assert.ok(res.blockers.some((b) => b.startsWith('duplicate_opening_phrase')));
+  assert.equal(res.ok, true);
+  assert.ok(res.warnings.some((w) => w.startsWith('duplicate_opening_phrase')));
 });
 
 test('description: warns on cliché wording and dropped key features', () => {

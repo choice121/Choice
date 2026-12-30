@@ -117,6 +117,7 @@ function triggerNonBlockingPlacesEnrichment(
   supabaseUrl: string,
   serviceKey: string,
   propertyIds: string[],
+  enableApifyPlaces = false,
 ): void {
   if (!propertyIds.length) return;
   const importSecret = Deno.env.get('SHORTCUT_IMPORT_SECRET') || Deno.env.get('IMPORT_SECRET') || '';
@@ -128,8 +129,9 @@ function triggerNonBlockingPlacesEnrichment(
       ...(importSecret ? { 'x-import-secret': importSecret } : {}),
     },
     body: JSON.stringify({
-      action: 'enrich_google_places',
-      mode: 'publish_enrich',
+      ...(enableApifyPlaces
+        ? { action: 'enrich_google_places', mode: 'publish_enrich' }
+        : { action: 'warmup_geoapify', mode: 'geoapify_baseline' }),
       property_ids: propertyIds,
     }),
   })
@@ -810,10 +812,14 @@ Deno.serve(async (req) => {
     // Non-fatal audit logging
   }
 
-  // 5b. Non-blocking publish-time 4-category Google Maps Places enrichment (grocery, hospitals, schools, transit)
-  // Fires identically for BOTH private_placement and active (public) publishes.
+  // 5b. Non-blocking free Geoapify baseline location warmup (zero auto Apify Places calls unless explicitly requested)
   if (publishedPropertyIds.length > 0 && body.skip_places_enrich !== true) {
-    triggerNonBlockingPlacesEnrichment(supabaseUrl, serviceKey, publishedPropertyIds);
+    triggerNonBlockingPlacesEnrichment(
+      supabaseUrl,
+      serviceKey,
+      publishedPropertyIds,
+      body.enable_places_apify === true,
+    );
   }
 
   // 6. Optional inline post-publish live verification + automated client message

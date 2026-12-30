@@ -242,7 +242,7 @@ async function loadProperty(id) {
       'year_built', 'floors', 'total_units', 'bedrooms',
       'bathrooms', 'half_bathrooms', 'total_bathrooms', 'square_footage',
       'lot_size_sqft', 'garage_spaces', 'monthly_rent', 'security_deposit',
-      'last_months_rent', 'application_fee', 'admin_fee', 'cleaning_fee',
+      'move_in_special_config', 'last_months_rent', 'application_fee', 'admin_fee', 'cleaning_fee',
       'cleaning_fee_refundable', 'key_deposit', 'hoa_fee', 'hoa_fee_frequency',
       'parking', 'parking_fee', 'ev_charging', 'amenities',
       'appliances', 'utilities_included', 'utility_details', 'structural_details',
@@ -834,8 +834,38 @@ function renderProperty(p) {
     }
   }
 
+  const existingOfferTags = document.getElementById('detailOfferTags');
+  if (existingOfferTags) existingOfferTags.remove();
   const existingChipRow = document.getElementById('detailHeaderChips');
   if (existingChipRow) existingChipRow.remove();
+  const existingNbrLine = document.getElementById('detailNeighborhoodLine');
+  if (existingNbrLine) existingNbrLine.remove();
+
+  // Dedicated structured Security Deposit & Move-In Special tags outside the description
+  const _hdrHasExplicitDep = p.security_deposit !== null && p.security_deposit !== undefined && p.security_deposit !== '' && Number.isFinite(Number(p.security_deposit)) && Number(p.security_deposit) >= 0;
+  const _hdrDepAmt = _hdrHasExplicitDep
+    ? Number(p.security_deposit)
+    : (p.monthly_rent != null && Number(p.monthly_rent) > 0 ? Number(p.monthly_rent) : null);
+  const _hdrSpecialLabel = p.move_in_special_config && typeof p.move_in_special_config === 'object'
+    ? String(p.move_in_special_config.label || '').trim()
+    : '';
+  const offerTagsHtml = [];
+  if (_hdrDepAmt != null) {
+    offerTagsHtml.push(`<div class="prop-req-item" id="detailDepositTag"><i class="fas fa-shield-halved" aria-hidden="true"></i><span>Security Deposit: $${Number(_hdrDepAmt).toLocaleString()}</span></div>`);
+  } else {
+    offerTagsHtml.push(`<div class="prop-req-item" id="detailDepositTag"><i class="fas fa-shield-halved" aria-hidden="true"></i><span>Security Deposit: Confirmed in lease</span></div>`);
+  }
+  if (_hdrSpecialLabel) {
+    offerTagsHtml.push(`<div class="prop-special-inline" id="detailMoveInSpecialTag" style="margin-top:0"><i class="fas fa-tag" aria-hidden="true"></i><span>${esc(_hdrSpecialLabel)}</span></div>`);
+  }
+  if (offerTagsHtml.length && _addrEl) {
+    const offerRow = document.createElement('div');
+    offerRow.id = 'detailOfferTags';
+    offerRow.className = 'prop-req-list';
+    offerRow.style.cssText = 'margin-top:6px;margin-bottom:8px';
+    offerRow.innerHTML = offerTagsHtml.join('');
+    _addrEl.insertAdjacentElement('afterend', offerRow);
+  }
 
   const headerChips = [];
   if (p.laundry_type)     headerChips.push({ icon: 'fa-shirt', label: p.laundry_type });
@@ -847,18 +877,19 @@ function renderProperty(p) {
     chipRow.className = 'prop-req-list';
     chipRow.innerHTML = headerChips.map(c => `
       <div class="prop-req-item"><i class="fas ${c.icon}"></i><span>${esc(c.label)}</span></div>`).join('');
-    document.getElementById('detailAddress').insertAdjacentElement('afterend', chipRow);
+    (document.getElementById('detailOfferTags') || _addrEl).insertAdjacentElement('afterend', chipRow);
   }
 
-  // Neighborhood / location context — shown below the address
+  // Neighborhood / location context — shown below the address/tags
   if (p.neighborhood || p.location_context) {
     const nbrEl = document.createElement('div');
+    nbrEl.id = 'detailNeighborhoodLine';
     nbrEl.style.cssText = 'font-size:13px;color:var(--m-muted,#64748b);margin-top:5px;line-height:1.6;display:flex;flex-wrap:wrap;gap:4px;align-items:center';
     const parts = [];
     if (p.neighborhood)     parts.push(`<span><i class="fas fa-location-dot" style="color:var(--m-gold,#c9a55c);margin-right:3px;font-size:11px"></i>${esc(p.neighborhood)}</span>`);
     if (p.location_context) parts.push(`<span>${esc(p.location_context)}</span>`);
     nbrEl.innerHTML = parts.join('<span style="color:var(--m-border-strong,#cbd5e1);margin:0 2px">·</span>');
-    document.getElementById('detailAddress').insertAdjacentElement('afterend', nbrEl);
+    (document.getElementById('detailHeaderChips') || document.getElementById('detailOfferTags') || _addrEl).insertAdjacentElement('afterend', nbrEl);
   }
 
   // Meta row
@@ -1174,7 +1205,19 @@ function renderProperty(p) {
     }
   }
   const _specialRow = document.getElementById('sidebarMoveInSpecialRow');
-  if (_specialRow) _specialRow.style.display = 'none';
+  const _specialEl  = document.getElementById('sidebarMoveInSpecial');
+  if (_specialRow && _specialEl) {
+    const _specialLabel = p.move_in_special_config && typeof p.move_in_special_config === 'object'
+      ? String(p.move_in_special_config.label || '').trim()
+      : '';
+    if (_specialLabel) {
+      _specialRow.style.display = '';
+      _specialEl.textContent = _specialLabel;
+    } else {
+      _specialRow.style.display = 'none';
+      _specialEl.textContent = '—';
+    }
+  }
   // Surface structured recurring monthly programs/fees cleanly in the cost table
   try {
     const _rp = (p.maintenance_profile && typeof p.maintenance_profile === 'object' && p.maintenance_profile.recurring_programs) || {};
@@ -4561,81 +4604,22 @@ function renderPropFacts(p) {
     return str;
   };
 
-  // Parse structural_highlights [{ label, value }] safely without [object Object] or pet/contact noise
-  let fallbackSubtypeFromHighlights = null;
-  const highlightRows = [];
-  if (Array.isArray(sd.structural_highlights)) {
-    sd.structural_highlights.forEach((item) => {
-      if (item && typeof item === 'object') {
-        const lbl = String(item.label || item.name || item.title || '').trim();
-        const val = fmtStructVal(item.value ?? item.text ?? '');
-        if (!val || isBannedStructText(lbl)) return;
-        if (/^(type|property\s*type|home\s*type)$/i.test(lbl)) {
-          if (!p.property_subtype) fallbackSubtypeFromHighlights = val;
-          return;
-        }
-        if (/^(parking|heating|cooling|laundry|year\s*built)$/i.test(lbl)) return;
-        highlightRows.push(row(lbl || 'Highlight', val));
-      } else {
-        const val = fmtStructVal(item);
-        if (val) highlightRows.push(row('Highlight', val));
-      }
-    });
-  }
-
-  // Interior: heating / cooling / laundry + any extra interior_features
+  // Interior: rental-relevant systems and interior features
   const interiorCard = card('Interior', 'fa-house', [
     row('Heating', p.heating_type),
     row('Cooling', p.cooling_type),
     row('Laundry', p.laundry_type),
+    row('Fireplace', fmtStructVal(sd.fireplace_features)),
     row('Interior Features', fmtStructVal(sd.interior_features)),
   ]);
 
-  const handledStructKeys = new Set([
-    'architectural_style', 'construction_materials', 'foundation_details', 'roof',
-    'exterior_features', 'fencing', 'fireplace_features', 'pool_features', 'ev_charging',
-    'interior_features', 'window_features', 'other_structures', 'lot_features',
-    'structural_highlights',
-  ]);
-  const extraStructRows = Object.keys(sd)
-    .filter((k) => !handledStructKeys.has(k) && !/(?:pet|smok|lease_term|available_date|zestimate|agent|broker|source|admin|showing|listing_id)/i.test(k))
-    .map((k) => {
-      const formatted = fmtStructVal(sd[k]);
-      if (!formatted) return '';
-      const label = k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-      return row(label, formatted);
-    });
-
-  const architectureCard = card('Home Architecture &amp; Systems', 'fa-compass-drafting', [
-    row('Property Subtype', p.property_subtype || fallbackSubtypeFromHighlights),
-    ...highlightRows,
-    row('Architectural Style', fmtStructVal(sd.architectural_style)),
-    row('Construction Materials', fmtStructVal(sd.construction_materials)),
-    row('Foundation', fmtStructVal(sd.foundation_details)),
-    row('Roof', fmtStructVal(sd.roof)),
-    row('Windows', fmtStructVal(sd.window_features)),
-    row('Exterior Features', fmtStructVal(sd.exterior_features)),
-    row('Fencing', fmtStructVal(sd.fencing)),
-    row('Lot Features', fmtStructVal(sd.lot_features)),
-    row('Other Structures', fmtStructVal(sd.other_structures)),
-    row('Fireplace', fmtStructVal(sd.fireplace_features)),
-    row('Pool Features', fmtStructVal(sd.pool_features)),
-    row('EV Charging', (p.ev_charging && p.ev_charging !== 'none') ? amenityLabel(p.ev_charging) : fmtStructVal(sd.ev_charging)),
-    ...extraStructRows,
-  ]);
-
-  // Home Systems & Maintenance Card (rendered identically on public & private listings)
+  // Confirmed appliances & renter-relevant yard/pool upkeep (skips unconfirmed/hardware minutiae)
   const mp = (p.maintenance_profile && typeof p.maintenance_profile === 'object' && !Array.isArray(p.maintenance_profile))
     ? p.maintenance_profile
     : null;
   let maintenanceCard = '';
-  if (mp) {
-    const sys = mp.systems || {};
-    const env = mp.exterior_envelope || {};
-    const upk = mp.upkeep_responsibilities || {};
-    const prog = mp.recurring_programs || {};
-    const cond = mp.condition_and_safety || {};
-
+  {
+    const upk = mp?.upkeep_responsibilities || {};
     const fmtParty = (party) => {
       const map = { tenant: 'Tenant', landlord: 'Landlord', shared: 'Shared', hoa: 'HOA', program: 'Service Plan', mixed: 'Mixed' };
       return map[String(party || '').toLowerCase()] || null;
@@ -4643,63 +4627,28 @@ function renderPropFacts(p) {
     const mRow = (label, rawText, status) => {
       const txt = String(rawText ?? '').trim();
       if (!txt || status === 'unknown_confirm_in_lease' || /^confirm(?:ed)?(?:\s+in)?(?:\s+written)?\s+lease$/i.test(txt)) return '';
-      return `<div class="pf-row">
-        <span class="pf-row-label">${esc(label)}</span>
-        <span class="pf-row-value">${esc(txt)}</span>
-      </div>`;
+      return row(label, txt);
     };
     const upkText = (item) => {
       if (!item || typeof item !== 'object') return { text: '', status: '' };
-      if (item.status === 'confirmed_absent') return { text: 'Not applicable', status: 'confirmed_absent' };
+      if (item.status === 'confirmed_absent') return { text: '', status: 'confirmed_absent' };
       const partyLbl = fmtParty(item.party);
       const extra = item.notes || '';
-      const text = [partyLbl, extra].filter(Boolean).join(' — ');
-      return { text, status: item.status };
+      return { text: [partyLbl, extra].filter(Boolean).join(' — '), status: item.status };
     };
-    const filterInfo = sys.hvac_filter_responsibility;
-    const filterTxt = filterInfo
-      ? [fmtParty(filterInfo.party), filterInfo.frequency ? `(${filterInfo.frequency})` : '', filterInfo.notes].filter(Boolean).join(' ')
+
+    const includedApps = Array.isArray(upk.appliance_repair?.included_appliances) && upk.appliance_repair.included_appliances.length
+      ? upk.appliance_repair.included_appliances.join(', ')
       : '';
+    const lawn = upkText(upk.lawn_care);
+    const pool = upkText(upk.pool_spa_care);
 
-    const appRepair = upk.appliance_repair || {};
-    const appTextParts = [];
-    if (Array.isArray(appRepair.included_appliances) && appRepair.included_appliances.length) {
-      appTextParts.push(`Included: ${appRepair.included_appliances.join(', ')}`);
-    }
-    if (Array.isArray(appRepair.tenant_supplied) && appRepair.tenant_supplied.length) {
-      appTextParts.push(`Hookups / tenant-supplied: ${appRepair.tenant_supplied.join(', ')}`);
-    }
-
-    const maintRows = [
-      mRow('Heating System', sys.hvac_heating?.value, sys.hvac_heating?.status),
-      mRow('Cooling System', sys.hvac_cooling?.value, sys.hvac_cooling?.status),
-      mRow('HVAC Air Filter Care', filterTxt, filterInfo?.status),
-      mRow('Water Heater', sys.water_heater?.value, sys.water_heater?.status),
-      mRow('Water Filtration / Softener', sys.water_softener_filtration?.value, sys.water_softener_filtration?.status),
-      mRow('Sprinklers / Irrigation', env.sprinklers_irrigation?.value, env.sprinklers_irrigation?.status),
-      (() => { const u = upkText(upk.lawn_care); return mRow('Lawn & Yard Care', u.text, u.status); })(),
-      (() => { const u = upkText(upk.snow_removal); return mRow('Snow & Ice Removal', u.text, u.status); })(),
-      (() => { const u = upkText(upk.pest_control); return mRow('Pest Control', u.text, u.status); })(),
-      (() => { const u = upkText(upk.pool_spa_care); return mRow('Pool / Spa Care', u.text, u.status); })(),
-      (() => { const u = upkText(upk.gutter_cleaning); return mRow('Gutter Cleaning', u.text, u.status); })(),
-      appTextParts.length ? mRow('Appliance Coverage', appTextParts.join(' · '), '') : '',
-      Array.isArray(prog.hoa_maintenance_coverage) && prog.hoa_maintenance_coverage.length
-        ? mRow('HOA Maintenance Coverage', prog.hoa_maintenance_coverage.join('; '), '')
-        : '',
-      Array.isArray(cond.recent_updates) && cond.recent_updates.length
-        ? mRow('Recent Updates', cond.recent_updates.join(', '), '')
-        : '',
-      Array.isArray(cond.safety_features) && cond.safety_features.length
-        ? mRow('Safety Features', cond.safety_features.join(', '), '')
-        : '',
-      Array.isArray(cond.smart_home_features) && cond.smart_home_features.length
-        ? mRow('Smart Home Hardware', cond.smart_home_features.join(', '), '')
-        : '',
-      Array.isArray(cond.accessibility) && cond.accessibility.length
-        ? mRow('Accessibility', cond.accessibility.join(', '), '')
-        : '',
-    ];
-    maintenanceCard = card('Home Systems &amp; Maintenance', 'fa-screwdriver-wrench', maintRows);
+    maintenanceCard = card('Upkeep &amp; Appliances', 'fa-list-check', [
+      includedApps ? row('Included Appliances', includedApps) : '',
+      mRow('Lawn & Yard Care', lawn.text, lawn.status),
+      row('Fencing', fmtStructVal(sd.fencing)),
+      row('Pool', fmtStructVal(sd.pool_features) || (pool.status !== 'unknown_confirm_in_lease' ? pool.text : null)),
+    ]);
   }
 
   // Location metadata (county, neighborhood, school district) is rendered inside the unified Location & Neighborhood section below
@@ -4710,6 +4659,7 @@ function renderPropFacts(p) {
     row('Parking',       p.parking),
     row('Garage spaces', p.garage_spaces),
     row('Parking fee',   p.parking_fee ? '$' + Number(p.parking_fee).toLocaleString() + '/mo' : null),
+    row('EV Charging',   (p.ev_charging && p.ev_charging !== 'none') ? amenityLabel(p.ev_charging) : fmtStructVal(sd.ev_charging)),
   ]);
 
   const financialCard = card('Property Financial Disclosures', 'fa-file-invoice-dollar', [
@@ -4718,7 +4668,7 @@ function renderPropFacts(p) {
       : null),
   ]);
 
-  const hasContent = interiorCard || architectureCard || maintenanceCard || locationCard || parkingCard || financialCard;
+  const hasContent = interiorCard || maintenanceCard || locationCard || parkingCard || financialCard;
   if (!hasContent) return;
 
   // Show divider between Features tabs and this section when both are visible
@@ -4737,7 +4687,6 @@ function renderPropFacts(p) {
       <div class="prop-section-head">More about <em>this home</em>.</div>
       ${interiorCard}
       ${maintenanceCard}
-      ${architectureCard}
       ${locationCard}
       ${parkingCard}
       ${financialCard}

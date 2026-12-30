@@ -7,8 +7,6 @@
 
 import { normalizeUtilityMatrix } from './utility-matrix.ts';
 import {
-  annotatePhotoEntries,
-  computeCompletenessAndAnomalies,
   computePublicContextFlags,
   computeSourceSnapshotHash,
   extractLeasingFactsFromNarrative,
@@ -739,15 +737,11 @@ export function buildPipelineRecord(body: PipelineRecordInput): Record<string, u
   }
   record.public_context = computePublicContextFlags(record);
 
-  // Layer 4: Photo annotations (preserves 100% exact original photo order & count)
-  const photoAnnotations = annotatePhotoEntries(record.original_image_urls);
-  record.photo_annotations = photoAnnotations;
-
-  // Layer 5: Completeness score (0–100), missing critical fields, and anomaly flags
-  const comp = computeCompletenessAndAnomalies(record, photoAnnotations);
-  record.completeness_score = comp.score;
-  record.missing_critical_fields = comp.missing_critical_fields;
-  record.anomaly_flags = comp.anomaly_flags;
+  // Layer 4 & 5: Preserve column compatibility without watermark/room-guess or completeness bloat
+  record.photo_annotations = [];
+  record.completeness_score = null;
+  record.missing_critical_fields = [];
+  record.anomaly_flags = [];
 
   // Layer 6: Source snapshot hash for re-scrape drift detection
   record.source_snapshot_hash = computeSourceSnapshotHash(record);

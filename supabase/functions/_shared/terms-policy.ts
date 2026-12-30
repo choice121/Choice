@@ -173,12 +173,33 @@ export interface ManualDescriptionValidationResult {
 }
 
 export const DESCRIPTION_ARCHETYPES = [
-  { id: 'everyday_living', label: 'Everyday-Living Narrative', guidance: 'Open with how daily life flows in the home, then weave specs naturally.' },
-  { id: 'feature_first', label: 'Feature-First Highlight', guidance: 'Lead with the single standout physical feature unique to this house.' },
-  { id: 'layout_flow', label: 'Layout & Practical Flow', guidance: 'Walk cleanly through main living area, kitchen, bedrooms, and storage.' },
-  { id: 'neighborhood_anchor', label: 'Neighborhood & Commute Anchor', guidance: 'Open with verified nearby parks, groceries, schools, or corridor access.' },
-  { id: 'editorial_bullets', label: 'Brief Intro + Highlight Trio', guidance: 'One concise intro paragraph followed by 3–4 home-specific highlights.' },
-  { id: 'calm_snapshot', label: 'Direct Calm Snapshot', guidance: 'Short, understated 2-paragraph summary with zero hype.' },
+  { id: 'everyday_living', label: 'Blunt Private Homeowner', guidance: 'Short direct sentences in plain everyday English (2 compact paragraphs). Skip adjectives and jump straight to rooms, appliances, yard, and utilities.' },
+  { id: 'feature_first', label: 'Feature-Led Owner', guidance: 'Open straight with the house standout (garage depth, corner lot, updated kitchen) in conversational human phrasing with zero fluff.' },
+  { id: 'layout_flow', label: 'Dry Spec-Sheet Style', guidance: 'Clean, no-frills factual block covering flooring, kitchen gear, bedroom split, laundry hookups, parking, and utilities.' },
+  { id: 'neighborhood_anchor', label: 'Neighborhood-First Local', guidance: 'Lead with exact street/school/park corridor and commute reality, then walk calmly through the interior and utilities.' },
+  { id: 'editorial_bullets', label: 'Practical Manager + Bullets', guidance: '2-line plain summary followed by 4–6 clean plain bullets for flooring, kitchen, bedrooms, laundry, and utilities, plus a short parking/area wrap.' },
+  { id: 'calm_snapshot', label: 'Walk-Through Storyteller', guidance: 'Walk naturally from front entry through kitchen, split bedrooms, garage/yard, and utilities in unhurried spoken tone.' },
+] as const;
+
+export const WRITER_VOICE_PERSONAS = [
+  { id: 'blunt_owner_2p', format: '2 short plain paragraphs', voice: 'Direct homeowner tone; short crisp sentences, zero fluff.', sc_placement: 'tucked beside utility/parking note near end' },
+  { id: 'practical_mgr_bullets', format: '2-line intro + 5 bullets + 1-line close', voice: 'Matter-of-fact leasing manager; bulleted facts.', sc_placement: 'final bullet or single quiet line below bullets' },
+  { id: 'neighborhood_local', format: '1 medium paragraph + short close', voice: 'Local resident tone; leads with schools, parks, or highway access.', sc_placement: 'casual early line right after home summary' },
+  { id: 'conversational_feature', format: '3 uneven paragraphs (short-long-short)', voice: 'Casual owner talking straight about garage, yard, or kitchen.', sc_placement: 'quiet mid-paragraph aside after laundry/garage' },
+  { id: 'dry_compact_block', format: 'Single compact plain-text block', voice: 'Minimal adjectives; straight inventory of finishes and utilities.', sc_placement: 'folded as a short clause at the end of final sentence' },
+  { id: 'feature_highlights', format: 'Short intro + 2 practical paragraphs', voice: 'Practical and plain; mentions exact appliances and closet/storage space.', sc_placement: 'short standalone sentence before location close' },
+  { id: 'casual_landlord_2p', format: '2 medium conversational paragraphs', voice: 'Plain spoken phrasing ("nice-sized yard", "lots of cabinet space").', sc_placement: 'light comma clause inside paragraph 1' },
+  { id: 'coordinator_brief', format: '3-line overview + grouped utility/yard paragraph', voice: 'Crisp coordinator notes; clear separation of interior and exterior.', sc_placement: 'plain closing statement, zero buildup' },
+  { id: 'single_walkthrough', format: 'Natural walk-through + 2-sentence close', voice: 'Moves front door to backyard smoothly with varied sentence lengths.', sc_placement: 'brief sentence right after yard/fencing note' },
+  { id: 'no_nonsense_bullets', format: 'Brief opener + 4 bullets + short close', voice: 'Zero sales language; concise specs and exact utility split.', sc_placement: 'plain sentence immediately following utilities' },
+] as const;
+
+export const NEUTRAL_SECOND_CHANCE_LINES = [
+  'Prior evictions accepted.',
+  'Evictions and broken leases accepted.',
+  'Applicants with prior evictions may apply.',
+  'Second-chance leasing; prior evictions accepted.',
+  'Prior evictions and broken leases accepted.',
 ] as const;
 
 export interface ClientTermsPreset {
@@ -556,75 +577,77 @@ export function assignBatchRotation(
     let moveInSpecial: MoveInSpecialConfig | null = null;
     let benefitSummary: string;
     let presetSlug = basePreset.slug;
+    const isStandardDepositSlot = slot <= 5;
+    const isReducedDepositSlot = slot === 6 || slot === 7;
 
     if (cue === 'eviction_friendly') {
-      if (slot % 3 === 0) {
-        depositPolicy = { mode: 'installment_split', amount: 1000, installments: 2, refundable: true };
-        benefitSummary = 'Individualized second-chance review with split refundable deposit available.';
-      } else if (slot % 3 === 1) {
-        depositPolicy = { mode: 'fixed_amount', amount: 750, refundable: true };
+      // Majority (60%) get standard 1x rent deposit; ~20% get $1,000 deposit ONLY; ~20% get move-in special ONLY (never stacked)
+      if (isStandardDepositSlot) {
+        depositPolicy = { mode: 'one_month_rent', ...(rent ? { amount: rent } : {}), refundable: true };
+        benefitSummary = '';
+      } else if (isReducedDepositSlot) {
+        depositPolicy = rent && rent < 1200
+          ? { mode: 'fixed_amount', amount: 500, refundable: true }
+          : { mode: 'fixed_amount', amount: 1000, refundable: true };
+        moveInSpecial = null;
+        benefitSummary = '';
+      } else {
+        depositPolicy = { mode: 'one_month_rent', ...(rent ? { amount: rent } : {}), refundable: true };
         moveInSpecial = hasAdminFee
           ? { type: 'waived_admin_fee', label: 'Admin fee waived upon lease execution' }
-          : { type: 'utility_credit', amount: 200, label: '$200 move-in utility setup credit' };
-        benefitSummary = hasAdminFee
-          ? 'Reduced $750 refundable deposit with admin fee waived and individualized review.'
-          : 'Reduced $750 refundable deposit with $200 move-in utility setup credit.';
-      } else {
-        depositPolicy = rent && rent >= 1500
-          ? { mode: 'half_month_rent', amount: Math.round(rent * 0.5), refundable: true }
-          : { mode: 'fixed_amount', amount: 500, refundable: true };
-        benefitSummary = 'Flexible refundable deposit option with individualized second-chance review.';
+          : { type: 'first_month_discount_flat', amount: 250, label: "$250 off first month's rent" };
+        benefitSummary = '';
       }
     } else if (cue === 'low_upfront') {
-      if (slot === 0) {
+      // Explicit low_upfront cue still strictly requested by operator
+      if (slot <= 3) {
         presetSlug = 'low_move_in';
         depositPolicy = { mode: 'zero_deposit', amount: 0, refundable: true, note: 'No upfront security deposit required on this placement.' };
-        moveInSpecial = { type: 'first_month_discount_flat', amount: 250, label: "$250 off first month's rent" };
-        benefitSummary = "$0 security deposit and $250 off first month's rent.";
-      } else if (slot % 3 === 1) {
-        depositPolicy = { mode: 'installment_split', amount: 1000, installments: 2, refundable: true };
-        moveInSpecial = hasAdminFee ? { type: 'waived_admin_fee', label: 'Admin fee waived upon lease execution' } : null;
-        benefitSummary = hasAdminFee
-          ? 'Split refundable deposit option with admin fee waived.'
-          : 'Split refundable deposit option with flexible review.';
-      } else {
+        moveInSpecial = null;
+        benefitSummary = '$0 upfront refundable security deposit.';
+      } else if (slot <= 6) {
         depositPolicy = { mode: 'fixed_amount', amount: 500, refundable: true };
-        benefitSummary = 'Reduced $500 refundable deposit and flexible credit review.';
+        moveInSpecial = null;
+        benefitSummary = 'Reduced $500 refundable deposit.';
+      } else {
+        depositPolicy = { mode: 'one_month_rent', ...(rent ? { amount: rent } : {}), refundable: true };
+        moveInSpecial = { type: 'first_month_discount_flat', amount: 250, label: "$250 off first month's rent" };
+        benefitSummary = "$250 off first month's rent.";
       }
     } else if (cue === 'simpler_upkeep') {
-      if (slot % 2 === 0) {
-        depositPolicy = { mode: 'fixed_amount', amount: 500, refundable: true };
-        benefitSummary = 'Reduced $500 refundable deposit with simplified upkeep where confirmed.';
+      if (isStandardDepositSlot) {
+        depositPolicy = { mode: 'one_month_rent', ...(rent ? { amount: rent } : {}), refundable: true };
+        benefitSummary = '';
+      } else if (isReducedDepositSlot) {
+        depositPolicy = rent && rent < 1200
+          ? { mode: 'fixed_amount', amount: 500, refundable: true }
+          : { mode: 'fixed_amount', amount: 1000, refundable: true };
+        benefitSummary = '';
       } else {
-        depositPolicy = { mode: 'fixed_amount', amount: 750, refundable: true };
+        depositPolicy = { mode: 'one_month_rent', ...(rent ? { amount: rent } : {}), refundable: true };
         moveInSpecial = hasAdminFee
           ? { type: 'waived_admin_fee', label: 'Admin fee waived upon lease execution' }
-          : { type: 'utility_credit', amount: 150, label: '$150 move-in utility setup credit' };
-        benefitSummary = hasAdminFee
-          ? 'Reduced $750 refundable deposit with admin fee waived.'
-          : 'Reduced $750 refundable deposit with $150 utility setup credit.';
+          : { type: 'first_month_discount_flat', amount: 200, label: "$200 off first month's rent" };
+        benefitSummary = '';
       }
     } else {
-      // Default flexible rotation (realistic, balanced, zero eviction wording)
-      if (slot <= 3) {
-        depositPolicy = { mode: 'fixed_amount', amount: 500, refundable: true };
-        benefitSummary = 'Reduced $500 refundable deposit and flexible credit review.';
-      } else if (slot <= 6) {
-        depositPolicy = { mode: 'installment_split', amount: 1000, installments: 2, refundable: true };
-        moveInSpecial = hasAdminFee ? { type: 'waived_admin_fee', label: 'Admin fee waived upon lease execution' } : null;
-        benefitSummary = hasAdminFee
-          ? 'Split refundable deposit with admin fee waived.'
-          : 'Split refundable deposit across 2 installments with flexible review.';
-      } else if (slot <= 8) {
-        depositPolicy = rent && rent >= 1400
-          ? { mode: 'half_month_rent', amount: Math.round(rent * 0.5), refundable: true }
-          : { mode: 'fixed_amount', amount: 750, refundable: true };
-        moveInSpecial = { type: 'utility_credit', amount: 200, label: '$200 move-in utility setup credit' };
-        benefitSummary = 'Reduced refundable deposit with $200 move-in utility setup credit.';
+      // Default rotation: 60% standard 1x rent deposit (no special), 20% $1,000 deposit ONLY, 20% move-in special ONLY
+      if (isStandardDepositSlot) {
+        depositPolicy = { mode: 'one_month_rent', ...(rent ? { amount: rent } : {}), refundable: true };
+        moveInSpecial = null;
+        benefitSummary = '';
+      } else if (isReducedDepositSlot) {
+        depositPolicy = rent && rent < 1200
+          ? { mode: 'fixed_amount', amount: 500, refundable: true }
+          : { mode: 'fixed_amount', amount: 1000, refundable: true };
+        moveInSpecial = null;
+        benefitSummary = '';
       } else {
-        presetSlug = 'low_move_in';
-        depositPolicy = { mode: 'zero_deposit', amount: 0, refundable: true, note: 'No upfront security deposit required on this placement.' };
-        benefitSummary = '$0 upfront refundable security deposit option with flexible review.';
+        depositPolicy = { mode: 'one_month_rent', ...(rent ? { amount: rent } : {}), refundable: true };
+        moveInSpecial = hasAdminFee
+          ? { type: 'waived_admin_fee', label: 'Admin fee waived upon lease execution' }
+          : { type: 'first_month_discount_flat', amount: 250, label: "$250 off first month's rent" };
+        benefitSummary = '';
       }
     }
 
@@ -637,6 +660,13 @@ export function assignBatchRotation(
     }
 
     const sourceConflict = evictionOptedIn && item.source_no_evictions === true;
+
+    // On opted-in second-chance batches without conflict, mention in description on ~50-60% of listings only
+    const mentionSecondChance = evictionOptedIn && !sourceConflict && [0, 2, 4, 7, 9].includes(slot);
+    const secondChanceLine = mentionSecondChance
+      ? NEUTRAL_SECOND_CHANCE_LINES[idx % NEUTRAL_SECOND_CHANCE_LINES.length]
+      : null;
+    const voicePersona = WRITER_VOICE_PERSONAS[idx % WRITER_VOICE_PERSONAS.length];
 
     const minLeaseMonths = item.hoa_min_12mo
       ? Math.max(12, basePreset.minimum_lease_months ?? 12)
@@ -662,6 +692,10 @@ export function assignBatchRotation(
       benefit_summary: '',
       description_archetype: arch.id,
       word_count_band: { id: band.id, min: band.min, max: band.max },
+      writer_persona: voicePersona,
+      second_chance_mention_in_description: mentionSecondChance,
+      second_chance_line: secondChanceLine,
+      second_chance_placement: mentionSecondChance ? voicePersona.sc_placement : null,
       source_conflict: sourceConflict,
       recommended_action: sourceConflict ? 'confirm_authorization_or_swap' : 'ready',
       holding_deposit_note: null,
@@ -901,6 +935,22 @@ export function checkTermsConflicts(input: {
     }
   }
 
+  // Strict mutual exclusion: never stack a reduced security deposit with a move-in special
+  const hasReducedDeposit =
+    input.depositPolicy?.mode === 'zero_deposit' ||
+    input.depositPolicy?.mode === 'fixed_amount' ||
+    input.depositPolicy?.mode === 'half_month_rent' ||
+    input.depositPolicy?.mode === 'installment_split' ||
+    input.hasExplicitDeposit === 0;
+  if (hasReducedDeposit && input.moveInSpecial != null) {
+    conflicts.push({
+      code: 'cannot_stack_deposit_benefit_and_move_in_special',
+      severity: 'block',
+      field: 'move_in_special_config',
+      message: 'This property already has a reduced/custom security deposit. Keep deposit benefits and move-in specials separate — never stack both on the same home.',
+    });
+  }
+
   // Anti-scam credibility check: hard block if 3+ major incentives stack on one property
   let majorPerks = 0;
   if (input.depositPolicy?.mode === 'zero_deposit' || input.hasExplicitDeposit === 0) majorPerks++;
@@ -1003,17 +1053,31 @@ export function validateManualDescription(input: {
     blockers.push('guaranteed_approval_claim: Avoid claiming guaranteed approval; describe individualized flexible review honestly.');
   }
 
+  // Security deposit belongs strictly in its structured tag/cost breakdown — never inside descriptions
+  if (
+    /\b(?:security\s+)?deposit\s*(?:is|of|:)?\s*\$?\d[\d,]*/i.test(text) ||
+    /\$\s*\d[\d,]*(?:\s+refundable)?\s+(?:security\s+)?deposit\b/i.test(text) ||
+    /\b(?:one|1)[- ]month(?:'s|s)?\s+(?:rent\s+)?(?:security\s+)?deposit\b|\bsplit\s+(?:refundable\s+)?deposit\b|\bzero[- ]deposit\b/i.test(text)
+  ) {
+    blockers.push('deposit_in_description: Remove security deposit amounts or deposit terms from the description prose; security deposit displays cleanly in its own dedicated tag outside the description.');
+  }
+
   // Screening / eviction / second-chance wording stays OUT of descriptions on default batches;
-  // on explicitly opted-in eviction_friendly batches, welcoming honest phrasing is allowed.
+  // on explicitly opted-in eviction_friendly batches, keep it neutral, short, and condition-free.
   const isEvictionOptIn = sanitizeClientCue(input.clientCue) === 'eviction_friendly';
   if (!isEvictionOptIn && /\b(?:eviction(?:s|[- ]friendly)?|second[- ]chance|broken\s+leases?)\b/i.test(text)) {
     blockers.push('eviction_or_second_chance_in_description: Keep eviction/second-chance wording out of descriptions unless this batch explicitly uses client_cue: "eviction_friendly".');
   }
+  if (isEvictionOptIn && /\b(?:eviction(?:s|[- ]friendly)?|second[- ]chance|broken\s+leases?)\b/i.test(text)) {
+    if (/\b(?:second[- ]chance\s+friendly|eviction[- ]friendly|welcome\s+to\s+apply|we\s+welcome|happy\s+to\s+(?:consider|review)|open\s+to\s+second[- ]chance)\b/i.test(text)) {
+      warnings.push('second_chance_tone_should_be_neutral: Keep second-chance wording flat and matter-of-fact (e.g., "Prior evictions accepted." or "Evictions and broken leases accepted.").');
+    }
+    if (/\b(?:evictions?|broken\s+leases?|second[- ]chance)[^.?!\n]{0,80}\b(?:with\s+verified|with\s+steady|alongside\s+(?:verified|steady|current)\s+income|current\s+income\s+(?:proof|stability|verification)|case[- ]by[- ]case|subject\s+to\s+(?:income|review)|upon\s+(?:income|verification))\b/i.test(text)) {
+      blockers.push('second_chance_has_extra_condition: Do not attach income/review qualifiers after the second-chance statement; keep it short and straight (e.g., "Prior evictions accepted.").');
+    }
+  }
 
   // Contradiction checks
-  if (input.effectiveDeposit === 0 && /\b(?:one|1)\s+month(?:'s|s)?\s+(?:rent\s+)?(?:security\s+)?deposit\b/i.test(text)) {
-    blockers.push('deposit_contradiction: Deposit is $0, so description must not mention a 1-month security deposit.');
-  }
   if (input.sourceFacts?.washer_dryer_hookups_only && /\bwasher\s+(?:and|&)\s+dryer\s+included\b/i.test(text)) {
     blockers.push('appliance_contradiction: Source notes washer/dryer hookups only, not included machines.');
   }
@@ -1029,9 +1093,9 @@ export function validateManualDescription(input: {
 
   const candShingles = wordShingles(text, 4);
   const srcSim = input.originalDescription ? jaccardPct(candShingles, wordShingles(input.originalDescription, 4)) : 0;
-  if (srcSim >= 55) {
+  if (srcSim >= 70) {
     blockers.push(`too_close_to_original:${srcSim}%_overlap — Rewrite uniquely in fresh natural prose while preserving real facts.`);
-  } else if (srcSim >= 35) {
+  } else if (srcSim >= 45) {
     warnings.push(`moderate_source_overlap:${srcSim}%`);
   }
 
@@ -1042,7 +1106,7 @@ export function validateManualDescription(input: {
     if (sim > maxPeerSim) maxPeerSim = sim;
   }
   if (maxPeerSim >= 35) {
-    blockers.push(`template_similarity_with_batch_peer:${maxPeerSim}%_overlap — Avoid cookie-cutter wording across properties in the same batch.`);
+    warnings.push(`template_similarity_with_batch_peer:${maxPeerSim}%_overlap — Consider varying phrasing across properties in the same batch.`);
   } else if (maxPeerSim >= 20) {
     warnings.push(`moderate_peer_overlap:${maxPeerSim}%`);
   }
@@ -1067,7 +1131,7 @@ export function validateManualDescription(input: {
     if (peerParas === paragraphs.length) sameParagraphCountPeers++;
   }
   if (duplicateOpener) {
-    blockers.push(`duplicate_opening_phrase:"${openingPhrase}" — Another property in this batch starts the same way. Vary your lead sentence.`);
+    warnings.push(`duplicate_opening_phrase:"${openingPhrase}" — Another property in this batch starts the same way. Consider varying your lead sentence.`);
   }
   if (duplicateCloser) {
     warnings.push('duplicate_closing_phrase: Ending closely mirrors another listing in this batch. Vary your closing line.');
@@ -1092,6 +1156,12 @@ export function validateManualDescription(input: {
     ["won't last long", /\bwon'?t last long\b/i],
     ['culinary haven', /\bculinary haven\b/i],
     ['sun-drenched sanctuary', /\bsun[- ]drenched sanctuary\b/i],
+    ['anchored by', /\banchored\s+by\b/i],
+    ['outfitted with', /\boutfitted\s+with\b/i],
+    ['complemented by', /\bcomplemented\s+by\b/i],
+    ['paired with', /\bpaired\s+with\b/i],
+    ['seamless flow', /\bseamless\s+flow\b/i],
+    ['keeps everyday errands straightforward', /\bkeeps\s+everyday\s+errands\b/i],
   ];
   const repeatedClichePhrases: string[] = [];
   for (const [label, re] of CLICHE_PHRASES) {
@@ -1100,7 +1170,7 @@ export function validateManualDescription(input: {
     if (peerHits > 0) {
       repeatedClichePhrases.push(label);
       warnings.push(`repeated_batch_phrase:"${label}" — Already used on ${peerHits} other listing(s) in this batch.`);
-    } else if (['nestled', 'tapestry', 'symphony', 'boasts', 'oasis', 'step into luxury', 'must-see', "won't last long", 'culinary haven', 'sun-drenched sanctuary'].includes(label)) {
+    } else if (['nestled', 'tapestry', 'symphony', 'boasts', 'oasis', 'step into luxury', 'must-see', "won't last long", 'culinary haven', 'sun-drenched sanctuary', 'anchored by', 'outfitted with', 'complemented by', 'paired with', 'seamless flow', 'keeps everyday errands straightforward'].includes(label)) {
       warnings.push('cliche_wording_detected: Prefer plain, authentic property language.');
     }
   }
