@@ -63,6 +63,8 @@ export function sanitizeForPDF(text: string): string {
   const pre = String(text ?? '')
     .replace(/[\u2500-\u257F]/g, '-')
     .replace(/\u2192/g, '->')
+    .replace(/\u2264/g, '<=')
+    .replace(/\u2265/g, '>=')
     .replace(/\u2190/g, '<-')
     .replace(/[\u2713\u2714]/g, '[OK]')
     .replace(/\u2022/g, '*')

@@ -12,6 +12,7 @@
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
     })[c]);
+  }
 
   function formatLegalDocumentHtml(rawText) {
     const src = String(rawText || "").replace(/\r\n?/g, "\n");
@@ -79,7 +80,6 @@
     flushKv();
     out.push("</div>");
     return out.join("");
-  }
   }
 
   // ---- Bilingual UI Dictionary (EN / ES) --------------------------------
