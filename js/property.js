@@ -4829,10 +4829,10 @@ function renderNeighborhoodIntelligence(p) {
       </a>
     </div>` : '';
 
-  section.style.display = '';
-  if (divider) divider.style.display = '';
-
   const reportedSchoolsRaw = Array.isArray(ld.schools) ? ld.schools : [];
+  const hasStaticLocationContent = Boolean(neighborhoodBannerHtml || scoresBlockHtml || reportedSchoolsRaw.length > 0);
+  section.style.display = hasStaticLocationContent ? '' : 'none';
+  if (divider) divider.style.display = hasStaticLocationContent ? '' : 'none';
   const reportedSchoolsHtml = reportedSchoolsRaw.length ? `
     <div class="pf-card" style="margin-top:12px">
       <div class="pf-card-head">
@@ -4861,12 +4861,12 @@ function renderNeighborhoodIntelligence(p) {
       ${neighborhoodBannerHtml}
       ${scoresBlockHtml}
       ${reportedSchoolsHtml}
-      <div id="nearbyPlacesPanel" class="nearby-explorer">
+      <div id="nearbyPlacesPanel" class="nearby-explorer" style="display:none">
         <div class="nearby-explorer-head">
           <div style="font-weight:700;font-size:14.5px;color:var(--m-ink)">Nearby places &amp; essentials</div>
           <span style="font-size:11px;color:var(--m-muted)">Tap any place to locate on map</span>
         </div>
-        <div id="nearbyPlacesContent" class="score-card-sub">Loading nearby essentials…</div>
+        <div id="nearbyPlacesContent" class="score-card-sub"></div>
       </div>
     </div>`;
 
@@ -4911,11 +4911,29 @@ function _dedupNearbyClient(places) {
   return out;
 }
 
+function _hideNearbyPlacesPanel() {
+  const wrap = document.getElementById('nearbyPlacesPanel');
+  if (wrap) wrap.style.display = 'none';
+  const section = document.getElementById('scoresSection');
+  const divider = document.getElementById('dividerAfterScores');
+  if (section) {
+    const hasOtherCards = Boolean(section.querySelector('.neighborhood-banner, .scores-grid-v2, .pf-card'));
+    if (!hasOtherCards) {
+      section.style.display = 'none';
+      if (divider) divider.style.display = 'none';
+    }
+  }
+}
+
 async function loadPropertyLocationIntelligence(p) {
   const panel = document.getElementById('nearbyPlacesContent');
-  if (!panel || !p?.id || isPreview) return;
+  const panelWrap = document.getElementById('nearbyPlacesPanel');
+  if (!panel || !p?.id || isPreview) {
+    _hideNearbyPlacesPanel();
+    return;
+  }
   if (p.lat == null || p.lng == null || !Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lng))) {
-    panel.textContent = 'Nearby place information is unavailable because this listing has no coordinates.';
+    _hideNearbyPlacesPanel();
     return;
   }
   try {
@@ -4947,9 +4965,14 @@ async function loadPropertyLocationIntelligence(p) {
     }
 
     if (!cleanPlaces.length) {
-      panel.innerHTML = '<div>No nearby place records were returned for this address.</div>';
+      _hideNearbyPlacesPanel();
       return;
     }
+    if (panelWrap) panelWrap.style.display = '';
+    const scoresSection = document.getElementById('scoresSection');
+    const scoresDivider = document.getElementById('dividerAfterScores');
+    if (scoresSection) scoresSection.style.display = '';
+    if (scoresDivider) scoresDivider.style.display = '';
 
     const groups = [
       ['shopping', 'Grocery'],
@@ -5054,7 +5077,7 @@ async function loadPropertyLocationIntelligence(p) {
     }
   } catch (error) {
     console.warn('[property] Nearby place lookup failed:', error);
-    panel.textContent = 'Nearby place information is temporarily unavailable.';
+    _hideNearbyPlacesPanel();
   }
 }
 
