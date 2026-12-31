@@ -78,6 +78,8 @@ function constantTimeEqual(a: string, b: string): boolean {
 
 const ADMIN_JWT_ALLOWED_ACTIONS = new Set([
   'get_enrichment_brief',
+  'enrich_location_context',
+  'prepare_batch_for_publish',
   'apply_verified_enrichment',
   'publish_readiness_check',
   'check_terms_conflicts',
@@ -349,7 +351,20 @@ Deno.serve(async (req) => {
     const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
     const token = bearerMatch ? bearerMatch[1].trim() : '';
 
-    if (token && constantTimeEqual(token, SERVICE_KEY)) {
+    let isLegacyServiceRole = false;
+    if (token && !constantTimeEqual(token, SERVICE_KEY) && token.startsWith('eyJ')) {
+      try {
+        const chk = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?page=1&per_page=1`, {
+          headers: { Authorization: `Bearer ${token}`, apikey: SERVICE_KEY },
+          signal: AbortSignal.timeout(4000),
+        });
+        await chk.body?.cancel();
+        if (chk.ok) isLegacyServiceRole = true;
+      } catch {
+        // Fall through to admin JWT / secret error
+      }
+    }
+    if (token && (constantTimeEqual(token, SERVICE_KEY) || isLegacyServiceRole)) {
       authActor = 'service_role';
     } else if (token && action && ADMIN_JWT_ALLOWED_ACTIONS.has(action)) {
       const { data: userData, error: userErr } = await adminClient.auth.getUser(token);
@@ -1413,6 +1428,253 @@ Deno.serve(async (req) => {
       });
     }
     return permissiveJsonOk({ ok: true, count: enriched.length, enriched }, req);
+  }
+
+  // ── 0H.3. ONE-CALL PRE-PUBLISH ORCHESTRATOR (prepare_batch_for_publish) ───
+  if (action === 'prepare_batch_for_publish') {
+    if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
+    const batchId = safeStr(body.batch_id);
+    if (!batchId) return permissiveJsonErr(400, 'batch_id is required', req);
+    const batchCue = sanitizeClientCue(body.client_cue);
+    const runLocationEnrichment = body.run_location_enrichment !== false;
+    const geoapifyKey = Deno.env.get('GEOAPIFY_API_KEY') || null;
+
+    const { data: rows, error: rErr } = await adminClient
+      .schema('pipeline')
+      .from('pipeline_properties')
+      .select('id, batch_id, source, source_listing_id, source_url, status, title, address, city, state, zip, county, neighborhood, lat, lng, property_type, bedrooms, bathrooms, half_bathrooms, square_footage, year_built, lot_size_sqft, monthly_rent, original_monthly_rent, admin_fee, hoa_fee, hoa_fee_frequency, heating_type, cooling_type, laundry_type, parking, garage_spaces, ev_charging, appliances, flooring, utilities_included, structural_details, utility_details, financial_details, location_details, public_context, field_provenance, original_description, description, missing_detail_stage, is_dual_listed, source_commercial_facts, maintenance_profile, maintenance_facts_raw')
+      .eq('batch_id', batchId)
+      .order('folder_serial', { ascending: true })
+      .limit(100);
+    if (rErr) return permissiveJsonErr(500, rErr.message, req);
+    if (!rows || rows.length === 0) return permissiveJsonErr(404, 'No matching pipeline properties found', req);
+
+    const locResults: Record<string, { enriched: boolean; neighborhood: string | null; county: string | null; nearby_count: number }> = {};
+    if (runLocationEnrichment && geoapifyKey) {
+      for (const row of rows as Array<Record<string, unknown>>) {
+        const lat = safeFloat(row.lat);
+        const lng = safeFloat(row.lng);
+        const curNbr = safeStr(row.neighborhood);
+        const hasRealNbr = Boolean(curNbr && !/^\d{5}$/.test(curNbr));
+        const curLoc = (row.location_details && typeof row.location_details === 'object' && !Array.isArray(row.location_details))
+          ? { ...(row.location_details as Record<string, unknown>) }
+          : {};
+        const hasNearby = Array.isArray(curLoc.nearby_places) && curLoc.nearby_places.length > 0;
+        if (lat == null || lng == null || (hasRealNbr && hasNearby && safeStr(row.county))) {
+          locResults[String(row.id)] = {
+            enriched: false,
+            neighborhood: hasRealNbr ? curNbr : null,
+            county: safeStr(row.county) || null,
+            nearby_count: hasNearby ? (curLoc.nearby_places as unknown[]).length : 0,
+          };
+          continue;
+        }
+        let nextCounty = safeStr(row.county);
+        let nextNbr = hasRealNbr ? curNbr : null;
+        try {
+          const gRes = await fetch(
+            `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${geoapifyKey}`,
+            { signal: AbortSignal.timeout(4000) },
+          );
+          if (gRes.ok) {
+            const gJson = await gRes.json();
+            const props = gJson?.features?.[0]?.properties;
+            if (props) {
+              if (!nextCounty && props.county) nextCounty = String(props.county).trim();
+              const cand = props.neighbourhood || props.neighborhood || props.suburb || props.district || props.city_district;
+              if (!nextNbr && cand && !/^\d{5}$/.test(String(cand).trim())) nextNbr = String(cand).trim();
+            }
+          }
+        } catch (_) {}
+        let nearbyPlaces: Array<Record<string, unknown>> = hasNearby ? (curLoc.nearby_places as Array<Record<string, unknown>>) : [];
+        if (!hasNearby) {
+          try {
+            const cats = 'commercial.supermarket,leisure.park,catering.restaurant,education.school,public_transport,healthcare';
+            const pRes = await fetch(
+              `https://api.geoapify.com/v2/places?categories=${encodeURIComponent(cats)}&filter=circle:${lng},${lat},3200&bias=proximity:${lng},${lat}&limit=24&apiKey=${geoapifyKey}`,
+              { signal: AbortSignal.timeout(6000) },
+            );
+            if (pRes.ok) {
+              const pJson = await pRes.json();
+              const seen = new Set<string>();
+              const built: Array<Record<string, unknown>> = [];
+              for (const f of Array.isArray(pJson?.features) ? pJson.features : []) {
+                const props = f?.properties || {};
+                const name = safeStr(props.name);
+                if (!name || seen.has(name.toLowerCase())) continue;
+                seen.add(name.toLowerCase());
+                const rc = Array.isArray(props.categories) ? props.categories.join(',') : String(props.categories || '');
+                let category = 'nearby';
+                if (/supermarket|grocery/i.test(rc)) category = 'grocery';
+                else if (/park|leisure/i.test(rc)) category = 'park';
+                else if (/school|education/i.test(rc)) category = 'school';
+                else if (/restaurant|catering|cafe/i.test(rc)) category = 'dining';
+                else if (/transport|transit|bus|rail/i.test(rc)) category = 'transit';
+                else if (/healthcare|hospital|clinic|pharmacy/i.test(rc)) category = 'healthcare';
+                const distM = Number(props.distance);
+                const coords = Array.isArray(f?.geometry?.coordinates) ? f.geometry.coordinates : [];
+                built.push({
+                  name,
+                  category,
+                  distance_m: Number.isFinite(distM) ? Math.round(distM) : null,
+                  distance_miles: Number.isFinite(distM) ? Math.round((distM / 1609.34) * 100) / 100 : null,
+                  lat: Number.isFinite(Number(coords[1])) ? Number(coords[1]) : null,
+                  lng: Number.isFinite(Number(coords[0])) ? Number(coords[0]) : null,
+                  address: safeStr(props.formatted) || null,
+                });
+              }
+              built.sort((a, b) => (Number(a.distance_m) || 999999) - (Number(b.distance_m) || 999999));
+              nearbyPlaces = built.slice(0, 18);
+            }
+          } catch (_) {}
+        }
+        if (nextNbr) curLoc.neighborhood = nextNbr;
+        if (nextCounty) curLoc.county = nextCounty;
+        if (nearbyPlaces.length > 0) {
+          curLoc.nearby_places = nearbyPlaces;
+          curLoc.geoapify_enriched_at = new Date().toISOString();
+        }
+        const curPub = (row.public_context && typeof row.public_context === 'object' && !Array.isArray(row.public_context))
+          ? { ...(row.public_context as Record<string, unknown>) }
+          : {};
+        curPub.location_enriched_at = new Date().toISOString();
+        curPub.enrichment_stage = 'publish_time';
+        await adminClient.schema('pipeline').from('pipeline_properties').update({
+          ...(nextCounty ? { county: nextCounty } : {}),
+          ...(nextNbr ? { neighborhood: nextNbr } : {}),
+          location_details: curLoc,
+          public_context: curPub,
+        }).eq('id', row.id);
+        row.county = nextCounty;
+        row.neighborhood = nextNbr;
+        row.location_details = curLoc;
+        locResults[String(row.id)] = { enriched: true, neighborhood: nextNbr, county: nextCounty, nearby_count: nearbyPlaces.length };
+      }
+    }
+
+    const OPENING_HOOKS = [
+      'lead_with_yard_or_lot',
+      'lead_with_kitchen_or_layout',
+      'lead_with_neighborhood_and_commute',
+      'lead_with_updates_or_finishes',
+      'lead_with_garage_or_parking',
+      'lead_with_primary_suite_or_bedrooms',
+      'lead_with_utility_simplicity',
+      'lead_with_street_or_block',
+    ];
+    const FORMAT_SHAPES = [
+      'single_compact_paragraph',
+      'two_short_paragraphs',
+      'intro_plus_4_bullets_and_close',
+      'three_uneven_paragraphs',
+      'one_medium_paragraph_and_short_close',
+      'two_medium_conversational_paragraphs',
+    ];
+
+    const briefs = (rows as Array<Record<string, unknown>>).map((row) => {
+      const rawNbr = safeStr(row.neighborhood);
+      const isBareZip = Boolean(rawNbr && /^\d{5}$/.test(rawNbr));
+      const ld = (row.location_details && typeof row.location_details === 'object') ? (row.location_details as Record<string, unknown>) : {};
+      const missing: string[] = [];
+      if (!safeInt(row.square_footage)) missing.push('square_footage');
+      if (!safeInt(row.year_built)) missing.push('year_built');
+      if (!safeInt(row.lot_size_sqft)) missing.push('lot_size_sqft');
+      if (!rawNbr || isBareZip) missing.push('neighborhood');
+      if (!safeStr(ld.school_district)) missing.push('school_district');
+      if (!Array.isArray(ld.schools) || ld.schools.length === 0) missing.push('schools');
+      if (!Array.isArray(ld.nearby_places) || ld.nearby_places.length === 0) missing.push('nearby_places');
+      if (!Array.isArray(row.appliances) || row.appliances.length === 0) missing.push('appliances');
+      if (!Array.isArray(row.flooring) || row.flooring.length === 0) missing.push('flooring');
+      if (!safeStr(row.heating_type)) missing.push('heating_type');
+      if (!safeStr(row.cooling_type)) missing.push('cooling_type');
+      if (!safeStr(row.laundry_type)) missing.push('laundry_type');
+      if (!safeStr(row.parking)) missing.push('parking');
+      if (!Array.isArray(row.utilities_included) || row.utilities_included.length === 0) missing.push('utilities_included');
+      const origDesc = safeStr(row.original_description || row.description) || '';
+      if (origDesc.length < 150) missing.push('full_original_description');
+      const facts = (row.source_commercial_facts && typeof row.source_commercial_facts === 'object')
+        ? (row.source_commercial_facts as Record<string, unknown>)
+        : extractSourceCommercialFacts(row);
+      const evictionConflict = Boolean(
+        facts.mentions_no_evictions ||
+        /no\s+(?:prior\s+|recent\s+)?(?:felon(?:y|ies)\s+or\s+)?eviction|no\s+broken\s+lease/i.test(origDesc),
+      );
+      return {
+        pipeline_id: row.id,
+        address: row.address,
+        city: row.city,
+        state: row.state,
+        zip: row.zip,
+        county: row.county,
+        neighborhood: isBareZip ? null : rawNbr,
+        source_url: row.source_url,
+        property_type: row.property_type,
+        bedrooms: row.bedrooms,
+        bathrooms: row.bathrooms,
+        square_footage: row.square_footage,
+        year_built: row.year_built,
+        lot_size_sqft: row.lot_size_sqft,
+        monthly_rent: row.monthly_rent,
+        original_monthly_rent: row.original_monthly_rent,
+        admin_fee: row.admin_fee,
+        missing_detail_stage: Boolean(row.missing_detail_stage),
+        missing_verification_fields: missing,
+        verified_fact_count: 15 - missing.length,
+        eviction_source_conflict: evictionConflict,
+        source_commercial_facts: facts,
+        location_enrichment: locResults[String(row.id)] || null,
+        local_anchors: Array.isArray(ld.nearby_places) ? (ld.nearby_places as Array<Record<string, unknown>>).slice(0, 6).map((p) => ({ name: p.name, category: p.category, distance_miles: p.distance_miles })) : [],
+        original_description: origDesc || null,
+      };
+    });
+
+    const rotation = assignBatchRotation(
+      briefs.map((b) => ({
+        id: String(b.pipeline_id),
+        admin_fee: b.admin_fee != null ? Number(b.admin_fee) : null,
+        monthly_rent: b.monthly_rent != null ? Number(b.monthly_rent) : null,
+        hoa_min_12mo: Boolean((b.source_commercial_facts as Record<string, unknown> | null)?.mentions_min_12mo_hoa_lease),
+        source_no_evictions: Boolean(b.eviction_source_conflict),
+        verified_fact_count: b.verified_fact_count,
+      })),
+      batchCue,
+    );
+
+    const styleSheet = briefs.map((b, idx) => {
+      const a = rotation.assignments[idx];
+      const anchor = b.local_anchors[idx % Math.max(1, b.local_anchors.length)] || null;
+      return {
+        pipeline_id: b.pipeline_id,
+        address: b.address,
+        opening_hook: OPENING_HOOKS[idx % OPENING_HOOKS.length],
+        paragraph_format: FORMAT_SHAPES[idx % FORMAT_SHAPES.length],
+        writer_voice: a?.writer_persona?.id || null,
+        word_count_band: a?.word_count_band || null,
+        anchor_place: anchor ? `${anchor.name} (${anchor.category})` : null,
+        deposit_policy: a?.deposit_policy || null,
+        move_in_special_config: a?.move_in_special_config || null,
+        second_chance_mention_in_description: Boolean(a?.second_chance_mention_in_description),
+        second_chance_line: a?.second_chance_line || null,
+        recommended_action: a?.recommended_action || 'ready',
+      };
+    });
+
+    const incompleteIds = briefs.filter((b) => b.missing_verification_fields.includes('full_original_description') || b.missing_detail_stage || b.missing_verification_fields.length >= 6).map((b) => b.pipeline_id);
+    const conflictIds = briefs.filter((b) => b.eviction_source_conflict && batchCue === 'eviction_friendly').map((b) => b.pipeline_id);
+
+    return permissiveJsonOk({
+      ok: true,
+      batch_id: batchId,
+      client_cue: batchCue,
+      policy_registry_version: POLICY_REGISTRY.version,
+      count: briefs.length,
+      location_enrichment_ran: Boolean(runLocationEnrichment && geoapifyKey),
+      incomplete_pipeline_ids: incompleteIds,
+      eviction_conflict_pipeline_ids: conflictIds,
+      style_sheet: styleSheet,
+      policy_snapshot: rotation,
+      briefs,
+    }, req);
   }
 
   // ── 0I. APPLY VERIFIED ENRICHMENT (AI / Operator Refill & Evidence Lock) ───

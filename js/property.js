@@ -4704,7 +4704,68 @@ function renderPropFacts(p) {
       : null),
   ]);
 
-  const hasContent = interiorCard || maintenanceCard || locationCard || parkingCard || financialCard;
+  // Calm, confirmed-only Utilities Overview card (never invents unconfirmed utilities)
+  let utilitiesCard = '';
+  {
+    const utilLabels = {
+      electric: 'Electric',
+      gas: 'Gas',
+      water: 'Water',
+      sewer: 'Sewer',
+      trash: 'Trash',
+      recycling: 'Recycling',
+      internet: 'Internet',
+      cable: 'Cable',
+      lawn_care: 'Lawn Care',
+      snow_removal: 'Snow Removal',
+      pest_control: 'Pest Control',
+      pool_maintenance: 'Pool Care',
+      heating_fuel: 'Heating Fuel',
+      well_water: 'Well Water',
+      septic_service: 'Septic',
+      valet_trash: 'Valet Trash',
+    };
+    const respMap = {
+      landlord: 'Included',
+      tenant: 'Resident-Managed',
+      shared: 'Shared',
+      hoa: 'HOA-Covered',
+    };
+    const includedNames = [];
+    const residentNames = [];
+    const sharedNames = [];
+    const seenKeys = new Set();
+    const uMatrix = (p.utility_details && typeof p.utility_details === 'object' && p.utility_details.utility_matrix && typeof p.utility_details.utility_matrix === 'object')
+      ? p.utility_details.utility_matrix
+      : null;
+    if (uMatrix) {
+      for (const [k, v] of Object.entries(uMatrix)) {
+        if (!v || typeof v !== 'object') continue;
+        const r = String(v.responsibility || '').toLowerCase();
+        const label = utilLabels[k];
+        if (!label || !respMap[r]) continue;
+        seenKeys.add(label.toLowerCase());
+        if (r === 'landlord' || r === 'hoa') includedNames.push(label);
+        else if (r === 'tenant') residentNames.push(label);
+        else if (r === 'shared') sharedNames.push(label);
+      }
+    }
+    if (Array.isArray(p.utilities_included)) {
+      for (const item of p.utilities_included) {
+        const clean = String(item || '').trim();
+        if (!clean || seenKeys.has(clean.toLowerCase())) continue;
+        seenKeys.add(clean.toLowerCase());
+        includedNames.push(clean);
+      }
+    }
+    const utilRows = [];
+    if (includedNames.length) utilRows.push(row('Included', includedNames.join(', ')));
+    if (residentNames.length) utilRows.push(row('Resident-Managed', residentNames.join(', ')));
+    if (sharedNames.length) utilRows.push(row('Shared', sharedNames.join(', ')));
+    utilitiesCard = card('Utilities Overview', 'fa-bolt', utilRows);
+  }
+
+  const hasContent = interiorCard || utilitiesCard || maintenanceCard || locationCard || parkingCard || financialCard;
   if (!hasContent) return;
 
   // Show divider between Features tabs and this section when both are visible
@@ -4722,6 +4783,7 @@ function renderPropFacts(p) {
       <div class="prop-section-eyebrow">Property details</div>
       <div class="prop-section-head">More about <em>this home</em>.</div>
       ${interiorCard}
+      ${utilitiesCard}
       ${maintenanceCard}
       ${locationCard}
       ${parkingCard}

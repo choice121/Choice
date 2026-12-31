@@ -48,7 +48,13 @@ Never pad sparse listings with filler disclaimers just to reach a longer word co
 - Never render a bare 5-digit ZIP code as a neighborhood name.
 - Immediately show pre-enriched `location_details.nearby_places` when available on load, keeping live `property-location` lookup as a fallback.
 
-## 5. Recommended Next Improvements (Faster, Higher-Trust Publishing)
+## 5. Shipped Automation & Auth Parity (`2026-12-31.v2`)
+- **One-Call Pre-Publish Orchestrator (`action: "prepare_batch_for_publish"`)**: Audits `missing_verification_fields`, flags `eviction_source_conflict`, optionally runs publish-time Geoapify location enrichment (real neighborhood + county + nearby POIs), computes dynamic fact-density rotation, and returns a unique **Batch Style Sheet** assigning every property a distinct `(opening_hook, paragraph_format, writer_voice, anchor_place)` tuple.
+- **Missing Details Filter in Admin Pipeline**: `admin/pipeline.html` includes a `Missing Details` chip highlighting search-only imports and records missing `year_built`, `lot_size_sqft`, real `neighborhood`, or full `original_description`.
+- **Utilities Overview Card**: `js/property.js` renders a calm, confirmed-only **Utilities Overview** card (`Included` vs. `Resident-Managed` vs. `Shared`) when verified entries exist — never inventing unconfirmed utilities.
+- **Unified AI Service-Role Auth Parity (Zero Security Compromise)**: All 9 property/pipeline/publishing/share Edge Functions (`receive-pipeline-import`, `publish-batch`, `property-share`, `private-placement-registry`, `verify-batch-publication`, `orchestrate-batch`, `enrich-description`, `pipeline-recovery`, `generate-client-message`) accept verified `service_role` Bearer tokens (both new secret format and legacy JWT verified via `/auth/v1/admin/users`), eliminating the interactive admin login blocker for AI agents while keeping public/anonymous access completely locked out.
+
+## 6. Previous Notes (Archived)
 - **Batch Dashboard Missing-Field Filter**: Highlight raw-staged rows missing `year_built`, `lot_size_sqft`, `schools`, or full description right inside `admin/pipeline.html`, with a one-click button to trigger companion Zillow detail refetch.
 - **Publish-Time Orchestrator Step**: Wire `publish-batch` or `orchestrate-batch` to automatically invoke `enrich_location_context` right before `validate_manual_description` so nearby places and real neighborhoods are always populated without extra manual calls.
 - **Structured Utility Matrix UI (Reconciling Docs)**: Once `utilities_included` / `utility_details.utility_matrix` reaches high verified coverage, expose a calm icon row (*Included vs. Resident-Managed*) so renters see utility clarity at a glance without repeating utility chores inside prose.

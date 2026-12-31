@@ -194,6 +194,12 @@
         if(_quality === 'high') return s >= 80;
         if(_quality === 'mid')  return s >= 60 && s < 80;
         if(_quality === 'low')  return s < 60;
+        if(_quality === 'missing_details') {
+          const rawNbr = String(l.neighborhood || '').trim();
+          const bareZip = /^\d{5}$/.test(rawNbr);
+          const origDesc = String(l.original_description || l.description || '').trim();
+          return Boolean(l.missing_detail_stage) || !l.year_built || !l.lot_size_sqft || !rawNbr || bareZip || origDesc.length < 150;
+        }
         return true;
       });
     }
