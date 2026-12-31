@@ -614,7 +614,7 @@ export async function buildLeasePDF(
     });
     const prefW = sansNormal.widthOfTextAtSize(sanitizeForPDF(prefix), 8);
     page.drawText(sanitizeForPDF(card.typedName), {
-      x: margin + 14 + prefW, y: cy - 11, size: 11.5, font: serifItalic, color: NAVY,
+      x: margin + 14 + Math.ceil(prefW * 1.05) + 6, y: cy - 11, size: 11.5, font: serifItalic, color: NAVY,
     });
     cy -= 18;
 
@@ -728,7 +728,7 @@ export async function buildLeasePDF(
 
       const jur = sanitizeForPDF(String(a.jurisdiction || 'STATE').toUpperCase());
       const badgeTxt = sanitizeForPDF(`ADDENDUM ${n} OF ${addenda.length}  |  ${jur}`);
-      const bw = sansBold.widthOfTextAtSize(badgeTxt, 7.5) + 16;
+      const bw = Math.ceil(sansBold.widthOfTextAtSize(badgeTxt, 7.5) * 1.06) + 18;
       page.drawRectangle({
         x: margin, y: y - 18, width: bw, height: 18, color: NAVY,
       });
