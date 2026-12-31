@@ -98,7 +98,7 @@ export interface ScreeningPolicy {
 
 export const STANDARD_APPLICATION_FEE = 50;
 
-export const POLICY_REGISTRY_VERSION = '2026-12-31.v1';
+export const POLICY_REGISTRY_VERSION = '2026-12-31.v2';
 
 export type BatchClientCue =
   | 'default'
@@ -318,10 +318,19 @@ export const CLIENT_TERMS_PRESETS: ClientTermsPreset[] = [
 ];
 
 export const WORD_COUNT_BANDS = [
-  { id: 'tight', min: 135, max: 165 },
-  { id: 'balanced', min: 170, max: 210 },
-  { id: 'rich', min: 215, max: 255 },
+  { id: 'sparse', min: 85, max: 125 },
+  { id: 'balanced', min: 125, max: 165 },
+  { id: 'rich', min: 165, max: 220 },
 ] as const;
+
+export function selectWordCountBandForFactCount(factCount?: number | null): (typeof WORD_COUNT_BANDS)[number] {
+  if (typeof factCount === 'number' && Number.isFinite(factCount)) {
+    if (factCount <= 6) return WORD_COUNT_BANDS[0];
+    if (factCount <= 10) return WORD_COUNT_BANDS[1];
+    return WORD_COUNT_BANDS[2];
+  }
+  return WORD_COUNT_BANDS[1];
+}
 
 export const POLICY_REGISTRY = {
   version: POLICY_REGISTRY_VERSION,
@@ -531,6 +540,7 @@ export interface BatchRotationPropertyInput {
   monthly_rent?: number | null;
   hoa_min_12mo?: boolean;
   source_no_evictions?: boolean;
+  verified_fact_count?: number;
 }
 
 export interface BatchRotationAssignment {
@@ -695,7 +705,9 @@ export function assignBatchRotation(
       : [...basePreset.lease_term_options];
 
     const arch = DESCRIPTION_ARCHETYPES[idx % DESCRIPTION_ARCHETYPES.length];
-    const band = WORD_COUNT_BANDS[idx % WORD_COUNT_BANDS.length];
+    const band = typeof item.verified_fact_count === 'number'
+      ? selectWordCountBandForFactCount(item.verified_fact_count)
+      : WORD_COUNT_BANDS[idx % WORD_COUNT_BANDS.length];
 
     return {
       pipeline_id: item.id,
@@ -1090,6 +1102,17 @@ export function validateManualDescription(input: {
     warnings.push('casual_reach_out_anytime: Prefer professional leasing phrasing (e.g., "Please contact Choice Properties with any leasing questions.") instead of "reach out anytime".');
   }
 
+  // Keep descriptions natural and boundary-free: zero meta disclaimers, FEMA jargon, or rule/lease legalese
+  if (/\b(?:unconfirmed|not\s+pre[- ]?listed|leaves?\s+[^.]{0,50}\bunconfirmed|confirm\s+during\s+(?:your\s+)?(?:showing|tour|walkthrough)|verify\s+(?:during|at)\s+(?:your\s+)?(?:showing|tour|walkthrough))\b/i.test(text)) {
+    blockers.push('meta_disclaimer_in_description: Omit robotic meta disclaimers ("unconfirmed", "not pre-listed", "confirm during walkthrough"). Focus naturally on verified facts that are present.');
+  }
+  if (/\b(?:fema|flood\s+zone|zone\s+x)\b/i.test(text)) {
+    blockers.push('technical_jargon_in_description: Remove FEMA/flood-zone jargon from description prose.');
+  }
+  if (/\b(?:setting\s*&\s*architecture\s*:|tenant\s+(?:is\s+)?responsible|tenants?\s+must\b|residents?\s+must\b|strictly\s+enforced|strictly\s+prohibited|minimum\s+(?:of\s+)?(?:12|one|1)[- ]?(?:month|year)\s+lease|twelve[- ]month\s+minimum\s+lease|flexible\s+renewal\s+options)\b/i.test(text)) {
+    blockers.push('rules_or_boundary_prose_in_description: Keep scolding rules, lease-minimum legalese, and fixed section headers out of descriptions; display lease terms and utility obligations cleanly in structured UI.');
+  }
+
   // Security deposit belongs strictly in its structured tag/cost breakdown — never inside descriptions
   if (
     /\b(?:security\s+)?deposit\s*(?:is|of|:)?\s*\$?\d[\d,]*/i.test(text) ||
@@ -1168,7 +1191,7 @@ export function validateManualDescription(input: {
     if (peerParas === paragraphs.length) sameParagraphCountPeers++;
   }
   if (duplicateOpener) {
-    warnings.push(`duplicate_opening_phrase:"${openingPhrase}" — Another property in this batch starts the same way. Consider varying your lead sentence.`);
+    blockers.push(`duplicate_opening_phrase:"${openingPhrase}" — Another property in this batch starts with the same 3 words. Vary the lead hook so every listing feels distinct.`);
   }
   if (duplicateCloser) {
     warnings.push('duplicate_closing_phrase: Ending closely mirrors another listing in this batch. Vary your closing line.');
@@ -1208,7 +1231,7 @@ export function validateManualDescription(input: {
       repeatedClichePhrases.push(label);
       warnings.push(`repeated_batch_phrase:"${label}" — Already used on ${peerHits} other listing(s) in this batch.`);
     } else if (['nestled', 'tapestry', 'symphony', 'boasts', 'oasis', 'step into luxury', 'must-see', "won't last long", 'culinary haven', 'sun-drenched sanctuary', 'anchored by', 'outfitted with', 'complemented by', 'paired with', 'seamless flow', 'keeps everyday errands straightforward'].includes(label)) {
-      warnings.push('cliche_wording_detected: Prefer plain, authentic property language.');
+      blockers.push(`cliche_wording_detected:${label} — Replace AI cliché with plain, natural property language.`);
     }
   }
 

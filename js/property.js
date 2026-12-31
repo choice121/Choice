@@ -4552,7 +4552,7 @@ function renderRenterRequirements(p) {
 
   const rawFeeDisp = String(p.application_fee_display || 'structured_only').toLowerCase();
   const feeDisp = rawFeeDisp === 'waived' ? 'structured_only' : rawFeeDisp;
-  if (feeDisp === 'hidden') {
+  if (feeDisp === 'hidden' || feeDisp === 'structured_only') {
     section.innerHTML = '';
     section.style.display = 'none';
     return;
@@ -4771,7 +4771,7 @@ function renderNeighborhoodIntelligence(p) {
   bikeScore = parseScore(bikeScore);
   const qualifiedLocationCtx = locationCtx.replace(
     /(^|;\s*)Schools:\s*([^;]+)/gi,
-    '$1Listing-reported school names (not independently verified): $2',
+    '$1Nearby schools: $2',
   );
 
   const rawNbr = (p.neighborhood || '').trim();
@@ -4852,7 +4852,7 @@ function renderNeighborhoodIntelligence(p) {
         }).join('')}
       </div>
       <div style="padding:8px 14px;background:var(--m-surface-2);border-top:1px solid var(--m-border);font-size:11.5px;color:var(--m-muted)">
-        Listing-reported school information — verify independently with the school district.
+        School assignments should be confirmed with the local district.
       </div>
     </div>` : '';
 
@@ -4937,11 +4937,28 @@ async function loadPropertyLocationIntelligence(p) {
     return;
   }
   try {
-    const client = (window.CP && typeof window.CP.sb === 'function' ? window.CP.sb() : null) || supabase;
-    const { data, error } = await client.functions.invoke('property-location', {
-      body: { property_id: String(p.id), share_token: shareToken || undefined },
-    });
-    if (error) throw error;
+    const preLd = (p.location_details && typeof p.location_details === 'object') ? p.location_details : {};
+    const prePlaces = Array.isArray(preLd.nearby_places) ? preLd.nearby_places : [];
+    let data = null;
+    if (prePlaces.length > 0) {
+      data = {
+        neighborhood: preLd.neighborhood || p.neighborhood || null,
+        county: preLd.county || p.county || null,
+        city: p.city || null,
+        places: prePlaces.map((pl) => ({
+          ...pl,
+          category: pl.category === 'grocery' ? 'shopping' : pl.category,
+          distance_m: pl.distance_m != null ? Number(pl.distance_m) : (pl.distance_miles != null ? Math.round(Number(pl.distance_miles) * 1609.34) : 0),
+        })),
+      };
+    } else {
+      const client = (window.CP && typeof window.CP.sb === 'function' ? window.CP.sb() : null) || supabase;
+      const { data: liveData, error } = await client.functions.invoke('property-location', {
+        body: { property_id: String(p.id), share_token: shareToken || undefined },
+      });
+      if (error) throw error;
+      data = liveData;
+    }
     if (!data || !Array.isArray(data.places)) throw new Error('Location service returned an invalid response');
 
     const cleanPlaces = _dedupNearbyClient(data.places);

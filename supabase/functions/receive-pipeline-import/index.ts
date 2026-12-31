@@ -1145,9 +1145,31 @@ Deno.serve(async (req) => {
         });
       }
       const archetype = DESCRIPTION_ARCHETYPES[idx % DESCRIPTION_ARCHETYPES.length];
-
+      const rawNbrCheck = safeStr(row.neighborhood);
+      const isBareZipNbr = Boolean(rawNbrCheck && /^\d{5}$/.test(rawNbrCheck));
+      const locDetCheck = (row.location_details && typeof row.location_details === 'object') ? (row.location_details as Record<string, unknown>) : {};
+      const missingVerificationFields: string[] = [];
+      if (!safeInt(row.square_footage)) missingVerificationFields.push('square_footage');
+      if (!safeInt(row.year_built)) missingVerificationFields.push('year_built');
+      if (!safeInt(row.lot_size_sqft)) missingVerificationFields.push('lot_size_sqft');
+      if (!rawNbrCheck || isBareZipNbr) missingVerificationFields.push('neighborhood');
+      if (!safeStr(locDetCheck.school_district)) missingVerificationFields.push('school_district');
+      if (!Array.isArray(locDetCheck.schools) || locDetCheck.schools.length === 0) missingVerificationFields.push('schools');
+      if (!Array.isArray(locDetCheck.nearby_places) || locDetCheck.nearby_places.length === 0) missingVerificationFields.push('nearby_places');
+      if (!Array.isArray(row.appliances) || row.appliances.length === 0) missingVerificationFields.push('appliances');
+      if (!Array.isArray(row.flooring) || row.flooring.length === 0) missingVerificationFields.push('flooring');
+      if (!safeStr(row.heating_type)) missingVerificationFields.push('heating_type');
+      if (!safeStr(row.cooling_type)) missingVerificationFields.push('cooling_type');
+      if (!safeStr(row.laundry_type)) missingVerificationFields.push('laundry_type');
+      if (!safeStr(row.parking)) missingVerificationFields.push('parking');
+      if (!Array.isArray(row.utilities_included) || row.utilities_included.length === 0) missingVerificationFields.push('utilities_included');
+      const origDescText = safeStr(row.original_description || row.description) || '';
+      if (origDescText.length < 150) missingVerificationFields.push('full_original_description');
+      const verifiedFactCount = 15 - missingVerificationFields.length;
       return {
         pipeline_id: row.id,
+        missing_verification_fields: missingVerificationFields,
+        verified_fact_count: verifiedFactCount,
         batch_id: row.batch_id,
         title: row.title,
         address: row.address,
@@ -1217,7 +1239,7 @@ Deno.serve(async (req) => {
           security_deposit_in_description: false,
           security_deposit_policy: 'Majority standard 1x monthly_rent deposit; select properties $1,000 flat OR move-in special (never stacked together). Deposit displays cleanly in its own tag outside the description.',
           preserve_original_description: true,
-          description_standard: 'Write a rich, factual, plain-spoken human description (zero AI clichés or bolding) including confirmed utilities and zero deposit amounts. Mention prior evictions only when recommended_assignment.second_chance_mention_in_description is true, using short neutral wording with zero extra conditions.',
+          description_standard: 'Write a warm, natural, human description scaled to verified fact density (zero AI clichés, rules/regulations, fear wording, lease-minimum legalese, meta disclaimers like "unconfirmed", FEMA jargon, $50 fees, or deposit amounts). Mention prior evictions only when recommended_assignment.second_chance_mention_in_description is true, using short neutral wording with zero extra conditions.',
           unknown_fallback_status: 'unknown_confirm_in_lease',
         },
       };
@@ -1232,6 +1254,7 @@ Deno.serve(async (req) => {
         monthly_rent: b.monthly_rent != null ? Number(b.monthly_rent) : null,
         hoa_min_12mo: Boolean((b.source_commercial_facts as Record<string, unknown> | null)?.mentions_min_12mo_hoa_lease),
         source_no_evictions: Boolean((b.source_commercial_facts as Record<string, unknown> | null)?.mentions_no_evictions),
+        verified_fact_count: typeof b.verified_fact_count === 'number' ? b.verified_fact_count : undefined,
       })),
       batchCue,
     );
@@ -1255,6 +1278,141 @@ Deno.serve(async (req) => {
       briefs: briefsWithRotation,
       brief: pipelineId ? briefsWithRotation[0] : undefined,
     }, req);
+  }
+
+  // ── 0H.2. PUBLISH-TIME LOCATION CONTEXT ENRICHMENT (Opt-in only — NEVER runs on import) ──
+  if (action === 'enrich_location_context') {
+    if (req.method !== 'POST') return permissiveJsonErr(405, 'Method not allowed', req);
+    const pipelineId = safeStr(body.pipeline_id);
+    const batchId = safeStr(body.batch_id);
+    if (!pipelineId && !batchId) {
+      return permissiveJsonErr(400, 'pipeline_id or batch_id is required', req);
+    }
+    if (!geoapifyKey) {
+      return permissiveJsonErr(503, 'GEOAPIFY_API_KEY is not configured', req);
+    }
+    let lq = adminClient
+      .schema('pipeline')
+      .from('pipeline_properties')
+      .select('id, lat, lng, county, neighborhood, location_details, public_context, field_provenance');
+    lq = pipelineId ? lq.eq('id', pipelineId).limit(1) : lq.eq('batch_id', batchId!).limit(100);
+    const { data: locRows, error: locErr } = await lq;
+    if (locErr) return permissiveJsonErr(500, locErr.message, req);
+    if (!locRows || locRows.length === 0) {
+      return permissiveJsonErr(404, 'No matching pipeline properties found', req);
+    }
+    const enriched: Array<Record<string, unknown>> = [];
+    for (const row of locRows as Array<Record<string, unknown>>) {
+      const lat = safeFloat(row.lat);
+      const lng = safeFloat(row.lng);
+      if (lat == null || lng == null) {
+        enriched.push({ pipeline_id: row.id, skipped: true, reason: 'missing_coordinates' });
+        continue;
+      }
+      let nextCounty = safeStr(row.county);
+      const curNbr = safeStr(row.neighborhood);
+      let nextNbr = (curNbr && !/^\d{5}$/.test(curNbr)) ? curNbr : null;
+      const locDet = (row.location_details && typeof row.location_details === 'object' && !Array.isArray(row.location_details))
+        ? { ...(row.location_details as Record<string, unknown>) }
+        : {};
+      const pubCtx = (row.public_context && typeof row.public_context === 'object' && !Array.isArray(row.public_context))
+        ? { ...(row.public_context as Record<string, unknown>) }
+        : {};
+      const fp = (row.field_provenance && typeof row.field_provenance === 'object' && !Array.isArray(row.field_provenance))
+        ? { ...(row.field_provenance as Record<string, unknown>) }
+        : {};
+
+      try {
+        const gRes = await fetch(
+          `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${geoapifyKey}`,
+          { signal: AbortSignal.timeout(4000) },
+        );
+        if (gRes.ok) {
+          const gJson = await gRes.json();
+          const props = gJson?.features?.[0]?.properties;
+          if (props) {
+            if (!nextCounty && props.county) nextCounty = String(props.county).trim();
+            const candidateNbr = props.neighbourhood || props.neighborhood || props.suburb || props.district || props.city_district;
+            if (!nextNbr && candidateNbr && !/^\d{5}$/.test(String(candidateNbr).trim())) {
+              nextNbr = String(candidateNbr).trim();
+            }
+          }
+        }
+      } catch (_) {}
+
+      const categories = 'commercial.supermarket,leisure.park,catering.restaurant,education.school,public_transport,healthcare';
+      let nearbyPlaces: Array<Record<string, unknown>> = [];
+      try {
+        const pRes = await fetch(
+          `https://api.geoapify.com/v2/places?categories=${encodeURIComponent(categories)}&filter=circle:${lng},${lat},3200&bias=proximity:${lng},${lat}&limit=24&apiKey=${geoapifyKey}`,
+          { signal: AbortSignal.timeout(6000) },
+        );
+        if (pRes.ok) {
+          const pJson = await pRes.json();
+          const feats = Array.isArray(pJson?.features) ? pJson.features : [];
+          const seenNames = new Set<string>();
+          for (const f of feats) {
+            const props = f?.properties || {};
+            const name = safeStr(props.name);
+            if (!name) continue;
+            const norm = name.toLowerCase();
+            if (seenNames.has(norm)) continue;
+            seenNames.add(norm);
+            const rawCats = Array.isArray(props.categories) ? props.categories.join(',') : String(props.categories || '');
+            let category = 'nearby';
+            if (/supermarket|grocery/i.test(rawCats)) category = 'grocery';
+            else if (/park|leisure/i.test(rawCats)) category = 'park';
+            else if (/school|education/i.test(rawCats)) category = 'school';
+            else if (/restaurant|catering|cafe/i.test(rawCats)) category = 'dining';
+            else if (/transport|transit|bus|rail/i.test(rawCats)) category = 'transit';
+            else if (/healthcare|hospital|clinic|pharmacy/i.test(rawCats)) category = 'healthcare';
+            const distM = Number(props.distance);
+            const coords = Array.isArray(f?.geometry?.coordinates) ? f.geometry.coordinates : [];
+            nearbyPlaces.push({
+              name,
+              category,
+              distance_m: Number.isFinite(distM) ? Math.round(distM) : null,
+              distance_miles: Number.isFinite(distM) ? Math.round((distM / 1609.34) * 100) / 100 : null,
+              lat: Number.isFinite(Number(coords[1])) ? Number(coords[1]) : null,
+              lng: Number.isFinite(Number(coords[0])) ? Number(coords[0]) : null,
+              address: safeStr(props.formatted) || null,
+            });
+          }
+          nearbyPlaces.sort((a, b) => (Number(a.distance_m) || 999999) - (Number(b.distance_m) || 999999));
+          nearbyPlaces = nearbyPlaces.slice(0, 18);
+        }
+      } catch (_) {}
+
+      if (nextNbr) locDet.neighborhood = nextNbr;
+      if (nextCounty) locDet.county = nextCounty;
+      if (nearbyPlaces.length > 0) {
+        locDet.nearby_places = nearbyPlaces;
+        locDet.geoapify_enriched_at = new Date().toISOString();
+      }
+      pubCtx.location_enriched_at = new Date().toISOString();
+      pubCtx.enrichment_stage = 'publish_time';
+      fp.location_enrichment = { stage: 'publish_time', provider: 'geoapify', enriched_at: new Date().toISOString(), nearby_count: nearbyPlaces.length };
+
+      await adminClient
+        .schema('pipeline')
+        .from('pipeline_properties')
+        .update({
+          ...(nextCounty ? { county: nextCounty } : {}),
+          ...(nextNbr ? { neighborhood: nextNbr } : {}),
+          location_details: locDet,
+          public_context: pubCtx,
+          field_provenance: fp,
+        })
+        .eq('id', row.id);
+
+      enriched.push({
+        pipeline_id: row.id,
+        neighborhood: nextNbr,
+        county: nextCounty,
+        nearby_count: nearbyPlaces.length,
+      });
+    }
+    return permissiveJsonOk({ ok: true, count: enriched.length, enriched }, req);
   }
 
   // ── 0I. APPLY VERIFIED ENRICHMENT (AI / Operator Refill & Evidence Lock) ───
@@ -2620,37 +2778,8 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Parallel Geoapify + FEMA flood zone enrichment (non-fatal, timeout-guarded)
-    if (pendingInserts.length > 0) {
-      await Promise.all(pendingInserts.map(async (entry) => {
-        const lat = safeFloat(entry.item.lat);
-        const lng = safeFloat(entry.item.lng);
-        const county = safeStr(entry.item.county);
-        const neighborhood = safeStr(entry.item.neighborhood);
-        const jobs: Promise<unknown>[] = [];
-        if (geoapifyKey && (!county || !neighborhood) && lat != null && lng != null) {
-          jobs.push((async () => {
-            try {
-              const gRes = await fetch(
-                `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${geoapifyKey}`,
-                { signal: AbortSignal.timeout(1500) }
-              );
-              if (gRes.ok) {
-                const gJson = await gRes.json();
-                const props = gJson?.features?.[0]?.properties;
-                if (props) {
-                  if (!county && props.county) entry.item.county = props.county;
-                  if (!neighborhood && (props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district)) {
-                    entry.item.neighborhood = props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district;
-                  }
-                }
-              }
-            } catch (_) {}
-          })());
-        }
-        if (jobs.length > 0) await Promise.all(jobs);
-      }));
-    }
+    // Raw-only staging policy (2026-12-31.v2): NEVER enrich on import.
+    // Location, Geoapify POIs, Zillow backfill, and description rewrites run ONLY during publish.
 
     // Build canonical records & screen prohibited profiles
     const readyToInsert: typeof pendingInserts = [];
@@ -2659,6 +2788,12 @@ Deno.serve(async (req) => {
       const record = buildPipelineRecord(item as unknown as Parameters<typeof buildPipelineRecord>[0]);
       record.batch_id = batchTargetBatchId;
       record.batch_uuid = batchTargetBatchUuid;
+      // Keep imported pipeline records completely raw & untouched until publish time
+      record.enrichment_status = 'raw_staged';
+      record.description_mode = null;
+      if (record.original_description) {
+        record.description = record.original_description;
+      }
 
       const rawImportMarker = String(item._import || body._import || '').toLowerCase();
       const inferredProviderKey = safeStr(item.provider_key) ||
@@ -3151,43 +3286,15 @@ Deno.serve(async (req) => {
     }, req);
   }
 
-  // Build record using shared builder
-  const lat = safeFloat(body.lat);
-  const lng = safeFloat(body.lng);
-  let county = safeStr(body.county);
-  let neighborhood = safeStr(body.neighborhood);
-
-  const enrichJobs: Promise<unknown>[] = [];
-  if ((!county || !neighborhood) && lat != null && lng != null) {
-    const actualKey = Deno.env.get('GEOAPIFY_API_KEY');
-    if (actualKey) {
-      enrichJobs.push((async () => {
-        try {
-          const res = await fetch(
-            `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${actualKey}`,
-            { signal: AbortSignal.timeout(2500) }
-          );
-          if (res.ok) {
-            const json = await res.json();
-            const props = json?.features?.[0]?.properties;
-            if (props) {
-              if (!county && props.county) body.county = props.county;
-              if (!neighborhood && (props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district)) {
-                body.neighborhood = props.suburb || props.neighbourhood || props.neighborhood || props.district || props.city_district;
-              }
-            }
-          }
-        } catch (e) {
-          console.warn('[receive-pipeline-import] Geoapify reverse geocode failed:', e);
-        }
-      })());
-    }
-  }
-  if (enrichJobs.length > 0) await Promise.all(enrichJobs);
-
+  // Raw-only staging policy (2026-12-31.v2): keep imported listings raw & untouched until publish time.
   const record = buildPipelineRecord(body as unknown as Parameters<typeof buildPipelineRecord>[0]);
   record.batch_id = targetBatchId;
   record.batch_uuid = targetBatchUuid;
+  record.enrichment_status = 'raw_staged';
+  record.description_mode = null;
+  if (record.original_description) {
+    record.description = record.original_description;
+  }
 
   // Dual-channel provenance parity: normalize provider_key & poster_profile alongside Apify worker
   const rawImportMarker = String(body._import || '').toLowerCase();
