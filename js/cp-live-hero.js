@@ -19,7 +19,7 @@
     } catch (_) {}
 
     var messages = [
-      'Every landlord & listing photo verified before publishing',
+      'Every home & listing photo verified before publishing',
       'Flat $50 application fee · Decisions typically within 24–48 hrs',
       'Verified rentals across Texas, Georgia, Missouri & the Carolinas',
       'Transparent upfront pricing · No hidden junk fees',
