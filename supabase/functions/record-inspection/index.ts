@@ -102,7 +102,7 @@ Deno.serve(async (req: Request) => {
     return jsonErr(403, 'Not authorized to record this inspection', req);
   }
 
-  const actingAsLandlord = Boolean(body.landlord_sig_image) || (isLandlord && !body.tenant_sig_image) || (isAdmin && Boolean(body.landlord_sig_image));
+  const actingAsLandlord = Boolean(body.landlord_sig_image) || (isLandlord && !body.tenant_sig_image) || (isAdmin && !body.tenant_sig_image && body.completed_by_role !== 'tenant');
   const nowIso = new Date().toISOString();
   const completedAt = body.completed_at || nowIso;
 
@@ -142,13 +142,16 @@ Deno.serve(async (req: Request) => {
     const landlordSigImg = body.landlord_sig_image || existing?.landlord_sig_image || null;
     const landlordSignedAt = body.landlord_sig_image ? nowIso : (existing?.landlord_signed_at || null);
 
+    const priorRole = existing?.completed_by_role && ['tenant', 'landlord', 'joint'].includes(String(existing.completed_by_role)) ? String(existing.completed_by_role) : null;
+    const resolvedRole = (tenantSigImg && landlordSigImg) ? 'joint' : (priorRole || (actingAsLandlord ? 'landlord' : 'tenant'));
+
     let inspectionId = existing?.id as string | undefined;
     const upsertFields: Record<string, unknown> = {
       app_id: app.id,
       lease_id: app.current_lease_id || existing?.lease_id || null,
       inspection_type: inspType,
       completed_at: existing?.completed_at || completedAt,
-      completed_by_role: existing?.completed_by_role || (actingAsLandlord ? 'landlord' : isAdmin ? 'admin' : 'tenant'),
+      completed_by_role: resolvedRole,
       rooms: mergedRooms,
       notes: body.notes !== undefined ? body.notes : (existing?.notes || null),
       tenant_sig_image: tenantSigImg,
