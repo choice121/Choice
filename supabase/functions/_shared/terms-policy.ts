@@ -98,7 +98,7 @@ export interface ScreeningPolicy {
 
 export const STANDARD_APPLICATION_FEE = 50;
 
-export const POLICY_REGISTRY_VERSION = '2026-12-29.v2';
+export const POLICY_REGISTRY_VERSION = '2026-12-31.v1';
 
 export type BatchClientCue =
   | 'default'
@@ -336,6 +336,25 @@ export const POLICY_REGISTRY = {
   description_archetypes: DESCRIPTION_ARCHETYPES.map((a) => a.id),
   word_count_bands: WORD_COUNT_BANDS,
   holding_deposit_reference: '/holding-deposit-policy.html',
+  renters_insurance_in_description: false,
+  professional_application_cta_only: true,
+  banned_cta_phrases: [
+    'apply straight',
+    'proceed straight to the online application',
+    'go straight to the application',
+    'whenever you are ready',
+    "whenever you're ready",
+    'whenever you can',
+    'whenever they can',
+    'apply whenever',
+    'submit whenever',
+    'reach out anytime',
+  ],
+  approved_cta_examples: [
+    'For additional details or to submit a rental application online, please contact Choice Properties.',
+    'Applications are accepted online through Choice Properties; contact our leasing team with any questions.',
+    'To inquire about leasing details or submit an application, contact Choice Properties directly.',
+  ],
 } as const;
 
 const VALID_DEPOSIT_MODES = new Set<DepositMode>([
@@ -1010,6 +1029,8 @@ const LEAK_PATTERNS: Array<[string, RegExp]> = [
  *   - Unique wording (not copy-pasted from source or cloned across batch peers)
  *   - Zero contact/portal/MLS/"private placement" leaks
  *   - Zero application fee mentions in the prose ($50 / $59)
+ *   - Zero renters insurance / liability insurance mentions in the prose
+ *   - Professional application CTA only (no "apply straight", "whenever you can/ready", etc.)
  *   - Zero direct contradictions with deposit, W/D hookups, or eviction policy
  */
 export function validateManualDescription(input: {
@@ -1051,6 +1072,22 @@ export function validateManualDescription(input: {
   // Never make false approval guarantees
   if (/\b(?:guaranteed\s+approval|100%\s+approved|everyone\s+(?:is\s+)?approved|instant\s+approval)\b/i.test(text)) {
     blockers.push('guaranteed_approval_claim: Avoid claiming guaranteed approval; describe individualized flexible review honestly.');
+  }
+
+  // Never mention renters insurance (or tenant/liability insurance) inside description prose
+  if (/\b(?:renter'?s?|tenant|resident|personal\s+liability|liability)\s+insurance\b|\bproof\s+of\s+(?:renter'?s?\s+)?insurance\b/i.test(text)) {
+    blockers.push('renters_insurance_in_description: Remove all renters insurance wording from the listing description; insurance requirements are handled separately during leasing/move-in.');
+  }
+
+  // Enforce professional application CTAs — block casual "apply straight" / "whenever you can/ready" phrasing
+  if (
+    /\b(?:apply|proceed|go|head|jump)\s+straight\s+(?:to\s+)?(?:the\s+)?(?:online\s+)?(?:application|applying)\b/i.test(text) ||
+    /\bwhenever\s+(?:you\s+can|they\s+can|you(?:'re|\s+are)\s+ready|they(?:'re|\s+are)\s+ready|ready)\b/i.test(text) ||
+    /\b(?:apply|submit(?:\s+(?:your|an)\s+application)?)\s+whenever\b/i.test(text)
+  ) {
+    blockers.push('unprofessional_application_cta: Avoid casual CTAs like "apply straight", "proceed straight to the online application", or "whenever you can/are ready". Use professional phrasing (e.g., "For leasing inquiries or to submit a rental application online, please contact Choice Properties.").');
+  } else if (/\breach\s+out\s+anytime\b/i.test(text)) {
+    warnings.push('casual_reach_out_anytime: Prefer professional leasing phrasing (e.g., "Please contact Choice Properties with any leasing questions.") instead of "reach out anytime".');
   }
 
   // Security deposit belongs strictly in its structured tag/cost breakdown — never inside descriptions

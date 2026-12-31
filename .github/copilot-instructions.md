@@ -84,5 +84,5 @@
   - **Virtual Tours & Video Links (Directive 4)**: Temporarily drop `virtual_tour_url` and `videos` (`null`) at publish time while `DISABLE_TOUR_AND_VIDEO_LINKS_ON_PUBLISH = true`; do **not** delete extraction, schema, or UI code.
   - **Main-Only Branch Policy (Directive 5)**: Commit directly to `main` only; zero new branches.
   - **Application Fee ($50, Never Waived)**: Structured UI only — never mention inside listing descriptions.
-  - **Flexible Deposits, Lease Terms & Screening**: Follow `POLICY_REGISTRY` in `supabase/functions/_shared/terms-policy.ts`; never overwrite custom/`$0` deposits; keep eviction/second-chance opt-in only; never mention housing vouchers.
+  - **Flexible Deposits, Lease Terms & Screening**: Follow `POLICY_REGISTRY` (`2026-12-31.v1`) in `supabase/functions/_shared/terms-policy.ts`; never overwrite custom/`$0` deposits; keep eviction/second-chance opt-in only; never mention housing vouchers, **renters insurance**, or casual application CTAs (`"apply straight"`, `"whenever you can"`, `"whenever you are ready"`, `"reach out anytime"`) inside listing descriptions.
   - **Clean Property UI**: No pet policy display, no smoking policy display, no available/move-in date display or tables, and no separate Utilities UI table (put verified utilities inside descriptions only).

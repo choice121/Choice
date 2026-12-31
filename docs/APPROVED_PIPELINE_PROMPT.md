@@ -30,7 +30,7 @@ Step 2: Individual AI Description Rewriting & Platform Invariants
 - Standardize the rewritten description to Choice Properties standards:
   • Application Fee: Strictly state "Application Fee: $50".
   • Pets: Omit pet policy text per platform invariant (`pets_allowed: null`).
-  • PROHIBITED: Remove all mentions of security deposits, lease terms/durations, and available/move-in dates from description text.
+  • PROHIBITED: Remove all mentions of security deposits, application fees, **renters insurance** (or tenant/liability insurance), lease terms/durations, available/move-in dates, housing vouchers, and casual application CTAs (`"apply straight"`, `"proceed straight to the online application"`, `"whenever you can"`, `"whenever they can"`, `"whenever you are ready"`, `"reach out anytime"`) from description text. If including an application CTA, use professional leasing phrasing (e.g., `"For leasing inquiries or to submit a rental application online, please contact Choice Properties."`).
 - Save each rewritten description via the `enrich-description` action=`save_manual_enrichment`.
 
 Step 3: Image Synchronization

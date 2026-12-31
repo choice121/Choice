@@ -325,6 +325,45 @@ test('description: warns on cliché wording and dropped key features', () => {
   assert.ok(res.metrics.dropped_key_features.includes('garage'));
 });
 
+test('description: blocks renters insurance mentions', () => {
+  const res = validateManualDescription({
+    description: 'Renovated three-bedroom townhome with luxury vinyl flooring, stainless steel appliances, in-unit laundry, and assigned off-street parking near South Charlotte shopping and transit corridors. Renters insurance is requested under the property rules.',
+  });
+  assert.equal(res.ok, false);
+  assert.ok(res.blockers.some((b) => b.startsWith('renters_insurance_in_description')), `Expected renters_insurance_in_description blocker, got: ${res.blockers.join(', ')}`);
+
+  const res2 = validateManualDescription({
+    description: "Well-maintained two-bedroom house featuring updated counters, central air conditioning, covered parking, and shaded yard space near neighborhood parks and groceries. Renter's insurance is required prior to move-in.",
+  });
+  assert.equal(res2.ok, false);
+  assert.ok(res2.blockers.some((b) => b.startsWith('renters_insurance_in_description')));
+});
+
+test('description: blocks casual apply-straight/whenever CTAs and warns on reach out anytime', () => {
+  const bad1 = validateManualDescription({
+    description: 'Renovated three-bedroom townhome with luxury vinyl flooring, stainless steel appliances, in-unit laundry, and off-street parking near schools and grocery corridors. Reach out to Choice Properties or proceed straight to the online application whenever you are ready.',
+  });
+  assert.equal(bad1.ok, false);
+  assert.ok(bad1.blockers.some((b) => b.startsWith('unprofessional_application_cta')));
+
+  const bad2 = validateManualDescription({
+    description: 'Clean two-bedroom duplex with updated cabinetry, central air conditioning, off-street parking, and in-unit laundry minutes from downtown shops and restaurants. Prospective residents can apply straight whenever they can.',
+  });
+  assert.equal(bad2.ok, false);
+  assert.ok(bad2.blockers.some((b) => b.startsWith('unprofessional_application_cta')));
+
+  const warn = validateManualDescription({
+    description: 'Single-level three-bedroom house offering open living space, stainless steel appliances, central air, and driveway parking near local parks and retail corridors. Reach out anytime with questions about room dimensions.',
+  });
+  assert.ok(warn.warnings.some((w) => w.startsWith('casual_reach_out_anytime')));
+
+  const good = validateManualDescription({
+    description: 'Single-level three-bedroom house offering open living space, stainless steel appliances, central air, and driveway parking near local parks and retail corridors. For leasing inquiries or to submit a rental application online, please contact Choice Properties.',
+  });
+  assert.equal(good.ok, true, `Expected professional CTA to pass: ${good.blockers.join(', ')}`);
+  assert.equal(good.warnings.some((w) => w.startsWith('casual_reach_out_anytime')), false);
+});
+
 test('description: clean unique description passes with ok=true', () => {
   const orig = 'Updated brick home featuring a fireplace, fenced backyard, and two-car garage close to grocery stores.';
   const candidate = 'Morning light fills the living room beside the fireplace, flowing straight into a practical dining nook and kitchen. Out back, the fenced backyard gives room to unwind while the two-car garage keeps storage organized just minutes from daily shopping and parks.';
