@@ -169,6 +169,8 @@ export async function ensureLeaseForApp(
     leaseId = existing.id;
     const update: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const f of FIELDS_FROM_APP) if (f in app) update[f] = (app as Record<string, any>)[f];
+    if (app.listing_id || app.property_id) update.listing_id = app.listing_id || app.property_id;
+    if (app.landlord_id) update.landlord_id = app.landlord_id;
     update.lease_status = decideStatus(app, null);
     update.lease_sent_date = app.lease_sent_date || new Date().toISOString();
     await supabase.from('leases').update(update).eq('id', leaseId);
@@ -176,7 +178,7 @@ export async function ensureLeaseForApp(
     const insertRow: Record<string, any> = {
       application_id:   app.id,
       app_id:           app.app_id,
-      listing_id:       app.listing_id || null,
+      listing_id:       app.listing_id || app.property_id || null,
       landlord_id:      app.landlord_id || null,
       property_address: app.property_address || null,
       created_by:       createdByEmail,

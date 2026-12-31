@@ -40,6 +40,7 @@ async function verifyAdmin(req: Request): Promise<{ ok: boolean; userId?: string
 
 interface LinkedPropertyLeaseMeta {
   id: string | null;
+  landlord_id: string | null;
   year_built: number | null;
   property_type: string | null;
   state: string | null;
@@ -68,7 +69,7 @@ interface LinkedPropertyLeaseMeta {
 }
 
 const EMPTY_PROP_META: LinkedPropertyLeaseMeta = {
-  id: null, year_built: null, property_type: null, state: null,
+  id: null, landlord_id: null, year_built: null, property_type: null, state: null,
   monthly_rent: null, security_deposit: null, admin_fee: null,
   last_months_rent: null, parking_fee: null, cleaning_fee: null,
   cleaning_fee_refundable: null, key_deposit: null, default_rent_due_day: null,
@@ -80,7 +81,7 @@ const EMPTY_PROP_META: LinkedPropertyLeaseMeta = {
 };
 
 const PROP_LEASE_SELECT = [
-  'id', 'year_built', 'property_type', 'state', 'monthly_rent', 'security_deposit',
+  'id', 'landlord_id', 'year_built', 'property_type', 'state', 'monthly_rent', 'security_deposit',
   'admin_fee', 'last_months_rent', 'parking_fee', 'cleaning_fee', 'cleaning_fee_refundable',
   'key_deposit', 'default_rent_due_day', 'default_proration_method', 'default_late_fee_flat',
   'default_late_fee_daily', 'utilities_included', 'utility_details',
@@ -561,7 +562,12 @@ Deno.serve(async (req: Request) => {
     .from('applications').select('*').eq('app_id', app_id).single();
   let leaseId: string | null = null;
   if (appAfterTokens) {
-    const ensured = await ensureLeaseForApp(supabase, appAfterTokens, auth.userEmail || null);
+    const appForLease = {
+      ...appAfterTokens,
+      listing_id: appAfterTokens.property_id || appAfterTokens.listing_id || propMeta.id || null,
+      landlord_id: appAfterTokens.landlord_id || propMeta.landlord_id || null,
+    };
+    const ensured = await ensureLeaseForApp(supabase, appForLease, auth.userEmail || null);
     if (ensured.ok) {
       leaseId = ensured.lease_id;
       if (applicantRowsSafe && applicantRowsSafe.length > 0) {

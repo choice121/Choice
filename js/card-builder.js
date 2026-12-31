@@ -231,7 +231,10 @@
           dotsHtml +
           photoCountHtml +
           '<div class="property-card-actions">' +
-            '<button class="property-card-save" type="button" data-id="' + id + '" aria-label="Save property">' +
+            '<button class="property-card-share" type="button" data-id="' + id + '" data-url="' + escAttr(propUrl) + '" data-title="' + escAttr(fullAddr || titleRaw) + '" aria-label="Copy property link" title="Copy property link">' +
+              '<i class="fas fa-link" aria-hidden="true"></i>' +
+            '</button>' +
+            '<button class="property-card-save" type="button" data-id="' + id + '" aria-label="Save property" title="Save property">' +
               '<i class="far fa-heart" aria-hidden="true"></i>' +
             '</button>' +
           '</div>' +

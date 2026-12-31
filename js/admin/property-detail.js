@@ -2481,8 +2481,8 @@
       .single();
     if (data) {
       const [appsRes, inqsRes] = await Promise.all([
-        CP.sb().from('applications').select('id,status,created_at,tenants(full_name,name,email)').eq('property_id', propId).order('created_at',{ascending:false}).limit(25),
-        CP.sb().from('inquiries').select('id,created_at,name,email,phone,message').eq('property_id', propId).order('created_at',{ascending:false}).limit(25)
+        CP.sb().from('applications').select('id,app_id,status,created_at,first_name,last_name,email').eq('property_id', propId).order('created_at',{ascending:false}).limit(25),
+        CP.sb().from('inquiries').select('id,created_at,tenant_name,tenant_email,tenant_phone,message').eq('property_id', propId).order('created_at',{ascending:false}).limit(25)
       ]);
       render(data, appsRes.data || [], inqsRes.data || []);
     }
@@ -2573,12 +2573,15 @@
       const appRows = apps.length
         ? apps.map(a => {
             const t = a.tenants || {};
+            const fullName = [a.first_name, a.last_name].filter(Boolean).join(' ') || t.full_name || t.name || '—';
+            const appEmail = a.email || t.email || '—';
+            const appHref = a.app_id ? ('/admin/applications.html?app_id=' + encodeURIComponent(a.app_id)) : ('/admin/applications.html?id=' + esc(a.id));
             return `<tr>
-              <td>${esc(t.full_name || t.name || '—')}</td>
-              <td>${esc(t.email || '—')}</td>
+              <td>${esc(fullName)}</td>
+              <td>${esc(appEmail)}</td>
               <td><span class="pill ${pillCls(a.status)}">${esc(a.status || '—')}</span></td>
               <td>${fmt(a.created_at)}</td>
-              <td><a class="btn btn-ghost btn-sm" href="/admin/applications.html?id=${esc(a.id)}" style="font-size:.72rem">Open</a></td>
+              <td><a class="btn btn-ghost btn-sm" href="${appHref}" style="font-size:.72rem">Open</a></td>
             </tr>`;
           }).join('')
         : '<tr><td colspan="5" class="pd-empty-row">No applications for this property.</td></tr>';
@@ -2595,9 +2598,9 @@
       const inqRows = inqs.length
         ? inqs.map(i =>
             `<tr class="pd-inq-row" style="cursor:pointer" data-msg="${esc(i.message||'')}" title="Click to read message">
-              <td>${esc(i.name || '—')}</td>
-              <td>${esc(i.email || '—')}</td>
-              <td>${esc(i.phone || '—')}</td>
+              <td>${esc(i.tenant_name || i.name || '—')}</td>
+              <td>${esc(i.tenant_email || i.email || '—')}</td>
+              <td>${esc(i.tenant_phone || i.phone || '—')}</td>
               <td>${fmt(i.created_at)}</td>
               <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--brand)">${i.message ? '💬 ' + esc(i.message.slice(0,60)) + (i.message.length > 60 ? '…' : '') : '—'}</td>
             </tr>`
@@ -3294,8 +3297,8 @@
       .eq('id', propId).single();
     if (data) {
       const [appsRes, inqsRes] = await Promise.all([
-        CP.sb().from('applications').select('id,status,created_at,tenants(full_name,name,email)').eq('property_id', propId).order('created_at',{ascending:false}).limit(25),
-        CP.sb().from('inquiries').select('id,created_at,name,email,phone,message').eq('property_id', propId).order('created_at',{ascending:false}).limit(25)
+        CP.sb().from('applications').select('id,app_id,status,created_at,first_name,last_name,email').eq('property_id', propId).order('created_at',{ascending:false}).limit(25),
+        CP.sb().from('inquiries').select('id,created_at,tenant_name,tenant_email,tenant_phone,message').eq('property_id', propId).order('created_at',{ascending:false}).limit(25)
       ]);
       render(data, appsRes.data || [], inqsRes.data || []);
     }
@@ -3355,13 +3358,13 @@
         const [appsRes, inqsRes] = await Promise.all([
           CP.sb()
             .from('applications')
-            .select('id,status,created_at,tenants(full_name,name,email)')
+            .select('id,app_id,status,created_at,first_name,last_name,email')
             .eq('property_id', propId)
             .order('created_at', { ascending: false })
             .limit(25),
           CP.sb()
             .from('inquiries')
-            .select('id,created_at,name,email,phone,message')
+            .select('id,created_at,tenant_name,tenant_email,tenant_phone,message')
             .eq('property_id', propId)
             .order('created_at', { ascending: false })
             .limit(25)
@@ -3426,8 +3429,8 @@
               render(freshProp, [], []);
               S.toast('Property updated — page refreshed automatically.', 'info');
               Promise.all([
-                CP.sb().from('applications').select('id,status,created_at,tenants(full_name,name,email)').eq('property_id', propId).order('created_at',{ascending:false}).limit(25),
-                CP.sb().from('inquiries').select('id,created_at,name,email,phone,message').eq('property_id', propId).order('created_at',{ascending:false}).limit(25),
+                CP.sb().from('applications').select('id,app_id,status,created_at,first_name,last_name,email').eq('property_id', propId).order('created_at',{ascending:false}).limit(25),
+                CP.sb().from('inquiries').select('id,created_at,tenant_name,tenant_email,tenant_phone,message').eq('property_id', propId).order('created_at',{ascending:false}).limit(25),
               ]).then(([a, i]) => _updateAppsInqs(a.data || [], i.data || [])).catch(() => {});
             }
           })

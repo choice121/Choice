@@ -1847,7 +1847,7 @@ function renderProperties(props) {
   const heading   = document.getElementById('listingsHeading');
   const hasTargetIds = activeTargetIds && activeTargetIds.length > 0;
   const hasShare = !!activeShareToken;
-  const hasFilters = hasTargetIds || hasShare || activeType !== 'all' || activeSearch || activeBeds || activeMaxRent || activeMinRent || activeMinBaths || activeMinSqft || activeMaxSqft || activeAmenity || activeLaundry || activeHeating || activePetType;
+  const hasFilters = hasTargetIds || hasShare || activeType !== 'all' || activeSearch || activeBeds || activeMaxRent || activeMinRent || activeMinBaths || activeMinSqft || activeMaxSqft || activeAmenity || activeLaundry || activeHeating;
 
   renderCuratedSummaryBar(hasShare ? props : []);
   if (heading) {
@@ -1998,24 +1998,50 @@ function setupGridDelegation() {
     toggleSave(btn.dataset.id, btn);
   });
 
-  // Share — native share API / clipboard fallback
+  // Copy single-property link — copies directly (with share token when in a curated batch)
+  async function copyShareUrl(url, btn) {
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch (_) {}
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch (_) {}
+    }
+    if (copied) {
+      showToast('Property link copied — ready to share!', 'success');
+      if (btn) {
+        const prev = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i>';
+        btn.classList.add('copied');
+        setTimeout(() => { btn.innerHTML = prev; btn.classList.remove('copied'); }, 1600);
+      }
+    } else {
+      showToast('Could not copy link', 'error');
+    }
+  }
+
   grid.addEventListener('click', e => {
     const btn = e.target.closest('.property-card-share');
     if (!btn) return;
     e.preventDefault(); e.stopPropagation();
     let targetPath = btn.dataset.url || (btn.dataset.id ? `/property.html?id=${encodeURIComponent(btn.dataset.id)}` : '');
-    let url = location.origin + targetPath;
+    let url = targetPath.startsWith('http') ? targetPath : (location.origin + targetPath);
     if (activeShareToken && !url.includes('#share=')) {
       url += `#share=${encodeURIComponent(activeShareToken)}`;
     }
-    const title = btn.dataset.title || 'Check out this property';
-    if (navigator.share) {
-      navigator.share({ title, url }).catch(() => {});
-    } else {
-      navigator.clipboard.writeText(url)
-        .then(() => showToast('Link copied to clipboard!', 'success'))
-        .catch(() => showToast('Could not copy link', 'error'));
-    }
+    copyShareUrl(url, btn);
   });
 
   // Card click-through (not on links or buttons).

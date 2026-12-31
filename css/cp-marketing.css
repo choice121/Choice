@@ -6058,7 +6058,7 @@ body[data-portal="public"][data-page="home"] .mv2-hero__live {
   font-size: 0.88rem;
   font-weight: 500;
   letter-spacing: 0.005em;
-  max-width: min(100%, 460px);
+  max-width: min(100%, 580px);
   opacity: 0;
   transform: translateY(6px);
   transition: opacity 600ms ease, transform 600ms ease;
@@ -6093,9 +6093,8 @@ body[data-portal="public"][data-page="home"] .mv2-hero__live-dot {
 body[data-portal="public"][data-page="home"] .mv2-hero__live-text {
   display: inline-block;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.35;
   opacity: 1;
   transition: opacity 350ms ease;
 }
@@ -9288,7 +9287,9 @@ body[data-portal="public"] .property-card-actions {
   gap: 6px !important;
 }
 body[data-portal="public"] .property-card-save,
-body[data-portal="public"][data-page="home"] .property-card-save {
+body[data-portal="public"][data-page="home"] .property-card-save,
+body[data-portal="public"] .property-card-share,
+body[data-portal="public"][data-page="home"] .property-card-share {
   width: 34px !important;
   height: 34px !important;
   padding: 0 !important;
@@ -9307,7 +9308,9 @@ body[data-portal="public"][data-page="home"] .property-card-save {
   transition: background 150ms ease, color 150ms ease !important;
 }
 body[data-portal="public"] .property-card-save:hover,
-body[data-portal="public"][data-page="home"] .property-card-save:hover {
+body[data-portal="public"][data-page="home"] .property-card-save:hover,
+body[data-portal="public"] .property-card-share:hover,
+body[data-portal="public"][data-page="home"] .property-card-share:hover {
   background: rgba(15, 23, 42, 0.72) !important;
   transform: none !important;
 }

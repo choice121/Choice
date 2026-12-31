@@ -338,13 +338,15 @@ Deno.serve(async (req) => {
         return jsonResp({ error: 'Missing property_id' }, 400, origin);
       }
 
-      const cleanPropId = String(propertyId).toLowerCase().trim();
+      const rawPropId = String(propertyId).trim();
+      const idCandidates = Array.from(new Set([rawPropId, rawPropId.toLowerCase(), rawPropId.toUpperCase()]));
 
       const { data: property, error: propError } = await supabase
         .from('properties')
         .select(CLIENT_SAFE_PROPERTY_SELECT)
-        .eq('id', cleanPropId)
+        .in('id', idCandidates)
         .in('status', ['active', 'private_placement'])
+        .limit(1)
         .maybeSingle();
 
       if (propError) {

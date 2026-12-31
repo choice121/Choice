@@ -88,7 +88,7 @@
       if (raw) stored = JSON.parse(raw);
     } catch (_) {}
 
-    var id = params.get('id') || (stored && stored.id) || '';
+    var id = params.get('id') || params.get('property') || (stored && stored.id) || '';
     var title = params.get('pn') || params.get('addr') || (stored && (stored.title || stored.address)) || '';
     var city = params.get('city') || (stored && stored.city) || '';
     var state = params.get('state') || (stored && stored.state) || '';
@@ -213,8 +213,76 @@
     }
   }
 
-  document.addEventListener('DOMContentLoaded', function () {
-    var ctx = readContext();
+  async function hydrateContextFromPropertyId(ctx) {
+    if (!ctx.id || (ctx.title && ctx.rent)) return ctx;
+    var cfg = window.CP_CONFIG || window.CONFIG;
+    if (!cfg || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) return ctx;
+    try {
+      var propData = null;
+      if (ctx.shareToken) {
+        var shareRes = await fetch(cfg.SUPABASE_URL + '/functions/v1/property-share', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: cfg.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + cfg.SUPABASE_ANON_KEY },
+          body: JSON.stringify({ action: 'resolve_property', property_id: ctx.id, token: ctx.shareToken })
+        });
+        if (shareRes.ok) {
+          var sj = await shareRes.json().catch(function () { return null; });
+          if (sj && sj.property) propData = sj.property;
+        }
+      }
+      if (!propData) {
+        var restRes = await fetch(
+          cfg.SUPABASE_URL + '/rest/v1/properties?id=eq.' + encodeURIComponent(ctx.id) +
+          '&status=eq.active&select=id,title,address,city,state,zip,monthly_rent,security_deposit,application_fee,application_fee_display,bedrooms,bathrooms,admin_fee,cleaning_fee,key_deposit,last_months_rent,minimum_income_multiplier,status&limit=1',
+          { headers: { apikey: cfg.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + cfg.SUPABASE_ANON_KEY } }
+        );
+        if (restRes.ok) {
+          var rows = await restRes.json().catch(function () { return []; });
+          if (Array.isArray(rows) && rows[0]) propData = rows[0];
+        }
+      }
+      if (!propData) {
+        var privRes = await fetch(cfg.SUPABASE_URL + '/functions/v1/property-share', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: cfg.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + cfg.SUPABASE_ANON_KEY },
+          body: JSON.stringify({ action: 'resolve_property', property_id: ctx.id, token: ctx.shareToken || '' })
+        });
+        if (privRes.ok) {
+          var pj = await privRes.json().catch(function () { return null; });
+          if (pj && pj.property) propData = pj.property;
+        }
+      }
+      if (propData) {
+        ctx.title = ctx.title || propData.title || propData.address || '';
+        ctx.cityStateZip = ctx.cityStateZip.trim() ? ctx.cityStateZip : ([propData.city, propData.state].filter(Boolean).join(', ') + (propData.zip ? ' ' + propData.zip : ''));
+        ctx.rent = ctx.rent || (propData.monthly_rent != null ? String(propData.monthly_rent) : '');
+        ctx.deposit = ctx.deposit || (propData.security_deposit != null ? String(propData.security_deposit) : '');
+        ctx.beds = ctx.beds || (propData.bedrooms != null ? String(propData.bedrooms) : '');
+        ctx.baths = ctx.baths || (propData.bathrooms != null ? String(propData.bathrooms) : '');
+        ctx.adminFee = ctx.adminFee || (propData.admin_fee != null ? String(propData.admin_fee) : '');
+        ctx.cleaningFee = ctx.cleaningFee || (propData.cleaning_fee != null ? String(propData.cleaning_fee) : '');
+        ctx.keyDeposit = ctx.keyDeposit || (propData.key_deposit != null ? String(propData.key_deposit) : '');
+        ctx.lastMonth = ctx.lastMonth || (propData.last_months_rent != null ? String(propData.last_months_rent) : '');
+        ctx.minIncomeMult = ctx.minIncomeMult || (propData.minimum_income_multiplier != null ? String(propData.minimum_income_multiplier) : '');
+        if (!ctx.params.get('pn') && ctx.title) ctx.params.set('pn', ctx.title);
+        if (!ctx.params.get('addr') && propData.address) ctx.params.set('addr', propData.address);
+        if (!ctx.params.get('city') && propData.city) ctx.params.set('city', propData.city);
+        if (!ctx.params.get('state') && propData.state) ctx.params.set('state', propData.state);
+        if (!ctx.params.get('zip') && propData.zip) ctx.params.set('zip', propData.zip);
+        if (!ctx.params.get('rent') && ctx.rent) ctx.params.set('rent', ctx.rent);
+        if (!ctx.params.get('deposit') && ctx.deposit) ctx.params.set('deposit', ctx.deposit);
+        if (!ctx.params.get('beds') && ctx.beds) ctx.params.set('beds', ctx.beds);
+        if (!ctx.params.get('baths') && ctx.baths) ctx.params.set('baths', ctx.baths);
+        try {
+          sessionStorage.setItem('cp_property_context', JSON.stringify(Object.assign({}, propData, { share_token: ctx.shareToken || null })));
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return ctx;
+  }
+
+  document.addEventListener('DOMContentLoaded', async function () {
+    var ctx = await hydrateContextFromPropertyId(readContext());
     var initialLang = (ctx.params.get('lang') || '').toLowerCase().startsWith('es') ? 'es' : 'en';
 
     var propTitleEl = document.getElementById('propTitle');

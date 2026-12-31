@@ -558,7 +558,7 @@ class RentalApplication {
     _prefillFromURL() {
         try {
             const p     = new URLSearchParams(window.location.search);
-            const id    = p.get('id')    || '';
+            const id    = p.get('id') || p.get('property') || '';
             const name  = p.get('pn')   || '';
             const addr  = p.get('addr') || '';
             const city  = p.get('city') || '';
@@ -595,8 +595,8 @@ class RentalApplication {
               const fee        = p.get('fee')         || '';
               const beds       = p.get('beds')        || '';
               const baths      = p.get('baths')       || '';
-              const terms      = p.get('terms') || p.get('term') || ''; // support both param names
-              const minMonths  = p.get('min_months')  || '';
+              const terms      = ''; // property lease terms hidden from public
+              const minMonths  = '';
               const utilities  = p.get('utilities')   || '';
               const parking    = p.get('parking')     || '';
               const parkingFee     = p.get('parking_fee')     || '';
@@ -657,11 +657,71 @@ class RentalApplication {
               setHidden('hiddenAdminFee',        adminFee);
               setHidden('hiddenMoveInSpecial',   moveInSpecial);
 
-            // Build a formatted address string for the property address field
-            const streetParts = [addr, city, state].filter(Boolean);
+            // Build a formatted address string for the property address field (include ZIP)
+            const stateZipPart = [state, zip].filter(Boolean).join(' ');
+            const streetParts = [addr, city, stateZipPart].filter(Boolean);
             const formattedAddr = streetParts.length
                 ? streetParts.join(', ')
                 : name; // fallback: use property name if no address parts
+
+            // If navigated with bare ?id= or ?property= and no addr/pn, hydrate client-safe details asynchronously
+            if (id && !addr && !name && window.CP_CONFIG?.SUPABASE_URL && window.CP_CONFIG?.SUPABASE_ANON_KEY) {
+                (async () => {
+                    try {
+                        let propData = null;
+                        const cfg = window.CP_CONFIG;
+                        if (shareToken) {
+                            const r = await fetch(cfg.SUPABASE_URL + '/functions/v1/property-share', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', apikey: cfg.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + cfg.SUPABASE_ANON_KEY },
+                                body: JSON.stringify({ action: 'resolve_property', property_id: id, token: shareToken })
+                            });
+                            if (r.ok) { const j = await r.json().catch(() => null); if (j?.property) propData = j.property; }
+                        }
+                        if (!propData) {
+                            const r = await fetch(
+                                cfg.SUPABASE_URL + '/rest/v1/properties?id=eq.' + encodeURIComponent(id) + '&status=eq.active&select=id,title,address,city,state,zip,monthly_rent,security_deposit,application_fee,bedrooms,bathrooms,admin_fee,last_months_rent,move_in_special,laundry_type,heating_type,cooling_type,garage_spaces,ev_charging,parking_fee&limit=1',
+                                { headers: { apikey: cfg.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + cfg.SUPABASE_ANON_KEY } }
+                            );
+                            if (r.ok) { const rows = await r.json().catch(() => []); if (rows?.[0]) propData = rows[0]; }
+                        }
+                        if (!propData) {
+                            const r = await fetch(cfg.SUPABASE_URL + '/functions/v1/property-share', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', apikey: cfg.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + cfg.SUPABASE_ANON_KEY },
+                                body: JSON.stringify({ action: 'resolve_property', property_id: id, token: shareToken || '' })
+                            });
+                            if (r.ok) { const j = await r.json().catch(() => null); if (j?.property) propData = j.property; }
+                        }
+                        if (propData) {
+                            const sz = [propData.state, propData.zip].filter(Boolean).join(' ');
+                            const full = [propData.address, propData.city, sz].filter(Boolean).join(', ') || propData.title || '';
+                            const af = document.getElementById('propertyAddress');
+                            if (af && !af.value && full) {
+                                af.value = full;
+                                af.dispatchEvent(new Event('input', { bubbles: true }));
+                            }
+                            setHidden('hiddenPropertyName', propData.title || propData.address);
+                            setHidden('hiddenPropertyAddress', propData.address);
+                            setHidden('hiddenPropertyCity', propData.city);
+                            setHidden('hiddenPropertyState', propData.state);
+                            setHidden('hiddenPropertyZip', propData.zip);
+                            setHidden('hiddenListedRent', propData.monthly_rent);
+                            setHidden('hiddenSecurityDeposit', propData.security_deposit);
+                            setHidden('hiddenBedrooms', propData.bedrooms);
+                            setHidden('hiddenBathrooms', propData.bathrooms);
+                            if (!document.getElementById('propertyContextBanner')) {
+                                this._showPropertyBanner({
+                                    id: propData.id, name: propData.title || propData.address, addr: propData.address,
+                                    city: propData.city, state: propData.state, rent: propData.monthly_rent,
+                                    beds: propData.bedrooms, baths: propData.bathrooms, deposit: propData.security_deposit,
+                                    lastMonthsRent: propData.last_months_rent, adminFee: propData.admin_fee
+                                });
+                            }
+                        }
+                    } catch (_) {}
+                })();
+            }
 
             // Pre-fill the property address field (Step 1) — URL params always take priority
             const addrField = document.getElementById('propertyAddress');

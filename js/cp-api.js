@@ -1643,8 +1643,7 @@ function buildApplyURL(property, shareToken = '') {
       landlord_id:      property.landlord_id      || null,
       bedrooms:         property.bedrooms         ?? null,
       bathrooms:        property.bathrooms        ?? null,
-      lease_terms:      property.lease_terms      || [],
-      minimum_lease_months: property.minimum_lease_months || null,
+
       utilities_included: property.utilities_included || [],
       parking:          property.parking          || null,
       parking_fee:      property.parking_fee      ?? null,
@@ -1710,16 +1709,7 @@ function buildApplyURL(property, shareToken = '') {
   // min_months: numeric minimum - fallback when lease_terms array is empty.
 
 
-  if (property.lease_terms && property.lease_terms.length) {
-    const terms = Array.isArray(property.lease_terms)
-      ? property.lease_terms.join('|')
-      : property.lease_terms;
-    p.set('terms', terms);
-  } else if (property.minimum_lease_months) {
-    p.set('terms',      `${property.minimum_lease_months} months`);
-    p.set('min_months', property.minimum_lease_months);
-  }
-  if (property.minimum_lease_months) p.set('min_months', property.minimum_lease_months);
+  // Lease terms intentionally omitted from public apply URL parameters.
 
   // -- Pet policy ------------------------------------------------------------
   // pets: boolean string "true"/"false" - shows/hides the pet section.

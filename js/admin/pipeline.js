@@ -309,7 +309,7 @@
 
     return `<div class="pl-card${isChecked ? ' pl-card-selected' : ''}" data-pl-id="${S.esc(l.id)}" role="button" tabindex="0" aria-label="${S.esc((l.address||'Listing') + ', ' + (l.city||''))}">
       <div class="pl-thumb-wrap">
-        ${photos.length > 1 ? `<div class="pl-thumb-strip">${photos.slice(0, Math.min(5, photos.length)).map((u, i) => `<img class="pl-thumb-strip-img" src="" data-src="${S.esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer"${i === 0 ? ' style="display:block;flex:0 0 100%"' : ''} onerror="this.style.display='none'">`).join('')}</div>` : (thumb ? `<img class="pl-thumb" src="" data-src="${S.esc(thumb)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : '')}
+        ${photos.length > 1 ? `<div class="pl-thumb-strip">${photos.slice(0, Math.min(5, photos.length)).map((u, i) => `<img class="pl-thumb-strip-img" src="${i === 0 ? S.esc(u) : 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}" ${i === 0 ? '' : `data-src="${S.esc(u)}"`} alt="" loading="lazy" referrerpolicy="no-referrer"${i === 0 ? ' style="display:block;flex:0 0 100%"' : ''}>`).join('')}</div>` : (thumb ? `<img class="pl-thumb" src="${S.esc(thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '')}
         <div class="pl-thumb-placeholder"${thumb ? ' style="display:none"' : ''}>
           <svg class="i" width="28" height="28" style="opacity:.2"><use href="#i-property"/></svg>
         </div>
@@ -333,7 +333,7 @@
         </div>
       </div>
       <div class="pl-body">
-        <div class="pl-addr">${S.esc(l.address || '(no address)')}${l.unit_number ? ' #'+S.esc(l.unit_number) : ''}</div>
+        <div class="pl-addr">${S.esc(l.address || '(no address)')}${l.unit_number && !(l.address || '').toLowerCase().includes(String(l.unit_number).trim().toLowerCase()) ? ' #' + S.esc(l.unit_number) : ''}</div>
         <div class="pl-meta">${S.esc([l.city, l.state].filter(Boolean).join(', '))}${l.zip ? ' '+S.esc(l.zip) : ''} · ${fmtBeds(l)}${l.square_footage ? ' · '+fmtSqft(l) : ''}</div>
         <div class="pl-rent">${fmt$$(l.monthly_rent)}/mo</div>
         <div class="pl-tags">
@@ -835,6 +835,10 @@
       <div style="flex:1"></div>
       ${!isPublished ? `<button class="btn btn-outline pl-save-btn" data-id="${S.esc(l.id)}">Save changes</button>` : ''}
       ${!isPublished && !isArchived ? `
+        <select id="pf-landlord-id" title="Optional Landlord Owner" style="font-size:.76rem;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);color:var(--text);max-width:190px">
+          <option value="">Landlord: Auto / Unassigned</option>
+          ${_landlords.map(ll => `<option value="${S.esc(ll.id)}"${l.poster_landlord_id === ll.id ? ' selected' : ''}>${S.esc(ll.name)}</option>`).join('')}
+        </select>
         <label style="display:flex;align-items:center;gap:8px;margin-right:auto">
           <input type="checkbox" id="pf-delete-on-publish" style="width:16px;height:16px"> <span style="font-size:.78rem;color:var(--muted-2)">Delete from pipeline after publish</span>
         </label>
@@ -921,6 +925,13 @@
 
       const pubBtn = panel.querySelector('.pl-pub-btn-panel');
       if(pubBtn) pubBtn.addEventListener('click', () => doPublish(l.id));
+      loadLandlords().then(list => {
+        const sel = panel.querySelector('#pf-landlord-id');
+        if (!sel || !list.length) return;
+        const cur = sel.value || l.poster_landlord_id || '';
+        sel.innerHTML = '<option value="">Landlord: Auto / Unassigned</option>' +
+          list.map(ll => `<option value="${S.esc(ll.id)}"${cur === ll.id ? ' selected' : ''}>${S.esc(ll.name)}</option>`).join('');
+      }).catch(() => {});
 
 
       const compareBtn = panel.querySelector('#pl-compare-desc-btn');
@@ -1767,7 +1778,9 @@ function wirePanelPhotoActions(){
     const deleteOnPublishEl = panel.querySelector('#pf-delete-on-publish');
     const deleteOnPublish = deleteOnPublishEl && deleteOnPublishEl.checked;
     const rpcName = deleteOnPublish ? 'pipeline_publish_and_delete' : 'pipeline_publish';
-    const { data, error } = await CP.sb().rpc(rpcName, { p_id: id, p_landlord_id: null });
+    const landlordEl = panel.querySelector('#pf-landlord-id');
+    const selectedLandlordId = (landlordEl && landlordEl.value) ? landlordEl.value : null;
+    const { data, error } = await CP.sb().rpc(rpcName, { p_id: id, p_landlord_id: selectedLandlordId });
     if(btn){ btn.disabled = false; btn.textContent = 'Publish as draft →'; }
     if(error){ S.toast('Publish failed: ' + error.message, 'error'); return; }
     const res = typeof data === 'string' ? JSON.parse(data) : data;
@@ -1934,6 +1947,20 @@ function wirePanelPhotoActions(){
 
   // ── Lazy-load card thumbnails via IntersectionObserver ───────────────────────
   function setupLazyLoad(){
+    document.querySelectorAll('.pl-thumb, .pl-thumb-strip-img').forEach(img => {
+      if (!img._errBound) {
+        img._errBound = true;
+        img.addEventListener('error', function() {
+          if (this.dataset.src) return;
+          this.style.display = 'none';
+          const wrap = this.closest('.pl-thumb-wrap');
+          const ph = wrap && wrap.querySelector('.pl-thumb-placeholder');
+          if (ph && !wrap.querySelector('.pl-thumb[style*="block"], .pl-thumb-strip-img[style*="block"]')) {
+            ph.style.display = 'flex';
+          }
+        });
+      }
+    });
     const imgs = document.querySelectorAll('.pl-thumb[data-src], .pl-thumb-strip-img[data-src]');
     if(!imgs.length) return;
     if(!('IntersectionObserver' in window)){

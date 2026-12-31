@@ -104,10 +104,10 @@ if (isEmbedded) {
 // the live site shows "Property not found." and redirects to
 // /listings.html because the canonical URL has no ?id=.
 function resolvePropertyId() {
-  const fromQuery = (params.get('id') || '').trim();
-  if (fromQuery) return fromQuery.toLowerCase();
-  const m = window.location.pathname.match(/(prop-[a-z0-9]{8}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i);
-  return m ? m[1].toLowerCase() : '';
+  const fromQuery = (params.get('id') || params.get('property') || '').trim();
+  if (fromQuery) return fromQuery;
+  const m = window.location.pathname.match(/(prop_[a-z0-9_]+|prop-[a-z0-9]{6,32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i);
+  return m ? m[1] : '';
 }
 const propertyId = resolvePropertyId();
 const shareToken = urlShareToken || (propertyId ? (function(){ try { return sessionStorage.getItem('cp_share_token_for_' + propertyId.toLowerCase()) || ''; } catch(_){ return ''; } })() : '');
@@ -173,13 +173,13 @@ if (isPreview) {
     });
   }
 } else {
+  // Declare before calling loadProperty so synchronous early returns never hit TDZ
+  var _propLoadTimer = setTimeout(() => {
+    console.warn('[property] loadProperty timed out after 7s');
+    renderUnavailable('not_found');
+  }, 7000);
   loadProperty(propertyId);
 }
-
-let _propLoadTimer = setTimeout(() => {
-  console.warn('[property] loadProperty timed out after 7s');
-  renderUnavailable('not_found');
-}, 7000);
 
 async function loadProperty(id) {
   if (!id) {
@@ -187,7 +187,9 @@ async function loadProperty(id) {
     renderUnavailable('not_found');
     return;
   }
-  const cleanId = String(id).trim().toLowerCase();
+  const rawId = String(id).trim();
+  const cleanId = rawId.toLowerCase();
+  const idCandidates = Array.from(new Set([rawId, cleanId, rawId.toUpperCase()]));
 
 
   // Phase 1 — DB lookup with deferred-ready client polling
@@ -259,8 +261,9 @@ async function loadProperty(id) {
         const { data, error } = await client
           .from('properties')
           .select(`${CLIENT_SAFE_PROPERTY_SELECT}, property_photos(id, url, file_id, display_order, is_hero, caption, room_label, media_type)`)
-          .eq('id', cleanId)
-          .single();
+          .in('id', idCandidates)
+          .limit(1)
+          .maybeSingle();
         if (!error && data) {
           prop = data;
         }
@@ -299,13 +302,13 @@ async function loadProperty(id) {
     // 4. Fallback RPC for active listings
     if (!prop) {
       try {
-        const { data: rpcData, error: rpcErr } = await client.rpc('get_properties_by_ids', { p_ids: [cleanId] });
+        const { data: rpcData, error: rpcErr } = await client.rpc('get_properties_by_ids', { p_ids: idCandidates });
         if (!rpcErr && Array.isArray(rpcData) && rpcData.length > 0) {
           prop = rpcData[0];
           const photosRes = await client
             .from('property_photos')
             .select('id, url, file_id, display_order, is_hero, caption, room_label, media_type')
-            .eq('property_id', cleanId)
+            .eq('property_id', prop.id)
             .order('display_order', { ascending: true });
           prop.property_photos = photosRes.data || [];
         }
@@ -669,7 +672,7 @@ function renderProperty(p) {
     setMeta('ogUrl', canonicalUrl);
 
     // ── I-059: Structured data — RealEstateListing schema for Google Rich Results ──
-    // Added: potentialAction (RentalAction), numberOfRooms, floorSize, leaseLength,
+    // Added: potentialAction (RentalAction), numberOfRooms, floorSize,
     // amenityFeature, and BreadcrumbList. These fields are required or strongly
     // recommended for Google's RentalListing rich result eligibility.
     const sd = document.createElement('script');
@@ -817,22 +820,29 @@ function renderProperty(p) {
   const _mapsUrl = _addrInfo.mapsUrl;
   const _titleEl = document.getElementById('detailTitle');
   const _addrEl = document.getElementById('detailAddress');
-  if (_titleDupesAddr && _fullAddr) {
-    _titleEl.classList.add('is-solo-address');
-    _titleEl.innerHTML = `<a class="prop-address-link" href="${esc(_mapsUrl)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-map-marker-alt prop-address-pin" aria-hidden="true"></i><span>${esc(_fullAddr)}</span></a>`;
-    if (_addrEl) {
-      _addrEl.innerHTML = '';
-      _addrEl.style.display = 'none';
+  if (_titleEl) {
+    if (_titleDupesAddr && _fullAddr) {
+      _titleEl.classList.add('is-solo-address');
+      _titleEl.innerHTML = `<a class="prop-address-link" href="${esc(_mapsUrl)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-map-marker-alt prop-address-pin" aria-hidden="true"></i><span>${esc(_fullAddr)}</span></a>`;
+      if (_addrEl) {
+        _addrEl.innerHTML = '';
+        _addrEl.style.display = 'none';
+      }
+    } else {
+      _titleEl.classList.remove('is-solo-address');
+      _titleEl.textContent = p.title || _fullAddr || '';
+      if (_addrEl) {
+        _addrEl.style.display = _fullAddr ? '' : 'none';
+        _addrEl.innerHTML = _fullAddr
+          ? `<a class="prop-address-link" href="${esc(_mapsUrl)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-map-marker-alt prop-address-pin" aria-hidden="true"></i><span>${esc(_fullAddr)}</span></a>`
+          : '';
+      }
     }
-  } else {
-    _titleEl.classList.remove('is-solo-address');
-    _titleEl.textContent = p.title || _fullAddr || '';
-    if (_addrEl) {
-      _addrEl.style.display = _fullAddr ? '' : 'none';
-      _addrEl.innerHTML = _fullAddr
-        ? `<a class="prop-address-link" href="${esc(_mapsUrl)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-map-marker-alt prop-address-pin" aria-hidden="true"></i><span>${esc(_fullAddr)}</span></a>`
-        : '';
-    }
+  } else if (_addrEl) {
+    _addrEl.style.display = _fullAddr ? '' : 'none';
+    _addrEl.innerHTML = _fullAddr
+      ? `<a class="prop-address-link" href="${esc(_mapsUrl)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-map-marker-alt prop-address-pin" aria-hidden="true"></i><span>${esc(_fullAddr)}</span></a>`
+      : '';
   }
 
   const existingOfferTags = document.getElementById('detailOfferTags');
@@ -914,7 +924,7 @@ function renderProperty(p) {
   if (p.has_basement === true)    metas.push({ label:'Basement',    value:'Yes', icon:'fa-dungeon' });
   if (p.has_central_air === true) metas.push({ label:'Central Air', value:'Yes', icon:'fa-snowflake' });
   if (p.ev_charging && p.ev_charging !== 'none') metas.push({ label:'EV Charging', value: String(p.ev_charging).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), icon:'fa-charging-station' });
-  document.getElementById('detailMeta').innerHTML = metas.map(m => `
+  const _dmEl = document.getElementById('detailMeta'); if (_dmEl) _dmEl.innerHTML = metas.map(m => `
     <div class="detail-meta-item">
       <div class="detail-meta-icon"><i class="fas ${m.icon}"></i></div>
       <div class="detail-meta-text">
@@ -1077,7 +1087,7 @@ function renderProperty(p) {
   if (p.showing_instructions && !isPrivateView) leaseItems.push(`<div class="amenity-item" style="grid-column:1/-1"><i class="fas fa-key"></i><span><strong>Showings:</strong> ${esc(p.showing_instructions)}</span></div>`);
   if (leaseItems.length) {
     hasLease = true;
-    document.getElementById('leaseGrid').innerHTML = leaseItems.join('');
+    const _lgEl = document.getElementById('leaseGrid'); if (_lgEl) _lgEl.innerHTML = leaseItems.join('');
   }
 
   // Show tabbed section and configure visible tabs
@@ -1110,7 +1120,7 @@ function renderProperty(p) {
         <div class="prop-denied-box" style="margin-top:0">
           <strong>Full feature list confirmed before signing.</strong>
           <p style="margin:10px 0 0;color:var(--m-muted);line-height:1.65">
-            Included appliances, home systems, and lease details are itemized directly in your written lease agreement before you sign.
+            Included appliances, home systems, and itemized fee details are confirmed directly in your written agreement before you sign.
           </p>
         </div>`;
     }
@@ -1138,7 +1148,7 @@ function renderProperty(p) {
   const _availStickyEl = document.getElementById('sidebarStickyAvail');
   if (_availEl) _availEl.style.display = 'none';
   if (_availStickyEl) _availStickyEl.style.display = 'none';
-  document.getElementById('sidebarRent').textContent = rentStr;
+  const _srEl = document.getElementById('sidebarRent'); if (_srEl) _srEl.textContent = rentStr;
   const _depEl = document.getElementById('sidebarDeposit');
   if (_depEl) {
     const _hasExplicitDep = p.security_deposit !== null && p.security_deposit !== undefined && p.security_deposit !== '' && Number.isFinite(Number(p.security_deposit)) && Number(p.security_deposit) >= 0;
@@ -1326,9 +1336,9 @@ function renderProperty(p) {
 
   // Mobile sticky Apply bar — for active and private_placement listings
   if (p.status === 'active' || p.status === 'private_placement') {
-    document.getElementById('mobBarRent').textContent = `${p.monthly_rent != null ? '$' + Number(p.monthly_rent).toLocaleString() + '/mo' : 'Rent TBD'}`;
+    const _mbrEl = document.getElementById('mobBarRent'); if (_mbrEl) _mbrEl.textContent = `${p.monthly_rent != null ? '$' + Number(p.monthly_rent).toLocaleString() + '/mo' : 'Rent TBD'}`;
     _wireApply('mobApplyBtn');
-    document.getElementById('mobile-apply-bar').classList.add('active');
+    document.getElementById('mobile-apply-bar')?.classList.add('active');
     document.body.classList.add('mob-bar-active');
   }
 
@@ -1704,7 +1714,7 @@ function renderGallery(photos) {
   const nextBtn    = document.getElementById('mosaicNext');
 
   // Remove skeleton once we have real photos to show
-  document.getElementById('gallery').classList.remove('skeleton-loading');
+  document.getElementById('gallery')?.classList.remove('skeleton-loading');
 
   // Hero image — LCP candidate, load at high priority with srcset for retina
   const heroUrl = photos[0];
@@ -1794,7 +1804,7 @@ function renderGallery(photos) {
     });
   } else {
     mosaicSide.style.display = 'none';
-    document.getElementById('gallery').style.gridTemplateColumns = '1fr';
+    const _galEl = document.getElementById('gallery'); if (_galEl) _galEl.style.gridTemplateColumns = '1fr';
   }
 
   if (expandBtn) {
@@ -1847,7 +1857,7 @@ function renderGallery(photos) {
     }
   });
 
-  document.getElementById('galleryExpand').addEventListener('click', () => openLightbox(photoIndex));
+  document.getElementById('galleryExpand')?.addEventListener('click', () => openLightbox(photoIndex));
 
   // Build thumbnail strip
   buildGalleryStrip(photos);
@@ -2354,7 +2364,7 @@ try {
   if (pEl && !pEl.value && _prefPhone) pEl.value = _prefPhone;
 } catch (_) {}
 let inquiryCooldown = false;
-document.getElementById('sendInquiryBtn').addEventListener('click', async () => {
+document.getElementById('sendInquiryBtn')?.addEventListener('click', async () => {
   if (inquiryCooldown) { showToast('Please wait before sending another message.', 'info'); return; }
 
   const name    = document.getElementById('inqName').value.trim();
@@ -2442,20 +2452,41 @@ document.getElementById('detailTabs')?.addEventListener('click', e => {
 })();
 
 /* ── Share & Save ── */
-window.shareProp = () => {
-  const propKey = String(currentProperty?.id || propertyId || '').toLowerCase();
+window.shareProp = async () => {
+  const resolvedId = currentProperty?.id || propertyId;
+  const propKey = String(resolvedId || '').toLowerCase();
   const activeToken = shareToken || window.__CP_ACTIVE_SHARE_TOKEN__ || (propKey ? (function(){ try { return sessionStorage.getItem('cp_share_token_for_' + propKey) || ''; } catch(_){ return ''; } })() : '');
-  let shareUrl = `${window.location.origin}/property.html?id=${encodeURIComponent(currentProperty?.id || propertyId)}`;
+  let shareUrl = `${window.location.origin}/property.html?id=${encodeURIComponent(resolvedId)}`;
   if (activeToken) {
     shareUrl += `#share=${encodeURIComponent(activeToken)}`;
   }
+  let copied = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(shareUrl);
+      copied = true;
+    }
+  } catch (_) {}
+  if (!copied) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand('copy');
+      ta.remove();
+    } catch (_) {}
+  }
+  if (copied) {
+    showToast('Property link copied — ready to share!', 'success');
+  }
   const title = currentProperty?.title || 'Check out this property';
-  if (navigator.share) {
+  if (navigator.share && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
     navigator.share({ title, url: shareUrl }).catch(() => {});
-  } else if (navigator.clipboard) {
-    navigator.clipboard.writeText(shareUrl)
-      .then(() => showToast('Listing link copied to clipboard!', 'success'))
-      .catch(() => showToast('Could not copy link', 'error'));
+  } else if (!copied) {
+    showToast('Could not copy link', 'error');
   }
 };
 document.getElementById('shareBtn')?.addEventListener('click', window.shareProp);
@@ -3527,8 +3558,8 @@ function buildAdminEditDrawer(prop) {
   }
 
   overlay.addEventListener('click', closeDrawer);
-  document.getElementById('adwCloseBtn').addEventListener('click', closeDrawer);
-  document.getElementById('adwCancelBtn').addEventListener('click', closeDrawer);
+  document.getElementById('adwCloseBtn')?.addEventListener('click', closeDrawer);
+  document.getElementById('adwCancelBtn')?.addEventListener('click', closeDrawer);
   document.getElementById('adwDeleteBtn')?.addEventListener('click', (e) => {
     executeAdminDeleteProperty(prop, e.currentTarget);
   });
@@ -3798,7 +3829,7 @@ function buildAdminEditDrawer(prop) {
   });
 
   // ── Save ──
-  document.getElementById('adwSaveBtn').addEventListener('click', async () => {
+  document.getElementById('adwSaveBtn')?.addEventListener('click', async () => {
     const sb = document.getElementById('adwSaveBtn');
     sb.disabled = true;
     sb.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
