@@ -7,7 +7,7 @@
  *
  * Used by: policies.html, privacy.html, terms.html, fair-housing.html,
  *          application-credit-policy.html, holding-deposit-policy.html,
- *          rental-application-policy.html, landlord-platform-agreement.html,
+ *          rental-application-policy.html,
  *          policy-changelog.html
  * ───────────────────────────────────────────────────────────────────── */
 (function () {

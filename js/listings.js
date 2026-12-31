@@ -171,7 +171,7 @@ function readURL() {
   }
 
   if (isAdminMode) {
-    adminLandlordId = activeShareToken ? null : (p.get('landlord') || null);
+    adminLandlordId = null;
     const urlStatus = activeShareToken ? null : p.get('status');
     adminStatusFilter = urlStatus || (adminLandlordId ? 'all' : 'active');
   }
@@ -271,7 +271,7 @@ function syncShareFilterUI() {
   if (subEl) {
     subEl.textContent = isShare
       ? 'Review the homes selected for you below and apply online in about fifteen minutes.'
-      : 'Verified homes from real landlords. Filter by what matters, apply in about fifteen minutes.';
+      : 'Verified homes ready to rent. Filter by what matters, apply in about fifteen minutes.';
     subEl.dataset.cpReady = '1';
   }
 
@@ -336,7 +336,7 @@ async function initAdminMode() {
   window.__CP_IS_ADMIN__ = true;
 
   const usp = new URLSearchParams(window.location.search);
-  if (usp.get('landlord')) adminLandlordId = usp.get('landlord');
+  
   if (usp.get('status')) adminStatusFilter = usp.get('status');
   else if (adminLandlordId) adminStatusFilter = 'all';
   else adminStatusFilter = 'active';
@@ -1817,11 +1817,11 @@ async function updateNav() {
   const authLink   = document.getElementById('navAuthLink');
   const drawerLink = document.getElementById('drawerAuthLink');
   const drawerListLink = document.getElementById('drawerListPropertyLink');
-  const dest  = session ? '/landlord/dashboard.html' : '/landlord/login.html';
-  const label = session ? 'My Dashboard' : 'Landlord Login';
+  const dest  = '/tenant/portal.html';
+  const label = 'Track Application';
   if (authLink)   { authLink.href = dest;   authLink.textContent = label; }
   if (drawerLink) { drawerLink.href = dest; drawerLink.textContent = label; }
-  if (session && drawerListLink) drawerListLink.href = '/landlord/new-listing.html';
+  if (drawerListLink) drawerListLink.remove();
   if (window.CONFIG) {
     const digits = (CONFIG.COMPANY_PHONE || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
     const smsHref = digits ? `sms:+1${digits}` : '/chat.html';

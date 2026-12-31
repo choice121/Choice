@@ -5,7 +5,7 @@
    focused on its own content.
 
    Usage:
-     <body data-portal="admin|landlord|tenant"
+     <body data-portal="admin|tenant"
            data-page-title="Leases"
            data-page-sub="Lifecycle">
        <div class="app">
@@ -92,8 +92,7 @@
         { sect: 'Properties',     items: [
           { href: '/listings.html',       icon: 'i-property', label: 'Properties' },
           { href: 'pipeline.html',        icon: 'i-spark',    label: 'Pipeline' },
-          { href: 'control-center.html',  icon: 'i-cog',      label: 'Control Center' },
-          { href: 'landlords.html',       icon: 'i-user',     label: 'Landlords' }
+          { href: 'control-center.html',  icon: 'i-cog',      label: 'Control Center' }
         ]},
         { sect: 'Communications', items: [
           { href: 'inquiry-assistant.html', icon: 'i-spark',  label: 'Inquiry Assistant' },
@@ -126,7 +125,6 @@
         { href: 'inspections.html',       icon: 'i-check',   label: 'Inspections' },
         { href: 'pipeline.html',          icon: 'i-spark',   label: 'Pipeline' },
         { href: 'control-center.html',    icon: 'i-cog',     label: 'Control Center' },
-        { href: 'landlords.html',         icon: 'i-user',    label: 'Landlords' },
         { href: 'messages.html',          icon: 'i-message', label: 'Messages' },
         { href: 'email-logs.html',        icon: 'i-mail',    label: 'Email logs' },
         { href: 'audit-log.html',         icon: 'i-history', label: 'Audit log' },
@@ -134,40 +132,6 @@
         { href: 'deposit-accounting.html',    icon: 'i-card',     label: 'Deposit accounting' },
         { href: 'state-law.html',             icon: 'i-list',     label: 'State law reference' },
         { href: 'location-notifications.html',icon: 'i-listings', label: 'New Locations' }
-      ]
-    },
-
-    landlord: {
-      brand: { logo: 'CP', name: 'Choice Properties', sub: 'Landlord' },
-      nav: [
-        { sect: 'Overview',   items: [
-          { href: 'dashboard.html',    icon: 'i-home',    label: 'Dashboard' }
-        ]},
-        { sect: 'Properties', items: [
-          { href: 'edit-listing.html', icon: 'i-list',    label: 'My Listings' },
-          { href: 'new-listing.html',  icon: 'i-plus',    label: 'New Listing' }
-        ]},
-        { sect: 'Pipeline',   items: [
-          { href: 'inquiries.html',         icon: 'i-message', label: 'Inquiries' },
-          { href: 'applications.html',      icon: 'i-apps',    label: 'Applications' },
-          { href: 'inspection-review.html', icon: 'i-check',   label: 'Inspection Review' }
-        ]},
-        { sect: 'Account',    items: [
-          { href: 'profile.html',      icon: 'i-user',    label: 'Profile' },
-          { href: 'settings.html',     icon: 'i-cog',     label: 'Settings' }
-        ]}
-      ],
-      tabs: [
-        { href: 'dashboard.html',    icon: 'i-home',    label: 'Home' },
-        { href: 'edit-listing.html', icon: 'i-list',    label: 'Listings' },
-        { href: 'inquiries.html',    icon: 'i-message', label: 'Inquiries' },
-        { href: 'applications.html', icon: 'i-apps',    label: 'Apps' }
-      ],
-      more: [
-        { href: 'new-listing.html',         icon: 'i-plus',  label: 'New Listing' },
-        { href: 'inspection-review.html',   icon: 'i-check', label: 'Inspection Review' },
-        { href: 'profile.html',             icon: 'i-user',  label: 'Profile' },
-        { href: 'settings.html',            icon: 'i-cog',   label: 'Settings' }
       ]
     },
 
@@ -192,7 +156,6 @@
     if (PORTAL[v]) return v;
     // Fallback: infer from URL path.
     const path = location.pathname;
-    if (path.indexOf('/landlord/') !== -1) return 'landlord';
     if (path.indexOf('/tenant/')   !== -1) return 'tenant';
     return 'admin';
   }

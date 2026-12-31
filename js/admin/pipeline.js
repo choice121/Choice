@@ -13,7 +13,6 @@
   let _pageData = [];   // all fetched listings (unfiltered by source/search)
   let _current  = null; // listing open in panel
   let _dirty    = {};   // unsaved field changes
-  let _landlords = [];  // cache for publish landlord picker
   let _selected  = new Set(); // IDs of selected cards for bulk actions
   let _undoStack = [];
   let _redoStack = [];
@@ -279,13 +278,6 @@
     return r;
   }
 
-  async function loadLandlords(){
-    if(_landlords.length) return _landlords;
-    const { data } = await CP.sb().rpc('admin_list_landlords', { p_page: 0, p_per_page: 200 }).catch(() => ({ data: null }));
-    const rows = Array.isArray(data) ? data : [];
-    _landlords = rows.map(r => ({ id: r.id, name: r.contact_name || r.business_name || r.id }));
-    return _landlords;
-  }
 
   // ── Render: list ────────────────────────────────────────────────────────────
 
@@ -835,10 +827,6 @@
       <div style="flex:1"></div>
       ${!isPublished ? `<button class="btn btn-outline pl-save-btn" data-id="${S.esc(l.id)}">Save changes</button>` : ''}
       ${!isPublished && !isArchived ? `
-        <select id="pf-landlord-id" title="Optional Landlord Owner" style="font-size:.76rem;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);color:var(--text);max-width:190px">
-          <option value="">Landlord: Auto / Unassigned</option>
-          ${_landlords.map(ll => `<option value="${S.esc(ll.id)}"${l.poster_landlord_id === ll.id ? ' selected' : ''}>${S.esc(ll.name)}</option>`).join('')}
-        </select>
         <label style="display:flex;align-items:center;gap:8px;margin-right:auto">
           <input type="checkbox" id="pf-delete-on-publish" style="width:16px;height:16px"> <span style="font-size:.78rem;color:var(--muted-2)">Delete from pipeline after publish</span>
         </label>
@@ -925,16 +913,7 @@
 
       const pubBtn = panel.querySelector('.pl-pub-btn-panel');
       if(pubBtn) pubBtn.addEventListener('click', () => doPublish(l.id));
-      loadLandlords().then(list => {
-        const sel = panel.querySelector('#pf-landlord-id');
-        if (!sel || !list.length) return;
-        const cur = sel.value || l.poster_landlord_id || '';
-        sel.innerHTML = '<option value="">Landlord: Auto / Unassigned</option>' +
-          list.map(ll => `<option value="${S.esc(ll.id)}"${cur === ll.id ? ' selected' : ''}>${S.esc(ll.name)}</option>`).join('');
-      }).catch(() => {});
-
-
-      const compareBtn = panel.querySelector('#pl-compare-desc-btn');
+const compareBtn = panel.querySelector('#pl-compare-desc-btn');
       if(compareBtn) compareBtn.addEventListener('click', () => openDescCompareModal(l));
 
       const _PRESET_MAP = {
@@ -1731,27 +1710,30 @@ function wirePanelPhotoActions(){
 
   async function doPublish(id){
     const panel = document.getElementById('pl-panel');
+    const isPanelForThis = !!(panel && _current && _current.id === id && panel.classList.contains('open'));
     const required = ['pf-title','pf-address','pf-city','pf-state','pf-zip'];
     const missing = [];
-    required.forEach(fid => {
-      const el = panel && panel.querySelector('#'+fid);
-      if(el && !el.value.trim()) missing.push(fid.replace('pf-',''));
-    });
+    if (isPanelForThis) {
+      required.forEach(fid => {
+        const el = panel.querySelector('#'+fid);
+        if(el && !el.value.trim()) missing.push(fid.replace('pf-',''));
+      });
+    }
     if(missing.length){
       S.toast('Please fill required fields: ' + missing.join(', '), 'error');
       return;
     }
-
-    // Save any unsaved changes first
-    const patch = collectPatch();
+    // Save any unsaved changes first (only when the detail drawer for this listing is open)
+    const patch = isPanelForThis ? collectPatch() : {};
     if(Object.keys(patch).length){
       const { error: se } = await CP.sb().rpc('pipeline_save', { p_id: id, p_patch: patch });
       if(se){ S.toast('Could not save changes before publishing: ' + se.message, 'error'); return; }
     }
-
-    // Merge unsaved patch into _current so validation sees the just-saved values.
-    const l = Object.assign({}, _current || {}, patch);
-
+    // Resolve listing record from open drawer or current page grid data so card-level Publish works
+    const baseRecord = (_current && _current.id === id)
+      ? _current
+      : (_pageData.find(x => x.id === id) || {});
+    const l = Object.assign({}, baseRecord, patch);
     // ── Pre-publish validation gate ──────────────────────────────────────────
     // Must run before any RPC call. Mirrors validate_for_publish() in enrichment.py.
     const validation = await validateForPublish(l);
@@ -1762,7 +1744,6 @@ function wirePanelPhotoActions(){
       );
       return;
     }
-
     const desc = [l.address, l.city, l.state].filter(Boolean).join(', ');
     const ok = await S.confirm(
       'Publish "' + desc + '" as a draft?',
@@ -1770,18 +1751,13 @@ function wirePanelPhotoActions(){
     );
     if(!ok) return;
     _cClear();
-
-    const btn = document.querySelector('.pl-pub-btn-panel');
+    const btn = isPanelForThis ? panel.querySelector('.pl-pub-btn-panel') : document.querySelector(`.pl-pub-btn[data-id="${id}"]`);
     if(btn){ btn.disabled = true; btn.textContent = 'Publishing…'; }
-
-    // If the user chose to delete the pipeline record after publishing, call the new RPC
-    const deleteOnPublishEl = panel.querySelector('#pf-delete-on-publish');
-    const deleteOnPublish = deleteOnPublishEl && deleteOnPublishEl.checked;
+    const deleteOnPublishEl = isPanelForThis ? panel.querySelector('#pf-delete-on-publish') : null;
+    const deleteOnPublish = !!(deleteOnPublishEl && deleteOnPublishEl.checked);
     const rpcName = deleteOnPublish ? 'pipeline_publish_and_delete' : 'pipeline_publish';
-    const landlordEl = panel.querySelector('#pf-landlord-id');
-    const selectedLandlordId = (landlordEl && landlordEl.value) ? landlordEl.value : null;
-    const { data, error } = await CP.sb().rpc(rpcName, { p_id: id, p_landlord_id: selectedLandlordId });
-    if(btn){ btn.disabled = false; btn.textContent = 'Publish as draft →'; }
+    const { data, error } = await CP.sb().rpc(rpcName, { p_id: id, p_landlord_id: null });
+    if(btn){ btn.disabled = false; btn.textContent = isPanelForThis ? 'Publish as draft →' : 'Publish →'; }
     if(error){ S.toast('Publish failed: ' + error.message, 'error'); return; }
     const res = typeof data === 'string' ? JSON.parse(data) : data;
     if(!res?.ok){ S.toast('Publish failed: ' + (res?.error||'unknown'), 'error'); return; }

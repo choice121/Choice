@@ -407,7 +407,7 @@
     opts = opts || {};
     const loginPath = opts.loginPath || (location.pathname.includes('/admin/')
       ? '/admin/login.html'
-      : (location.pathname.includes('/landlord/') ? '/landlord/login.html' : '/tenant/portal.html'));
+      : '/tenant/portal.html');
 
     if(!window.CONFIG || !CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_ANON_KEY){
       Shell.toast('Configuration not loaded — try a hard refresh (Ctrl/Cmd+Shift+R).', 'error', 6000);
@@ -543,7 +543,6 @@
   function _portalDir(){
     const p = location.pathname;
     if(p.includes('/admin/'))    return '/admin/';
-    if(p.includes('/landlord/')) return '/landlord/';
     if(p.includes('/tenant/'))   return '/tenant/';
     return '/';
   }
@@ -728,7 +727,6 @@
         Shell.toast('Signed out in another tab.', null, 2500);
         const path = location.pathname;
         const target = path.includes('/admin/') ? '/admin/login.html'
-                     : path.includes('/landlord/') ? '/landlord/login.html'
                      : path.includes('/tenant/') ? '/tenant/portal.html?signed_out=1'
                      : '/';
         setTimeout(() => { location.href = target; }, 600);

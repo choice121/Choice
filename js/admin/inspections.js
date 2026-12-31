@@ -51,7 +51,7 @@
   function card(row){
     const a = row.applications || {};
     const tenantName = ((a.first_name||'') + ' ' + (a.last_name||'')).trim() || 'Unknown';
-    const reviewLink = `/landlord/inspection-review.html?id=${encodeURIComponent(row.id)}`;
+    const reviewLink = `/admin/inspections.html?id=${encodeURIComponent(row.id)}`;
     const status = statusOf(row);
     return ''
       + '<div class="insp-card">'
@@ -126,7 +126,7 @@
     const items = _warnings.map(w => {
       const tName = ((w.first_name||'') + ' ' + (w.last_name||'')).trim() || 'Unknown tenant';
       const stateName = REQUIRED_STATE_NAMES[w.lease_state_code] || w.lease_state_code;
-      const inspectLink = '/landlord/inspection-review.html?app=' + encodeURIComponent(w.app_id) + '&type=move_in';
+      const inspectLink = '/admin/inspections.html?app=' + encodeURIComponent(w.app_id) + '&type=move_in';
       const appLink = '/admin/applications.html?id=' + encodeURIComponent(w.app_id);
       return ''
         + '<li class="warn-item">'

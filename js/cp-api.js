@@ -457,7 +457,7 @@ const Auth = {
     const path = location.pathname;
     if (path.includes('/admin/'))                                                { location.href = '/admin/login.html'; }
     else if (path.includes('/tenant/') || path.includes('/lease-sign') || path.includes('/verify-lease')) { location.href = '/tenant/portal.html?signed_out=1'; }
-    else                                                                         { location.href = '/landlord/login.html'; }
+    else                                                                         { location.href = '/'; }
   },
   async isAdmin()       {
     const user = await Auth.getUser();
@@ -465,7 +465,7 @@ const Auth = {
     const { data } = await sb().from('admin_roles').select('id').eq('user_id', user.id).maybeSingle();
     return !!data;
   },
-  async requireLandlord(redirectTo = '../landlord/login.html') {
+  async requireLandlord(redirectTo = '/') {
     const user = await Auth.getUser();
     if (!user) { location.href = redirectTo; return null; }
     // SECURITY DEFINER RPC — direct select('*') would 401 under
@@ -1808,27 +1808,14 @@ async function signUp(email, password, profile) {
 async function signOut() {
   await sb().auth.signOut();
   const isAdminPath = window.location.pathname.includes('/admin/');
-  window.location.href = isAdminPath ? '/admin/login.html' : '/landlord/login.html';
+  window.location.href = isAdminPath ? '/admin/login.html' : '/';
 }
-async function resetPassword(email, redirectPath = '/landlord/login.html') { const { error } = await sb().auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}${redirectPath}` }); if (error) throw error; }
+async function resetPassword(email, redirectPath = '/tenant/portal.html') { const { error } = await sb().auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}${redirectPath}` }); if (error) throw error; }
 async function updateNav() {
-  let session = null;
-  if (typeof window !== 'undefined' && window.supabase) {
-    try {
-      session = await Auth.getSession();
-    } catch (_) {
-      session = null;
-    }
-  }
   const authLink   = document.getElementById('navAuthLink');
   const drawerLink = document.getElementById('drawerAuthLink');
-  if (session) {
-    if (authLink)   { authLink.href   = '/landlord/dashboard.html'; authLink.textContent   = 'My Dashboard'; }
-    if (drawerLink) { drawerLink.href = '/landlord/dashboard.html'; drawerLink.textContent = 'My Dashboard'; }
-  } else {
-    if (authLink)   { authLink.href   = '/landlord/register.html'; authLink.textContent   = 'List Your Property'; }
-    if (drawerLink) { drawerLink.href = '/landlord/login.html';    drawerLink.textContent = 'Landlord Login'; }
-  }
+  if (authLink)   { authLink.href   = '/tenant/portal.html'; authLink.textContent   = 'Track Application'; }
+  if (drawerLink) { drawerLink.href = '/tenant/portal.html'; drawerLink.textContent = 'Track Application'; }
 }
 
 // -- Single source of truth: window.CP --------------------

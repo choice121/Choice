@@ -45,7 +45,6 @@
       var targetPath = el.getAttribute('data-nav-path');
       if (!targetPath) return;
       if (targetPath === path) { el.classList.add('active'); return; }
-      if (targetPath === '/landlord/register.html' && path.indexOf('/landlord/') === 0) { el.classList.add('active'); return; }
       if (targetPath === '/admin/login.html'       && path.indexOf('/admin/')    === 0) { el.classList.add('active'); return; }
     });
 

@@ -445,7 +445,7 @@ function renderUnavailable(status, cityFromProp = null) {
   const gallery = document.getElementById('gallery');
   if (gallery) gallery.style.display = 'none';
   
-  let msg = 'This listing has been paused or removed by the landlord.';
+  let msg = 'This listing has been paused or removed.';
   if (status === 'rented') msg = 'This property has already been rented.';
   else if (status === 'not_found') msg = 'We could not find the property you are looking for. It may have been removed or the link is incorrect.';
 
@@ -2395,7 +2395,7 @@ document.getElementById('sendInquiryBtn')?.addEventListener('click', async () =>
     btn.innerHTML = '<i class="fas fa-paper-plane"></i> Send Message';
   } else {
     try { localStorage.setItem('cp_inquiry_contact', JSON.stringify({ name, email, phone })); } catch (_) {}
-    showToast('Message sent! The landlord will be in touch soon.', 'success');
+    showToast('Message sent! Our team will be in touch soon.', 'success');
     btn.innerHTML = '<i class="fas fa-check"></i> Sent!';
     const confEl = document.getElementById('inqConfirmBanner');
     if (confEl) {
@@ -3026,10 +3026,10 @@ function initAdminPropertyPanel(prop) {
       </label>
       <textarea id="adminNotesField" rows="3" maxlength="2000"
         style="width:100%;border:1.5px solid var(--m-border);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.5;resize:vertical;box-sizing:border-box;font-family:inherit;color:var(--m-ink);background:var(--m-surface);outline:none;transition:border-color 150ms"
-        placeholder="Private admin notes — not visible to landlords or tenants…"
+        placeholder="Private admin notes — not visible to applicants…"
         onfocus="this.style.borderColor='var(--m-brand)'" onblur="this.style.borderColor='var(--m-border)'">${esc(prop.admin_notes||'')}</textarea>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
-        <span style="font-size:11px;color:var(--m-soft)">Not visible to landlords or tenants</span>
+        <span style="font-size:11px;color:var(--m-soft)">Not visible to applicants</span>
         <button id="adminNotesSaveBtn" style="background:var(--m-brand);color:#fff;border:none;border-radius:6px;padding:6px 16px;font-size:12px;font-weight:700;cursor:pointer">Save Notes</button>
       </div>
     </div>

@@ -12,13 +12,13 @@
 /apply/pay.html             /tenant/portal.html                          302
 /apply/pay                  /tenant/portal.html                          302
 /apply/*                    /apply/index.html                            200
-# Legacy landlord routes
-/landlord/properties.html   /landlord/dashboard.html                      302
-/landlord/properties        /landlord/dashboard.html                      302
-/landlord/listings.html     /landlord/dashboard.html                      302
-/landlord/listings          /landlord/dashboard.html                      302
-/landlord/messages.html     /landlord/inquiries.html                     302
-/landlord/messages          /landlord/inquiries.html                     302
+# Removed landlord portal routes
+/landlord/*                  /                                            302
+/landlord                    /                                            302
+/admin/landlords.html        /admin/dashboard.html                        302
+/admin/landlords             /admin/dashboard.html                        302
+/landlord-platform-agreement.html /policies.html                          302
+
 # --- Block source / config / docs from being served on the CDN -----------
 # (Cloudflare Pages serves static files before _redirects is consulted
 #  only for exact file matches; wildcard rules below override static serving

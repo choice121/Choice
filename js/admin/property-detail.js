@@ -783,28 +783,8 @@
       </div>`;
     }
 
-    // ── Landlord ──
-    let landlordHtml = '';
-    if (landlord) {
-      const name = landlord.business_name || landlord.contact_name || '—';
-      landlordHtml = `<div class="pd-section">
-        <div class="pd-section-title">Landlord</div>
-        <div class="pd-landlord">
-          <div class="pd-landlord-avatar">
-            ${landlord.avatar_url
-              ? `<img src="${esc(window.CONFIG && CONFIG.img ? CONFIG.img(landlord.avatar_url, 'avatar') : landlord.avatar_url)}" alt="${esc(name)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`
-              : initials(name)}
-          </div>
-          <div class="pd-landlord-info">
-            <div class="pd-landlord-name">${esc(name)} ${landlord.verified ? '<span class="pill pill-success" style="font-size:.6rem;padding:2px 8px">Verified</span>' : ''}</div>
-            ${landlord.tagline ? `<div class="pd-landlord-tagline">${esc(landlord.tagline)}</div>` : ''}
-            <div class="pd-landlord-meta">
-              <a href="/admin/landlords.html?id=${esc(landlord.id)}" style="font-size:.74rem;color:var(--brand)">View full profile →</a>
-            </div>
-          </div>
-        </div>
-      </div>`;
-    }
+    // ── Landlord UI removed ──
+    const landlordHtml = '';
 
     // ── Applications ──
     const appRows = apps.length
@@ -1862,19 +1842,6 @@
               </button>
             </div>
 
-            <div class="pd-edit-group">
-              <div class="pd-edit-group-title">Landlord Assignment</div>
-              <label class="pd-edit-label">Assigned landlord
-                <span class="pd-edit-hint">Change which landlord manages this property</span>
-                <input type="text" id="pd-landlord-search" class="pd-edit-input" placeholder="Search landlords…"
-                  style="margin-bottom:6px" autocomplete="off">
-                <select class="pd-edit-input" name="landlord_id" id="pd-landlord-select" size="4"
-                  style="height:auto;min-height:80px">
-                  <option value="${esc(String(p.landlord_id || ''))}">Loading landlords…</option>
-                </select>
-              </label>
-            </div>
-
           </form>
         </div>
         <div class="pd-edit-footer">
@@ -2130,53 +2097,6 @@
       }
     });
 
-    // ── Populate landlord dropdown with live search filter ──
-    function _populateLandlordSel(rows, filter) {
-      const sel = document.getElementById('pd-landlord-select');
-      if (!sel) return;
-      const q = (filter || '').toLowerCase().trim();
-      const visible = q ? rows.filter(l => {
-        const name = (l.business_name || l.contact_name || '').toLowerCase();
-        return name.includes(q) || String(l.id).includes(q);
-      }) : rows;
-      sel.innerHTML = '<option value="">— Unassigned —</option>' +
-        visible.map(l => {
-          const label = esc(l.business_name || l.contact_name || l.id);
-          const selected = l.id === p.landlord_id ? ' selected' : '';
-          return `<option value="${esc(l.id)}"${selected}>${label}</option>`;
-        }).join('');
-      // Re-select current landlord if still visible
-      if (p.landlord_id) {
-        const cur = sel.querySelector(`option[value="${esc(String(p.landlord_id))}"]`);
-        if (cur) cur.selected = true;
-      }
-      if (_editInitialFormState && !filter) {
-        _editInitialFormState.landlord_id = sel.value;
-      }
-    }
-    function _initLandlordSearch(rows) {
-      _populateLandlordSel(rows);
-      const search = document.getElementById('pd-landlord-search');
-      if (search) {
-        search.addEventListener('input', () => _populateLandlordSel(rows, search.value));
-      }
-    }
-    if (_landlordCache) {
-      _initLandlordSearch(_landlordCache);
-    } else {
-      CP.sb().rpc('admin_list_landlords', { p_page: 0, p_per_page: 200 }).then(({ data, error }) => {
-        if (error || !data) {
-          const sel = document.getElementById('pd-landlord-select');
-          if (sel) sel.innerHTML = '<option value="">— Could not load landlords —</option>';
-          return;
-        }
-        _landlordCache = data.rows || [];
-        _initLandlordSearch(_landlordCache);
-      }).catch(() => {
-        const sel = document.getElementById('pd-landlord-select');
-        if (sel) sel.innerHTML = '<option value="">— Could not load landlords —</option>';
-      });
-    }
   }
 
   async function saveEdit(closePanel) {

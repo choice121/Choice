@@ -81,7 +81,6 @@ const filesToCopy = [
   'holding-deposit-policy.html',
   'how-it-works.html',
   'how-to-apply.html',
-  'landlord-platform-agreement.html',
   'lease-sign.html',
   'co-applicant-consent.html',
   'tour.html',
