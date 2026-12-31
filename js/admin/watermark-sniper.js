@@ -103,6 +103,10 @@
   let zoomFilmstripObserver = null;
   let activeMobileCardNodes = 0;
   let queuePaused = false;
+  let sniperCardOrderSeq = 0;
+  let sniperLookAheadTimer = null;
+  let sniperBadgeRafPending = false;
+  let sniperPrefetchNextChunkTimer = null;
   let activeHoverCard = null;
   let scrollTickPending = false;
   let lastLayoutIsMobile = isMobileViewport();
@@ -159,9 +163,9 @@
   function getCatalogChunkSize(){
     const t = getNetworkTier();
     if(isMobileViewport()){
-      if(t === 'slow' || t === 'offline') return 3;
-      if(t === 'medium') return 4;
-      return 5;
+      if(t === 'slow' || t === 'offline') return 4;
+      if(t === 'medium') return 5;
+      return 6;
     }
     if(t === 'slow' || t === 'offline') return 8;
     if(t === 'medium') return 12;
@@ -171,13 +175,37 @@
   function getBatchChunkSize(){
     const t = getNetworkTier();
     if(isMobileViewport()){
-      if(t === 'slow' || t === 'offline') return 12;
-      if(t === 'medium') return 16;
-      return 20;
+      if(t === 'slow' || t === 'offline') return 14;
+      if(t === 'medium') return 18;
+      return 24;
     }
     if(t === 'slow' || t === 'offline') return 16;
     if(t === 'medium') return 24;
     return 36;
+  }
+
+  function getLookAheadCount(){
+    const t = getNetworkTier();
+    if(isMobileViewport()){
+      if(t === 'offline') return 0;
+      if(t === 'slow') return 8;
+      if(t === 'medium') return 14;
+      return 20;
+    }
+    if(t === 'offline') return 0;
+    if(t === 'slow') return 12;
+    if(t === 'medium') return 24;
+    return 36;
+  }
+
+  function getImageStallTimeoutMs(){
+    const t = getNetworkTier();
+    if(isMobileViewport()){
+      if(t === 'slow') return 14000;
+      if(t === 'medium') return 15000;
+      return 12000;
+    }
+    return t === 'slow' ? 20000 : 16000;
   }
 
   function isRetryableErr(err){
@@ -303,16 +331,18 @@
     if(rawUrl.includes('ik.imagekit.io')){
       const clean = rawUrl.replace(/\?tr=[^&]+/, '').split('?')[0];
       if(isMobileViewport()){
-        if(size === 'compact') return clean + '?tr=w-320,h-240,c-maintain_ratio,q-72,f-webp';
-        if(size === 'large') return clean + '?tr=w-720,h-540,c-maintain_ratio,q-78,f-webp';
-        return clean + '?tr=w-440,h-330,c-maintain_ratio,q-75,f-webp';
+        const slow = isSlowNetwork();
+        if(size === 'compact') return clean + (slow ? '?tr=w-280,h-210,c-maintain_ratio,q-64,f-webp' : '?tr=w-320,h-240,c-maintain_ratio,q-72,f-webp');
+        if(size === 'large') return clean + (slow ? '?tr=w-560,h-420,c-maintain_ratio,q-72,f-webp' : '?tr=w-720,h-540,c-maintain_ratio,q-78,f-webp');
+        return clean + (slow ? '?tr=w-380,h-285,c-maintain_ratio,q-68,f-webp' : '?tr=w-440,h-330,c-maintain_ratio,q-75,f-webp');
       }
       if(size === 'compact') return clean + '?tr=w-400,h-300,c-maintain_ratio,q-75,f-webp';
       if(size === 'large') return clean + '?tr=w-960,h-720,c-maintain_ratio,q-86,f-webp';
       return clean + '?tr=w-640,h-480,c-maintain_ratio,q-82,f-webp';
     }
     if(isMobileViewport() && rawUrl.includes('photos.zillowstatic.com')){
-      const zWidth = size === 'compact' ? '384' : (size === 'large' ? '768' : '576');
+      const slow = isSlowNetwork();
+      const zWidth = size === 'compact' ? '384' : (size === 'large' ? (slow ? '576' : '768') : (slow ? '384' : '576'));
       const resized = rawUrl.replace(/-cc_ft_(960|1152|1344|1536)(\.\w+(?:[?#].*)?)$/i, `-cc_ft_${zWidth}$2`);
       if(resized !== rawUrl) return resized;
     }
@@ -425,8 +455,131 @@
     if(bar) bar.style.display = isPaging ? 'block' : 'none';
   }
 
-  // ─── Prioritized Concurrency-Limited Lazy Image Queue ─────────────────────
+  // ─── Top-to-Bottom Ordered Prefetch Image Queue (Mobile & Weak-Network Safe) ─
   const failedSniperImages = new Set();
+
+  function getCardOrder(card){
+    const raw = card?.dataset?.sniperOrder;
+    const n = raw != null ? Number(raw) : NaN;
+    return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER;
+  }
+
+  function getCardPriorityBand(card, vpRect){
+    if(!vpRect || !card || !document.body.contains(card)) return 2;
+    const r = card.getBoundingClientRect();
+    if(r.height <= 0 && r.width <= 0) return 2;
+    // Band 0: currently visible on screen (open strictly top-to-bottom first)
+    if(r.bottom > vpRect.top && r.top < vpRect.bottom) return 0;
+    // Band 1: immediate look-ahead right below viewport (ready before scrolling!)
+    if(r.top >= vpRect.bottom && r.top <= vpRect.bottom + 1100) return 1;
+    // Band 2: deeper look-ahead below viewport
+    if(r.top > vpRect.bottom + 1100) return 2;
+    // Band 3: scrolled slightly above viewport (backfill after visible + ahead)
+    return 3;
+  }
+
+  function scheduleBadgeRefresh(){
+    if(sniperBadgeRafPending) return;
+    sniperBadgeRafPending = true;
+    requestAnimationFrame(() => {
+      sniperBadgeRafPending = false;
+      updateMobileStreamBadge();
+    });
+  }
+
+  function scheduleLookAheadPrefetch(delayMs = 40){
+    if(queuePaused || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    if(sniperLookAheadTimer) clearTimeout(sniperLookAheadTimer);
+    sniperLookAheadTimer = setTimeout(() => {
+      sniperLookAheadTimer = null;
+      runLookAheadPrefetch();
+    }, delayMs);
+  }
+
+  function runLookAheadPrefetch(){
+    if(queuePaused || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    const grid = document.getElementById('sniper-grid');
+    if(!grid) return;
+    const vp = document.getElementById('sniper-grid-viewport');
+    const vpRect = vp ? vp.getBoundingClientRect() : null;
+    const lookAheadLimit = getLookAheadCount();
+    if(lookAheadLimit <= 0) return;
+
+    const allCards = Array.from(grid.querySelectorAll('.sniper-card'));
+    if(!allCards.length) return;
+
+    // Sort strictly top-to-bottom inside visible / ahead / backfill bands
+    const visibleUnloaded = [];
+    const aheadUnloaded = [];
+    let pendingAheadCount = 0;
+
+    for(let i = 0; i < allCards.length; i++){
+      const card = allCards[i];
+      const img = card.querySelector('img.sniper-card-img[data-src]');
+      if(!img) continue;
+      const isLoaded = img.dataset.hydrated === '1' && img.classList.contains('is-loaded');
+      const isQueued = img.dataset.sniperQueued === '1';
+      if(isLoaded || failedSniperImages.has(img)) continue;
+
+      const band = getCardPriorityBand(card, vpRect);
+      if(band === 0){
+        if(!isQueued) visibleUnloaded.push({ img, card, band: 0, order: getCardOrder(card) });
+      } else if(band === 1 || band === 2){
+        if(isQueued){
+          pendingAheadCount++;
+        } else {
+          aheadUnloaded.push({ img, card, band, order: getCardOrder(card) });
+        }
+      }
+    }
+
+    visibleUnloaded.sort((a, b) => a.order - b.order);
+    aheadUnloaded.sort((a, b) => (a.band - b.band) || (a.order - b.order));
+
+    // Enqueue all visible cards first (top to bottom)
+    for(let i = 0; i < visibleUnloaded.length; i++){
+      const item = visibleUnloaded[i];
+      SniperImageQueue.enqueue(item.img, true, item.card, { band: 0, order: item.order, skipPump: true });
+    }
+
+    // Automatically warm up to lookAheadLimit photos ahead of the scroll position
+    const remainingBudget = Math.max(0, lookAheadLimit - pendingAheadCount);
+    const toWarm = aheadUnloaded.slice(0, remainingBudget);
+    for(let i = 0; i < toWarm.length; i++){
+      const item = toWarm[i];
+      SniperImageQueue.enqueue(item.img, false, item.card, { band: item.band, order: item.order, skipPump: true });
+    }
+
+    SniperImageQueue.reprioritize();
+    SniperImageQueue.pump();
+
+    // Gently prefetch the next data chunk ahead ONLY when current loaded photos are nearly ready
+    // (Bounded so mobile memory stays lean and doesn't pull the entire catalog at once)
+    const remainingTotalUnloaded = visibleUnloaded.length + aheadUnloaded.length;
+    if(remainingTotalUnloaded <= (isMobileViewport() ? 4 : 8)){
+      maybePrefetchNextStreamChunk();
+    }
+  }
+
+  function maybePrefetchNextStreamChunk(){
+    if(queuePaused || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    if(sniperPrefetchNextChunkTimer) return;
+    const capNodes = isMobileViewport() ? (isSlowNetwork() ? 32 : 56) : 120;
+    const grid = document.getElementById('sniper-grid');
+    if(grid && grid.querySelectorAll('.sniper-card').length >= capNodes) return;
+
+    sniperPrefetchNextChunkTimer = setTimeout(() => {
+      sniperPrefetchNextChunkTimer = null;
+      if(queuePaused) return;
+      if(isBatchMode){
+        if(!isAppendingBatchChunk && batchStreamCount < batchOrderedItems.length){
+          appendNextBatchChunk();
+        }
+      } else if(streamHasMore && !isAppendingChunk && !streamLastError){
+        appendNextCatalogChunk();
+      }
+    }, isSlowNetwork() ? 450 : 180);
+  }
 
   const SniperImageQueue = {
     pending: [],
@@ -434,7 +587,8 @@
     maxConcurrent(){
       const t = getNetworkTier();
       if(isMobileViewport()){
-        if(t === 'slow' || t === 'offline') return 2;
+        if(t === 'offline') return 1;
+        if(t === 'slow') return 2;
         if(t === 'medium') return 3;
         return 4;
       }
@@ -448,7 +602,18 @@
       });
       SniperImageQueue.pending.length = 0;
     },
-    enqueue(img, priority = true, cardEl = null){
+    reprioritize(){
+      if(SniperImageQueue.pending.length <= 1) return;
+      const vp = document.getElementById('sniper-grid-viewport');
+      const vpRect = vp ? vp.getBoundingClientRect() : null;
+      for(let i = 0; i < SniperImageQueue.pending.length; i++){
+        const t = SniperImageQueue.pending[i];
+        t.band = getCardPriorityBand(t.card, vpRect);
+        t.order = getCardOrder(t.card);
+      }
+      SniperImageQueue.pending.sort((a, b) => (a.band - b.band) || (a.order - b.order));
+    },
+    enqueue(img, priority = true, cardEl = null, meta = null){
       if(!img || !document.body.contains(img)) return;
       if(img.dataset.hydrated === '1' && img.classList.contains('is-loaded')) return;
       const baseSrc = img.dataset.src;
@@ -457,16 +622,19 @@
       img.dataset.sniperQueued = '1';
 
       const card = cardEl || img.closest('.sniper-card');
-      const task = { img, card, baseSrc, attempts: Number(img.dataset.sniperAttempts || 0) };
-      if(priority) SniperImageQueue.pending.unshift(task);
-      else SniperImageQueue.pending.push(task);
-      SniperImageQueue.pump();
+      const order = meta && Number.isFinite(meta.order) ? meta.order : getCardOrder(card);
+      const band = meta && Number.isFinite(meta.band) ? meta.band : (priority ? 0 : 1);
+      const task = { img, card, baseSrc, order, band, attempts: Number(img.dataset.sniperAttempts || 0) };
+      SniperImageQueue.pending.push(task);
+      if(!meta?.skipPump){
+        SniperImageQueue.reprioritize();
+        SniperImageQueue.pump();
+      }
     },
     pump(){
       if(queuePaused) return;
       const cap = SniperImageQueue.maxConcurrent();
-      const checkOffscreen = isMobileViewport() && SniperImageQueue.pending.length > cap;
-      const vp = checkOffscreen ? document.getElementById('sniper-grid-viewport') : null;
+      const vp = (isMobileViewport() && SniperImageQueue.pending.length > cap) ? document.getElementById('sniper-grid-viewport') : null;
       const vpRect = vp ? vp.getBoundingClientRect() : null;
 
       while(SniperImageQueue.active < cap && SniperImageQueue.pending.length > 0){
@@ -474,10 +642,14 @@
         if(!task || !task.img || !document.body.contains(task.img)){
           continue;
         }
-        // On mobile fast-scrolls, prune queued images that already scrolled >1400px away
+        if(task.img.dataset.hydrated === '1' && task.img.classList.contains('is-loaded')){
+          delete task.img.dataset.sniperQueued;
+          continue;
+        }
+        // Only prune queued images if the user jumped WAY past them (>3600px away on mobile)
         if(vpRect && task.card && document.body.contains(task.card)){
           const cRect = task.card.getBoundingClientRect();
-          if(cRect.height > 0 && (cRect.bottom < vpRect.top - 1400 || cRect.top > vpRect.bottom + 1400)){
+          if(cRect.height > 0 && (cRect.bottom < vpRect.top - 3600 || cRect.top > vpRect.bottom + 3600)){
             delete task.img.dataset.sniperQueued;
             task.img.dataset.hydrated = '0';
             delete task.card.dataset.imgObserved;
@@ -491,6 +663,11 @@
         SniperImageQueue.active++;
         SniperImageQueue.runTask(task);
       }
+
+      // Whenever slots remain free, keep automatically filling ahead top-to-bottom
+      if(SniperImageQueue.active < cap && SniperImageQueue.pending.length === 0){
+        scheduleLookAheadPrefetch(60);
+      }
     },
     runTask(task){
       const { img } = task;
@@ -498,12 +675,22 @@
       const mediaWrap = img.closest('.sniper-card-media-wrap');
       const fallback = img.nextElementSibling;
       let settled = false;
+      let stallTimer = null;
+
+      const clearStall = () => {
+        if(stallTimer){
+          clearTimeout(stallTimer);
+          stallTimer = null;
+        }
+      };
 
       const finish = () => {
         if(settled) return;
         settled = true;
+        clearStall();
         SniperImageQueue.active = Math.max(0, SniperImageQueue.active - 1);
         delete img.dataset.sniperQueued;
+        scheduleBadgeRefresh();
         SniperImageQueue.pump();
       };
 
@@ -518,10 +705,16 @@
       };
 
       const onLoad = () => {
+        if(settled) return;
+        clearStall();
         img.removeEventListener('error', onError);
         img.dataset.hydrated = '1';
         if(typeof img.decode === 'function'){
-          img.decode().catch(() => {}).then(() => {
+          const decodeCap = isMobileViewport() ? 350 : 500;
+          Promise.race([
+            img.decode().catch(() => {}),
+            new Promise((r) => setTimeout(r, decodeCap))
+          ]).then(() => {
             reveal();
             finish();
           });
@@ -532,6 +725,8 @@
       };
 
       const onError = () => {
+        if(settled) return;
+        clearStall();
         img.removeEventListener('load', onLoad);
         // If downsized CDN variant failed, swap cleanly back to original URL immediately
         const fbSrc = img.dataset.fallbackSrc;
@@ -540,7 +735,7 @@
           delete img.dataset.fallbackSrc;
           img.dataset.sniperAttempts = '0';
           finish();
-          SniperImageQueue.enqueue(img, true, task.card);
+          SniperImageQueue.enqueue(img, task.band === 0, task.card, { band: task.band, order: task.order });
           return;
         }
         const attempts = Number(img.dataset.sniperAttempts || 0);
@@ -549,11 +744,12 @@
           img.dataset.sniperAttempts = String(nextAttempt);
           failedSniperImages.add(img);
           finish();
-          const delay = Math.min(4500, 750 * Math.pow(2, attempts)) + Math.round(Math.random() * 250);
+          const delay = Math.min(4500, 700 * Math.pow(2, attempts)) + Math.round(Math.random() * 250);
           setTimeout(() => {
             if(!document.body.contains(img)) return;
             if(navigator.onLine === false) return; // 'online' handler recovers automatically
-            SniperImageQueue.enqueue(img, true, task.card);
+            failedSniperImages.delete(img);
+            SniperImageQueue.enqueue(img, task.band === 0, task.card, { band: Math.min(task.band, 1), order: task.order });
           }, delay);
           return;
         }
@@ -565,6 +761,25 @@
         if(fallback) fallback.style.display = 'flex';
         finish();
       };
+
+      // Guard against hung TCP sockets on weak mobile data blocking one of the 2-3 active slots
+      stallTimer = setTimeout(() => {
+        if(settled) return;
+        if(img.complete && img.naturalWidth > 0){
+          onLoad();
+          return;
+        }
+        img.removeEventListener('load', onLoad);
+        img.removeEventListener('error', onError);
+        try { img.removeAttribute('src'); } catch(_){}
+        img.dataset.hydrated = '0';
+        onError();
+      }, getImageStallTimeoutMs());
+
+      // Prioritize visible images over deeper look-ahead prefetching
+      try {
+        img.fetchPriority = task.band === 0 ? 'high' : (task.band === 1 ? 'auto' : 'low');
+      } catch(_){}
 
       img.addEventListener('load', onLoad, { once: true });
       img.addEventListener('error', onError, { once: true });
@@ -597,10 +812,13 @@
 
   function releaseGridImages(){
     resetGridImageObserver(true);
+    if(sniperLookAheadTimer){ clearTimeout(sniperLookAheadTimer); sniperLookAheadTimer = null; }
+    if(sniperPrefetchNextChunkTimer){ clearTimeout(sniperPrefetchNextChunkTimer); sniperPrefetchNextChunkTimer = null; }
     clearActiveHoverCard();
     SniperImageQueue.clearPending();
     failedSniperImages.clear();
     activeMobileCardNodes = 0;
+    sniperCardOrderSeq = 0;
     const grid = document.getElementById('sniper-grid');
     if(!grid) return;
     grid.querySelectorAll('img.sniper-card-img').forEach(img => {
@@ -617,7 +835,7 @@
   function ensureRecycleObserver(grid, viewport){
     if(gridRecycleObserver || !isMobileViewport() || !('IntersectionObserver' in window)) return;
     gridRecycleObserver = new IntersectionObserver((entries) => {
-      if(!isMobileViewport() || !grid || activeMobileCardNodes <= 48) return;
+      if(!isMobileViewport() || !grid || activeMobileCardNodes <= 96) return;
       entries.forEach(entry => {
         if(entry.isIntersecting) return;
         const card = entry.target;
@@ -640,14 +858,14 @@
       });
     }, {
       root: viewport || null,
-      rootMargin: '2200px 0px',
+      rootMargin: '4200px 0px',
       threshold: 0
     });
   }
 
   function collapseMobileChunk(chunk){
     if(!chunk || chunk.dataset.full !== '1' || chunk.dataset.collapsed === '1') return;
-    if(activeMobileCardNodes <= 72) return;
+    if(activeMobileCardNodes <= 120) return;
     if(!Array.isArray(chunk.__specs) || chunk.__specs.length === 0) return;
     if(chunk.querySelector('.sniper-card.is-deleting')) return;
 
@@ -674,10 +892,10 @@
   }
 
   function sweepOffscreenChunks(grid){
-    if(!isMobileViewport() || !grid || activeMobileCardNodes <= 72) return;
+    if(!isMobileViewport() || !grid || activeMobileCardNodes <= 120) return;
     const chunks = grid.querySelectorAll('.sniper-chunk[data-full="1"][data-out-of-view="1"]:not([data-collapsed="1"])');
     for(let i = 0; i < chunks.length; i++){
-      if(activeMobileCardNodes <= 72) break;
+      if(activeMobileCardNodes <= 120) break;
       collapseMobileChunk(chunks[i]);
     }
   }
@@ -712,7 +930,7 @@
       sweepOffscreenChunks(grid);
     }, {
       root: viewport || null,
-      rootMargin: '2600px 0px',
+      rootMargin: '4600px 0px',
       threshold: 0
     });
   }
@@ -741,22 +959,30 @@
 
     if(!gridImageObserver){
       const marginPx = isSlowNetwork()
-        ? (isMobileViewport() ? '220px 0px' : '280px 0px')
-        : (isMobileViewport() ? '320px 0px' : '640px 0px');
+        ? (isMobileViewport() ? '900px 0px' : '850px 0px')
+        : (isMobileViewport() ? '1400px 0px' : '1200px 0px');
       gridImageObserver = new IntersectionObserver((entries) => {
+        const vpRect = viewport ? viewport.getBoundingClientRect() : null;
+        let enqueuedAny = false;
         entries.forEach(entry => {
           if(entry.isIntersecting){
             const card = entry.target;
             gridImageObserver.unobserve(card);
             const img = card.querySelector('img.sniper-card-img[data-src]');
             if(img){
-              hydrateLazyImage(img, true, card);
+              const band = getCardPriorityBand(card, vpRect);
+              SniperImageQueue.enqueue(img, band === 0, card, { band, order: getCardOrder(card), skipPump: true });
+              enqueuedAny = true;
               if(gridRecycleObserver && isMobileViewport()){
                 gridRecycleObserver.observe(card);
               }
             }
           }
         });
+        if(enqueuedAny){
+          SniperImageQueue.reprioritize();
+          SniperImageQueue.pump();
+        }
       }, {
         root: viewport || null,
         rootMargin: marginPx,
@@ -768,6 +994,9 @@
       card.dataset.imgObserved = '1';
       gridImageObserver.observe(card);
     });
+
+    // Immediately kick off top-to-bottom loading & ahead-of-scroll prefetching without waiting for scroll
+    scheduleLookAheadPrefetch(20);
   }
 
   // ─── Filter Options & Metrics ─────────────────────────────────────────────
@@ -919,23 +1148,42 @@
   function updateMobileStreamBadge(){
     const lbl = document.getElementById('sniper-mq-page-lbl');
     if(!lbl) return;
+    const grid = document.getElementById('sniper-grid');
+    let domTotal = 0;
+    let domLoaded = 0;
+    if(grid){
+      const imgs = grid.querySelectorAll('img.sniper-card-img[data-src]');
+      domTotal = imgs.length;
+      for(let i = 0; i < imgs.length; i++){
+        if(imgs[i].dataset.hydrated === '1' && imgs[i].classList.contains('is-loaded')) domLoaded++;
+      }
+    }
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     if(isBatchMode){
       const total = batchOrderedItems.length;
       if(total === 0){
         lbl.textContent = '0 items';
+      } else if(offline){
+        lbl.textContent = `Offline · ${domLoaded}/${domTotal} ready`;
+      } else if(domTotal > 0 && domLoaded < domTotal){
+        lbl.textContent = `${domLoaded}/${domTotal} ready`;
       } else if(batchStreamCount < total){
-        lbl.textContent = `${batchStreamCount.toLocaleString()} / ${total.toLocaleString()}`;
+        lbl.textContent = `${batchStreamCount.toLocaleString()}/${total.toLocaleString()} · Ahead`;
       } else {
-        lbl.textContent = `${total.toLocaleString()} loaded`;
+        lbl.textContent = `${total.toLocaleString()} ready`;
       }
       return;
     }
     if(currentCatalog.length === 0){
       lbl.textContent = totalProperties > 0 ? 'Loading…' : '0 photos';
+    } else if(offline){
+      lbl.textContent = `Offline · ${domLoaded}/${domTotal} ready`;
+    } else if(domTotal > 0 && domLoaded < domTotal){
+      lbl.textContent = `${domLoaded}/${domTotal} ready · ${currentCatalog.length}/${totalProperties}`;
     } else if(streamHasMore){
-      lbl.textContent = `${currentImages.length.toLocaleString()}p · ${currentCatalog.length}/${totalProperties}`;
+      lbl.textContent = `${domLoaded} ready · ${currentCatalog.length}/${totalProperties}`;
     } else {
-      lbl.textContent = `${currentImages.length.toLocaleString()}p · All`;
+      lbl.textContent = `${domLoaded} ready · All`;
     }
   }
 
@@ -1108,7 +1356,7 @@
     if(!vp || !sentinel) return;
     const vpRect = vp.getBoundingClientRect();
     const sRect = sentinel.getBoundingClientRect();
-    const threshold = isMobileViewport() ? 450 : 700;
+    const threshold = isMobileViewport() ? 950 : 1100;
     if(sRect.top - vpRect.bottom < threshold){
       appendNextCatalogChunk();
     }
@@ -1266,6 +1514,7 @@
     card.dataset.propId = propId;
     card.dataset.hasPhoto = hasPhoto ? '1' : '0';
     card.dataset.photoCount = String(listingPhotoCount || 0);
+    card.dataset.sniperOrder = String(sniperCardOrderSeq++);
 
     // 1. Clean Image Frame (ZERO address, ZERO price, ZERO overlaid text or buttons)
     let mediaHtml = '';
@@ -2224,7 +2473,7 @@
       btn.type = 'button';
       btn.className = 'sniper-zoom-thumb' + (ph.id === zoomActivePhoto.id ? ' active' : '');
       const thumbUrl = getSmallThumb(ph.url);
-      const eager = !useLazyStrip || Math.abs(idx - activeIdx) <= 5;
+      const eager = !useLazyStrip || Math.abs(idx - activeIdx) <= 8;
       const img = document.createElement('img');
       img.alt = '';
       img.referrerPolicy = 'no-referrer';
@@ -2255,7 +2504,7 @@
             }
           }
         });
-      }, { root: strip, rootMargin: '140px', threshold: 0.01 });
+      }, { root: strip, rootMargin: '420px', threshold: 0.01 });
       lazyImgs.forEach(img => zoomFilmstripObserver.observe(img));
     }
     const activeThumb = strip.querySelector('.sniper-zoom-thumb.active');
@@ -2266,7 +2515,25 @@
     }
   }
 
-  function loadFullResForZoom(seq, fullUrl, previewUrl, nextFullUrl, dimsEl, img){
+  function prefetchNextZoomPhoto(nextPreviewUrl, nextFullUrl){
+    if(queuePaused || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    if(nextPreviewUrl){
+      const preThumb = new Image();
+      preThumb.referrerPolicy = 'no-referrer';
+      preThumb.decoding = 'async';
+      try { preThumb.fetchPriority = 'low'; } catch(_){}
+      preThumb.src = nextPreviewUrl;
+    }
+    if(nextFullUrl && !isSlowNetwork()){
+      const preFull = new Image();
+      preFull.referrerPolicy = 'no-referrer';
+      preFull.decoding = 'async';
+      try { preFull.fetchPriority = 'low'; } catch(_){}
+      preFull.src = nextFullUrl;
+    }
+  }
+
+  function loadFullResForZoom(seq, fullUrl, previewUrl, nextPreviewUrl, nextFullUrl, dimsEl, img){
     let attempt = 0;
     const maxAttempts = 3;
 
@@ -2285,12 +2552,7 @@
         if(dimsEl && hi.naturalWidth > 0){
           dimsEl.textContent = `${hi.naturalWidth} × ${hi.naturalHeight} · Full-Res`;
         }
-        if(nextFullUrl && !isMobileViewport() && !isSlowNetwork()){
-          const pre = new Image();
-          pre.referrerPolicy = 'no-referrer';
-          pre.decoding = 'async';
-          pre.src = nextFullUrl;
-        }
+        prefetchNextZoomPhoto(nextPreviewUrl, nextFullUrl);
       };
 
       hi.onerror = () => {
@@ -2387,27 +2649,24 @@
     const previewUrl = getThumbUrl(photo.url, thumbSize);
     const fullUrl = getFullResUrl(photo.url);
     const nextPhoto = (curIdx >= 0 && curIdx + 1 < stream.length) ? stream[curIdx + 1] : null;
+    const nextPreviewUrl = nextPhoto?.url ? getThumbUrl(nextPhoto.url, thumbSize) : '';
     const nextFullUrl = nextPhoto?.url ? getFullResUrl(nextPhoto.url) : '';
 
     img.onload = () => {
       if(seq !== zoomLoadSeq) return;
       if(dimsEl && img.naturalWidth > 0 && previewUrl === fullUrl){
         dimsEl.textContent = `${img.naturalWidth} × ${img.naturalHeight} · Full-Res`;
+        prefetchNextZoomPhoto(nextPreviewUrl, nextFullUrl);
       }
     };
     img.src = previewUrl || fullUrl;
 
     if(previewUrl && previewUrl !== fullUrl){
       if(dimsEl) dimsEl.textContent = isSlowNetwork() ? 'Enhancing full-res (slow signal)…' : 'Loading full-res…';
-      loadFullResForZoom(seq, fullUrl, previewUrl, nextFullUrl, dimsEl, img);
+      loadFullResForZoom(seq, fullUrl, previewUrl, nextPreviewUrl, nextFullUrl, dimsEl, img);
     } else {
       if(dimsEl) dimsEl.textContent = (img.complete && img.naturalWidth > 0) ? `${img.naturalWidth} × ${img.naturalHeight} · Full-Res` : 'Loading full-res…';
-      if(nextFullUrl && !isMobileViewport() && !isSlowNetwork()){
-        const pre = new Image();
-        pre.referrerPolicy = 'no-referrer';
-        pre.decoding = 'async';
-        pre.src = nextFullUrl;
-      }
+      prefetchNextZoomPhoto(nextPreviewUrl, nextFullUrl);
     }
 
     renderZoomFilmstrip();
@@ -3649,7 +3908,9 @@
     document.addEventListener('visibilitychange', () => {
       queuePaused = Boolean(document.hidden);
       if(!queuePaused){
+        SniperImageQueue.reprioritize();
         SniperImageQueue.pump();
+        scheduleLookAheadPrefetch(60);
       }
       startTrashTimer();
     });
@@ -3670,7 +3931,9 @@
         requestAnimationFrame(() => {
           scrollTickPending = false;
           if(scrollTopBtn) scrollTopBtn.style.display = gridViewport.scrollTop > 360 ? 'inline-flex' : 'none';
-          const threshold = isMobileViewport() ? 700 : 900;
+          SniperImageQueue.reprioritize();
+          scheduleLookAheadPrefetch(80);
+          const threshold = isMobileViewport() ? 1200 : 1400;
           if((gridViewport.scrollHeight - gridViewport.scrollTop - gridViewport.clientHeight) < threshold){
             if(isBatchMode) appendNextBatchChunk();
             else if(streamHasMore && !isAppendingChunk && !streamLastError) appendNextCatalogChunk();
@@ -3696,7 +3959,7 @@
         }
       }, {
         root: gridViewport || null,
-        rootMargin: isMobileViewport() ? '750px 0px' : '1100px 0px',
+        rootMargin: isMobileViewport() ? '1300px 0px' : '1500px 0px',
         threshold: 0.01
       });
       streamSentinelObserver.observe(streamSentinel);
@@ -3962,7 +4225,11 @@
       }
     } catch(_){}
 
-    window.addEventListener('online', () => {
+    window.addEventListener('offline', () => {
+      scheduleBadgeRefresh();
+    });
+
+        window.addEventListener('online', () => {
       // 1. Recover any images that dropped during poor connectivity
       const imgs = Array.from(failedSniperImages);
       failedSniperImages.clear();
@@ -3973,8 +4240,12 @@
         const wrap = img.closest('.sniper-card-media-wrap');
         if(wrap) wrap.classList.add('is-loading');
         if(img.nextElementSibling) img.nextElementSibling.style.display = 'none';
-        SniperImageQueue.enqueue(img, true);
+        SniperImageQueue.enqueue(img, true, img.closest('.sniper-card'), { skipPump: true });
       });
+      SniperImageQueue.reprioritize();
+      SniperImageQueue.pump();
+      scheduleLookAheadPrefetch(50);
+      scheduleBadgeRefresh();
 
       // 2. Resume paused continuous stream or empty initial catalog/batch
       if(isBatchMode){
@@ -3990,6 +4261,17 @@
         }
       }
     });
+
+    try {
+      const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if(conn && typeof conn.addEventListener === 'function'){
+        conn.addEventListener('change', () => {
+          scheduleLookAheadPrefetch(80);
+          SniperImageQueue.pump();
+          scheduleBadgeRefresh();
+        });
+      }
+    } catch(_){}
 
     window.addEventListener('hashchange', () => {
       const r = parseSniperRoute();
