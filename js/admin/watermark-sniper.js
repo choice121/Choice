@@ -342,6 +342,11 @@
     }
     if(isMobileViewport() && rawUrl.includes('photos.zillowstatic.com')){
       const slow = isSlowNetwork();
+      // Preserve exact uncropped aspect ratio so corner/edge watermarks stay 100% visible
+      if(/-uncropped_scaled_within_\d+_\d+\.\w+(?:[?#].*)?$/i.test(rawUrl)){
+        const suffix = (size === 'large' && !slow) ? '-p_f.webp' : '-p_h.webp';
+        return rawUrl.replace(/-uncropped_scaled_within_\d+_\d+\.\w+([?#].*)?$/i, suffix);
+      }
       const zWidth = size === 'compact' ? '384' : (size === 'large' ? (slow ? '576' : '768') : (slow ? '384' : '576'));
       const resized = rawUrl.replace(/-cc_ft_(960|1152|1344|1536)(\.\w+(?:[?#].*)?)$/i, `-cc_ft_${zWidth}$2`);
       if(resized !== rawUrl) return resized;
@@ -369,6 +374,9 @@
       return clean + '?tr=w-120,h-90,c-maintain_ratio,q-65,f-webp';
     }
     if(rawUrl.includes('photos.zillowstatic.com')){
+      if(/-uncropped_scaled_within_\d+_\d+\.\w+(?:[?#].*)?$/i.test(rawUrl)){
+        return rawUrl.replace(/-uncropped_scaled_within_\d+_\d+\.\w+([?#].*)?$/i, '-p_h.webp');
+      }
       return rawUrl.replace(/-cc_ft_(576|768|960|1152|1344|1536)(\.\w+(?:[?#].*)?)$/i, '-cc_ft_384$2');
     }
     return rawUrl;
@@ -2473,7 +2481,8 @@
       btn.type = 'button';
       btn.className = 'sniper-zoom-thumb' + (ph.id === zoomActivePhoto.id ? ' active' : '');
       const thumbUrl = getSmallThumb(ph.url);
-      const eager = !useLazyStrip || Math.abs(idx - activeIdx) <= 8;
+      const stripRadius = isSlowNetwork() ? 2 : 3;
+      const eager = !useLazyStrip || Math.abs(idx - activeIdx) <= stripRadius;
       const img = document.createElement('img');
       img.alt = '';
       img.referrerPolicy = 'no-referrer';
@@ -2504,7 +2513,7 @@
             }
           }
         });
-      }, { root: strip, rootMargin: '420px', threshold: 0.01 });
+      }, { root: strip, rootMargin: isSlowNetwork() ? '160px' : '260px', threshold: 0.01 });
       lazyImgs.forEach(img => zoomFilmstripObserver.observe(img));
     }
     const activeThumb = strip.querySelector('.sniper-zoom-thumb.active');
