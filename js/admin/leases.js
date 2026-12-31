@@ -453,7 +453,7 @@
     try {
       await sb.from('leases')
         .update({
-          lease_status: 'voided',
+          lease_status: 'cancelled',
           cancelled_at: now,
           cancellation_reason: 'voided_by_admin',
           updated_at: now,

@@ -176,18 +176,26 @@
       return;
     }
 
-    // 1. Find the application this tenant owns that has a move_out_date_actual
+    // 1. Find the application this tenant owns (explicit ?app_id= / ?app= or latest move-out)
     const email = (_user.email || '').toLowerCase();
-    const { data: apps, error: appsErr } = await sb
+    const urlCtx = resolveAutoLoginContext();
+    let appQuery = sb
       .from('applications')
       .select(`id, app_id, first_name, last_name, email,
-               property_address, city, state, zip,
+               property_address,
                move_in_date_actual, move_out_date_actual,
                lease_state_code, security_deposit, key_deposit`)
-      .ilike('email', email)
-      .not('move_out_date_actual', 'is', null)
-      .order('move_out_date_actual', { ascending: false })
-      .limit(1);
+      .ilike('email', email);
+    if (urlCtx.app) {
+      appQuery = appQuery.eq('id', urlCtx.app).limit(1);
+    } else if (urlCtx.app_id) {
+      appQuery = appQuery.ilike('app_id', urlCtx.app_id).limit(1);
+    } else {
+      appQuery = appQuery.not('move_out_date_actual', 'is', null)
+        .order('move_out_date_actual', { ascending: false })
+        .limit(1);
+    }
+    const { data: apps, error: appsErr } = await appQuery;
     if (appsErr) {
       $('#loading').textContent = 'Failed to load: ' + appsErr.message;
       return;
