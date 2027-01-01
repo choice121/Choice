@@ -30,7 +30,6 @@
       feeItem2: '<strong>Flexible Household Entry:</strong> Enter household members\' details yourself or send them a personal link by text after submitting.',
       feeItem4: '<strong>30-Day Credit Protection:</strong> If an application is not approved after payment (or withdrawn before review begins), you receive <strong>2 reusable application credits</strong> valid for 30 days (max 2 active) toward another Choice Properties home (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Credit Policy</a>).',
       feeItem5: '<strong>Approved Application Terms:</strong> Reapplication credits apply strictly when an application is not approved (or withdrawn before review). Once approved, screening is complete — if you do not proceed or another applicant secures the home first, applying to another property requires a new standard fee (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Credit Policy</a>).',
-      feeItem6: '<strong>How Manual Payments Work (App Fees &amp; Holding Deposits):</strong> We do <strong>not</strong> use a fixed public payment account — for each transaction, our coordinator sends current payment details directly for your Application ID only through our official contact details on <code>choice-properties-site.pages.dev</code>. Include your Application ID as the memo, and receive an <strong>official PDF receipt with a QR verification link</strong> as soon as confirmed. Paid application fees carry 30-day credit protection if not approved, and any optional holding deposit is 100% credited to move-in and <strong>100% refundable within 24 hours</strong> prior to lease signing (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Holding Deposit Policy</a>).',
       footerQuestionsLabel: 'Questions?',
       footerTextLink: 'Text Us Now',
       footerContactLink: 'Contact Us'
@@ -63,7 +62,6 @@
       feeItem2: '<strong>Registro Flexible del Hogar:</strong> Ingrese los datos usted mismo o envíe un enlace personal por texto después de enviar.',
       feeItem4: '<strong>Protección de Crédito por 30 Días:</strong> Si la solicitud no es aprobada tras el pago (o se retira antes de iniciar la revisión), recibe <strong>2 créditos reutilizables de solicitud</strong> vigentes durante 30 días (máx. 2 activos) para otra vivienda de Choice Properties (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Política de Crédito</a>).',
       feeItem5: '<strong>Términos de Solicitud Aprobada:</strong> Los créditos aplican únicamente si su solicitud no es aprobada (o se retira antes de revisión). Una solicitud aprobada concluye la evaluación y no conserva créditos si no continúa o si otro solicitante asegura la vivienda primero (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Política de Crédito</a>).',
-      feeItem6: '<strong>Cómo Funcionan los Pagos Manuales (Tarifas y Depósitos):</strong> <strong>No</strong> utilizamos una cuenta pública fija — para cada operación, nuestro coordinador comparte los datos vigentes directamente para su ID de solicitud únicamente por nuestros canales oficiales en <code>choice-properties-site.pages.dev</code>. Incluya su ID de solicitud como concepto/memo y reciba un <strong>recibo PDF oficial con verificación QR</strong> al confirmarse. Las tarifas pagadas cuentan con protección de crédito por 30 días si no son aprobadas, y cualquier depósito de reserva se acredita 100% a mudanza y es <strong>100% reembolsable dentro de 24 horas</strong> antes de firmar contrato (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Política de Depósito de Reserva</a>).',
       footerQuestionsLabel: '¿Preguntas?',
       footerTextLink: 'Envíenos un Texto',
       footerContactLink: 'Contáctenos'
@@ -175,7 +173,7 @@
     var pBody = document.getElementById('privacyBody');
     if (pBody) pBody.innerHTML = s.privacyBody;
     setText('continueBtnLabel', s.continueBtnLabel);
-    ['feeItem1', 'feeItem2', 'feeItem4', 'feeItem5', 'feeItem6'].forEach(function (id) {
+    ['feeItem1', 'feeItem2', 'feeItem4', 'feeItem5'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el && s[id]) el.innerHTML = s[id];
     });
