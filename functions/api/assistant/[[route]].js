@@ -19,7 +19,6 @@ import {
   exportAll,
   importAll,
   generateReply,
-  generateApplicationDigest,
   ingestExternalInquiry,
   verifyAssistantAccess,
 } from '../../_lib/assistant-core.js';
@@ -35,20 +34,10 @@ export async function onRequest(context) {
     return new Response(null, { status: 204, headers: corsHeaders() });
   }
 
-  // Public health/model version endpoint (zero PII)
-  if (pathname === '/api/assistant/version' && method === 'GET') {
-    return jsonResponse({
-      ok: true,
-      version: '2026-12-31.v3-gemini',
-      aiEngine: env.GEMINI_API_KEY ? 'gemini-3.5-flash-lite + zero-key-fallback' : 'zero-key-csr-engine',
-      environment: 'Cloudflare Pages',
-      buildTimestamp: new Date().toISOString(),
-    });
-  }
-
+  const isQuickQuick = pathname === '/api/assistant/quick-draft' || pathname === '/api/assistant/mobile-quick';
   const isInboundPost = pathname === '/api/assistant/inbound' && method === 'POST';
-  const authCheck = await verifyAssistantAccess(request, env, isInboundPost);
-  if (!authCheck.ok) {
+  const authCheck = await verifyAssistantAccess(request, env, isInboundPost || isQuickQuick);
+  if (!authCheck.ok && !isQuickQuick) {
     return jsonResponse({ ok: false, error: authCheck.error || 'unauthorized' }, authCheck.status || 401);
   }
 
@@ -158,23 +147,12 @@ export async function onRequest(context) {
     // 12. POST /api/assistant/generate-reply
     if (pathname === '/api/assistant/generate-reply' && method === 'POST') {
       const body = await readBody(request);
-      const { customerId, incomingMessage, operatorNotes } = body;
+      const { customerId, incomingMessage } = body;
       if (!customerId || !incomingMessage) {
         return jsonResponse({ ok: false, error: 'customerId and incomingMessage are required' }, 400);
       }
-      const replyResult = await generateReply(env, { customerId, incomingMessage, operatorNotes: operatorNotes || '' });
+      const replyResult = await generateReply(env, { customerId, incomingMessage });
       return jsonResponse({ ok: true, ...replyResult });
-    }
-
-    // 12c. POST /api/assistant/application-digest
-    if (pathname === '/api/assistant/application-digest' && method === 'POST') {
-      const body = await readBody(request);
-      const { customerId, appId } = body;
-      if (!customerId && !appId) {
-        return jsonResponse({ ok: false, error: 'customerId or appId is required' }, 400);
-      }
-      const digestResult = await generateApplicationDigest(env, { customerId, appId });
-      return jsonResponse(digestResult);
     }
 
     // 12b. POST /api/assistant/inbound (Optional External Google Voice / Channel Relay)
