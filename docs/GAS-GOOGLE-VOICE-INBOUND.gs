@@ -1,29 +1,54 @@
 /**
- * Choice GV v7 — Two-Way Fast Google Voice Gmail Sync (Read-Only)
+ * Choice GV v8 — Never-Miss Two-Way Google Voice Gmail Sync (Read-Only)
  * ---------------------------------------------------------------------------
+ * WHY THIS FIXES MISSED MESSAGES:
+ *   Previously, "-label:GV-Logged" permanently skipped any returning client
+ *   because Gmail groups new texts into the SAME already-labeled thread!
+ *
+ *   v8 REMOVES "-label:GV-Logged" from the search query and instead tracks
+ *   exact individual Gmail message IDs (SEEN_MSG_IDS). Every single new text
+ *   — even from an existing caller or Spanish thread — is caught immediately!
+ *
  * SAFE FOR YOUR GOOGLE ACCOUNT:
- *   1. Strictly READ-ONLY on Gmail (reads notification emails + adds local label).
- *   2. NEVER sends emails or texts, NEVER scrapes or automates Google Voice.
- *   3. Syncs ONLY recent conversations (last 2 days) so old backlog never floods in.
- *   4. Detects BOTH incoming texts AND your own Gmail Sent replies inside the
- *      same thread (direction: 'outbound') so Choice GV automatically marks them Replied!
- *   5. Fires messages IN PARALLEL via UrlFetchApp.fetchAll() for burst-proof speed.
+ *   1. Strictly READ-ONLY on Gmail (never sends emails/texts, never touches GV).
+ *   2. Exits in <1 second when idle (safe for a 1-minute trigger).
+ *   3. Syncs ONLY the last 2 days so old backlog never floods in.
+ *   4. Detects BOTH incoming texts AND your Gmail Sent replies (direction: 'outbound').
+ *   5. Strips "<https://voice.google.com>" cleanly before sending.
  *
- * NOTE: Google Voice does NOT email copies of texts you type inside the GV app.
- * Replying by tapping Copy in Choice GV (or 1-tap ✓) keeps those synced instantly.
- *
- * SETUP ON script.google.com:
- *   1. Paste this file into Code.gs and Save.
- *   2. Keep existing Script Properties (INBOUND_URL + INBOUND_SECRET).
- *   3. Existing 1-minute trigger on syncUnreadGoogleVoiceTexts runs automatically.
+ * HOW TO UPDATE (takes 20 seconds):
+ *   1. Open script.google.com -> open your project -> replace ALL of Code.gs with this.
+ *   2. Click Save (keep your existing INBOUND_URL and INBOUND_SECRET Script Properties!).
+ *   3. Select syncUnreadGoogleVoiceTexts -> click Run once to catch any missed texts right now.
+ *   4. Check Triggers (clock icon): make sure syncUnreadGoogleVoiceTexts runs "Every minute".
  */
 
-var PROCESSED_LABEL_NAME = 'GV-Logged';
-var MAX_THREADS_PER_TICK = 20;
+var MAX_THREADS_PER_TICK = 25;
 var MAX_MESSAGES_PER_TICK = 20;
+var MAX_SEEN_IDS = 350;
+var SEEN_KEY = 'SEEN_GV_MSG_IDS';
 
-function getOrCreateLabel_(name) {
-  return GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
+function loadSeenSet_(props) {
+  try {
+    var raw = props.getProperty(SEEN_KEY);
+    if (!raw) return {};
+    var arr = JSON.parse(raw);
+    var map = {};
+    if (Array.isArray(arr)) {
+      for (var i = 0; i < arr.length; i++) map[arr[i]] = true;
+    }
+    return map;
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveSeenSet_(props, seenMap) {
+  var keys = Object.keys(seenMap);
+  if (keys.length > MAX_SEEN_IDS) {
+    keys = keys.slice(keys.length - MAX_SEEN_IDS);
+  }
+  props.setProperty(SEEN_KEY, JSON.stringify(keys));
 }
 
 function cleanGoogleVoiceBody_(rawText) {
@@ -95,35 +120,47 @@ function syncUnreadGoogleVoiceTexts() {
       for (var a = 0; a < aliases.length; a++) myEmails.push(String(aliases[a]).toLowerCase());
     } catch (_) {}
 
-    // Only recent 2 days so old messages never clutter the queue
-    var query = '(from:txt.voice.google.com OR from:voice-noreply@google.com) newer_than:2d -label:' + PROCESSED_LABEL_NAME;
+    // NO "-label:GV-Logged" — checks ALL recent threads so returning clients are NEVER skipped!
+    var query = '(from:txt.voice.google.com OR from:voice-noreply@google.com) newer_than:2d';
     var threads = GmailApp.search(query, 0, MAX_THREADS_PER_TICK);
     if (!threads.length) return;
 
+    var seenMap = loadSeenSet_(props);
+    var cutoffMs = Date.now() - (48 * 60 * 60 * 1000);
     var requests = [];
-    var reqThreadIdx = [];
-    var threadMsgTotals = [];
-    var threadMsgQueued = [];
+    var reqMsgIds = [];
 
     for (var t = 0; t < threads.length; t++) {
       if (requests.length >= MAX_MESSAGES_PER_TICK) break;
       var msgs = threads[t].getMessages();
-      threadMsgTotals[t] = msgs.length;
-      threadMsgQueued[t] = 0;
       var subj = threads[t].getFirstMessageSubject() || '';
       var baseInfo = parseSenderInfo_(subj, '');
 
-      for (var m = 0; m < msgs.length; m++) {
+      for (var m = msgs.length - 1; m >= 0; m--) {
         if (requests.length >= MAX_MESSAGES_PER_TICK) break;
         var msg = msgs[m];
+        var msgId = msg.getId();
+        if (seenMap[msgId]) continue;
+        var msgDate = msg.getDate();
+        if (msgDate.getTime() < cutoffMs) {
+          seenMap[msgId] = true;
+          continue;
+        }
+
         var fromHdr = String(msg.getFrom() || '');
         var fromLower = fromHdr.toLowerCase();
         var isInbound = fromLower.indexOf('txt.voice.google.com') !== -1 || fromLower.indexOf('voice-noreply@google.com') !== -1;
         var isOutbound = !isInbound && isFromMe_(fromHdr, myEmails);
-        if (!isInbound && !isOutbound) { threadMsgTotals[t]--; continue; }
+        if (!isInbound && !isOutbound) {
+          seenMap[msgId] = true;
+          continue;
+        }
 
         var body = cleanGoogleVoiceBody_(msg.getPlainBody());
-        if (!body) { threadMsgTotals[t]--; continue; }
+        if (!body) {
+          seenMap[msgId] = true;
+          continue;
+        }
         var info = isInbound ? parseSenderInfo_(msg.getSubject() || subj, fromHdr) : baseInfo;
 
         requests.push({
@@ -132,39 +169,46 @@ function syncUnreadGoogleVoiceTexts() {
           contentType: 'application/json',
           headers: { 'x-inbound-secret': secret },
           payload: JSON.stringify({
-            external_message_id: 'gv_gmail_' + msg.getId(),
+            external_message_id: 'gv_gmail_' + msgId,
             direction: isOutbound ? 'outbound' : 'inbound',
             channel: 'google_voice',
             from_name: info.from_name,
             phone: info.phone || undefined,
             phone_last4: info.phone_last4 || undefined,
             body_text: body,
-            received_at: msg.getDate().toISOString()
+            received_at: msgDate.toISOString()
           }),
           muteHttpExceptions: true
         });
-        reqThreadIdx.push(t);
-        threadMsgQueued[t]++;
+        reqMsgIds.push(msgId);
       }
     }
 
-    if (!requests.length) return;
+    if (!requests.length) {
+      saveSeenSet_(props, seenMap);
+      return;
+    }
+
     var responses = UrlFetchApp.fetchAll(requests);
-    var threadOkCount = [];
+    var sentOk = 0;
     for (var r = 0; r < responses.length; r++) {
-      var ti = reqThreadIdx[r];
-      threadOkCount[ti] = (threadOkCount[ti] || 0);
       var code = responses[r].getResponseCode();
-      if (code >= 200 && code < 300) threadOkCount[ti]++;
-    }
-
-    var label = getOrCreateLabel_(PROCESSED_LABEL_NAME);
-    for (var k = 0; k < threads.length; k++) {
-      if (threadMsgQueued[k] > 0 && threadOkCount[k] === threadMsgQueued[k] && threadMsgQueued[k] === threadMsgTotals[k]) {
-        threads[k].addLabel(label);
+      if (code >= 200 && code < 300) {
+        seenMap[reqMsgIds[r]] = true;
+        sentOk++;
+      } else {
+        Logger.log('GV sync HTTP ' + code + ' for ' + reqMsgIds[r] + ': ' + responses[r].getContentText().slice(0, 200));
       }
     }
+    saveSeenSet_(props, seenMap);
+    Logger.log('Synced ' + sentOk + '/' + requests.length + ' Google Voice message(s).');
   } finally {
     lock.releaseLock();
   }
+}
+
+// Optional helper: run once manually to clear cached IDs and re-scan the last 48 hours
+function resetGvSyncCache() {
+  PropertiesService.getScriptProperties().deleteProperty(SEEN_KEY);
+  syncUnreadGoogleVoiceTexts();
 }
