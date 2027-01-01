@@ -20,6 +20,7 @@ import {
   importAll,
   generateReply,
   ingestExternalInquiry,
+  ingestExternalInquiryBatch,
   verifyAssistantAccess,
   getMobileCopilotSync,
   coachDraft,
@@ -161,11 +162,25 @@ export async function onRequest(context) {
       return jsonResponse({ ok: true, ...replyResult });
     }
 
-    // 12b. POST /api/assistant/inbound (Optional External Google Voice / Channel Relay)
+    // 12b. POST /api/assistant/inbound (Fast Async Single or Batch Google Voice Relay)
     if (pathname === '/api/assistant/inbound' && method === 'POST') {
       const body = await readBody(request);
-      const inboundResult = await ingestExternalInquiry(env, body);
-      return jsonResponse({ ok: true, ...inboundResult }, inboundResult?.deduplicated ? 200 : 201);
+      const waitUntil = typeof context.waitUntil === 'function' ? (p) => context.waitUntil(p) : null;
+      const syncMode = urlObj.searchParams.get('sync') === '1';
+      if (Array.isArray(body?.messages)) {
+        const batchResult = await ingestExternalInquiryBatch(env, body.messages, {
+          deferEffects: !syncMode,
+          waitUntil,
+        });
+        const status = batchResult.failed > 0 && batchResult.ingested === 0 && batchResult.deduplicated === 0 ? 500 : (batchResult.ingested > 0 ? 202 : 200);
+        return jsonResponse(batchResult, status);
+      }
+      const inboundResult = await ingestExternalInquiry(env, body, {
+        deferEffects: !syncMode,
+        waitUntil,
+      });
+      const status = inboundResult?.deduplicated ? 200 : (inboundResult?.queued ? 202 : 201);
+      return jsonResponse({ ok: true, ...inboundResult }, status);
     }
 
     // 13. GET /api/assistant/export

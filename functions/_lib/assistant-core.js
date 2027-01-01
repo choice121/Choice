@@ -1030,11 +1030,15 @@ export async function generateReply(env, { customerId, incomingMessage, operator
   };
 }
 
-export async function ingestExternalInquiry(env, payload = {}) {
+export async function ingestExternalInquiry(
+  env,
+  payload = {},
+  { deferEffects = false, waitUntil = null, suppressPush = false } = {},
+) {
   const rawBodyText = String(payload.body_text || payload.message || payload.text || '').trim();
   if (!rawBodyText) throw new Error('body_text is required');
   const extMsgId = payload.external_message_id ? String(payload.external_message_id).trim().slice(0, 180) : null;
-  const channel = String(payload.channel || 'google_voice').trim().slice(0, 40);
+  const channel = String(payload.channel || 'google_voice').trim().slice(0, 40) || 'google_voice';
   const fromName = payload.from_name ? String(payload.from_name).trim().slice(0, 120) : null;
   const fromEmail = payload.from_email ? String(payload.from_email).trim().slice(0, 160) : null;
   const phone = payload.phone ? String(payload.phone).replace(/[^0-9+()\-\s]/g, '').trim().slice(0, 40) : null;
@@ -1043,7 +1047,7 @@ export async function ingestExternalInquiry(env, payload = {}) {
     ? String(payload.phone_last4).replace(/\D/g, '').slice(-4)
     : (digits.length >= 4 ? digits.slice(-4) : null);
 
-  // Deduplicate external message if external_message_id already ingested
+  // Fast idempotency check so retries/bursts never duplicate messages
   if (extMsgId) {
     const dupRes = await sbFetch(env, `/rest/v1/inquiries?external_message_id=eq.${encodeURIComponent(extMsgId)}&select=id,customer_id&limit=1`);
     if (dupRes.ok) {
@@ -1094,44 +1098,74 @@ export async function ingestExternalInquiry(env, payload = {}) {
     });
   }
 
-  // Insert into public.inquiries
-  const inqRes = await sbFetch(env, '/rest/v1/inquiries', {
-    method: 'POST',
-    headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({
-      tenant_name: fromName || customer.alias || 'Inbound Prospect',
-      tenant_email: fromEmail || (phoneLast4 ? `gv-${phoneLast4}@inbound.local` : 'inbound@voice.local'),
-      tenant_phone: phone || null,
-      message: rawBodyText.slice(0, 1500),
-      source_channel: channel,
-      external_message_id: extMsgId,
-      customer_id: customer.id,
-      read: false,
+  // Persist inquiry (dedup anchor) + incoming conversation row immediately
+  const [inqRes] = await Promise.all([
+    sbFetch(env, '/rest/v1/inquiries', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({
+        tenant_name: fromName || customer.alias || 'Inbound Prospect',
+        tenant_email: fromEmail || (phoneLast4 ? `gv-${phoneLast4}@inbound.local` : 'inbound@voice.local'),
+        tenant_phone: phone || null,
+        message: rawBodyText.slice(0, 1500),
+        source_channel: channel,
+        external_message_id: extMsgId,
+        customer_id: customer.id,
+        read: false,
+      }),
     }),
-  });
+    addMessage(env, customer.id, {
+      sender: 'customer',
+      message_text: rawBodyText,
+      channel,
+      status: 'received',
+      metadata: {
+        external_message_id: extMsgId,
+        subject: payload.subject || null,
+        received_at: payload.received_at || null,
+      },
+    }),
+  ]);
   const inqRows = inqRes.ok ? await inqRes.json().catch(() => []) : [];
   const inquiryId = Array.isArray(inqRows) && inqRows[0]?.id ? inqRows[0].id : null;
 
-  await addMessage(env, customer.id, {
-    sender: 'customer',
-    message_text: rawBodyText,
-    channel,
-    status: 'received',
-    metadata: { external_message_id: extMsgId, subject: payload.subject || null },
-  });
+  const pushLabel = customer.full_name || customer.alias || (phoneLast4 ? 'Caller *' + phoneLast4 : 'Google Voice');
+  const runEffects = async () => {
+    const tasks = [
+      generateReply(env, { customerId: customer.id, incomingMessage: rawBodyText }).catch(() => null),
+    ];
+    if (!suppressPush) {
+      tasks.unshift(
+        dispatchCopilotWebPush(env, {
+          title: `New Google Voice: ${pushLabel}`,
+          body: rawBodyText.slice(0, 140),
+          url: `/copilot/?tab=queue&customer=${encodeURIComponent(customer.id)}`,
+          tag: `inbound-${customer.id}`,
+          customerId: customer.id,
+        }).catch(() => {}),
+      );
+    }
+    const results = await Promise.allSettled(tasks);
+    return suppressPush ? results[0]?.value : results[1]?.value;
+  };
 
-  const [replyDraft] = await Promise.all([
-    generateReply(env, { customerId: customer.id, incomingMessage: rawBodyText }),
-    dispatchCopilotWebPush(env, {
-      title: `New ${channel.toUpperCase()} from ${customer.full_name || customer.alias || (phoneLast4 ? 'Client *' + phoneLast4 : 'Prospect')}`,
-      body: rawBodyText.slice(0, 140),
-      url: `/copilot/?tab=queue&customer=${encodeURIComponent(customer.id)}`,
-      tag: `inbound-${customer.id}`,
-      customerId: customer.id,
-    }).catch(() => {}),
-  ]);
+  if (deferEffects && typeof waitUntil === 'function') {
+    waitUntil(runEffects());
+    return {
+      ok: true,
+      queued: true,
+      deduplicated: false,
+      customer_id: customer.id,
+      inquiry_id: inquiryId,
+      curation_stage: nextStage,
+      detectedUpdates: extracted,
+    };
+  }
+
+  const replyDraft = await runEffects();
   return {
     ok: true,
+    queued: false,
     deduplicated: false,
     customer_id: customer.id,
     inquiry_id: inquiryId,
@@ -1141,6 +1175,65 @@ export async function ingestExternalInquiry(env, payload = {}) {
   };
 }
 
+export async function ingestExternalInquiryBatch(
+  env,
+  messages = [],
+  { deferEffects = true, waitUntil = null } = {},
+) {
+  const list = Array.isArray(messages) ? messages.slice(0, 30) : [];
+  if (!list.length) throw new Error('messages array is empty');
+
+  const results = [];
+  const suppressIndividualPush = list.length > 2;
+  const CHUNK_SIZE = 5;
+
+  for (let i = 0; i < list.length; i += CHUNK_SIZE) {
+    const chunk = list.slice(i, i + CHUNK_SIZE);
+    const settled = await Promise.allSettled(
+      chunk.map((item) =>
+        ingestExternalInquiry(env, item, {
+          deferEffects,
+          waitUntil,
+          suppressPush: suppressIndividualPush,
+        }),
+      ),
+    );
+    for (const s of settled) {
+      if (s.status === 'fulfilled') results.push(s.value);
+      else results.push({ ok: false, error: s.reason?.message || 'ingest_failed' });
+    }
+  }
+
+  const created = results.filter((r) => r.ok && !r.deduplicated);
+  const deduplicated = results.filter((r) => r.ok && r.deduplicated).length;
+  const failed = results.filter((r) => !r.ok).length;
+
+  // Coalesce burst notifications so 5+ texts in one minute send ONE crisp alert instead of buzzing repeatedly
+  if (suppressIndividualPush && created.length > 0) {
+    const pushPromise = dispatchCopilotWebPush(env, {
+      title: created.length === 1
+        ? '1 new Google Voice inquiry'
+        : `${created.length} new Google Voice inquiries`,
+      body: created.length === 1
+        ? 'Tap to review and send your draft reply.'
+        : 'All queued in Choice GV with drafts ready.',
+      url: '/copilot/?tab=queue',
+      tag: 'gv-burst',
+    }).catch(() => {});
+    if (deferEffects && typeof waitUntil === 'function') waitUntil(pushPromise);
+    else await pushPromise;
+  }
+
+  return {
+    ok: failed === 0 || created.length > 0 || deduplicated > 0,
+    total: list.length,
+    ingested: created.length,
+    deduplicated,
+    failed,
+    queued: Boolean(deferEffects && typeof waitUntil === 'function'),
+    results,
+  };
+}
 
 export async function verifyAssistantAccess(request, env, allowInboundSecret = false) {
   const { url, serviceKey } = getSupabaseConfig(env);
@@ -1149,7 +1242,7 @@ export async function verifyAssistantAccess(request, env, allowInboundSecret = f
   const token = m ? m[1].trim() : '';
 
   if (allowInboundSecret) {
-    const relaySecret = String(env.GAS_RELAY_SECRET || env.SHORTCUT_IMPORT_SECRET || '').trim();
+    const relaySecret = String(env.GV_INBOUND_SECRET || env.GAS_RELAY_SECRET || env.SHORTCUT_IMPORT_SECRET || '').trim();
     const hdrSecret = String(
       request.headers.get('x-inbound-secret') ||
       request.headers.get('x-import-secret') ||
