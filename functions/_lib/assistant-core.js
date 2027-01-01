@@ -969,7 +969,7 @@ async function tryGeminiPolish(env, { draftText, customer, incomingMessage, oper
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: sysPrompt }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: { temperature: 0.3, maxOutputTokens: 220 },
+        generationConfig: { temperature: 0.3, maxOutputTokens: 480 },
       }),
       signal: AbortSignal.timeout(6500),
     });
@@ -1300,6 +1300,26 @@ export async function coachDraft(env, {
 
   const activeRulesList = savedRule ? [savedRule, ...learnedRules] : learnedRules;
   const apiKey = String(env?.GEMINI_API_KEY || '').trim();
+  const deterministicTwist = (draft) => {
+    let d = String(draft || '').trim();
+    if (preset === 'warmer') {
+      d = d.replace(/^Hi!?\s*/i, 'Hi there! ') + ' Happy to walk through any questions with you at your own pace.';
+    } else if (preset === 'shorter') {
+      d = d.split(/(?<=[.!?])\s+/).slice(0, 2).join(' ').slice(0, 235).trim();
+    } else if (preset === 'eviction_friendly') {
+      d += ' We focus on practical, second-chance rental options and review your complete file holistically.';
+    } else if (preset === 'payment_reassure') {
+      d += ' For your peace of mind, we do not use a fixed public payment account — per-transaction payment details are sent directly for your Application ID, followed by an official PDF receipt with QR verification.';
+    } else if (preset === 'push_apply') {
+      d += ' When ready, submit your application right from the listing page on https://choice-properties-site.pages.dev ($50 per adult, with 30-day credit protection if not approved).';
+    } else if (preset === 'push_curated') {
+      d += ' Take a look at your curated home link and reply with your top 1 or 2 favorites so we can set up the next step.';
+    }
+    if (customInstr && !preset) {
+      d = d + ' (' + customInstr + ')';
+    }
+    return scrubClientCopy(d).replace(/\s{2,}/g, ' ').trim();
+  };
   let finalDraft = baseDraft;
   let modelUsed = 'deterministic-coach-fallback';
 
@@ -1339,7 +1359,7 @@ export async function coachDraft(env, {
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: sysPrompt }] },
             contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-            generationConfig: { temperature: 0.35, maxOutputTokens: 260 },
+            generationConfig: { temperature: 0.35, maxOutputTokens: 520 },
           }),
           signal: AbortSignal.timeout(8000),
         },
@@ -1355,6 +1375,9 @@ export async function coachDraft(env, {
     } catch (_) {}
   }
 
+  if (modelUsed === 'deterministic-coach-fallback') {
+    finalDraft = deterministicTwist(baseDraft);
+  }
   return {
     ok: true,
     customerId,
