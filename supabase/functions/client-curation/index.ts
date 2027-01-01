@@ -1309,7 +1309,11 @@ Deno.serve(async (req) => {
                 max_rent: scrapeMaxRent,
                 min_beds: minBeds,
                 min_baths: minBaths,
-                property_types: propTypes,
+                // Zillow search with only ['APARTMENT'] returns sponsored /apartments/ complexes without single-unit asking rent.
+                // Scraping individual DUPLEX/CONDO/TOWNHOUSE/SINGLE_FAMILY yields real /homedetails/ units for 1-2BR apartment seekers.
+                property_types: propTypes.length === 1 && propTypes[0] === 'APARTMENT'
+                  ? ['DUPLEX', 'CONDO', 'TOWNHOUSE', 'SINGLE_FAMILY']
+                  : propTypes,
                 target_qty: Math.min(Math.max(missingSlots + 4, 8), 20),
                 client_cue: clientCue,
                 extraction_depth: 'with_insights',
@@ -2064,7 +2068,10 @@ Deno.serve(async (req) => {
 
       const state = safeStr(body.state) || inferCoreStateForCity(city);
       const minBaths = safeNum(body.min_baths ?? cust.target_baths) ?? 1;
-      const propTypes = normalizePropTypes(body.property_types ?? cust.property_type);
+      const rawPropTypes = normalizePropTypes(body.property_types ?? cust.property_type);
+      const propTypes = rawPropTypes.length === 1 && rawPropTypes[0] === 'APARTMENT'
+        ? ['APARTMENT', 'DUPLEX', 'CONDO', 'TOWNHOUSE']
+        : rawPropTypes;
       const clientCue = sanitizeClientCue(body.client_cue ?? cust.client_cue) as BatchClientCue;
       const { minRent: scrapeMinRent, maxRent: scrapeMaxRent } = parseBudgetRangeFromMax(
         maxBudget,
