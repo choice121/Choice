@@ -162,13 +162,16 @@ function extractZpid(row: Record<string, unknown>): string | null {
 }
 
 function extractSourceUrl(row: Record<string, unknown>): string | null {
+  const od = (row.original_data && typeof row.original_data === 'object') ? (row.original_data as Record<string, unknown>) : {};
+  const srp = (row.source_raw_payload && typeof row.source_raw_payload === 'object') ? (row.source_raw_payload as Record<string, unknown>) : {};
   const canonicalUrl = safeStr(row.source_url);
+  if (canonicalUrl && /^https?:\/\//i.test(canonicalUrl) && !/\/homedetails\/\d+_zpid\/?$/i.test(canonicalUrl)) return canonicalUrl;
+  const slugCandidate = safeStr(srp.propertyUrl) || safeStr(od.detailUrl) || safeStr(od.source_url) || safeStr(od.listingUrl) || safeStr(srp.url);
+  if (slugCandidate && /^https?:\/\//i.test(slugCandidate) && !/\/homedetails\/\d+_zpid\/?$/i.test(slugCandidate)) return slugCandidate;
   if (canonicalUrl && /^https?:\/\//i.test(canonicalUrl)) return canonicalUrl;
   const canonicalZpid = extractZpidFromString(row.source_zpid);
   if (canonicalZpid) return `https://www.zillow.com/homedetails/${canonicalZpid}_zpid/`;
-  const od = (row.original_data && typeof row.original_data === 'object') ? (row.original_data as Record<string, unknown>) : {};
-  const srp = (row.source_raw_payload && typeof row.source_raw_payload === 'object') ? (row.source_raw_payload as Record<string, unknown>) : {};
-  const raw = safeStr(od.source_url) || safeStr(od.listingUrl) || safeStr(od.detailUrl) || safeStr(srp.url);
+  const raw = slugCandidate;
   if (raw && /^https?:\/\//i.test(raw)) return raw;
   const hdp = safeStr(srp.hdpUrl);
   if (hdp) {
@@ -370,10 +373,40 @@ async function verifyUrlsViaApifyDetail(
     }
   }
 
+  let statusMessage: string | null = safeStr(runData.statusMessage);
   if (runStatus !== 'SUCCEEDED') {
+    try {
+      const mRes = await fetch(`https://api.apify.com/v2/actor-runs/${encodeURIComponent(runId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (mRes.ok) {
+        const mj = await mRes.json();
+        statusMessage = safeStr(mj?.data?.statusMessage) || statusMessage;
+      } else {
+        await mRes.body?.cancel();
+      }
+    } catch {
+      // ignore metadata lookup failure
+    }
+    let logTail: string | null = null;
+    try {
+      const lRes = await fetch(`https://api.apify.com/v2/actor-runs/${encodeURIComponent(runId)}/log?stream=false`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (lRes.ok) {
+        const lText = await lRes.text();
+        logTail = lText.slice(-500);
+      } else {
+        await lRes.body?.cancel();
+      }
+    } catch {
+      // ignore log lookup failure
+    }
     return {
       ok: false,
-      error: `apify_run_${(runStatus || 'timeout').toLowerCase()}`,
+      error: `apify_run_${(runStatus || 'timeout').toLowerCase()}${statusMessage ? ': ' + statusMessage : (logTail ? ': ' + logTail.replace(/\s+/g, ' ').trim() : '')}`,
       runId,
       datasetId,
       usedKeyLabel: startRes.usedKey.label,
@@ -406,19 +439,42 @@ async function verifyUrlsViaApifyDetail(
     const hdpInfo = (item.hdpData && typeof item.hdpData === 'object' && (item.hdpData as Record<string, unknown>).homeInfo && typeof (item.hdpData as Record<string, unknown>).homeInfo === 'object')
       ? ((item.hdpData as Record<string, unknown>).homeInfo as Record<string, unknown>)
       : {};
-    const homeStatusRaw = safeStr(item.homeStatus) || safeStr(hdpInfo.homeStatus) || safeStr(item.listingStatus) || safeStr(item.status) || null;
-    const hs = homeStatusRaw ? homeStatusRaw.toUpperCase() : null;
+    const homeStatusRaw =
+      safeStr(item.listingStatus) ||
+      safeStr(item.keystoneHomeStatus) ||
+      safeStr(item.homeStatus) ||
+      safeStr(hdpInfo.homeStatus) ||
+      safeStr(item.status) ||
+      null;
+    const hsNorm = homeStatusRaw ? homeStatusRaw.replace(/([a-z])([A-Z])/g, '$1_$2').replace(/[\s-]+/g, '_').toUpperCase() : null;
     let status: 'FOR_RENT' | 'off_market' | 'needs_review' = 'needs_review';
-    if (hs === 'FOR_RENT' || (!hs && item.isForRent === true)) status = 'FOR_RENT';
-    else if (hs && OFF_MARKET_HOME_STATUSES.has(hs)) status = 'off_market';
+    if (hsNorm === 'FOR_RENT' || hsNorm === 'FORRENT' || (!hsNorm && item.isForRent === true)) status = 'FOR_RENT';
+    else if (hsNorm && OFF_MARKET_HOME_STATUSES.has(hsNorm)) status = 'off_market';
 
-    const itemUrl = safeStr(item.url) || safeStr(item.detailUrl) || (safeStr(item.hdpUrl) ? `https://www.zillow.com${safeStr(item.hdpUrl)}` : null);
-    const zpid = extractZpidFromString(item.zpid) || extractZpidFromString(hdpInfo.zpid) || extractZpidFromString(itemUrl);
-    const rawPrice = safeInt(item.price) ?? safeInt(hdpInfo.price);
-    const entry = { status, homeStatus: hs, rawPrice, url: itemUrl };
+    const itemUrl =
+      safeStr(item.propertyUrl) ||
+      safeStr(item.url) ||
+      safeStr(item.detailUrl) ||
+      (safeStr(item.hdpUrl) ? `https://www.zillow.com${safeStr(item.hdpUrl)}` : null);
+    const inputUrl = safeStr(item.addressOrUrlFromInput);
+    const zpid =
+      extractZpidFromString(item.zpid) ||
+      extractZpidFromString(hdpInfo.zpid) ||
+      extractZpidFromString(itemUrl) ||
+      extractZpidFromString(inputUrl);
+    const lpObj = (item.listingPrice && typeof item.listingPrice === 'object')
+      ? (item.listingPrice as Record<string, unknown>)
+      : null;
+    const rawPrice =
+      safeInt(lpObj?.amount) ??
+      safeInt(item.price) ??
+      safeInt(hdpInfo.price);
+    const entry = { status, homeStatus: homeStatusRaw || hsNorm, rawPrice, url: itemUrl || inputUrl };
     if (zpid) byZpid.set(zpid, entry);
     const urlKey = normalizeUrlKey(itemUrl);
     if (urlKey) byUrl.set(urlKey, entry);
+    const inputUrlKey = normalizeUrlKey(inputUrl);
+    if (inputUrlKey) byUrl.set(inputUrlKey, entry);
   }
 
   return {

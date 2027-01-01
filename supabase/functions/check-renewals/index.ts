@@ -48,11 +48,28 @@ async function verifyAuth(req) {
     };
   }
   const { data: { user }, error } = await supabase.auth.getUser(token);
-  if (error || !user) return {
-    ok: false,
-    actor: '',
-    error: 'Invalid token'
-  };
+  if (error || !user) {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
+    if (token.startsWith('eyJ') && supabaseUrl && SERVICE_ROLE_KEY) {
+      try {
+        const checkRes = await fetch(`${supabaseUrl}/auth/v1/admin/users?page=1&per_page=1`, {
+          headers: { Authorization: `Bearer ${token}`, apikey: SERVICE_ROLE_KEY },
+          signal: AbortSignal.timeout(5000),
+        });
+        await checkRes.body?.cancel();
+        if (checkRes.ok) {
+          return { ok: true, actor: 'cron_service_role_jwt' };
+        }
+      } catch {
+        // Fail closed
+      }
+    }
+    return {
+      ok: false,
+      actor: '',
+      error: 'Invalid token'
+    };
+  }
   const { data: role } = await supabase.from('admin_roles').select('id').eq('user_id', user.id).single();
   if (!role) return {
     ok: false,

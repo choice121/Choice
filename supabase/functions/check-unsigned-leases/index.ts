@@ -35,7 +35,22 @@ async function isAuthorized(req: Request): Promise<boolean> {
   if (!token) return false;
   if (serviceKey && constantTimeEqual(token, serviceKey)) return true;
   const { data: { user }, error } = await supabase.auth.getUser(token);
-  if (error || !user) return false;
+  if (error || !user) {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
+    if (token.startsWith('eyJ') && supabaseUrl && serviceKey) {
+      try {
+        const checkRes = await fetch(`${supabaseUrl}/auth/v1/admin/users?page=1&per_page=1`, {
+          headers: { Authorization: `Bearer ${token}`, apikey: serviceKey },
+          signal: AbortSignal.timeout(5000),
+        });
+        await checkRes.body?.cancel();
+        if (checkRes.ok) return true;
+      } catch {
+        // Fail closed
+      }
+    }
+    return false;
+  }
   const { data: role } = await supabase.from('admin_roles').select('id').eq('user_id', user.id).maybeSingle();
   return !!role;
 }
