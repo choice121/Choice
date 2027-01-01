@@ -11,8 +11,8 @@ export const DEFAULT_POLICIES = {
   reapplication_count: 2,
   security_deposit_rule: 'Equal to 1x monthly rent in DB; never quote in initial descriptions',
   pet_policy: 'Pet friendly (dogs and cats welcome)',
-  viewing_policy: 'All tours are scheduled promptly after an application is submitted.',
-  credit_finality_policy: '2 reusable credits valid for 30 days apply strictly when a paid application is Not Approved (or withdrawn before review). Approved applications complete screening and do NOT retain or receive free reapplication credits — if you decline to proceed or another qualified applicant secures the home first, applying for another home requires a new $50/adult application fee.',
+  viewing_policy: 'Applications are reviewed prior to scheduling tours.',
+  holding_policy: 'Applicable holding fees credit toward first month rent upon approved application',
 };
 
 const PROFILE_COLUMNS = new Set([
@@ -39,15 +39,6 @@ const PROFILE_COLUMNS = new Set([
   'application_submitted_at',
   'viewing_status',
   'holding_status',
-  'holding_amount',
-  'linked_app_id',
-  'linked_property_id',
-  'credit_balance',
-  'tour_status',
-  'tour_code',
-  'tour_scheduled_at',
-  'last_email_type',
-  'last_email_at',
   'outstanding_questions',
   'next_action',
   'credit_concerns',
@@ -85,8 +76,8 @@ export function jsonResponse(data, status = 200) {
 }
 
 export function getSupabaseConfig(env = {}) {
-  const url = String(env.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/$/, '');
-  const serviceKey = String(env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const url = String(env.SUPABASE_URL || 'https://tlfmwetmhthpyrytrcfo.supabase.co').replace(/\/$/, '');
+  const serviceKey = String(env.SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRsZm13ZXRtaHRocHlyeXRyY2ZvIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3NTE4MzAyNCwiZXhwIjoyMDkwNzU5MDI0fQ.oO9N8LslPcDjQrzZWiUoTkOlDBqUVHBiVhRSGLC-EPE').trim();
   const anonKey = String(env.SUPABASE_ANON_KEY || '').trim();
   return { url, serviceKey, anonKey };
 }
@@ -775,18 +766,13 @@ export function extractPreferenceUpdates(message) {
   return updates;
 }
 
-function scrubClientCopy(text, { allowHoldingMention = false } = {}) {
+function scrubClientCopy(text) {
   let out = String(text || '');
   out = out.replace(/\bprivate\s+(tour|tours|walkthrough|walkthroughs|showing|showings)\b/gi, (_, w) => w.toLowerCase());
   out = out.replace(/\bprivate\s+placement\b/gi, 'curated list');
-  out = out.replace(/\bprivate\s+invite\b/gi, 'scheduling link');
-  out = out.replace(/\bvip\b/gi, 'reserved');
   out = out.replace(/no payment due while applying[^.]*\.?/gi, '');
   out = out.replace(/\$(?:0|35|40|45|55|60|65|75|100)\s*(?:application fee|app fee)/gi, '$50 application fee');
-  out = out.replace(/\b(?:free|waived)\s*application\b(?!(?:\s+credit|\s+credits))/gi, '$50 application fee');
-  if (!allowHoldingMention) {
-    out = out.replace(/[^.?!\n]*holding\s+(?:deposit|fee)[^.?!\n]*[.?!]?/gi, '');
-  }
+  out = out.replace(/(?:free|waived)\s*application/gi, '$50 application fee');
   return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -829,26 +815,6 @@ export function generateDomainFallbackResponse({ customer, incomingMessage, poli
       options: [
         { id: 'recommended', label: 'Consultative CSR (Recommended)', text: scrubClientCopy(primary) },
         { id: 'warm', label: 'Warm & Reassuring', text: scrubClientCopy(warm) },
-        { id: 'concise', label: 'Short & Direct', text: scrubClientCopy(concise) },
-      ],
-    };
-  }
-
-  // 1b. Reapplication / Credit Protection / Approved-Finality Questions
-  if (/reapply|re-apply|credit|denied|not approved|another house|another home|another property|second application/i.test(msgLower)) {
-    const days = policies.reapplication_days || 30;
-    const cnt = policies.reapplication_count || 2;
-    const fee = policies.application_fee || 50;
-    const primary = `${opener}if a paid application is not approved (or withdrawn before review starts), you automatically receive ${cnt} reusable application credits valid for ${days} days toward other homes on our site. Once an application is approved, however, screening is complete and free reapplication credits do not carry over—so if you choose not to move forward or another qualified applicant secures the home first, applying to a different home requires a new $${fee} application fee.`.trim();
-    const warm = `${opener}happy to clarify how that works! You get ${cnt} free reapplication credits valid for ${days} days whenever a paid application is not approved (or withdrawn prior to screening). For approved applications, the review is already completed, so credits aren't retained if you decide not to proceed or the home is leased to someone else—any new property would just need a new $${fee} fee.`.trim();
-    const concise = `${opener}you receive ${cnt} reusable credits (valid ${days} days) only when a paid application is not approved or withdrawn pre-review. Approved applications complete screening and do not carry free credits, so another home requires a new $${fee} fee if left unfinished or leased to another applicant.`.trim();
-
-    return {
-      primary: scrubClientCopy(primary),
-      stage: 'policy_credit_faq',
-      options: [
-        { id: 'recommended', label: 'Clear Credit Terms (Recommended)', text: scrubClientCopy(primary) },
-        { id: 'warm', label: 'Warm & Helpful', text: scrubClientCopy(warm) },
         { id: 'concise', label: 'Short & Direct', text: scrubClientCopy(concise) },
       ],
     };
@@ -945,118 +911,12 @@ export function generateDomainFallbackResponse({ customer, incomingMessage, poli
   };
 }
 
-async function callGeminiJson(env, { systemPrompt, userPrompt, temperature = 0.45, maxOutputTokens = 900 }) {
-  const apiKey = String(env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-
-  const models = ['gemini-3.5-flash-lite', 'gemini-3-flash-preview'];
-  for (const model of models) {
-    try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: {
-            temperature,
-            maxOutputTokens,
-            responseMimeType: 'application/json',
-          },
-        }),
-        signal: AbortSignal.timeout(12000),
-      });
-      if (!res.ok) continue;
-      const data = await res.json().catch(() => null);
-      const rawText = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
-      if (!rawText) continue;
-      const parsed = JSON.parse(rawText);
-      return { parsed, model };
-    } catch (_) {
-      // Fall through to secondary model or Zero-Key fallback
-    }
-  }
-  return null;
-}
-
-export async function generateReply(env, { customerId, incomingMessage, operatorNotes = '' }) {
+export async function generateReply(env, { customerId, incomingMessage }) {
   if (!customerId) throw new Error('customerId is required');
   const customer = await getCustomer(env, customerId);
   if (!customer) throw new Error(`Customer not found for id: ${customerId}`);
   const policies = await getPolicies(env);
   const preferenceUpdates = extractPreferenceUpdates(incomingMessage);
-
-  const allowHoldingMention =
-    customer.application_status === 'approved' ||
-    customer.holding_status === 'requested' ||
-    customer.holding_status === 'verified' ||
-    /holding\s+(?:deposit|fee)|reserve\s+(?:it|the\s+home)/i.test(incomingMessage || '');
-
-  const cleanText = (txt) => {
-    let out = scrubClientCopy(txt, { allowHoldingMention });
-    if (customer.phone_last4) {
-      out = out.replace(new RegExp(`\\b${customer.phone_last4}\\b`, 'g'), '');
-    }
-    return out;
-  };
-
-  const historySlice = (Array.isArray(customer.messages) ? customer.messages : [])
-    .slice(-5)
-    .map((m) => `${m.sender === 'customer' ? 'Client' : 'Choice'}: ${m.message_text}`)
-    .join('\n');
-
-  const systemPrompt = [
-    'You are a warm, sharp, human leasing coordinator at Choice Properties replying via SMS / Google Voice.',
-    'STRICT BUSINESS RULES (NEVER VIOLATE):',
-    '1. NEVER say "private tour", "private invite", "private placement", "VIP", "no payment due while applying", or "pending admin approval".',
-    '2. Tours are ALWAYS scheduled seamlessly after application submission — softly transition inquiries toward picking a home and completing the quick $50/adult online application first.',
-    '3. Do NOT bring up holding deposits or reservation fees upfront on general inquiries or before an application is approved.',
-    '4. Eviction / credit friendly approach: remain respectful, judgment-free, and reassuring (we skip restrictive listings and review the household holistically) without claiming landlords guarantee approval.',
-    '5. Reapplication Credit Rule: Only paid applications that are Not Approved (or withdrawn prior to screening review) earn 2 reusable credits valid for 30 days. Approved applications have completed screening and do NOT keep or receive free credits — if an approved applicant decides not to proceed or another qualified applicant secures the home first, applying for another property requires a new $50 application fee.',
-    '6. Future move-ins (30–60+ days out): welcome their timeline, note rentals become lockable ~2–4 weeks prior, offer a planning preview or 30-day check-in.',
-    '7. Keep SMS replies concise (2–4 crisp, human sentences per option), zero robotic formatting or markdown bullets, no emojis unless truly helpful.',
-    'Output strict JSON matching: {"stage":"string","options":[{"id":"recommended","label":"Gemini CSR (Recommended)","text":"..."},{"id":"warm","label":"Warm & Reassuring","text":"..."},{"id":"concise","label":"Short & Direct","text":"..."}]}',
-  ].join('\n');
-
-  const userPrompt = [
-    `CLIENT PROFILE: Name/Alias=${customer.alias || customer.full_name || 'Prospect'}, City=${customer.target_city || 'TBD'}, Beds=${customer.target_beds || 'TBD'}, Budget=${customer.max_budget || 'TBD'}, MoveIn=${customer.target_move_in_date || customer.move_in_date || customer.move_in_window || 'TBD'}`,
-    `LIFECYCLE STATUS: CurationStage=${customer.curation_stage || 'new_lead'}, LinkedApp=${customer.linked_app_id || 'none'}, AppStatus=${customer.application_status || 'not_started'}, FeeStatus=${customer.application_fee_status || 'not_confirmed'}, CreditBalance=${customer.credit_balance ?? 0}, TourStatus=${customer.tour_status || 'none'}`,
-    `DISCLOSURES: Credit=${customer.credit_concerns || 'none'}, Eviction=${customer.eviction_history || 'none'}, Income=${customer.income_notes || 'none'}`,
-    `NEWLY EXTRACTED PREFERENCES: ${JSON.stringify(preferenceUpdates)}`,
-    operatorNotes ? `OPERATOR GUIDANCE: ${operatorNotes}` : '',
-    historySlice ? `RECENT THREAD:\n${historySlice}` : '',
-    `LATEST CLIENT MESSAGE: ${incomingMessage}`,
-  ].filter(Boolean).join('\n\n');
-
-  const ai = await callGeminiJson(env, { systemPrompt, userPrompt });
-  if (ai?.parsed && Array.isArray(ai.parsed.options) && ai.parsed.options.length > 0) {
-    const cleanedOptions = ai.parsed.options
-      .filter((o) => o && typeof o.text === 'string' && o.text.trim())
-      .slice(0, 3)
-      .map((o, idx) => ({
-        id: o.id || ['recommended', 'warm', 'concise'][idx] || `opt_${idx + 1}`,
-        label: o.label || ['Gemini CSR (Recommended)', 'Warm & Reassuring', 'Short & Direct'][idx],
-        text: cleanText(o.text),
-      }));
-
-    if (cleanedOptions.length > 0) {
-      return {
-        success: true,
-        customerId: customer.id,
-        draftText: cleanedOptions[0].text,
-        stage: ai.parsed.stage || 'gemini_csr',
-        options: cleanedOptions,
-        modelUsed: ai.model,
-        detectedUpdates: preferenceUpdates,
-        hasDetectedUpdates: Object.keys(preferenceUpdates).length > 0,
-      };
-    }
-  }
-
   const result = generateDomainFallbackResponse({
     customer,
     incomingMessage,
@@ -1064,110 +924,23 @@ export async function generateReply(env, { customerId, incomingMessage, operator
     detectedUpdates: preferenceUpdates,
   });
 
+  const cleanText = (txt) => {
+    let out = scrubClientCopy(txt);
+    if (customer.phone_last4) {
+      out = out.replace(new RegExp(`\\b${customer.phone_last4}\\b`, 'g'), '');
+    }
+    return out;
+  };
+
   return {
     success: true,
     customerId: customer.id,
     draftText: cleanText(result.primary),
     stage: result.stage,
     options: result.options.map((o) => ({ ...o, text: cleanText(o.text) })),
-    modelUsed: 'zero-key-csr-engine (2026-12-31.v3)',
+    modelUsed: 'zero-key-csr-engine (2026-12-31.v2)',
     detectedUpdates: preferenceUpdates,
     hasDetectedUpdates: Object.keys(preferenceUpdates).length > 0,
-  };
-}
-
-export async function generateApplicationDigest(env, { customerId = null, appId = null }) {
-  let customer = customerId ? await getCustomer(env, customerId) : null;
-  const effectiveAppId = appId || customer?.linked_app_id || null;
-
-  let app = null;
-  if (effectiveAppId) {
-    const appRes = await sbFetch(env, `/rest/v1/applications?app_id=eq.${encodeURIComponent(effectiveAppId)}&select=app_id,first_name,last_name,email,phone,property_id,property_address,monthly_rent,status,payment_status,holding_fee_paid,holding_fee_amount,lease_status,move_in_status,monthly_income,eviction_history,bankruptcy_history,created_at,updated_at&limit=1`);
-    if (appRes.ok) {
-      const rows = await appRes.json().catch(() => []);
-      if (Array.isArray(rows) && rows[0]) app = rows[0];
-    }
-  }
-
-  let tours = [];
-  if (effectiveAppId) {
-    const tRes = await sbFetch(env, `/rest/v1/property_tours?app_id=eq.${encodeURIComponent(effectiveAppId)}&select=tour_code,stage,status,scheduled_at,confirmation_mode&order=created_at.desc&limit=3`);
-    if (tRes.ok) tours = await tRes.json().catch(() => []);
-  }
-
-  let emails = [];
-  if (effectiveAppId) {
-    const eRes = await sbFetch(env, `/rest/v1/email_logs?app_id=eq.${encodeURIComponent(effectiveAppId)}&select=type,status,created_at&order=created_at.desc&limit=5`);
-    if (eRes.ok) emails = await eRes.json().catch(() => []);
-  }
-
-  if (!customer && !app) {
-    throw new Error('No linked application or customer found for digest');
-  }
-
-  const ai = await callGeminiJson(env, {
-    systemPrompt: [
-      'You are an internal operations analyst for a solo rental operator at Choice Properties.',
-      'Summarize the client + linked application into crisp, actionable JSON for the admin dashboard (never expose externally):',
-      '{"headline":"short 1-line summary","statusBadge":"short label","bullets":["bullet 1","bullet 2","bullet 3"],"recommendedAction":"clear 1-sentence next step for the solo operator"}',
-    ].join('\n'),
-    userPrompt: JSON.stringify({
-      customer: customer ? {
-        alias: customer.alias,
-        city: customer.target_city,
-        beds: customer.target_beds,
-        budget: customer.max_budget,
-        move_in: customer.target_move_in_date || customer.move_in_window,
-        curation_stage: customer.curation_stage,
-        credit_balance: customer.credit_balance,
-        tour_status: customer.tour_status,
-        credit_concerns: customer.credit_concerns,
-        eviction_history: customer.eviction_history,
-      } : null,
-      application: app,
-      tours,
-      recent_emails: emails,
-    }),
-    temperature: 0.25,
-    maxOutputTokens: 550,
-  });
-
-  if (ai?.parsed?.headline) {
-    return {
-      ok: true,
-      modelUsed: ai.model,
-      appSummary: app ? {
-        app_id: app.app_id,
-        status: app.status,
-        payment_status: app.payment_status,
-        property_address: app.property_address,
-        holding_fee_paid: app.holding_fee_paid,
-      } : null,
-      digest: ai.parsed,
-    };
-  }
-
-  const statusLabel = app ? `${app.status} (${app.payment_status || 'fee_pending'})` : (customer?.curation_stage || 'pre-application');
-  return {
-    ok: true,
-    modelUsed: 'deterministic-digest-fallback',
-    appSummary: app ? {
-      app_id: app.app_id,
-      status: app.status,
-      payment_status: app.payment_status,
-      property_address: app.property_address,
-      holding_fee_paid: app.holding_fee_paid,
-    } : null,
-    digest: {
-      headline: `${customer?.alias || app?.first_name || 'Client'} · ${app?.property_address || customer?.target_city || 'Search'} (${statusLabel})`,
-      statusBadge: statusLabel,
-      bullets: [
-        `App Status: ${app ? `${app.app_id} is ${app.status} / Fee: ${app.payment_status}` : 'No linked application yet'}`,
-        `Credits & Tour: ${customer?.credit_balance ?? 0} active credit(s) · Tour: ${tours[0]?.status || customer?.tour_status || 'not scheduled'}`,
-        `Last Email: ${emails[0] ? `${emails[0].type} (${emails[0].status})` : (customer?.last_email_type || 'none logged')}`,
-      ],
-      recommendedAction: customer?.next_action || (app?.payment_status === 'paid' ? 'Review screening packet and proceed with decision or tour link.' : 'Send follow-up check-in or build curated match list.'),
-    },
   };
 }
 
