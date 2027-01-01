@@ -1023,12 +1023,12 @@
       <div class="res-panel" id="universal-tour-panel-${S.esc(dbId)}" style="${isVip ? 'border-color:rgba(52,211,153,.45)' : ''}">
         <div class="res-header">
           <div>
-            <div class="res-title">Private Property Tour Scheduling (All Stages Unlocked)</div>
-            <div class="res-sub">Admin-initiated only · Send an expiring private link or schedule directly anytime · EN &amp; ES support</div>
+            <div class="res-title">Property Tour Scheduling (All Stages Unlocked)</div>
+            <div class="res-sub">Admin-controlled behind the scenes · Send a scheduling link or confirm directly anytime · EN &amp; ES support</div>
           </div>
           <div class="res-badge-row">
             <span class="badge ${isVip ? 'b-res-held' : 'b-pending'}">${S.esc(stageLabels[stage] || stage)}</span>
-            <a class="btn-act btn-approve" style="text-decoration:none" href="${S.esc(inviteHref)}">Send Private Tour Link</a>
+            <a class="btn-act btn-approve" style="text-decoration:none" href="${S.esc(inviteHref)}">Send Tour Link</a>
             <a class="btn-act btn-email" style="text-decoration:none" href="${S.esc(directHref)}">Schedule Directly</a>
           </div>
         </div>
