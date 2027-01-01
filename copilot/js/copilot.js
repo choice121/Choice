@@ -162,7 +162,47 @@ function updateBadges() {
   setB('badgeCurations', curReady);
 }
 
-async function apiFetch(path, opts = {}) {
+async function persistSessionBackup(session) {
+  if (!session?.refresh_token) return;
+  try {
+    await setMeta('sb_session', {
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
+      expires_at: session.expires_at || null,
+      user_email: session.user?.email || null,
+    });
+  } catch {}
+}
+
+async function ensureFreshSession(forceRefresh = false) {
+  if (!state.sb) return state.session;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expSec = Number(state.session?.expires_at || 0);
+  const needsRefresh = forceRefresh || !state.session?.access_token || (expSec && expSec - nowSec < 300);
+  if (!needsRefresh) return state.session;
+  if (!state.online) return state.session;
+
+  try {
+    const refreshToken = state.session?.refresh_token || (await getMeta('sb_session', null))?.refresh_token;
+    const { data, error } = refreshToken
+      ? await state.sb.auth.refreshSession({ refresh_token: refreshToken })
+      : await state.sb.auth.refreshSession();
+    if (!error && data?.session) {
+      state.session = data.session;
+      await persistSessionBackup(data.session);
+      return state.session;
+    }
+    if (error && /invalid_grant|refresh_token_not_found|session_not_found/i.test(String(error.message || ''))) {
+      await setMeta('sb_session', null);
+      state.session = null;
+      return null;
+    }
+  } catch {}
+  return state.session;
+}
+
+async function apiFetch(path, opts = {}, _retried = false) {
+  await ensureFreshSession(false);
   const token = state.session?.access_token;
   if (!token) throw new Error('Not signed in');
   const headers = {
@@ -171,8 +211,14 @@ async function apiFetch(path, opts = {}) {
     ...(opts.headers || {}),
   };
   const res = await fetch(path, { ...opts, headers });
-  if (res.status === 401 || res.status === 403) {
+  if (res.status === 401 && !_retried && state.online) {
+    const refreshed = await ensureFreshSession(true);
+    if (refreshed?.access_token) {
+      return apiFetch(path, opts, true);
+    }
     $('authModal').classList.remove('hidden');
+  } else if (res.status === 403) {
+    toast('Admin permission required for this account');
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -413,7 +459,29 @@ async function openThread(customerId) {
     c.income_notes ? `<div><strong>Income:</strong> ${esc(c.income_notes)}</div>` : '',
     c.latest_note_text ? `<div><strong>Latest Note:</strong> ${esc(c.latest_note_text)}</div>` : '',
     c.share_url ? `<div><a href="${esc(c.share_url)}" target="_blank" rel="noopener" style="color:#60a5fa">Open Curated Batch Link →</a></div>` : '',
-  ].filter(Boolean).join('') || '<div>No additional notes saved yet.</div>';
+    `<div class="btn-row" style="margin-top:8px">
+      ${c.phone_e164 ? `<a class="btn sm" href="tel:${esc(c.phone_e164)}">📞 Call</a><a class="btn sm" href="sms:${esc(c.phone_e164)}">💬 SMS</a>` : ''}
+      ${c.contact_info ? `<button class="btn sm" id="copyContactBtn">📋 Copy Contact</button>` : ''}
+      ${c.needs_reply ? `<button class="btn sm" id="dismissThreadBtn">✓ Mark Done</button>` : ''}
+    </div>`,
+  ].filter(Boolean).join('');
+  const ccBtn = $('copyContactBtn');
+  if (ccBtn) ccBtn.onclick = async () => { await copyClipboard(c.contact_info); toast('Contact copied!'); };
+  const dmBtn = $('dismissThreadBtn');
+  if (dmBtn) dmBtn.onclick = async () => {
+    const idx = state.clients.findIndex((x) => x.id === customerId);
+    if (idx >= 0) {
+      state.clients[idx] = { ...state.clients[idx], needs_reply: false, workflow_stage: 'active' };
+      await putOne('clients', state.clients[idx]);
+      updateBadges();
+      renderActiveTab();
+    }
+    if (state.online) {
+      apiFetch(`/api/assistant/customers/${encodeURIComponent(customerId)}/dismiss`, { method: 'POST', body: '{}' }).catch(() => {});
+    }
+    toast('Marked as handled');
+    $('threadBackBtn').click();
+  };
 
   $('threadView').classList.add('open');
   $('threadView').setAttribute('aria-hidden', 'false');
@@ -634,6 +702,10 @@ async function openClientDetail(customerId) {
       toast('Need connection to match live catalog');
       return;
     }
+    if (!c.target_city) {
+      toast('Add a target city in Memory Note first');
+      return;
+    }
     $('cdCurateNowBtn').disabled = true;
     $('cdCurateNowBtn').textContent = 'Matching...';
     try {
@@ -643,9 +715,9 @@ async function openClientDetail(customerId) {
           action: 'match_and_fill',
           customer_id: customerId,
           client_name: clientName(c),
-          city: c.target_city || 'Dallas',
+          city: c.target_city || '',
           min_bedrooms: Number(c.target_beds) || 2,
-          max_budget: Number(c.max_budget) || 2200,
+          max_budget: Number(c.max_budget) || 2500,
           client_cue: c.client_cue || 'default',
           target_count: 5,
         }),
@@ -750,6 +822,7 @@ async function runSync(full = false) {
     if (data.vapid_public_key) {
       state.vapidPublicKey = data.vapid_public_key;
       await setMeta('vapid_public_key', data.vapid_public_key);
+      autoEnsurePushSubscription(data.vapid_public_key);
     }
     if (data.server_time) {
       await setMeta('last_sync_at', data.server_time);
@@ -840,6 +913,35 @@ async function enableWebPush() {
   toast('Lock-screen alerts enabled!');
 }
 
+async function autoEnsurePushSubscription(vapidKey) {
+  if (!vapidKey || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    const expected = b64UrlToUint8Array(vapidKey);
+    let matches = false;
+    if (sub?.options?.applicationServerKey) {
+      const actual = new Uint8Array(sub.options.applicationServerKey);
+      matches = actual.length === expected.length && actual.every((v, i) => v === expected[i]);
+    }
+    if (!sub || !matches) {
+      if (sub) await sub.unsubscribe().catch(() => {});
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: expected,
+      });
+      await apiFetch('/api/assistant/push/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({
+          subscription: sub.toJSON(),
+          deviceLabel: navigator.userAgent.includes('iPhone') ? 'iPhone Home Screen' : 'Mobile Copilot',
+        }),
+      });
+    }
+  } catch {}
+}
+
 function showPinLock(show) {
   state.locked = show;
   state.pinBuffer = '';
@@ -881,7 +983,7 @@ function bindEvents() {
         toast('Copied invite + link for Google Voice!');
       }
       if (cur && cur.status === 'pending_approval') {
-        cur.status = 'approved';
+        cur.status = 'approved_sent';
         await putOne('curations', cur);
         updateBadges();
         renderActiveTab();
@@ -909,7 +1011,7 @@ function bindEvents() {
       apiFetch('/api/assistant/curation-action', {
         method: 'POST',
         body: JSON.stringify({ action: 'sync_scraping_queue', curation_id: syncBtn.dataset.syncCur }),
-      }).then(() => runSync(true)).catch(() => {}).finally(() => { syncBtn.disabled = false; });
+      }).then((r) => { toast(r?.synced_count ? `Synced ${r.synced_count} ready batch(es)!` : 'Still scraping — check back shortly'); return runSync(true); }).catch((err) => toast(err.message || 'Check failed')).finally(() => { syncBtn.disabled = false; });
       return;
     }
 
@@ -1037,6 +1139,7 @@ function bindEvents() {
   $('forceResyncBtn').onclick = () => { $('settingsModal').classList.add('hidden'); runSync(true); };
   $('signOutBtn').onclick = async () => {
     if (state.sb) await state.sb.auth.signOut().catch(() => {});
+    await setMeta('sb_session', null);
     state.session = null;
     $('settingsModal').classList.add('hidden');
     $('authModal').classList.remove('hidden');
@@ -1078,6 +1181,7 @@ function bindEvents() {
       const { data, error } = await state.sb.auth.signInWithPassword({ email, password });
       if (error) throw error;
       state.session = data.session;
+      await persistSessionBackup(data.session);
       $('authModal').classList.add('hidden');
       connectRealtime();
       runSync(true);
@@ -1101,7 +1205,15 @@ async function boot() {
 
   // 1. Register scoped Service Worker cleanly
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/copilot/sw.js', { scope: '/copilot/' }).catch(() => {});
+    let reloadedForSw = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloadedForSw) return;
+      reloadedForSw = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker.register('/copilot/sw.js', { scope: '/copilot/', updateViaCache: 'none' })
+      .then((reg) => { reg.update().catch(() => {}); })
+      .catch(() => {});
     navigator.serviceWorker.addEventListener('message', (ev) => {
       if (ev.data?.type === 'copilot:open-url' && ev.data.url) {
         const u = new URL(ev.data.url, window.location.origin);
@@ -1140,15 +1252,52 @@ async function boot() {
   if (qParams.get('tab')) { state.tab = qParams.get('tab'); renderActiveTab(); }
   if (qParams.get('customer')) openThread(qParams.get('customer'));
 
-  // 3. Init Supabase Auth & Realtime quietly in background
+  // 3. Init Supabase Auth with permanent IndexedDB backup + silent auto-refresh
   const cfg = window.CP_CONFIG || window.CONFIG;
   if (cfg?.SUPABASE_URL && cfg?.SUPABASE_ANON_KEY && window.supabase?.createClient) {
-    state.sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+    state.sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+        storageKey: 'choice-copilot-auth',
+      },
+    });
+    state.sb.auth.onAuthStateChange((_ev, sess) => {
+      if (sess) {
+        state.session = sess;
+        persistSessionBackup(sess);
+      }
+    });
+
     const { data } = await state.sb.auth.getSession();
     state.session = data?.session || null;
+
+    // Restore seamlessly from IndexedDB if iOS evicted localStorage
+    if (!state.session) {
+      const backup = await getMeta('sb_session', null);
+      if (backup?.refresh_token) {
+        if (state.online) {
+          const restored = await state.sb.auth.setSession({
+            access_token: backup.access_token || '',
+            refresh_token: backup.refresh_token,
+          }).catch(() => ({ data: { session: null } }));
+          if (restored?.data?.session) {
+            state.session = restored.data.session;
+            await persistSessionBackup(state.session);
+          }
+        } else {
+          state.session = backup;
+        }
+      }
+    } else {
+      await persistSessionBackup(state.session);
+    }
+
     if (!state.session) {
       if (state.online) $('authModal').classList.remove('hidden');
     } else {
+      await ensureFreshSession(false);
       connectRealtime();
       runSync(false);
     }

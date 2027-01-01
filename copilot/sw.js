@@ -1,5 +1,5 @@
 // Choice Copilot — Dedicated Offline-First Service Worker + Native iPhone Web Push
-const CACHE_NAME = 'cp-copilot-v1';
+const CACHE_NAME = 'cp-copilot-v2';
 const APP_SHELL = [
   '/copilot/',
   '/copilot/index.html',

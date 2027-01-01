@@ -29,6 +29,8 @@ import {
   extractAndSaveVoiceNote,
   subscribeCopilotPush,
   dispatchCopilotWebPush,
+  dismissCustomerThread,
+  resolveOrAutoCreate,
 } from '../../_lib/assistant-core.js';
 
 
@@ -457,6 +459,49 @@ export async function onRequest(context) {
       });
       const curData = await curRes.json().catch(() => ({ ok: false, error: 'invalid_curation_response' }));
       return jsonResponse(curData, curRes.ok ? 200 : curRes.status);
+    }
+
+
+    // 27. POST /api/assistant/quick-draft & /api/assistant/mobile-quick (iPhone Back-Tap / Shortcuts)
+    if ((pathname === '/api/assistant/quick-draft' || pathname === '/api/assistant/mobile-quick') && method === 'POST') {
+      if (!authCheck.ok) {
+        return jsonResponse({ ok: false, error: authCheck.error || 'unauthorized' }, authCheck.status || 401);
+      }
+      const body = await readBody(request);
+      const rawText = String(body.text || body.message || '').trim();
+      if (!rawText) return jsonResponse({ ok: false, error: 'text is required' }, 400);
+      const resolved = await resolveOrAutoCreate(env, {
+        identifier: body.identifier || body.phone || '',
+        phone: body.phone || '',
+        alias: body.alias || '',
+        messageText: rawText,
+      });
+      const reply = await generateReply(env, {
+        customerId: resolved.customer.id,
+        incomingMessage: rawText,
+        operatorNotes: body.operatorNotes || '',
+      });
+      if (urlObj.searchParams.get('format') === 'text') {
+        return new Response(reply.draftText || '', {
+          status: 200,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', ...corsHeaders() },
+        });
+      }
+      return jsonResponse({
+        ok: true,
+        draft: reply.draftText,
+        detected_customer: resolved.customer,
+        customer_id: resolved.customer.id,
+        modelUsed: reply.modelUsed,
+      });
+    }
+
+    // 28. POST /api/assistant/customers/:id/dismiss (Mark inquiry/chat handled without sending)
+    const dismissMatch = pathname.match(/^\/api\/assistant\/customers\/([^/]+)\/dismiss$/);
+    if (dismissMatch && method === 'POST') {
+      const cid = decodeURIComponent(dismissMatch[1]);
+      const out = await dismissCustomerThread(env, cid);
+      return jsonResponse(out);
     }
 
     return jsonResponse({ ok: false, error: 'Endpoint not found' }, 404);

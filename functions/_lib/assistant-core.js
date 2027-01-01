@@ -1412,7 +1412,10 @@ export async function extractAndSaveVoiceNote(env, { customerId, noteText, autho
   return { ok: true, note, detectedUpdates: extracted, customer: updatedCustomer };
 }
 
-export async function getMobileCopilotSync(env, { since = null, limit = 150 } = {}) {
+export async function getMobileCopilotSync(env, { since = null, limit = 150, skipExternalSync = false } = {}) {
+  if (!skipExternalSync) {
+    await sbFetch(env, '/rest/v1/rpc/copilot_sync_external_records', { method: 'POST', body: '{}' }).catch(() => {});
+  }
   const [snapRes, curRes, rules, policies, msgRes] = await Promise.all([
     sbFetch(env, '/rest/v1/rpc/copilot_priority_snapshot', {
       method: 'POST',
@@ -1530,4 +1533,36 @@ export async function dispatchCopilotWebPush(env, { title, body, url = '/copilot
     } catch (_) {}
   }
   return { ok: true, sent, disabled, total: subs.length };
+}
+
+
+export async function dismissCustomerThread(env, customerId) {
+  if (!customerId) throw new Error('customerId is required');
+  const nowIso = new Date().toISOString();
+  // Mark customer-sent pending messages dismissed + any linked website inquiries read
+  const msgRes = await sbFetch(
+    env,
+    '/rest/v1/customer_conversations?customer_id=eq.' + encodeURIComponent(customerId) + '&sender=eq.customer&status=eq.received',
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'dismissed' }),
+    },
+  );
+  await sbFetch(
+    env,
+    '/rest/v1/inquiries?customer_id=eq.' + encodeURIComponent(customerId) + '&read=eq.false',
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ read: true }),
+    },
+  ).catch(() => {});
+  await sbFetch(
+    env,
+    '/rest/v1/customer_profiles?id=eq.' + encodeURIComponent(customerId),
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ updated_at: nowIso }),
+    },
+  ).catch(() => {});
+  return { ok: msgRes.ok };
 }
