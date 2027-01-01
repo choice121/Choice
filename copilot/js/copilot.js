@@ -1,6 +1,5 @@
-// Choice GV — Zero-heat, offline-first, Google-Voice-only triage queue.
-// No always-on WebSockets, no polling loops, no heavy blurs or animations.
-// All parsing, sorting, and AI drafting execute on the server.
+// Choice GV v5 — Dedicated Customer Chat Workspace + Persistent In-Thread AI Memory
+// Calm, flat, zero-blur, zero-heat, offline-first. NO WebSockets, NO polling loops.
 
 import {
   openCopilotDB,
@@ -14,9 +13,8 @@ import {
   enqueueOutbox,
 } from '/copilot/js/db.js';
 
-const GV_APP_URL = 'https://voice.google.com/u/0/messages';
 const RENDER_PAGE = 30;
-const VISIBILITY_SYNC_COOLDOWN_MS = 45_000;
+const VISIBILITY_COOLDOWN_MS = 45_000;
 
 const state = {
   sb: null,
@@ -33,12 +31,16 @@ const state = {
   lastSyncMs: 0,
   queueLimit: RENDER_PAGE,
   doneLimit: RENDER_PAGE,
+  queueQuery: '',
   doneQuery: '',
   activeId: null,
   activeMessages: [],
-  showEarlier: false,
+  wsFilter: 'all', // 'all' | 'messages' | 'ai'
+  wsMode: 'reply', // 'reply' | 'ai'
+  profileOpen: false,
+  pasteTargetId: null,
   pinHash: null,
-  pinMode: 'unlock', // 'unlock' | 'set'
+  pinMode: 'unlock',
   pinBuf: '',
 };
 
@@ -73,25 +75,26 @@ function relTime(iso) {
   return `${Math.floor(hr / 24)}d`;
 }
 
-function displayName(c) {
+function labelOf(c) {
   if (!c) return 'Caller';
+  if (c.display_label) return c.display_label;
   if (c.full_name && c.full_name.trim()) return c.full_name.trim();
-  if (c.phone_e164) return c.phone_e164;
-  if (c.phone_last4) return `Caller *${c.phone_last4}`;
+  if (c.phone_last4) return `GV #${c.phone_last4}`;
   if (c.alias && c.alias !== 'New Renter') return c.alias;
-  return 'Google Voice Inquiry';
+  return 'Google Voice Caller';
 }
 
-function displaySub(c) {
-  if (!c) return 'Google Voice';
-  const parts = [];
-  if (c.phone_e164) parts.push(c.phone_e164);
-  else if (c.phone_last4) parts.push(`Ends in ${c.phone_last4}`);
-  if (c.source_channel === 'google_voice' || !c.source_channel) parts.push('Google Voice');
-  return parts.join(' · ') || 'Google Voice';
+function initialsOf(c) {
+  const lbl = labelOf(c);
+  const hashNum = lbl.match(/#(\d{2,4})/);
+  if (hashNum) return hashNum[1].slice(-2);
+  const words = lbl.replace(/[^A-Za-z\s]/g, '').trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return 'GV';
 }
 
-function triageStatusOf(c) {
+function statusOf(c) {
   if (c?.triage_status) return c.triage_status;
   if (c?.needs_reply) return c?.latest_draft_text ? 'draft_ready' : 'needs_reply';
   return 'done';
@@ -134,14 +137,14 @@ function b64UrlToUint8Array(base64String) {
   return out;
 }
 
-// ── Connection & Status UI ───────────────────────────────────────────────────
+// ── Status & Badges ──────────────────────────────────────────────────────────
 function updateStatusUi() {
   const dot = $('connDot');
   const txt = $('syncStatus');
   const qLen = state.outbox.length;
   if (!state.online) {
     dot.className = 'status-dot offline';
-    txt.textContent = qLen ? `Offline · ${qLen} pending` : 'Offline';
+    txt.textContent = qLen ? `Offline · ${qLen}` : 'Offline';
   } else if (state.syncing) {
     dot.className = 'status-dot syncing';
     txt.textContent = 'Syncing';
@@ -150,25 +153,21 @@ function updateStatusUi() {
     txt.textContent = `${qLen} queued`;
   } else {
     dot.className = 'status-dot';
-    txt.textContent = state.lastSyncMs ? `Synced ${relTime(new Date(state.lastSyncMs).toISOString())}` : 'Ready';
+    txt.textContent = state.lastSyncMs ? relTime(new Date(state.lastSyncMs).toISOString()) : 'Live';
   }
 }
 
 function updateCounts() {
-  const queueCount = state.clients.filter((c) => {
-    const s = triageStatusOf(c);
+  const n = state.clients.filter((c) => {
+    const s = statusOf(c);
     return s === 'needs_reply' || s === 'draft_ready';
   }).length;
-  const badge = $('badgeQueue');
-  if (queueCount > 0) {
-    badge.textContent = queueCount > 99 ? '99+' : String(queueCount);
-    badge.classList.remove('hidden');
-  } else {
-    badge.classList.add('hidden');
-  }
+  const b = $('badgeQueue');
+  if (n > 0) { b.textContent = n > 99 ? '99+' : String(n); b.classList.remove('hidden'); }
+  else b.classList.add('hidden');
 }
 
-// ── Persistent Session (Stay Logged In Indefinitely) ─────────────────────────
+// ── Permanent Stay-Logged-In Session ─────────────────────────────────────────
 async function backupSession(session) {
   if (!session?.refresh_token) return;
   try {
@@ -228,16 +227,17 @@ async function apiFetch(path, opts = {}, _retried = false) {
   return data;
 }
 
-// ── Offline Outbox (flush once online) ───────────────────────────────────────
+// ── Offline Outbox ───────────────────────────────────────────────────────────
 async function flushOutbox() {
-  if (!state.online || !state.session || state.outbox.length === 0) return;
-  const items = [...state.outbox];
-  for (const item of items) {
+  if (!state.online || !state.session || !state.outbox.length) return;
+  for (const item of [...state.outbox]) {
     try {
       if (item.actionType === 'dismiss') {
         await apiFetch(`/api/assistant/customers/${encodeURIComponent(item.payload.customerId)}/dismiss`, { method: 'POST', body: '{}' });
       } else if (item.actionType === 'reopen') {
         await apiFetch(`/api/assistant/customers/${encodeURIComponent(item.payload.customerId)}/reopen`, { method: 'POST', body: '{}' });
+      } else if (item.actionType === 'log_copied') {
+        await apiFetch(`/api/assistant/customers/${encodeURIComponent(item.payload.customerId)}/log-copied`, { method: 'POST', body: JSON.stringify({ text: item.payload.text }) });
       } else if (item.actionType === 'add_rule') {
         await apiFetch('/api/assistant/rules', { method: 'POST', body: JSON.stringify(item.payload) });
       } else if (item.actionType === 'delete_rule') {
@@ -252,7 +252,7 @@ async function flushOutbox() {
   updateStatusUi();
 }
 
-// ── On-Demand Delta Sync (NO background WebSockets!) ─────────────────────────
+// ── On-Demand Delta Sync (zero background sockets) ───────────────────────────
 async function runSync(full = false) {
   if (state.syncing || !state.online || !state.session) return;
   state.syncing = true;
@@ -264,43 +264,28 @@ async function runSync(full = false) {
     if (since) qs.set('since', since);
     const data = await apiFetch(`/api/assistant/sync?${qs.toString()}`);
 
-    if (Array.isArray(data.clients)) {
-      state.clients = data.clients;
-      await putMany('clients', data.clients, true);
-    }
-    if (Array.isArray(data.curations)) {
-      state.curations = data.curations;
-      await putMany('curations', data.curations, true);
-    }
-    if (Array.isArray(data.rules)) {
-      state.rules = data.rules;
-      await putMany('rules', data.rules, true);
-    }
-    if (data.reminder_settings) {
-      state.reminders = data.reminder_settings;
-      await setMeta('reminder_settings', data.reminder_settings);
-    }
-    if (Array.isArray(data.recent_messages)) {
-      await putMany('messages', data.recent_messages, !since);
-    }
+    if (Array.isArray(data.clients)) { state.clients = data.clients; await putMany('clients', data.clients, true); }
+    if (Array.isArray(data.curations)) { state.curations = data.curations; await putMany('curations', data.curations, true); }
+    if (Array.isArray(data.rules)) { state.rules = data.rules; await putMany('rules', data.rules, true); }
+    if (data.reminder_settings) { state.reminders = data.reminder_settings; await setMeta('reminder_settings', data.reminder_settings); }
+    if (Array.isArray(data.recent_messages)) { await putMany('messages', data.recent_messages, !since); }
     if (data.vapid_public_key) {
       state.vapidPublicKey = data.vapid_public_key;
       await setMeta('vapid_public_key', data.vapid_public_key);
       autoEnsurePushSubscription(data.vapid_public_key);
     }
-    if (data.server_time) {
-      await setMeta('last_gv_sync_at', data.server_time);
-    }
+    if (data.server_time) await setMeta('last_gv_sync_at', data.server_time);
     state.lastSyncMs = Date.now();
     await setMeta('last_sync_ms', state.lastSyncMs);
 
     updateCounts();
     renderActiveTab();
-    if (state.activeId && !$('detailSheet').classList.contains('hidden')) {
-      const updated = state.clients.find((c) => c.id === state.activeId);
-      if (updated) {
+    if (state.activeId && !$('chatView').classList.contains('hidden')) {
+      const c = state.clients.find((x) => x.id === state.activeId);
+      if (c) {
         state.activeMessages = await getMessagesForCustomer(state.activeId);
-        renderDetail(updated);
+        renderWorkspaceHeader(c);
+        renderTimeline(c);
       }
     }
   } catch (err) {
@@ -312,26 +297,45 @@ async function runSync(full = false) {
   }
 }
 
-// ── Web Push (auto-rotates subscription when VAPID key changes) ──────────────
+async function refreshActiveCustomerDetail(cid) {
+  if (!state.online || !state.session || !cid) return;
+  try {
+    const out = await apiFetch(`/api/assistant/customers/${encodeURIComponent(cid)}`);
+    if (out?.customer) {
+      const idx = state.clients.findIndex((x) => x.id === cid);
+      if (idx >= 0) {
+        state.clients[idx] = { ...state.clients[idx], ...out.customer };
+        await putOne('clients', state.clients[idx]);
+      }
+    }
+    if (Array.isArray(out?.messages)) {
+      await putMany('messages', out.messages, false);
+      if (state.activeId === cid) {
+        state.activeMessages = out.messages;
+        const c = state.clients.find((x) => x.id === cid);
+        if (c) {
+          renderWorkspaceHeader(c);
+          renderTimeline(c);
+        }
+      }
+    }
+  } catch {}
+}
+
+// ── Web Push ─────────────────────────────────────────────────────────────────
 async function enableWebPush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-    toast('Add this page to your iPhone Home Screen first to enable alerts.');
+    toast('Add to your iPhone Home Screen first to enable alerts.');
     return;
   }
   const perm = await Notification.requestPermission();
-  if (perm !== 'granted') {
-    toast('Notification permission denied.');
-    return;
-  }
+  if (perm !== 'granted') { toast('Notification permission denied.'); return; }
   let vapid = state.vapidPublicKey || (await getMeta('vapid_public_key', null));
   if (!vapid && state.online) {
-    const out = await apiFetch('/api/assistant/vapid-public-key').catch(() => null);
-    vapid = out?.publicKey;
+    const k = await apiFetch('/api/assistant/vapid-public-key').catch(() => null);
+    vapid = k?.publicKey;
   }
-  if (!vapid) {
-    toast('Push key not configured on server yet.');
-    return;
-  }
+  if (!vapid) { toast('Push key not configured.'); return; }
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   const expected = b64UrlToUint8Array(vapid);
@@ -383,124 +387,124 @@ async function autoEnsurePushSubscription(vapidKey) {
   } catch {}
 }
 
-// ── Rendering (flat, capped at 30 items, minimal DOM) ────────────────────────
-function rowHtml(c) {
-  const status = triageStatusOf(c);
-  const statusLabel = status === 'needs_reply' ? 'New' : status === 'draft_ready' ? 'Draft ready' : 'Done';
-  const preview = c.last_message_text ? c.last_message_text.trim() : (c.summary_line || 'No message preview');
+// ── Queue & Done Cards ───────────────────────────────────────────────────────
+function filterList(items, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return items;
+  return items.filter((c) =>
+    [c.display_label, c.full_name, c.alias, c.phone_e164, c.phone_last4, c.target_city, c.summary_line, c.last_message_text]
+      .some((v) => String(v || '').toLowerCase().includes(q)),
+  );
+}
+
+function cardHtml(c) {
+  const st = statusOf(c);
+  const stLabel = st === 'draft_ready' ? 'Reply ready' : st === 'needs_reply' ? 'Needs reply' : 'Done';
   const time = relTime(c.last_message_at || c.last_activity_at || c.updated_at);
-  const facts = c.summary_line && c.last_message_text ? `<span class="row-facts">${esc(c.summary_line)}</span>` : '';
-  return `<button class="queue-row" type="button" data-open-id="${esc(c.id)}">
-    <span class="row-indicator ${status}"></span>
-    <span class="row-body">
-      <span class="row-top">
-        <span class="row-name">${esc(displayName(c))}</span>
-        <span class="row-time tnum">${esc(time)}</span>
+  const preview = c.last_message_text ? c.last_message_text.trim() : 'No messages yet — tap to start';
+  const summary = c.summary_line ? `<div class="card-summary">${esc(c.summary_line)}</div>` : '';
+  const aiMeta = c.ai_chat_count > 0 ? `<span class="status-chip ai">AI · ${c.ai_chat_count}</span>` : '';
+  const copiedMeta = c.last_sent_at ? `<span class="meta-note">Copied ${esc(relTime(c.last_sent_at))}</span>` : '';
+  return `<button class="queue-card" type="button" data-open-id="${esc(c.id)}">
+    <span class="avatar ${st}">${esc(initialsOf(c))}</span>
+    <span class="card-main">
+      <span class="card-top">
+        <span class="card-name">${esc(labelOf(c))}</span>
+        <span class="card-time tnum">${esc(time)}</span>
       </span>
-      <span class="row-preview">${esc(preview)}</span>
-      <span class="row-meta">
-        <span class="row-state ${status}">${statusLabel}</span>
-        ${facts}
+      ${summary}
+      <span class="card-preview">${esc(preview)}</span>
+      <span class="card-footer">
+        <span class="status-chip ${st}">${stLabel}</span>
+        ${aiMeta}
+        ${copiedMeta}
       </span>
     </span>
   </button>`;
 }
 
 function renderQueue() {
-  const items = state.clients.filter((c) => {
-    const s = triageStatusOf(c);
+  const all = state.clients.filter((c) => {
+    const s = statusOf(c);
     return s === 'needs_reply' || s === 'draft_ready';
   });
+  const items = filterList(all, state.queueQuery);
   const list = $('queueList');
-  if (items.length === 0) {
+  if (!items.length) {
     list.innerHTML = `<div class="empty-state">
-      <p class="empty-title">Queue is clear</p>
-      <p class="empty-sub">No pending Google Voice inquiries right now. Tap <strong>+ Paste</strong> anytime to draft a reply with zero Google account activity.</p>
-      <button class="btn primary sm" type="button" id="emptyPasteBtn">+ Paste Inquiry</button>
+      <p class="empty-title">${state.queueQuery ? 'No matches' : 'Queue is clear'}</p>
+      <p class="empty-sub">${state.queueQuery ? 'Try a different name, city, or phone number.' : 'No waiting Google Voice inquiries right now. Tap + Paste anytime to add one.'}</p>
+      ${state.queueQuery ? '' : '<button class="btn primary sm" type="button" id="emptyPasteBtn">+ Paste Inquiry</button>'}
     </div>`;
     $('queueMoreWrap').classList.add('hidden');
     return;
   }
-  const visible = items.slice(0, state.queueLimit);
-  list.innerHTML = visible.map(rowHtml).join('');
+  list.innerHTML = items.slice(0, state.queueLimit).map(cardHtml).join('');
   $('queueMoreWrap').classList.toggle('hidden', items.length <= state.queueLimit);
 }
 
 function renderDone() {
-  const q = state.doneQuery.trim().toLowerCase();
-  const items = state.clients.filter((c) => {
-    if (triageStatusOf(c) !== 'done') return false;
-    if (!q) return true;
-    return [c.full_name, c.alias, c.phone_e164, c.phone_last4, c.last_message_text, c.summary_line]
-      .some((v) => String(v || '').toLowerCase().includes(q));
-  });
+  const all = state.clients.filter((c) => statusOf(c) === 'done');
+  const items = filterList(all, state.doneQuery);
   const list = $('doneList');
-  if (items.length === 0) {
+  if (!items.length) {
     list.innerHTML = `<div class="empty-state">
-      <p class="empty-title">Nothing here yet</p>
-      <p class="empty-sub">Handled Google Voice inquiries appear here and can be reopened anytime.</p>
+      <p class="empty-title">${state.doneQuery ? 'No matches' : 'Nothing handled yet'}</p>
+      <p class="empty-sub">Inquiries marked Done live here with their full message and AI history.</p>
     </div>`;
     $('doneMoreWrap').classList.add('hidden');
     return;
   }
-  const visible = items.slice(0, state.doneLimit);
-  list.innerHTML = visible.map(rowHtml).join('');
+  list.innerHTML = items.slice(0, state.doneLimit).map(cardHtml).join('');
   $('doneMoreWrap').classList.toggle('hidden', items.length <= state.doneLimit);
-}
-
-function renderRules() {
-  const el = $('rulesList');
-  if (!state.rules.length) {
-    el.innerHTML = '<p class="helper-text">No custom rules saved yet.</p>';
-  } else {
-    el.innerHTML = state.rules.map((r) => `
-      <div class="list-item">
-        <span>${esc(r.rule_text)}</span>
-        <button class="btn sm danger" type="button" data-del-rule="${esc(r.id)}">Remove</button>
-      </div>
-    `).join('');
-  }
-
-  const bEl = $('batchesList');
-  const ready = state.curations.filter((c) => c.share_url).slice(0, 6);
-  if (!ready.length) {
-    bEl.innerHTML = '<p class="helper-text">No curated property batches ready yet.</p>';
-  } else {
-    bEl.innerHTML = ready.map((b) => {
-      const label = [b.target_city, b.target_state].filter(Boolean).join(', ') || 'Property Batch';
-      const cnt = b.verified_available_count ? `${b.verified_available_count} homes` : b.status;
-      return `<div class="list-item">
-        <div>
-          <div style="font-weight:600">${esc(label)}</div>
-          <div class="helper-text" style="margin-top:2px">${esc(cnt)}</div>
-        </div>
-        <div style="display:flex;gap:6px;flex-shrink:0">
-          <button class="btn sm" type="button" data-copy-batch="${esc(b.share_url)}">Copy</button>
-          <a class="btn sm" href="${esc(b.share_url)}" target="_blank" rel="noopener">Open</a>
-        </div>
-      </div>`;
-    }).join('');
-  }
-  renderReminderControls();
-  updateAccountLabels();
 }
 
 function renderReminderControls() {
   const s = state.reminders;
   if (!s) return;
-  if ($('remEnabled')) $('remEnabled').checked = s.enabled !== false;
-  if ($('remNudgeMin')) $('remNudgeMin').value = String(s.nudge_after_minutes || 30);
-  if ($('remQuietEnabled')) $('remQuietEnabled').checked = s.quiet_hours_enabled !== false;
-  if ($('remQuietStart')) $('remQuietStart').value = String(s.quiet_start_hour ?? 22);
-  if ($('remQuietEnd')) $('remQuietEnd').value = String(s.quiet_end_hour ?? 8);
-  if ($('remNotifyDrafts')) $('remNotifyDrafts').checked = s.notify_drafts !== false;
-  if ($('remNotifyUnreplied')) $('remNotifyUnreplied').checked = s.notify_unreplied !== false;
-  if ($('remNotifyBatches')) $('remNotifyBatches').checked = s.notify_batches !== false;
-  if ($('remStatusNote')) {
-    $('remStatusNote').textContent = s.enabled === false
-      ? 'Paused'
-      : (s.last_sent_at ? 'Last ' + relTime(s.last_sent_at) + ' ago' : 'Active');
-  }
+  $('remEnabled').checked = s.enabled !== false;
+  $('remNudgeMin').value = String(s.nudge_after_minutes || 30);
+  $('remQuietEnabled').checked = s.quiet_hours_enabled !== false;
+  $('remQuietStart').value = String(s.quiet_start_hour ?? 22);
+  $('remQuietEnd').value = String(s.quiet_end_hour ?? 8);
+  $('remNotifyDrafts').checked = s.notify_drafts !== false;
+  $('remNotifyUnreplied').checked = s.notify_unreplied !== false;
+  $('remNotifyBatches').checked = s.notify_batches !== false;
+  $('remStatusNote').textContent = s.enabled === false ? 'Paused' : (s.last_sent_at ? 'Last ' + relTime(s.last_sent_at) : 'Active');
+}
+
+function renderRules() {
+  const el = $('rulesList');
+  el.innerHTML = state.rules.length
+    ? state.rules.map((r) => `
+      <div class="list-item">
+        <span>${esc(r.rule_text)}</span>
+        <button class="btn sm danger" type="button" data-del-rule="${esc(r.id)}">Remove</button>
+      </div>
+    `).join('')
+    : '<p class="helper-text">No custom rules saved yet.</p>';
+
+  const bEl = $('batchesList');
+  const ready = state.curations.filter((c) => c.share_url).slice(0, 8);
+  bEl.innerHTML = ready.length
+    ? ready.map((b) => {
+        const label = [b.target_city, b.target_state].filter(Boolean).join(', ') || 'Property Batch';
+        const cnt = b.verified_available_count ? `${b.verified_available_count} homes` : b.status;
+        return `<div class="list-item">
+          <div>
+            <div style="font-weight:600">${esc(label)}</div>
+            <div class="helper-text" style="margin-top:2px">${esc(cnt)}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button class="btn sm" type="button" data-copy-batch="${esc(b.share_url)}">Copy</button>
+            <a class="btn sm" href="${esc(b.share_url)}" target="_blank" rel="noopener">Open</a>
+          </div>
+        </div>`;
+      }).join('')
+    : '<p class="helper-text">No curated property batches ready yet.</p>';
+
+  renderReminderControls();
+  updateAccountLabels();
 }
 
 function updateAccountLabels() {
@@ -508,9 +512,7 @@ function updateAccountLabels() {
   $('pinStateLabel').textContent = state.pinHash ? 'On' : 'Off';
   $('pinToggleBtn').textContent = state.pinHash ? 'Remove' : 'Set PIN';
   $('lockBtn').hidden = !state.pinHash;
-  $('lastSyncLabel').textContent = state.lastSyncMs
-    ? `Last synced ${relTime(new Date(state.lastSyncMs).toISOString())} ago`
-    : 'Syncs only on open or pull';
+  $('lastSyncLabel').textContent = state.lastSyncMs ? `Synced ${relTime(new Date(state.lastSyncMs).toISOString())} ago` : 'Syncs on open or pull';
 }
 
 function renderActiveTab() {
@@ -523,296 +525,409 @@ function renderActiveTab() {
   else renderRules();
 }
 
-// ── Action Briefing Sheet ────────────────────────────────────────────────────
-function renderDetail(c) {
-  if (!c) return;
-  const status = triageStatusOf(c);
-  const isDone = status === 'done';
-
-  $('detailName').textContent = displayName(c);
-  $('detailSub').textContent = displaySub(c);
-  $('detailDoneBtn').textContent = isDone ? 'Reopen' : 'Done';
-  $('sheetMarkDoneBtn').textContent = isDone ? 'Reopen' : 'Mark Done';
+// ── Dedicated Customer Chat Workspace ────────────────────────────────────────
+function renderWorkspaceHeader(c) {
+  const isDone = statusOf(c) === 'done';
+  $('wsAvatar').textContent = initialsOf(c);
+  $('wsAvatar').className = `avatar sm ${statusOf(c)}`;
+  $('wsName').textContent = labelOf(c);
+  $('wsSub').textContent = c.phone_e164 || (c.phone_last4 ? `Ends in ${c.phone_last4} · Google Voice` : 'Google Voice');
+  $('wsDoneBtn').textContent = isDone ? 'Reopen' : 'Done';
+  $('markDoneAfterBtn').textContent = isDone ? 'Reopen' : 'Done';
+  $('wsSummaryLine').textContent = c.summary_line || 'Tap to add or edit client details';
+  $('profileChevron').textContent = state.profileOpen ? 'Hide ▴' : 'Details ▾';
+  $('profileEditor').classList.toggle('hidden', !state.profileOpen);
 
   const phone = c.phone_e164 || '';
-  $('detailCallBtn').href = phone ? `tel:${encodeURIComponent(phone)}` : '#';
-  $('detailCallBtn').classList.toggle('hidden', !phone);
-  $('detailCopyNumBtn').disabled = !phone && !c.phone_last4;
+  $('wsCallBtn').href = phone ? `tel:${encodeURIComponent(phone)}` : '#';
+  $('wsCallBtn').classList.toggle('hidden', !phone);
+  $('wsCopyNumBtn').disabled = !phone && !c.phone_last4;
 
-  const factsCard = $('detailFactsCard');
-  if (c.summary_line) {
-    $('detailFacts').textContent = c.summary_line;
-    factsCard.classList.remove('hidden');
-  } else {
-    factsCard.classList.add('hidden');
+  // Populate editable fields when editor opens
+  $('edName').value = c.full_name || '';
+  $('edCity').value = c.target_city || '';
+  $('edBeds').value = c.target_beds ?? '';
+  $('edBudget').value = c.max_budget ?? '';
+  $('edMoveIn').value = c.move_in_date || c.target_move_in_date || '';
+  $('edPets').value = c.pet_details || (c.has_pets ? 'Yes' : '');
+  $('edNotes').value = c.additional_notes || '';
+}
+
+function renderTimeline(c) {
+  const tl = $('wsTimeline');
+  const all = state.activeMessages.filter((m) => m.status !== 'draft');
+  const visible = all.filter((m) => {
+    const isAi = m.sender === 'operator_ai' || m.status === 'ai_reply';
+    if (state.wsFilter === 'messages') return !isAi;
+    if (state.wsFilter === 'ai') return isAi;
+    return true;
+  });
+
+  if (!visible.length) {
+    const sub = state.wsFilter === 'ai'
+      ? 'Ask your AI anything about this client below — every prompt and answer saves right here.'
+      : 'No messages logged yet. Paste a message, save a note, or draft a friendly opener right away.';
+    tl.innerHTML = `<div class="quickstart-card">
+      <p class="quickstart-title">${state.wsFilter === 'ai' ? 'Start talking to your AI' : 'Ready to get started'}</p>
+      <p class="quickstart-sub">${sub}</p>
+      <div class="qs-grid">
+        <button class="btn sm" type="button" data-qs="paste">Paste Message</button>
+        <button class="btn sm" type="button" data-qs="opener">Draft Opener</button>
+        <button class="btn sm" type="button" data-qs="move_in">Ask Move-In</button>
+        <button class="btn sm" type="button" data-qs="summarize">Summarize</button>
+      </div>
+    </div>`;
+    return;
   }
 
-  $('detailMsgText').textContent = c.last_message_text || 'No Google Voice message text yet.';
-  $('detailMsgTime').textContent = relTime(c.last_message_at || c.created_at);
-
-  const earlier = state.activeMessages.filter((m) => m.id !== c.last_message_id && m.status !== 'draft');
-  const eWrap = $('earlierWrap');
-  if (earlier.length > 0) {
-    eWrap.classList.remove('hidden');
-    $('toggleEarlierBtn').textContent = state.showEarlier ? 'Hide earlier' : `Show earlier (${earlier.length})`;
-    const eList = $('earlierList');
-    eList.classList.toggle('hidden', !state.showEarlier);
-    if (state.showEarlier) {
-      eList.innerHTML = earlier.slice(-10).map((m) => `
-        <div class="earlier-item">
-          <div class="earlier-meta">${m.sender === 'customer' ? 'Caller' : 'Reply'} · ${esc(relTime(m.created_at))}</div>
-          ${esc(m.message_text || '')}
-        </div>
-      `).join('');
+  tl.innerHTML = visible.map((m) => {
+    const t = relTime(m.created_at);
+    if (m.sender === 'customer') {
+      return `<div class="msg-wrap customer">
+        <div class="msg-role">${esc(labelOf(c))} · ${esc(t)}</div>
+        <div class="msg-bubble">${esc(m.message_text || '')}</div>
+      </div>`;
     }
-  } else {
-    eWrap.classList.add('hidden');
-  }
-
-  // Only populate draft box if empty or switching cards
-  if (!$('draftInput').dataset.forId || $('draftInput').dataset.forId !== c.id) {
-    $('draftInput').value = c.latest_draft_text || '';
-    $('draftInput').dataset.forId = c.id;
-    $('draftModelLabel').textContent = c.latest_draft_text ? 'Saved draft' : '';
-  }
+    if (m.sender === 'staff' || m.status === 'copied' || m.status === 'sent') {
+      const lbl = m.status === 'copied' ? 'Copied ✓' : 'Sent';
+      return `<div class="msg-wrap staff">
+        <div class="msg-role">${lbl} · ${esc(t)}</div>
+        <div class="msg-bubble">${esc(m.message_text || '')}</div>
+      </div>`;
+    }
+    if (m.sender === 'operator_ai') {
+      return `<div class="msg-wrap ai operator_ai">
+        <div class="msg-role">You → AI · ${esc(t)}</div>
+        <div class="msg-bubble">${esc(m.message_text || '')}</div>
+      </div>`;
+    }
+    return `<div class="msg-wrap ai">
+      <div class="msg-role">AI Assistant · ${esc(t)}</div>
+      <div class="msg-bubble">${esc(m.message_text || '')}</div>
+    </div>`;
+  }).join('');
+  tl.scrollTop = tl.scrollHeight;
 }
 
-async function openDetail(id) {
-  const c = state.clients.find((x) => x.id === id);
+function setComposerMode(mode) {
+  state.wsMode = mode;
+  document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  $('replyModePane').classList.toggle('hidden', mode !== 'reply');
+  $('aiModePane').classList.toggle('hidden', mode !== 'ai');
+}
+
+async function openWorkspace(cid) {
+  const c = state.clients.find((x) => x.id === cid);
   if (!c) return;
-  state.activeId = id;
-  state.showEarlier = false;
-  state.activeMessages = await getMessagesForCustomer(id);
-  $('draftInput').dataset.forId = '';
-  renderDetail(c);
-  $('detailSheet').classList.remove('hidden');
+  state.activeId = cid;
+  state.wsFilter = 'all';
+  state.profileOpen = false;
+  document.querySelectorAll('.filter-chip').forEach((b) => b.classList.toggle('active', b.dataset.filter === 'all'));
+  setComposerMode('reply');
+  $('copyReplyBtn').textContent = 'Copy';
+  $('copyReplyBtn').className = 'btn primary lg primary-flex';
+
+  state.activeMessages = await getMessagesForCustomer(cid);
+  $('draftInput').value = c.latest_draft_text || '';
+  renderWorkspaceHeader(c);
+  renderTimeline(c);
+  $('chatView').classList.remove('hidden');
+
+  // Quietly refresh full timeline in background so AI & history are always up to date
+  refreshActiveCustomerDetail(cid);
 }
 
-function closeDetail() {
+function closeWorkspace() {
   state.activeId = null;
-  $('detailSheet').classList.add('hidden');
+  $('chatView').classList.add('hidden');
 }
 
-async function toggleDoneForActive() {
+async function toggleDoneActive() {
   const c = state.clients.find((x) => x.id === state.activeId);
   if (!c) return;
-  const currentlyDone = triageStatusOf(c) === 'done';
-  const nextStatus = currentlyDone ? (c.latest_draft_text ? 'draft_ready' : 'needs_reply') : 'done';
-
-  // Optimistic local update
-  c.triage_status = nextStatus;
-  c.needs_reply = !currentlyDone;
-  c.last_message_status = currentlyDone ? 'received' : 'dismissed';
+  const doneNow = statusOf(c) === 'done';
+  c.triage_status = doneNow ? (c.latest_draft_text ? 'draft_ready' : 'needs_reply') : 'done';
+  c.needs_reply = !doneNow;
+  c.last_message_status = doneNow ? 'received' : 'dismissed';
   await putOne('clients', c);
   updateCounts();
   renderActiveTab();
-  closeDetail();
-  toast(currentlyDone ? 'Moved back to Queue' : 'Marked done');
+  closeWorkspace();
+  toast(doneNow ? 'Moved back to Queue' : 'Marked done');
 
   if (!state.online) {
-    const item = await enqueueOutbox(currentlyDone ? 'reopen' : 'dismiss', { customerId: c.id });
-    state.outbox.push(item);
+    const it = await enqueueOutbox(doneNow ? 'reopen' : 'dismiss', { customerId: c.id });
+    state.outbox.push(it);
     updateStatusUi();
     return;
   }
-  try {
-    await apiFetch(`/api/assistant/customers/${encodeURIComponent(c.id)}/${currentlyDone ? 'reopen' : 'dismiss'}`, {
-      method: 'POST',
-      body: '{}',
+  apiFetch(`/api/assistant/customers/${encodeURIComponent(c.id)}/${doneNow ? 'reopen' : 'dismiss'}`, { method: 'POST', body: '{}' })
+    .catch(async () => {
+      const it = await enqueueOutbox(doneNow ? 'reopen' : 'dismiss', { customerId: c.id });
+      state.outbox.push(it);
+      updateStatusUi();
     });
-  } catch {
-    const item = await enqueueOutbox(currentlyDone ? 'reopen' : 'dismiss', { customerId: c.id });
-    state.outbox.push(item);
-    updateStatusUi();
-  }
 }
 
-async function generateDraftForActive() {
+async function sendAiChat({ prompt = '', preset = '' } = {}) {
   const c = state.clients.find((x) => x.id === state.activeId);
   if (!c) return;
-  if (!state.online) { toast('Connect to generate a draft'); return; }
-  const msg = c.last_message_text || '';
-  if (!msg) { toast('No message text to reply to'); return; }
-  const btn = $('generateDraftBtn');
-  btn.disabled = true;
-  btn.textContent = 'Drafting...';
-  try {
-    const out = await apiFetch('/api/assistant/generate-reply', {
-      method: 'POST',
-      body: JSON.stringify({ customerId: c.id, incomingMessage: msg }),
-    });
-    const draft = out.draftText || '';
-    $('draftInput').value = draft;
-    $('draftInput').dataset.forId = c.id;
-    $('draftModelLabel').textContent = out.modelUsed || 'Ready';
-    c.latest_draft_text = draft;
-    if (c.needs_reply) c.triage_status = 'draft_ready';
-    await putOne('clients', c);
-    renderActiveTab();
-  } catch (err) {
-    toast(err.message || 'Could not draft reply');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Generate';
-  }
-}
-
-async function applyCoach({ preset = '', instruction = '' } = {}) {
-  const c = state.clients.find((x) => x.id === state.activeId);
-  if (!c) return;
-  if (!state.online) { toast('Connect to adjust replies'); return; }
-  const currentDraft = $('draftInput').value.trim();
-  const saveRule = $('coachSaveRule').checked;
-  const btn = $('coachApplyBtn');
+  if (!state.online) { toast('Connect to talk to your AI'); return; }
+  const btn = $('aiSendBtn');
   btn.disabled = true;
   btn.textContent = '...';
   try {
-    const out = await apiFetch('/api/assistant/coach', {
+    const saveRule = $('aiSaveRule').checked;
+    const out = await apiFetch(`/api/assistant/customers/${encodeURIComponent(c.id)}/ai-chat`, {
       method: 'POST',
       body: JSON.stringify({
-        customerId: c.id,
-        currentDraft,
-        instruction,
+        prompt,
         preset,
+        currentDraft: $('draftInput').value.trim(),
         saveRule,
       }),
     });
-    if (out.draftText) {
-      $('draftInput').value = out.draftText;
-      $('draftModelLabel').textContent = out.modelUsed || 'Adjusted';
-      c.latest_draft_text = out.draftText;
+    if (out.promptMessage) { state.activeMessages.push(out.promptMessage); await putOne('messages', out.promptMessage); }
+    if (out.aiMessage) { state.activeMessages.push(out.aiMessage); await putOne('messages', out.aiMessage); }
+    if (out.updatedDraft) {
+      $('draftInput').value = out.updatedDraft;
+      c.latest_draft_text = out.updatedDraft;
+      if (c.needs_reply) c.triage_status = 'draft_ready';
       await putOne('clients', c);
+      renderActiveTab();
     }
-    if (saveRule && out.savedRule) {
+    if (out.savedRule) {
       state.rules.unshift(out.savedRule);
       await putOne('rules', out.savedRule);
-      $('coachSaveRule').checked = false;
-      toast('Reply updated & rule saved');
-    } else {
-      toast('Reply adjusted');
+      $('aiSaveRule').checked = false;
+      toast('Saved AI reply & rule');
+    } else if (out.updatedDraft) {
+      toast('Draft updated — tap Reply to copy');
     }
-    $('coachInput').value = '';
+    c.ai_chat_count = (c.ai_chat_count || 0) + 2;
+    await putOne('clients', c);
+    $('aiPromptInput').value = '';
+    renderTimeline(c);
   } catch (err) {
-    toast(err.message || 'Could not adjust reply');
+    toast(err.message || 'AI chat failed');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Apply';
+    btn.textContent = 'Send';
   }
 }
 
-// ── PIN Lock ─────────────────────────────────────────────────────────────────
+async function generateDraftActive() {
+  const c = state.clients.find((x) => x.id === state.activeId);
+  if (!c) return;
+  if (!state.online) { toast('Connect to draft a reply'); return; }
+  const lastCustomer = [...state.activeMessages].reverse().find((m) => m.sender === 'customer');
+  const incoming = lastCustomer?.message_text || c.last_message_text || '';
+  if (!incoming) {
+    setComposerMode('ai');
+    return sendAiChat({ preset: 'opener' });
+  }
+  const btn = $('draftReplyBtn');
+  btn.disabled = true;
+  btn.textContent = '...';
+  try {
+    const out = await apiFetch('/api/assistant/generate-reply', {
+      method: 'POST',
+      body: JSON.stringify({ customerId: c.id, incomingMessage: incoming }),
+    });
+    if (out.draftText) {
+      $('draftInput').value = out.draftText;
+      c.latest_draft_text = out.draftText;
+      if (c.needs_reply) c.triage_status = 'draft_ready';
+      await putOne('clients', c);
+      renderActiveTab();
+      toast('Draft ready');
+    }
+  } catch (err) {
+    toast(err.message || 'Could not draft');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Draft';
+  }
+}
+
+function openPasteSheet(targetId = null) {
+  state.pasteTargetId = targetId;
+  $('pasteTitle').textContent = targetId ? 'Add Message' : 'Quick Paste';
+  $('pasteCallerWrap').classList.toggle('hidden', Boolean(targetId));
+  $('pasteText').value = '';
+  $('pasteCaller').value = '';
+  $('pasteSheet').classList.remove('hidden');
+}
+
+// ── PIN ──────────────────────────────────────────────────────────────────────
 function renderPinDots() {
-  document.querySelectorAll('#pinDots .pin-dot').forEach((d, i) => {
-    d.classList.toggle('filled', i < state.pinBuf.length);
-  });
+  document.querySelectorAll('#pinDots .pin-dot').forEach((d, i) => d.classList.toggle('filled', i < state.pinBuf.length));
 }
 function openPinModal(mode) {
   state.pinMode = mode;
   state.pinBuf = '';
   $('pinTitle').textContent = mode === 'set' ? 'Set 4-Digit PIN' : 'Enter PIN';
-  $('pinSub').textContent = mode === 'set' ? 'Locks this device view only' : 'Unlock Choice GV';
+  $('pinSub').textContent = mode === 'set' ? 'Locks this device view' : 'Unlock Choice GV';
   renderPinDots();
   $('pinModal').classList.remove('hidden');
 }
 
 // ── Events ───────────────────────────────────────────────────────────────────
 function bindEvents() {
-  // Tabs
-  document.querySelectorAll('.tab-btn').forEach((b) => {
-    b.addEventListener('click', () => {
-      state.tab = b.dataset.tab;
-      renderActiveTab();
-    });
-  });
-
-  // Top bar
+  document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => { state.tab = b.dataset.tab; renderActiveTab(); }));
   $('refreshBtn').addEventListener('click', () => runSync(false));
   $('lockBtn').addEventListener('click', () => openPinModal('unlock'));
-  $('quickPasteOpenBtn').addEventListener('click', () => {
-    $('pasteText').value = '';
-    $('pasteCaller').value = '';
-    $('pasteSheet').classList.remove('hidden');
-  });
+  $('quickPasteOpenBtn').addEventListener('click', () => openPasteSheet(null));
 
-  // Queue & Done delegation
+  $('queueSearch').addEventListener('input', (e) => { state.queueQuery = e.target.value; state.queueLimit = RENDER_PAGE; renderQueue(); });
+  $('doneSearch').addEventListener('input', (e) => { state.doneQuery = e.target.value; state.doneLimit = RENDER_PAGE; renderDone(); });
+  $('queueMoreBtn').addEventListener('click', () => { state.queueLimit += RENDER_PAGE; renderQueue(); });
+  $('doneMoreBtn').addEventListener('click', () => { state.doneLimit += RENDER_PAGE; renderDone(); });
+
   $('queueList').addEventListener('click', (e) => {
-    if (e.target.closest('#emptyPasteBtn')) {
-      $('pasteSheet').classList.remove('hidden');
-      return;
-    }
+    if (e.target.closest('#emptyPasteBtn')) return openPasteSheet(null);
     const row = e.target.closest('[data-open-id]');
-    if (row) openDetail(row.dataset.openId);
+    if (row) openWorkspace(row.dataset.openId);
   });
   $('doneList').addEventListener('click', (e) => {
     const row = e.target.closest('[data-open-id]');
-    if (row) openDetail(row.dataset.openId);
+    if (row) openWorkspace(row.dataset.openId);
   });
-  $('queueMoreBtn').addEventListener('click', () => { state.queueLimit += RENDER_PAGE; renderQueue(); });
-  $('doneMoreBtn').addEventListener('click', () => { state.doneLimit += RENDER_PAGE; renderDone(); });
-  $('doneSearch').addEventListener('input', (e) => { state.doneQuery = e.target.value; state.doneLimit = RENDER_PAGE; renderDone(); });
 
-  // Simple pull-to-refresh (zero RAF loops)
-  let pullStartY = 0;
+  // Pull-to-refresh
+  let pullY = 0;
   let pulling = false;
   const scroller = $('mainScroll');
   scroller.addEventListener('touchstart', (e) => {
-    if (scroller.scrollTop <= 0 && e.touches.length === 1) {
-      pullStartY = e.touches[0].clientY;
-      pulling = true;
-    }
+    if (scroller.scrollTop <= 0 && e.touches.length === 1) { pullY = e.touches[0].clientY; pulling = true; }
   }, { passive: true });
   scroller.addEventListener('touchmove', (e) => {
-    if (!pulling) return;
-    if (e.touches[0].clientY - pullStartY > 64) {
-      $('pullHint').classList.add('active');
-    }
+    if (pulling && e.touches[0].clientY - pullY > 64) $('pullHint').classList.add('active');
   }, { passive: true });
   scroller.addEventListener('touchend', () => {
-    if ($('pullHint').classList.contains('active')) {
-      $('pullHint').classList.remove('active');
-      runSync(false);
-    }
+    if ($('pullHint').classList.contains('active')) { $('pullHint').classList.remove('active'); runSync(false); }
     pulling = false;
   }, { passive: true });
 
-  // Detail Sheet
-  $('detailCloseBtn').addEventListener('click', closeDetail);
-  $('detailDoneBtn').addEventListener('click', toggleDoneForActive);
-  $('sheetMarkDoneBtn').addEventListener('click', toggleDoneForActive);
-  $('detailCopyNumBtn').addEventListener('click', async () => {
+  // Workspace header & profile editor
+  $('wsBackBtn').addEventListener('click', closeWorkspace);
+  $('wsDoneBtn').addEventListener('click', toggleDoneActive);
+  $('markDoneAfterBtn').addEventListener('click', toggleDoneActive);
+  $('profileToggleBtn').addEventListener('click', () => {
+    state.profileOpen = !state.profileOpen;
     const c = state.clients.find((x) => x.id === state.activeId);
-    const num = c?.phone_e164 || c?.phone_last4 || '';
-    if (await copyText(num)) toast('Number copied');
+    if (c) renderWorkspaceHeader(c);
   });
-  $('detailSmsBtn').addEventListener('click', () => {
+  $('wsCopyNumBtn').addEventListener('click', async () => {
     const c = state.clients.find((x) => x.id === state.activeId);
-    if (!c?.phone_e164) { toast('No phone number saved'); return; }
-    window.location.href = `sms:${encodeURIComponent(c.phone_e164)}`;
+    if (await copyText(c?.phone_e164 || c?.phone_last4 || '')) toast('Number copied');
   });
-  $('toggleEarlierBtn').addEventListener('click', () => {
-    state.showEarlier = !state.showEarlier;
+  $('wsPasteIntoBtn').addEventListener('click', () => openPasteSheet(state.activeId));
+  $('edSaveBtn').addEventListener('click', async () => {
     const c = state.clients.find((x) => x.id === state.activeId);
-    if (c) renderDetail(c);
+    if (!c) return;
+    const patch = {
+      full_name: $('edName').value.trim() || null,
+      target_city: $('edCity').value.trim() || null,
+      target_beds: $('edBeds').value ? Number($('edBeds').value) : null,
+      max_budget: $('edBudget').value ? Number($('edBudget').value) : null,
+      move_in_date: $('edMoveIn').value.trim() || null,
+      pet_details: $('edPets').value.trim() || null,
+      has_pets: Boolean($('edPets').value.trim()),
+      additional_notes: $('edNotes').value.trim() || null,
+    };
+    Object.assign(c, patch);
+    c.display_label = patch.full_name
+      ? (c.phone_last4 && !patch.full_name.includes(c.phone_last4) ? `${patch.full_name} (*${c.phone_last4})` : patch.full_name)
+      : c.display_label;
+    c.summary_line = [
+      patch.target_beds ? `${patch.target_beds} bd` : null,
+      patch.max_budget ? `$${Number(patch.max_budget).toLocaleString()} max` : null,
+      patch.target_city || null,
+      patch.move_in_date ? `Move-in ${patch.move_in_date}` : null,
+    ].filter(Boolean).join(' · ') || null;
+    await putOne('clients', c);
+    state.profileOpen = false;
+    renderWorkspaceHeader(c);
+    renderActiveTab();
+    if (state.online) {
+      await apiFetch(`/api/assistant/customers/${encodeURIComponent(c.id)}`, { method: 'PUT', body: JSON.stringify(patch) }).catch(() => {});
+    }
+    toast('Details saved');
   });
-  $('generateDraftBtn').addEventListener('click', generateDraftForActive);
-  $('copyOnlyBtn').addEventListener('click', async () => {
-    if (await copyText($('draftInput').value)) toast('Reply copied');
-    else toast('Nothing to copy');
+
+  // Timeline filter chips
+  document.querySelectorAll('.filter-chip').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.wsFilter = b.dataset.filter;
+      document.querySelectorAll('.filter-chip').forEach((x) => x.classList.toggle('active', x === b));
+      const c = state.clients.find((x) => x.id === state.activeId);
+      if (c) renderTimeline(c);
+    });
   });
-  $('copyOpenGvBtn').addEventListener('click', async () => {
-    const text = $('draftInput').value.trim();
-    if (!text) { toast('Draft a reply first'); return; }
-    await copyText(text);
-    toast('Copied — opening Google Voice');
-    setTimeout(() => { window.location.href = GV_APP_URL; }, 180);
+
+  // Quick start buttons when history is empty
+  $('wsTimeline').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-qs]');
+    if (!b) return;
+    const act = b.dataset.qs;
+    if (act === 'paste') openPasteSheet(state.activeId);
+    else { setComposerMode('ai'); sendAiChat({ preset: act }); }
   });
-  document.querySelectorAll('.preset-btn').forEach((b) => {
-    b.addEventListener('click', () => applyCoach({ preset: b.dataset.preset }));
+
+  // Composer mode toggle
+  document.querySelectorAll('.mode-btn').forEach((b) => b.addEventListener('click', () => setComposerMode(b.dataset.mode)));
+
+  // Reply mode: COPY ONLY (zero Google Voice automation)
+  $('copyReplyBtn').addEventListener('click', async () => {
+    const c = state.clients.find((x) => x.id === state.activeId);
+    const txt = $('draftInput').value.trim();
+    if (!txt) { toast('Tap Draft first'); return; }
+    await copyText(txt);
+    $('copyReplyBtn').textContent = 'Copied ✓';
+    $('copyReplyBtn').className = 'btn ok lg primary-flex';
+    toast('Reply copied');
+    setTimeout(() => {
+      if ($('copyReplyBtn')) {
+        $('copyReplyBtn').textContent = 'Copy';
+        $('copyReplyBtn').className = 'btn primary lg primary-flex';
+      }
+    }, 2000);
+
+    // Log copied reply cleanly in timeline
+    if (c) {
+      const localMsg = {
+        id: 'tmp_copy_' + Date.now(),
+        customer_id: c.id,
+        sender: 'staff',
+        status: 'copied',
+        channel: 'google_voice',
+        message_text: txt,
+        created_at: new Date().toISOString(),
+      };
+      state.activeMessages.push(localMsg);
+      c.last_sent_at = localMsg.created_at;
+      await putOne('clients', c);
+      renderTimeline(c);
+      if (state.online) {
+        apiFetch(`/api/assistant/customers/${encodeURIComponent(c.id)}/log-copied`, { method: 'POST', body: JSON.stringify({ text: txt }) }).catch(async () => {
+          const it = await enqueueOutbox('log_copied', { customerId: c.id, text: txt });
+          state.outbox.push(it);
+        });
+      } else {
+        const it = await enqueueOutbox('log_copied', { customerId: c.id, text: txt });
+        state.outbox.push(it);
+      }
+    }
   });
-  $('coachApplyBtn').addEventListener('click', () => {
-    const txt = $('coachInput').value.trim();
-    if (!txt) { toast('Type how to adjust the reply'); return; }
-    applyCoach({ instruction: txt });
+  $('draftReplyBtn').addEventListener('click', generateDraftActive);
+
+  // Ask AI mode
+  document.querySelectorAll('.mini-chip').forEach((b) => b.addEventListener('click', () => sendAiChat({ preset: b.dataset.preset })));
+  $('aiSendBtn').addEventListener('click', () => {
+    const txt = $('aiPromptInput').value.trim();
+    if (!txt) { toast('Type what you want the AI to do'); return; }
+    sendAiChat({ prompt: txt });
   });
 
   // Quick Paste Sheet
@@ -822,69 +937,61 @@ function bindEvents() {
       const txt = await navigator.clipboard.readText();
       if (txt) { $('pasteText').value = txt; toast('Pasted'); }
       else toast('Clipboard is empty');
-    } catch {
-      toast('Tap inside the box and choose Paste');
-    }
+    } catch { toast('Tap inside the box and choose Paste'); }
   });
-  $('pasteDraftBtn').addEventListener('click', async () => {
-    if (!state.online) { toast('Connect to draft from pasted text'); return; }
+  $('pasteSubmitBtn').addEventListener('click', async () => {
+    if (!state.online) { toast('Connect to save & draft'); return; }
     const text = $('pasteText').value.trim();
-    if (!text) { toast('Paste a Google Voice message first'); return; }
-    const caller = $('pasteCaller').value.trim();
-    const btn = $('pasteDraftBtn');
+    if (!text) { toast('Paste a message first'); return; }
+    const btn = $('pasteSubmitBtn');
     btn.disabled = true;
-    btn.textContent = 'Drafting...';
+    btn.textContent = 'Saving...';
     try {
-      const body = { text };
-      if (caller) {
-        if (/\d{4}/.test(caller)) body.phone = caller;
-        else body.alias = caller;
+      if (state.pasteTargetId) {
+        const cid = state.pasteTargetId;
+        await apiFetch(`/api/assistant/customers/${encodeURIComponent(cid)}/messages`, {
+          method: 'POST',
+          body: JSON.stringify({ sender: 'customer', message_text: text, channel: 'google_voice', status: 'received' }),
+        });
+        $('pasteSheet').classList.add('hidden');
+        await runSync(false);
+        await openWorkspace(cid);
+        await generateDraftActive();
+      } else {
+        const caller = $('pasteCaller').value.trim();
+        const body = { text };
+        if (caller) {
+          if (/\d{4}/.test(caller)) body.phone = caller;
+          else body.alias = caller;
+        }
+        const out = await apiFetch('/api/assistant/quick-draft', { method: 'POST', body: JSON.stringify(body) });
+        $('pasteSheet').classList.add('hidden');
+        await runSync(false);
+        if (out.customer_id) await openWorkspace(out.customer_id);
       }
-      const out = await apiFetch('/api/assistant/quick-draft', {
-        method: 'POST',
-        body: JSON.stringify(body),
-      });
-      $('pasteSheet').classList.add('hidden');
-      await runSync(false);
-      if (out.customer_id) {
-        await openDetail(out.customer_id);
-        if (out.draft) $('draftInput').value = out.draft;
-      }
-      toast('Draft ready');
+      toast('Saved & draft ready');
     } catch (err) {
-      toast(err.message || 'Could not draft reply');
+      toast(err.message || 'Failed to save');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Draft Reply';
+      btn.textContent = 'Save & Draft Reply';
     }
   });
 
-  // Rules & Settings
+  // Rules & Smart Reminders
   $('addRuleBtn').addEventListener('click', async () => {
     const txt = $('newRuleInput').value.trim();
     if (!txt) return;
     $('newRuleInput').value = '';
     if (!state.online) {
-      const item = await enqueueOutbox('add_rule', { rule_text: txt, category: 'tone' });
-      state.outbox.push(item);
+      const it = await enqueueOutbox('add_rule', { rule_text: txt, category: 'tone' });
+      state.outbox.push(it);
       updateStatusUi();
       toast('Rule queued offline');
       return;
     }
-    try {
-      const out = await apiFetch('/api/assistant/rules', {
-        method: 'POST',
-        body: JSON.stringify({ rule_text: txt, category: 'tone' }),
-      });
-      if (out.rule) {
-        state.rules.unshift(out.rule);
-        await putOne('rules', out.rule);
-        renderRules();
-      }
-      toast('Rule saved');
-    } catch (err) {
-      toast(err.message || 'Could not save rule');
-    }
+    const out = await apiFetch('/api/assistant/rules', { method: 'POST', body: JSON.stringify({ rule_text: txt, category: 'tone' }) }).catch(() => null);
+    if (out?.rule) { state.rules.unshift(out.rule); await putOne('rules', out.rule); renderRules(); toast('Rule saved'); }
   });
   $('rulesList').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-del-rule]');
@@ -894,40 +1001,18 @@ function bindEvents() {
     await deleteOne('rules', id);
     renderRules();
     if (!state.online) {
-      const item = await enqueueOutbox('delete_rule', { id });
-      state.outbox.push(item);
-      updateStatusUi();
+      const it = await enqueueOutbox('delete_rule', { id });
+      state.outbox.push(it);
       return;
     }
     apiFetch(`/api/assistant/rules/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
   });
   $('batchesList').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-copy-batch]');
-    if (!b) return;
-    if (await copyText(b.dataset.copyBatch)) toast('Batch link copied');
+    if (b && await copyText(b.dataset.copyBatch)) toast('Batch link copied');
   });
-
-  $('enablePushBtn').addEventListener('click', () => enableWebPush().catch((e) => toast(e.message || 'Push failed')));
-  $('testPushBtn').addEventListener('click', async () => {
-    try {
-      const out = await apiFetch('/api/assistant/push/test', { method: 'POST', body: '{}' });
-      toast(out.sent > 0 ? `Sent test alert (${out.sent})` : 'No active alert subscription — tap Enable first');
-    } catch (e) {
-      toast(e.message || 'Test failed');
-    }
-  });
-  $('pinToggleBtn').addEventListener('click', async () => {
-    if (state.pinHash) {
-      state.pinHash = null;
-      await setMeta('pin_hash', null);
-      updateAccountLabels();
-      toast('PIN removed');
-    } else {
-      openPinModal('set');
-    }
-  });
-  $('remSaveBtn')?.addEventListener('click', async () => {
-    if (!state.online) { toast('Connect to save reminder settings'); return; }
+  $('remSaveBtn').addEventListener('click', async () => {
+    if (!state.online) { toast('Connect to save'); return; }
     const patch = {
       enabled: $('remEnabled').checked,
       nudge_after_minutes: Number($('remNudgeMin').value || 30),
@@ -938,39 +1023,25 @@ function bindEvents() {
       notify_unreplied: $('remNotifyUnreplied').checked,
       notify_batches: $('remNotifyBatches').checked,
     };
-    const btn = $('remSaveBtn');
-    btn.disabled = true;
     try {
       const out = await apiFetch('/api/assistant/reminders', { method: 'PUT', body: JSON.stringify(patch) });
-      if (out.settings) {
-        state.reminders = out.settings;
-        await setMeta('reminder_settings', out.settings);
-        renderReminderControls();
-      }
+      if (out.settings) { state.reminders = out.settings; await setMeta('reminder_settings', out.settings); renderReminderControls(); }
       toast('Reminder settings saved');
-    } catch (err) {
-      toast(err.message || 'Could not save');
-    } finally {
-      btn.disabled = false;
-    }
+    } catch (err) { toast(err.message || 'Could not save'); }
   });
-  $('remPreviewBtn')?.addEventListener('click', async () => {
+  $('remPreviewBtn').addEventListener('click', async () => {
     if (!state.online) { toast('Connect to send summary'); return; }
-    const btn = $('remPreviewBtn');
-    btn.disabled = true;
     try {
-      const out = await apiFetch('/api/assistant/reminders/check', {
-        method: 'POST',
-        body: JSON.stringify({ reason: 'manual', force: true }),
-      });
-      if (out.sent) toast('Summary alert sent');
+      const out = await apiFetch('/api/assistant/reminders/check', { method: 'POST', body: JSON.stringify({ reason: 'manual', force: true }) });
+      if (out.sent) toast(`Sent: ${out.title || 'Summary alert'}`);
       else if (out.reason === 'nothing_pending') toast('Nothing pending right now');
-      else toast('Enable Lock-Screen Alerts below first');
-    } catch (err) {
-      toast(err.message || 'Could not send summary');
-    } finally {
-      btn.disabled = false;
-    }
+      else toast('Tap Enable under Lock-Screen Alerts first');
+    } catch (err) { toast(err.message || 'Preview failed'); }
+  });
+  $('enablePushBtn').addEventListener('click', () => enableWebPush().catch((e) => toast(e.message || 'Push failed')));
+  $('pinToggleBtn').addEventListener('click', async () => {
+    if (state.pinHash) { state.pinHash = null; await setMeta('pin_hash', null); updateAccountLabels(); toast('PIN removed'); }
+    else openPinModal('set');
   });
   $('forceResyncBtn').addEventListener('click', () => runSync(true));
   $('signOutBtn').addEventListener('click', async () => {
@@ -980,97 +1051,68 @@ function bindEvents() {
     $('authModal').classList.remove('hidden');
   });
 
-  // Auth form
+  // Auth
   $('authForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!state.sb) return;
     $('authError').textContent = '';
     const btn = $('authSubmitBtn');
     btn.disabled = true;
-    btn.textContent = 'Signing in...';
     try {
-      const { data, error } = await state.sb.auth.signInWithPassword({
-        email: $('authEmail').value.trim(),
-        password: $('authPassword').value,
-      });
+      const { data, error } = await state.sb.auth.signInWithPassword({ email: $('authEmail').value.trim(), password: $('authPassword').value });
       if (error || !data?.session) throw new Error(error?.message || 'Sign-in failed');
       state.session = data.session;
       await backupSession(data.session);
       $('authModal').classList.add('hidden');
       $('authPassword').value = '';
       runSync(true);
-    } catch (err) {
-      $('authError').textContent = err.message || 'Sign-in failed';
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Sign In';
-    }
+    } catch (err) { $('authError').textContent = err.message || 'Sign-in failed'; }
+    finally { btn.disabled = false; }
   });
 
   // PIN keypad
   document.querySelectorAll('.pin-key').forEach((k) => {
     k.addEventListener('click', async () => {
       const v = k.dataset.pin;
-      if (v === 'cancel') {
-        if (state.pinMode === 'set') $('pinModal').classList.add('hidden');
-        return;
-      }
+      if (v === 'cancel') { if (state.pinMode === 'set') $('pinModal').classList.add('hidden'); return; }
       if (v === 'del') { state.pinBuf = state.pinBuf.slice(0, -1); renderPinDots(); return; }
       if (state.pinBuf.length >= 4) return;
       state.pinBuf += v;
       renderPinDots();
       if (state.pinBuf.length === 4) {
         const h = await sha256(state.pinBuf);
-        if (state.pinMode === 'set') {
-          state.pinHash = h;
-          await setMeta('pin_hash', h);
-          $('pinModal').classList.add('hidden');
-          updateAccountLabels();
-          toast('PIN enabled');
-        } else if (h === state.pinHash) {
-          $('pinModal').classList.add('hidden');
-        } else {
-          state.pinBuf = '';
-          renderPinDots();
-          toast('Wrong PIN');
-        }
+        if (state.pinMode === 'set') { state.pinHash = h; await setMeta('pin_hash', h); $('pinModal').classList.add('hidden'); updateAccountLabels(); toast('PIN enabled'); }
+        else if (h === state.pinHash) $('pinModal').classList.add('hidden');
+        else { state.pinBuf = ''; renderPinDots(); toast('Wrong PIN'); }
       }
     });
   });
 
-  // Network & visibility — zero timers, zero background sockets
   window.addEventListener('online', () => { state.online = true; updateStatusUi(); runSync(false); });
   window.addEventListener('offline', () => { state.online = false; updateStatusUi(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && state.online && state.session) {
-      if (Date.now() - state.lastSyncMs > VISIBILITY_SYNC_COOLDOWN_MS) {
-        runSync(false);
-      }
+    if (document.visibilityState === 'visible' && state.online && state.session && Date.now() - state.lastSyncMs > VISIBILITY_COOLDOWN_MS) {
+      runSync(false);
     }
   });
 }
 
-// ── Boot (instant local render first, network second) ────────────────────────
 async function boot() {
   bindEvents();
-
   if ('serviceWorker' in navigator) {
     let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloaded) return;
-      reloaded = true;
-      window.location.reload();
+      if (reloaded) return; reloaded = true; window.location.reload();
     });
     navigator.serviceWorker.register('/copilot/sw.js', { scope: '/copilot/', updateViaCache: 'none' })
-      .then((reg) => reg.update().catch(() => {}))
-      .catch(() => {});
+      .then((reg) => reg.update().catch(() => {})).catch(() => {});
     navigator.serviceWorker.addEventListener('message', (ev) => {
       if (ev.data?.type === 'copilot:open-url' && ev.data.url) {
         const u = new URL(ev.data.url, window.location.origin);
         const tab = u.searchParams.get('tab');
         const cid = u.searchParams.get('customer');
         if (tab && ['queue', 'done', 'rules'].includes(tab)) { state.tab = tab; renderActiveTab(); }
-        if (cid) openDetail(cid);
+        if (cid) openWorkspace(cid);
         runSync(false);
       }
     });
@@ -1078,13 +1120,8 @@ async function boot() {
 
   await openCopilotDB();
   const [clients, curations, rules, outbox, pinHash, lastSyncMs, reminderCache] = await Promise.all([
-    getAll('clients'),
-    getAll('curations'),
-    getAll('rules'),
-    getAll('outbox'),
-    getMeta('pin_hash', null),
-    getMeta('last_sync_ms', 0),
-    getMeta('reminder_settings', null),
+    getAll('clients'), getAll('curations'), getAll('rules'), getAll('outbox'),
+    getMeta('pin_hash', null), getMeta('last_sync_ms', 0), getMeta('reminder_settings', null),
   ]);
   state.clients = clients;
   state.curations = curations;
@@ -1099,59 +1136,29 @@ async function boot() {
   updateCounts();
   renderActiveTab();
 
-  // Deep-link from push alert
   const qp = new URLSearchParams(window.location.search);
-  const qTab = qp.get('tab');
-  if (qTab && ['queue', 'done', 'rules'].includes(qTab)) { state.tab = qTab; renderActiveTab(); }
-  if (qp.get('customer')) openDetail(qp.get('customer'));
+  if (qp.get('tab') && ['queue', 'done', 'rules'].includes(qp.get('tab'))) { state.tab = qp.get('tab'); renderActiveTab(); }
+  if (qp.get('customer')) openWorkspace(qp.get('customer'));
 
-  // Init Supabase Auth with permanent IndexedDB backup (zero Realtime sockets!)
   const cfg = window.CP_CONFIG || window.CONFIG;
   if (cfg?.SUPABASE_URL && cfg?.SUPABASE_ANON_KEY && window.supabase?.createClient) {
     state.sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: false,
-        storageKey: 'choice-copilot-auth',
-      },
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'choice-copilot-auth' },
     });
-    state.sb.auth.onAuthStateChange((_ev, sess) => {
-      if (sess) {
-        state.session = sess;
-        backupSession(sess);
-      }
-    });
+    state.sb.auth.onAuthStateChange((_ev, sess) => { if (sess) { state.session = sess; backupSession(sess); } });
     const { data } = await state.sb.auth.getSession();
     state.session = data?.session || null;
-
     if (!state.session) {
       const backup = await getMeta('sb_session', null);
       if (backup?.refresh_token) {
         if (state.online) {
-          const restored = await state.sb.auth.setSession({
-            access_token: backup.access_token || '',
-            refresh_token: backup.refresh_token,
-          }).catch(() => ({ data: { session: null } }));
-          if (restored?.data?.session) {
-            state.session = restored.data.session;
-            await backupSession(state.session);
-          }
-        } else {
-          state.session = backup;
-        }
+          const restored = await state.sb.auth.setSession({ access_token: backup.access_token || '', refresh_token: backup.refresh_token }).catch(() => ({ data: { session: null } }));
+          if (restored?.data?.session) { state.session = restored.data.session; await backupSession(state.session); }
+        } else { state.session = backup; }
       }
-    } else {
-      await backupSession(state.session);
-    }
-
-    if (!state.session) {
-      if (state.online) $('authModal').classList.remove('hidden');
-    } else {
-      updateAccountLabels();
-      await ensureFreshSession(false);
-      runSync(false);
-    }
+    } else { await backupSession(state.session); }
+    if (!state.session) { if (state.online) $('authModal').classList.remove('hidden'); }
+    else { updateAccountLabels(); await ensureFreshSession(false); runSync(false); }
   }
 }
 

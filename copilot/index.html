@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0c0c0e" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#13161c" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Choice GV">
@@ -20,28 +20,31 @@
     <header class="topbar">
       <div class="title-wrap">
         <span class="status-dot" id="connDot"></span>
-        <h1 class="app-title" id="pageTitle">Google Voice</h1>
+        <h1 class="app-title">Choice GV</h1>
         <span class="status-text" id="syncStatus">Ready</span>
       </div>
       <div class="top-actions">
-        <button class="icon-btn" id="lockBtn" type="button" title="Lock" aria-label="Lock" hidden>Lock</button>
-        <button class="icon-btn" id="refreshBtn" type="button" aria-label="Refresh">Sync</button>
-        <button class="icon-btn primary" id="quickPasteOpenBtn" type="button" aria-label="Paste inquiry">+ Paste</button>
+        <button class="icon-btn" id="lockBtn" type="button" hidden>Lock</button>
+        <button class="icon-btn" id="refreshBtn" type="button">Sync</button>
+        <button class="icon-btn primary" id="quickPasteOpenBtn" type="button">+ Paste</button>
       </div>
     </header>
 
     <main class="main-scroll" id="mainScroll">
       <div class="pull-hint" id="pullHint">Release to sync</div>
 
-      <!-- Tab: Queue -->
+      <!-- Queue Tab -->
       <section id="tabQueue">
+        <div class="search-bar">
+          <input class="search-input" id="queueSearch" type="search" placeholder="Search caller, city, or message...">
+        </div>
         <div class="queue-list" id="queueList"></div>
         <div class="more-wrap hidden" id="queueMoreWrap">
           <button class="btn sm" id="queueMoreBtn" type="button">Show more</button>
         </div>
       </section>
 
-      <!-- Tab: Done -->
+      <!-- Done Tab -->
       <section id="tabDone" class="hidden">
         <div class="search-bar">
           <input class="search-input" id="doneSearch" type="search" placeholder="Search handled inquiries...">
@@ -52,66 +55,27 @@
         </div>
       </section>
 
-      <!-- Tab: Rules & Setup -->
+      <!-- Rules Tab -->
       <section id="tabRules" class="hidden">
         <div class="rules-wrap">
           <div class="section-card">
             <div class="section-label"><span>Saved AI Reply Rules</span></div>
-            <div class="coach-input-row">
-              <input class="text-input" id="newRuleInput" type="text" placeholder="e.g. Keep replies under 2 sentences">
+            <div class="inline-row">
+              <input class="text-input" id="newRuleInput" type="text" placeholder="e.g. Keep replies warm and under 2 sentences">
               <button class="btn sm dark" id="addRuleBtn" type="button">Add</button>
             </div>
             <div id="rulesList" style="margin-top:8px"></div>
           </div>
 
-          <div class="section-card">
-            <div class="section-label"><span>Alerts &amp; Device</span></div>
-            <div class="setting-row">
-              <div>
-                <div class="setting-title">Lock-Screen Alerts</div>
-                <div class="setting-sub">Notify when a Google Voice inquiry arrives</div>
-              </div>
-              <button class="btn sm" id="enablePushBtn" type="button">Enable</button>
-            </div>
-            <div class="setting-row">
-              <div>
-                <div class="setting-title">Test Alert</div>
-                <div class="setting-sub">Send a test notification to this iPhone</div>
-              </div>
-              <button class="btn sm" id="testPushBtn" type="button">Send</button>
-            </div>
-            <div class="setting-row">
-              <div>
-                <div class="setting-title">Optional PIN Lock</div>
-                <div class="setting-sub" id="pinStateLabel">Off</div>
-              </div>
-              <button class="btn sm" id="pinToggleBtn" type="button">Set PIN</button>
-            </div>
-            <div class="setting-row">
-              <div>
-                <div class="setting-title">Full Resync</div>
-                <div class="setting-sub" id="lastSyncLabel">Syncs only when open or pulled</div>
-              </div>
-              <button class="btn sm" id="forceResyncBtn" type="button">Resync</button>
-            </div>
-            <div class="setting-row">
-              <div>
-                <div class="setting-title">Account</div>
-                <div class="setting-sub" id="accountEmailLabel">Stays signed in automatically</div>
-              </div>
-              <button class="btn sm danger" id="signOutBtn" type="button">Sign Out</button>
-            </div>
-          </div>
-
           <div class="section-card" id="remindersCard">
             <div class="section-label">
               <span>Smart Reminders</span>
-              <span id="remStatusNote">Grouped · No spam</span>
+              <span id="remStatusNote">Active</span>
             </div>
             <div class="setting-row">
               <div>
                 <div class="setting-title">Action Reminders</div>
-                <div class="setting-sub">1 grouped alert instead of buzzing per message</div>
+                <div class="setting-sub">1 grouped alert showing real client names</div>
               </div>
               <input type="checkbox" id="remEnabled" checked>
             </div>
@@ -165,11 +129,35 @@
           </div>
 
           <div class="section-card">
-            <div class="section-label"><span>Google Account Safety</span></div>
-            <p class="helper-text" style="margin-top:0">
-              This app never signs into Google, never scrapes Google Voice, and never auto-sends texts.
-              Use <strong>+ Paste</strong> to draft with zero Google account activity, or copy replies and send manually inside Google Voice.
-            </p>
+            <div class="section-label"><span>Device &amp; Account</span></div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Lock-Screen Alerts</div>
+                <div class="setting-sub">Enable push alerts on this iPhone</div>
+              </div>
+              <button class="btn sm" id="enablePushBtn" type="button">Enable</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Optional PIN Lock</div>
+                <div class="setting-sub" id="pinStateLabel">Off</div>
+              </div>
+              <button class="btn sm" id="pinToggleBtn" type="button">Set PIN</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Full Resync</div>
+                <div class="setting-sub" id="lastSyncLabel">Syncs only when open or pulled</div>
+              </div>
+              <button class="btn sm" id="forceResyncBtn" type="button">Resync</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Account</div>
+                <div class="setting-sub" id="accountEmailLabel">Stays signed in automatically</div>
+              </div>
+              <button class="btn sm danger" id="signOutBtn" type="button">Sign Out</button>
+            </div>
           </div>
         </div>
       </section>
@@ -177,114 +165,139 @@
 
     <nav class="tabbar" aria-label="Primary">
       <button class="tab-btn active" data-tab="queue" type="button">
-        <span class="tab-label-row">Queue <span class="tab-count tnum hidden" id="badgeQueue">0</span></span>
+        Queue <span class="tab-count tnum hidden" id="badgeQueue">0</span>
       </button>
-      <button class="tab-btn" data-tab="done" type="button">
-        <span class="tab-label-row">Done</span>
-      </button>
-      <button class="tab-btn" data-tab="rules" type="button">
-        <span class="tab-label-row">Rules</span>
-      </button>
+      <button class="tab-btn" data-tab="done" type="button">Done</button>
+      <button class="tab-btn" data-tab="rules" type="button">Rules</button>
     </nav>
   </div>
 
-  <!-- Action Briefing Sheet (NOT chat bubbles) -->
-  <div class="sheet hidden" id="detailSheet" role="dialog" aria-modal="true">
-    <div class="sheet-header">
-      <button class="btn sm" id="detailCloseBtn" type="button">← Back</button>
-      <div class="sheet-title-col">
-        <div class="sheet-name" id="detailName">Inquiry</div>
-        <div class="sheet-sub tnum" id="detailSub">Google Voice</div>
+  <!-- Dedicated Customer Chat Workspace -->
+  <div class="workspace hidden" id="chatView" role="dialog" aria-modal="true">
+    <header class="ws-header">
+      <button class="btn sm" id="wsBackBtn" type="button">←</button>
+      <div class="ws-identity">
+        <span class="avatar sm" id="wsAvatar">GV</span>
+        <div class="ws-title-col">
+          <div class="ws-name" id="wsName">Client</div>
+          <div class="ws-sub tnum" id="wsSub">Google Voice</div>
+        </div>
       </div>
-      <button class="btn sm" id="detailDoneBtn" type="button">Done</button>
+      <button class="btn sm" id="wsDoneBtn" type="button">Done</button>
+    </header>
+
+    <div class="profile-strip">
+      <button class="profile-toggle" id="profileToggleBtn" type="button">
+        <span id="wsSummaryLine">Tap to view or edit client details</span>
+        <span id="profileChevron">Details ▾</span>
+      </button>
+      <div class="profile-editor hidden" id="profileEditor">
+        <div class="ws-quick-actions">
+          <a class="btn sm" id="wsCallBtn" href="#">Call</a>
+          <button class="btn sm" id="wsCopyNumBtn" type="button">Copy #</button>
+          <button class="btn sm" id="wsPasteIntoBtn" type="button">+ Message</button>
+        </div>
+        <div class="edit-grid">
+          <div>
+            <label class="mini-label" for="edName">Name</label>
+            <input class="text-input" id="edName" type="text" placeholder="Client name">
+          </div>
+          <div>
+            <label class="mini-label" for="edCity">City</label>
+            <input class="text-input" id="edCity" type="text" placeholder="e.g. Dallas">
+          </div>
+          <div>
+            <label class="mini-label" for="edBeds">Beds</label>
+            <input class="text-input" id="edBeds" type="number" min="0" max="10" placeholder="e.g. 2">
+          </div>
+          <div>
+            <label class="mini-label" for="edBudget">Max Budget ($)</label>
+            <input class="text-input" id="edBudget" type="number" min="0" step="50" placeholder="e.g. 1500">
+          </div>
+          <div>
+            <label class="mini-label" for="edMoveIn">Move-In</label>
+            <input class="text-input" id="edMoveIn" type="text" placeholder="e.g. May 1">
+          </div>
+          <div>
+            <label class="mini-label" for="edPets">Pets</label>
+            <input class="text-input" id="edPets" type="text" placeholder="e.g. Small dog">
+          </div>
+        </div>
+        <div>
+          <label class="mini-label" for="edNotes">Notes</label>
+          <input class="text-input" id="edNotes" type="text" placeholder="Private notes about this client">
+        </div>
+        <button class="btn sm dark full" id="edSaveBtn" type="button">Save Details</button>
+      </div>
     </div>
 
-    <div class="sheet-scroll">
-      <div class="quick-row">
-        <a class="btn sm" id="detailCallBtn" href="#">Call</a>
-        <button class="btn sm" id="detailCopyNumBtn" type="button">Copy #</button>
-        <button class="btn sm" id="detailSmsBtn" type="button">Text App</button>
+    <div class="filter-row" role="tablist" aria-label="History filter">
+      <button class="filter-chip active" data-filter="all" type="button">All</button>
+      <button class="filter-chip" data-filter="messages" type="button">Messages</button>
+      <button class="filter-chip" data-filter="ai" type="button">AI Chat</button>
+    </div>
+
+    <div class="timeline" id="wsTimeline"></div>
+
+    <!-- Clean 2-Mode Bottom Composer (NO Open GV — Copy ONLY!) -->
+    <div class="composer">
+      <div class="mode-switch">
+        <button class="mode-btn active" data-mode="reply" type="button">Reply</button>
+        <button class="mode-btn" data-mode="ai" type="button">Ask AI</button>
       </div>
 
-      <div class="section-card hidden" id="detailFactsCard">
-        <div class="section-label"><span>Detected Needs</span></div>
-        <p class="facts-line" id="detailFacts"></p>
-      </div>
-
-      <div class="section-card">
-        <div class="section-label">
-          <span>Google Voice Message</span>
-          <span class="tnum" id="detailMsgTime"></span>
-        </div>
-        <p class="msg-text" id="detailMsgText">No message loaded.</p>
-        <div class="hidden" id="earlierWrap">
-          <button class="btn sm" id="toggleEarlierBtn" type="button" style="margin-top:10px">Show earlier</button>
-          <div class="earlier-list hidden" id="earlierList"></div>
-        </div>
-      </div>
-
-      <div class="section-card">
-        <div class="section-label">
-          <span>Suggested Reply</span>
-          <span id="draftModelLabel"></span>
-        </div>
-        <textarea class="textarea" id="draftInput" placeholder="Tap Generate to draft a reply for this inquiry..."></textarea>
-        <button class="btn primary full lg" id="copyOpenGvBtn" type="button" style="margin-top:10px">Copy &amp; Open Google Voice</button>
-        <div class="btn-row">
-          <button class="btn sm" id="generateDraftBtn" type="button">Generate</button>
-          <button class="btn sm" id="copyOnlyBtn" type="button">Copy Only</button>
-          <button class="btn sm" id="sheetMarkDoneBtn" type="button">Mark Done</button>
+      <div id="replyModePane">
+        <textarea class="draft-box" id="draftInput" placeholder="Tap Draft to write a reply for this client..."></textarea>
+        <div class="composer-actions">
+          <button class="btn primary lg primary-flex" id="copyReplyBtn" type="button">Copy</button>
+          <button class="btn sm sec-flex" id="draftReplyBtn" type="button">Draft</button>
+          <button class="btn sm sec-flex" id="markDoneAfterBtn" type="button">Done</button>
         </div>
       </div>
 
-      <div class="section-card">
-        <div class="section-label"><span>Adjust Reply</span></div>
-        <div class="preset-row">
-          <button class="preset-btn" data-preset="shorter" type="button">Shorter</button>
-          <button class="preset-btn" data-preset="warmer" type="button">Warmer</button>
-          <button class="preset-btn" data-preset="ask_move_in" type="button">Move-In</button>
-          <button class="preset-btn" data-preset="direct" type="button">Direct</button>
+      <div id="aiModePane" class="hidden">
+        <div class="chip-strip">
+          <button class="mini-chip" data-preset="shorter" type="button">Shorter</button>
+          <button class="mini-chip" data-preset="warmer" type="button">Warmer</button>
+          <button class="mini-chip" data-preset="move_in" type="button">Move-In</button>
+          <button class="mini-chip" data-preset="summarize" type="button">Summary</button>
         </div>
-        <div class="coach-input-row">
-          <input class="text-input" id="coachInput" type="text" placeholder="Tell AI how to twist this reply...">
-          <button class="btn sm dark" id="coachApplyBtn" type="button">Apply</button>
+        <textarea class="ai-box" id="aiPromptInput" placeholder="Talk to your AI about this client (saved in history)..."></textarea>
+        <div class="composer-actions" style="justify-content:space-between">
+          <label class="check-row"><input type="checkbox" id="aiSaveRule"> Save as rule</label>
+          <button class="btn dark sm" id="aiSendBtn" type="button" style="min-width:96px">Send</button>
         </div>
-        <label class="check-row">
-          <input type="checkbox" id="coachSaveRule">
-          <span>Remember as a permanent rule</span>
-        </label>
       </div>
     </div>
   </div>
 
-  <!-- Zero-Footprint Quick Paste Sheet -->
-  <div class="sheet hidden" id="pasteSheet" role="dialog" aria-modal="true">
-    <div class="sheet-header">
+  <!-- Quick Paste Sheet (new inquiry or paste into current client) -->
+  <div class="workspace hidden" id="pasteSheet" role="dialog" aria-modal="true">
+    <header class="ws-header">
       <button class="btn sm" id="pasteCloseBtn" type="button">Cancel</button>
-      <div class="sheet-title-col">
-        <div class="sheet-name">Quick Paste</div>
-        <div class="sheet-sub">Zero Google account activity</div>
+      <div class="ws-title-col" style="text-align:center">
+        <div class="ws-name" id="pasteTitle">Quick Paste</div>
+        <div class="ws-sub">Zero Google account activity</div>
       </div>
       <button class="btn sm" id="pasteClipBtn" type="button">Paste</button>
-    </div>
-    <div class="sheet-scroll">
+    </header>
+    <div class="rules-wrap">
       <div class="section-card">
-        <div class="section-label"><span>Google Voice Text</span></div>
-        <textarea class="textarea" id="pasteText" placeholder="Long-press a message in Google Voice → Copy → tap Paste above." style="min-height:140px"></textarea>
-        <div class="field-gap" style="margin-top:10px">
+        <div class="section-label"><span>Client Message</span></div>
+        <textarea class="draft-box" id="pasteText" style="min-height:140px" placeholder="Long-press a message in Google Voice → Copy → tap Paste above."></textarea>
+        <div id="pasteCallerWrap" style="margin-top:10px">
           <input class="text-input" id="pasteCaller" type="text" placeholder="Optional: name or phone number">
         </div>
-        <button class="btn primary full lg" id="pasteDraftBtn" type="button">Draft Reply</button>
-        <p class="helper-text">Creates a Google Voice inquiry card and drafts your reply immediately on our server. Sending stays manual in Google Voice.</p>
+        <button class="btn primary full lg" id="pasteSubmitBtn" type="button" style="margin-top:12px">Save &amp; Draft Reply</button>
       </div>
     </div>
   </div>
 
-  <!-- Sign-In Modal (only shown when signed out or explicitly logged out) -->
+  <!-- Sign-In Modal -->
   <div class="modal-backdrop hidden" id="authModal">
     <div class="modal-card">
       <h2 class="modal-title">Sign In Once</h2>
-      <p class="modal-sub">Your session stays active automatically on this iPhone until you choose Sign Out.</p>
+      <p class="modal-sub">Your session stays active automatically on this iPhone until you tap Sign Out.</p>
       <form id="authForm">
         <div class="field-gap">
           <input class="text-input" id="authEmail" type="email" autocomplete="email" placeholder="Admin email" required>
@@ -293,7 +306,7 @@
           <input class="text-input" id="authPassword" type="password" autocomplete="current-password" placeholder="Password" required>
         </div>
         <button class="btn primary full lg" id="authSubmitBtn" type="submit">Sign In</button>
-        <p class="helper-text" id="authError" style="color:var(--danger)"></p>
+        <p class="helper-text" id="authError" style="color:var(--new)"></p>
       </form>
     </div>
   </div>

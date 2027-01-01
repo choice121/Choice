@@ -36,6 +36,8 @@ import {
   updateReminderSettings,
   getReminderPendingCounts,
   evaluateAndSendSmartReminder,
+  logCopiedReply,
+  chatWithCustomerAi,
   resolveOrAutoCreate,
 } from '../../_lib/assistant-core.js';
 
@@ -568,6 +570,31 @@ export async function onRequest(context) {
         force: canForce,
       });
       return jsonResponse(result);
+    }
+
+    // 31. POST /api/assistant/customers/:id/ai-chat (Conversational AI saved in thread history)
+    const aiChatMatch = pathname.match(/^\/api\/assistant\/customers\/([^/]+)\/ai-chat$/);
+    if (aiChatMatch && method === 'POST') {
+      const cid = decodeURIComponent(aiChatMatch[1]);
+      const body = await readBody(request);
+      const out = await chatWithCustomerAi(env, {
+        customerId: cid,
+        prompt: body.prompt || body.instruction || body.message || '',
+        preset: body.preset || '',
+        currentDraft: body.currentDraft || '',
+        saveRule: body.saveRule === true,
+        actor: authCheck.actor || 'operator',
+      });
+      return jsonResponse(out);
+    }
+
+    // 32. POST /api/assistant/customers/:id/log-copied (Record manual copy in timeline — zero GV automation)
+    const copiedMatch = pathname.match(/^\/api\/assistant\/customers\/([^/]+)\/log-copied$/);
+    if (copiedMatch && method === 'POST') {
+      const cid = decodeURIComponent(copiedMatch[1]);
+      const body = await readBody(request);
+      const out = await logCopiedReply(env, cid, body.text || '');
+      return jsonResponse(out);
     }
 
     return jsonResponse({ ok: false, error: 'Endpoint not found' }, 404);

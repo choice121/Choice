@@ -1071,15 +1071,18 @@ export async function ingestExternalInquiry(
   }
 
   const extracted = extractPreferenceUpdates(rawBodyText);
+  const idHint = extractIdentityHint(rawBodyText);
+  const bestName = fromName && !/^GV\s*#/i.test(fromName) ? fromName : (idHint.name || fromName);
+  const bestLast4 = phoneLast4 || idHint.phone_last4 || null;
   const nextStage = extracted.move_in_window && ['45_60_days', '60_plus_days'].includes(extracted.move_in_window)
     ? 'future_followup'
     : 'csr_pending_reply';
 
   if (!customer) {
     customer = await createCustomer(env, {
-      alias: fromName || (phoneLast4 ? `GV Lead #${phoneLast4}` : 'Inbound Lead'),
-      full_name: fromName || null,
-      phone_last4: phoneLast4 || null,
+      alias: bestName || (bestLast4 ? `GV #${bestLast4}` : 'Inbound Lead'),
+      full_name: bestName || null,
+      phone_last4: bestLast4,
       contact_info: phone || fromEmail || null,
       phone_e164: phoneE164,
       email_lower: emailLower,
@@ -1092,6 +1095,8 @@ export async function ingestExternalInquiry(
     customer = await updateCustomer(env, customer.id, {
       ...extracted,
       curation_stage: nextStage,
+      ...(!customer.full_name && bestName ? { full_name: bestName } : {}),
+      ...(!customer.phone_last4 && bestLast4 ? { phone_last4: bestLast4 } : {}),
       ...(phone || fromEmail ? { contact_info: phone || fromEmail } : {}),
       ...(phoneE164 ? { phone_e164: phoneE164 } : {}),
       ...(emailLower ? { email_lower: emailLower } : {}),
@@ -1530,7 +1535,7 @@ export async function getMobileCopilotSync(env, { since = null, limit = 80, sour
       if (since) {
         msgUrl += '&created_at=gt.' + encodeURIComponent(since) + '&order=created_at.asc&limit=100';
       } else {
-        msgUrl += '&order=created_at.desc&limit=120';
+        msgUrl += '&order=created_at.desc&limit=240';
       }
       const msgRes = await sbFetch(env, msgUrl).catch(() => null);
       if (msgRes && msgRes.ok) {
@@ -1779,25 +1784,49 @@ export async function getReminderPendingCounts(env, settingsOverride = null) {
       method: 'POST',
       body: JSON.stringify({ p_limit: 80, p_source: 'google_voice' }),
     }),
-    sbFetch(env, '/rest/v1/client_curation_queue?select=id,updated_at&status=eq.pending_approval&order=updated_at.desc&limit=20'),
+    sbFetch(env, '/rest/v1/client_curation_queue?select=id,customer_id,target_city,target_state,verified_available_count,updated_at&status=eq.pending_approval&order=updated_at.desc&limit=20'),
   ]);
   const clients = snapRes.ok ? await snapRes.json().catch(() => []) : [];
+  const clientArr = Array.isArray(clients) ? clients : [];
   const batches = batchRes.ok ? await batchRes.json().catch(() => []) : [];
   const nowMs = Date.now();
   const nudgeMs = Number(settings.nudge_after_minutes || 30) * 60_000;
 
-  const draftReady = (Array.isArray(clients) ? clients : []).filter((c) => c.triage_status === 'draft_ready');
-  const unrepliedOld = (Array.isArray(clients) ? clients : []).filter((c) => {
+  const clientById = new Map(clientArr.map((c) => [c.id, c]));
+  const draftReady = clientArr.filter((c) => c.triage_status === 'draft_ready');
+  const unrepliedOld = clientArr.filter((c) => {
     if (!c.needs_reply) return false;
     const t = new Date(c.last_message_at || c.created_at || 0).getTime();
     return t > 0 && nowMs - t >= nudgeMs;
   });
-  const batchesReady = Array.isArray(batches) ? batches : [];
+  const batchesReady = (Array.isArray(batches) ? batches : []).map((b) => {
+    const linked = b.customer_id ? clientById.get(b.customer_id) : null;
+    return {
+      ...b,
+      client_label: linked?.display_label || null,
+    };
+  });
 
   return {
     draft_ready_count: draftReady.length,
     unreplied_old_count: unrepliedOld.length,
     batches_ready_count: batchesReady.length,
+    draft_ready_items: draftReady.slice(0, 4).map((c) => ({
+      id: c.id,
+      label: c.display_label || c.full_name || (c.phone_last4 ? 'GV #' + c.phone_last4 : 'Caller'),
+      summary: c.summary_line || '',
+    })),
+    unreplied_items: unrepliedOld.slice(0, 4).map((c) => ({
+      id: c.id,
+      label: c.display_label || c.full_name || (c.phone_last4 ? 'GV #' + c.phone_last4 : 'Caller'),
+      summary: c.summary_line || '',
+    })),
+    batch_items: batchesReady.slice(0, 3).map((b) => ({
+      id: b.id,
+      city: [b.target_city, b.target_state].filter(Boolean).join(', ') || 'Property list',
+      homes: b.verified_available_count || 0,
+      client_label: b.client_label,
+    })),
     signature: [
       'd=' + draftReady.map((c) => c.latest_draft_id || c.id).sort().join(','),
       'u=' + unrepliedOld.map((c) => c.id).sort().join(','),
@@ -1818,30 +1847,11 @@ export async function evaluateAndSendSmartReminder(env, { reason = 'scheduled', 
   }
 
   const pending = await getReminderPendingCounts(env, settings);
-  const parts = [];
-  if (settings.notify_drafts && pending.draft_ready_count > 0) {
-    parts.push(
-      pending.draft_ready_count === 1
-        ? '1 reply drafted & ready to copy'
-        : pending.draft_ready_count + ' replies drafted & ready to copy',
-    );
-  }
-  if (settings.notify_unreplied && pending.unreplied_old_count > 0) {
-    parts.push(
-      pending.unreplied_old_count === 1
-        ? '1 inquiry waiting ' + settings.nudge_after_minutes + 'm+'
-        : pending.unreplied_old_count + ' inquiries waiting ' + settings.nudge_after_minutes + 'm+',
-    );
-  }
-  if (settings.notify_batches && pending.batches_ready_count > 0) {
-    parts.push(
-      pending.batches_ready_count === 1
-        ? '1 client property list ready'
-        : pending.batches_ready_count + ' client property lists ready',
-    );
-  }
+  const showDrafts = settings.notify_drafts && pending.draft_ready_count > 0;
+  const showUnreplied = settings.notify_unreplied && pending.unreplied_old_count > 0;
+  const showBatches = settings.notify_batches && pending.batches_ready_count > 0;
 
-  if (parts.length === 0) {
+  if (!showDrafts && !showUnreplied && !showBatches) {
     return { ok: true, sent: false, reason: 'nothing_pending', pending };
   }
 
@@ -1853,23 +1863,59 @@ export async function evaluateAndSendSmartReminder(env, { reason = 'scheduled', 
   if (!force && elapsedMin < cooldownMin) {
     return { ok: true, sent: false, reason: 'cooldown', pending };
   }
-  // If nothing changed since the last alert, stay quiet until renudgeMin elapses
   if (!force && settings.last_signature === pending.signature && elapsedMin < renudgeMin) {
     return { ok: true, sent: false, reason: 'unchanged', pending };
   }
 
-  const hasQueueWork = (settings.notify_drafts && pending.draft_ready_count > 0) || (settings.notify_unreplied && pending.unreplied_old_count > 0);
-  const title = hasQueueWork
-    ? (pending.draft_ready_count > 0 ? 'Choice GV: Replies Ready' : 'Choice GV: Follow-Up Needed')
-    : 'Choice GV: Property List Ready';
-  const body = parts.join(' · ');
-  const url = hasQueueWork ? '/copilot/?tab=queue' : '/copilot/?tab=rules';
+  const formatNames = (items, total) => {
+    const names = items.slice(0, 3).map((i) => i.label).filter(Boolean);
+    const extra = Math.max(0, total - names.length);
+    return names.join(', ') + (extra > 0 ? ' +' + extra + ' more' : '');
+  };
 
+  let title = 'Choice GV';
+  const bodyParts = [];
+  let url = '/copilot/?tab=queue';
+
+  if (showDrafts && pending.draft_ready_count === 1 && !showBatches && pending.unreplied_old_count <= 1) {
+    const item = pending.draft_ready_items[0];
+    title = item.label + ' — Reply ready';
+    bodyParts.push(item.summary ? item.summary + ' · tap to copy' : 'Drafted reply ready to copy');
+    url = '/copilot/?tab=queue&customer=' + encodeURIComponent(item.id);
+  } else if (showDrafts) {
+    title = pending.draft_ready_count + ' replies ready to copy';
+    bodyParts.push(formatNames(pending.draft_ready_items, pending.draft_ready_count));
+  } else if (showUnreplied && pending.unreplied_old_count === 1 && !showBatches) {
+    const item = pending.unreplied_items[0];
+    title = item.label + ' — Waiting ' + settings.nudge_after_minutes + 'm+';
+    bodyParts.push(item.summary || 'Tap to review and draft reply');
+    url = '/copilot/?tab=queue&customer=' + encodeURIComponent(item.id);
+  } else if (showUnreplied) {
+    title = pending.unreplied_old_count + ' waiting ' + settings.nudge_after_minutes + 'm+';
+    bodyParts.push(formatNames(pending.unreplied_items, pending.unreplied_old_count));
+  }
+
+  if (showBatches) {
+    const first = pending.batch_items[0];
+    const bDesc = first.homes
+      ? first.city + ' list (' + first.homes + ' homes)'
+      : first.city + ' list';
+    const fullB = first.client_label ? bDesc + ' for ' + first.client_label : bDesc;
+    if (!showDrafts && !showUnreplied) {
+      title = pending.batches_ready_count === 1 ? fullB + ' ready' : pending.batches_ready_count + ' property lists ready';
+      bodyParts.push(pending.batches_ready_count === 1 ? 'Tap to open and copy link' : fullB);
+      url = '/copilot/?tab=rules';
+    } else {
+      bodyParts.push(fullB + ' ready');
+    }
+  }
+
+  const body = bodyParts.filter(Boolean).join(' · ').slice(0, 180);
   const pushRes = await dispatchCopilotWebPush(env, {
     title,
     body,
     url,
-    tag: 'choice-gv-reminder', // Single replaceable lock-screen card — never stacks duplicates!
+    tag: 'choice-gv-reminder',
   });
 
   await sbFetch(env, '/rest/v1/copilot_reminder_state?id=eq.default', {
@@ -1877,10 +1923,222 @@ export async function evaluateAndSendSmartReminder(env, { reason = 'scheduled', 
     body: JSON.stringify({
       last_sent_at: now.toISOString(),
       last_signature: pending.signature,
-      last_summary: body,
+      last_summary: title + ' — ' + body,
       updated_at: now.toISOString(),
     }),
   }).catch(() => {});
 
   return { ok: true, sent: Boolean(pushRes?.sent > 0), push: pushRes, title, body, url, reason, pending };
+}
+
+export function extractIdentityHint(text = '') {
+  const s = String(text || '');
+  const nameMatch = s.match(/\b(?:my name is|this is|i'?m)\s+([A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20})?)\b/);
+  const last4Match = s.match(/(?:ends?\s+in|last\s*4\s*(?:is|:)?)\s*(\d{4})\b/i);
+  const stopNames = /^(interested|looking|available|calling|texting|moving|writing|trying|asking|ready|here)$/i;
+  let name = nameMatch ? nameMatch[1].trim() : null;
+  if (name && stopNames.test(name.split(' ')[0])) name = null;
+  return {
+    name: name || null,
+    phone_last4: last4Match ? last4Match[1] : null,
+  };
+}
+
+export async function logCopiedReply(env, customerId, text) {
+  if (!customerId || !UUID_RE.test(String(customerId))) throw new Error('Invalid customerId');
+  const clean = String(text || '').trim();
+  if (!clean) throw new Error('Reply text is required');
+  const row = await addMessage(env, customerId, {
+    sender: 'staff',
+    message_text: clean,
+    channel: 'google_voice',
+    status: 'copied',
+    metadata: { source: 'manual_copy' },
+  });
+  return { ok: true, message: row };
+}
+
+export async function chatWithCustomerAi(env, {
+  customerId,
+  prompt = '',
+  preset = '',
+  currentDraft = '',
+  saveRule = false,
+  actor = 'operator',
+} = {}) {
+  if (!customerId || !UUID_RE.test(String(customerId))) throw new Error('customerId is required');
+  const detail = await getCustomer(env, customerId);
+  if (!detail?.customer) throw new Error('Customer not found');
+  const customer = detail.customer;
+  const history = Array.isArray(detail.messages) ? detail.messages.slice(-18) : [];
+
+  const presetMap = {
+    shorter: 'Make the reply much shorter (1-2 crisp sentences), friendly and natural.',
+    warmer: 'Make the reply warmer, reassuring, and conversational without sounding robotic.',
+    move_in: 'Ask gently for their target move-in date, beds needed, and approximate budget.',
+    summarize: 'Summarize everything we know about this client and suggest the single best next step.',
+    opener: 'Draft a short, friendly first message opener asking what they are looking for.',
+  };
+  const userPrompt = String(prompt || '').trim() || presetMap[preset] || 'Improve the current reply draft.';
+
+  // Persist operator's private AI prompt right in this customer's timeline
+  const promptRow = await addMessage(env, customerId, {
+    sender: 'operator_ai',
+    message_text: userPrompt,
+    channel: 'ai_chat',
+    status: 'logged',
+    metadata: { preset: preset || null, actor },
+  });
+
+  const [policies, learnedRules] = await Promise.all([
+    getPolicies(env),
+    listLearnedRules(env),
+  ]);
+
+  const detectedUpdates = extractPreferenceUpdates(userPrompt);
+  const idHint = extractIdentityHint(userPrompt);
+  const profilePatch = { ...detectedUpdates };
+  if (!customer.full_name && idHint.name) profilePatch.full_name = idHint.name;
+  if (!customer.phone_last4 && idHint.phone_last4) profilePatch.phone_last4 = idHint.phone_last4;
+  if (Object.keys(profilePatch).length > 0) {
+    await updateCustomer(env, customerId, profilePatch).catch(() => {});
+  }
+
+  let savedRule = null;
+  if (saveRule && userPrompt.length >= 4 && preset !== 'summarize') {
+    savedRule = await saveLearnedRule(env, {
+      rule_text: userPrompt.slice(0, 260),
+      category: 'tone',
+      created_by: actor,
+    }).catch(() => null);
+  }
+
+  const timelineText = history.length
+    ? history.map((m) => {
+        const who = m.sender === 'customer' ? 'CLIENT'
+          : m.sender === 'staff' ? 'OPERATOR_COPIED'
+          : m.sender === 'operator_ai' ? 'OWNER_TO_AI'
+          : (m.status === 'draft' ? 'DRAFT' : 'AI_NOTE');
+        return `[${who}] ${String(m.message_text || '').slice(0, 350)}`;
+      }).join('\n')
+    : '(No prior messages yet — new or empty client thread.)';
+
+  const ruleText = learnedRules.length
+    ? learnedRules.slice(0, 12).map((r) => '- ' + r.rule_text).join('\n')
+    : '(none)';
+
+  const apiKey = String(env.GEMINI_API_KEY || '').trim();
+  let assistantMessage = '';
+  let updatedDraft = '';
+  let modelUsed = 'deterministic-assistant';
+
+  if (apiKey) {
+    try {
+      const sysPrompt = [
+        'You are the private Choice Properties mobile assistant working inside ONE customer thread.',
+        'Help the owner smoothly manage this renter inquiry: answer questions, summarize context, save details, or write/revise a client-ready text reply.',
+        'RULES:',
+        '- Return STRICT JSON only with keys: "assistantMessage" (string, concise 1-3 sentences speaking directly to the owner), "updatedDraft" (string or empty string — only include if writing/revising a message to send to the client).',
+        '- NEVER include voucher wording, scary/harsh requirements, or robotic disclaimers inside "updatedDraft".',
+        '- Keep "updatedDraft" natural, varied, friendly, and ready to copy into Google Voice.',
+        'SAVED OWNER RULES:\n' + ruleText,
+        'KEY POLICIES: App fee $' + (policies?.app_fee_amount ?? 65) + ' (credit protection included if not approved).',
+      ].join('\n');
+
+      const userPayload = [
+        'CLIENT PROFILE: ' + JSON.stringify({
+          name: customer.full_name || customer.alias || null,
+          phone_last4: customer.phone_last4 || null,
+          city: customer.target_city || null,
+          beds: customer.target_beds || null,
+          max_budget: customer.max_budget || null,
+          move_in: customer.move_in_date || customer.target_move_in_date || null,
+          pets: customer.has_pets ? (customer.pet_details || 'yes') : null,
+          notes: customer.additional_notes || null,
+        }),
+        'CURRENT DRAFT: ' + (currentDraft || '(none)'),
+        'THREAD HISTORY:\n' + timelineText,
+        'OWNER INSTRUCTION: ' + userPrompt,
+      ].join('\n\n');
+
+      const gRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: sysPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPayload }] }],
+            generationConfig: {
+              temperature: 0.45,
+              maxOutputTokens: 520,
+              responseMimeType: 'application/json',
+            },
+          }),
+        },
+      );
+      if (gRes.ok) {
+        const gJson = await gRes.json().catch(() => null);
+        const raw = gJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const parsed = JSON.parse(raw);
+        assistantMessage = String(parsed.assistantMessage || '').trim();
+        updatedDraft = scrubClientCopy(String(parsed.updatedDraft || '').trim());
+        modelUsed = 'gemini-3.5-flash-lite';
+      }
+    } catch {}
+  }
+
+  if (!assistantMessage) {
+    if (preset === 'summarize') {
+      const bits = [
+        customer.target_beds ? customer.target_beds + ' beds' : null,
+        customer.max_budget ? '$' + customer.max_budget + ' max' : null,
+        customer.target_city || null,
+        customer.move_in_date || null,
+      ].filter(Boolean);
+      assistantMessage = bits.length
+        ? 'Summary: Looking for ' + bits.join(', ') + '. Tap Reply to copy or ask to rewrite.'
+        : 'Limited details saved so far. Ask for their move-in date, beds, and budget.';
+    } else {
+      const fallback = await generateReply(env, {
+        customerId,
+        incomingMessage: history.filter((m) => m.sender === 'customer').slice(-1)[0]?.message_text || userPrompt,
+        operatorNotes: userPrompt,
+      });
+      updatedDraft = fallback.draftText;
+      assistantMessage = 'Updated your reply draft below.';
+      modelUsed = fallback.modelUsed;
+    }
+  }
+
+  // Persist AI conversational reply permanently in this customer's timeline
+  const aiRow = await addMessage(env, customerId, {
+    sender: 'assistant',
+    message_text: assistantMessage + (updatedDraft ? '\n\nDraft updated below — switch to Reply to copy.' : ''),
+    channel: 'ai_chat',
+    status: 'ai_reply',
+    metadata: { modelUsed, updatedDraft: Boolean(updatedDraft) },
+  });
+
+  if (updatedDraft) {
+    await addMessage(env, customerId, {
+      sender: 'assistant',
+      message_text: updatedDraft,
+      channel: 'google_voice',
+      status: 'draft',
+      metadata: { modelUsed, source: 'in_thread_ai' },
+    });
+  }
+
+  return {
+    ok: true,
+    customerId,
+    assistantMessage,
+    updatedDraft: updatedDraft || null,
+    detectedUpdates: profilePatch,
+    savedRule,
+    modelUsed,
+    promptMessage: promptRow,
+    aiMessage: aiRow,
+  };
 }
