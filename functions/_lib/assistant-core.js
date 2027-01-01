@@ -1008,7 +1008,7 @@ export async function ingestExternalInquiry(env, payload = {}) {
     headers: { Prefer: 'return=representation' },
     body: JSON.stringify({
       tenant_name: fromName || customer.alias || 'Inbound Prospect',
-      tenant_email: fromEmail || null,
+      tenant_email: fromEmail || (phoneLast4 ? `gv-${phoneLast4}@inbound.local` : 'inbound@voice.local'),
       tenant_phone: phone || null,
       message: rawBodyText.slice(0, 1500),
       source_channel: channel,
@@ -1038,4 +1038,62 @@ export async function ingestExternalInquiry(env, payload = {}) {
     detectedUpdates: extracted,
     draftReply: replyDraft,
   };
+}
+
+
+export async function verifyAssistantAccess(request, env, allowInboundSecret = false) {
+  const { url, serviceKey } = getSupabaseConfig(env);
+  const authHeader = request.headers.get('authorization') || '';
+  const m = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = m ? m[1].trim() : '';
+
+  if (allowInboundSecret) {
+    const relaySecret = String(env.GAS_RELAY_SECRET || env.SHORTCUT_IMPORT_SECRET || '').trim();
+    const hdrSecret = String(
+      request.headers.get('x-inbound-secret') ||
+      request.headers.get('x-import-secret') ||
+      ''
+    ).trim();
+    if (relaySecret && hdrSecret && relaySecret === hdrSecret) {
+      return { ok: true, actor: 'inbound_relay' };
+    }
+  }
+
+  if (!token) {
+    return { ok: false, status: 401, error: 'admin_auth_required' };
+  }
+  if (serviceKey && token === serviceKey) {
+    return { ok: true, actor: 'service_role' };
+  }
+  if (!url || !serviceKey) {
+    return { ok: false, status: 503, error: 'assistant_auth_unconfigured' };
+  }
+
+  // Verify user JWT against Supabase Auth + admin_roles
+  const uRes = await fetch(`${url}/auth/v1/user`, {
+    headers: { apikey: serviceKey, Authorization: `Bearer ${token}` },
+  });
+  if (uRes.ok) {
+    const user = await uRes.json().catch(() => null);
+    if (user?.id) {
+      const rRes = await fetch(`${url}/rest/v1/admin_roles?user_id=eq.${encodeURIComponent(user.id)}&select=user_id&limit=1`, {
+        headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+      });
+      const roles = rRes.ok ? await rRes.json().catch(() => []) : [];
+      if (Array.isArray(roles) && roles.length > 0) {
+        return { ok: true, actor: user.email || user.id };
+      }
+      return { ok: false, status: 403, error: 'admin_required' };
+    }
+  }
+
+  // Support verified legacy service_role JWT
+  if (token.startsWith('eyJ')) {
+    const admRes = await fetch(`${url}/auth/v1/admin/users?page=1&per_page=1`, {
+      headers: { apikey: serviceKey, Authorization: `Bearer ${token}` },
+    });
+    if (admRes.ok) return { ok: true, actor: 'service_role_jwt' };
+  }
+
+  return { ok: false, status: 401, error: 'invalid_session' };
 }
