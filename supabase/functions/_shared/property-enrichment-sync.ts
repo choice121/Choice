@@ -600,8 +600,7 @@ function stripForbiddenEndingSentencesAndAppendCta(raw: string, assignedCta: str
     }
   }
   const cleaned = paras.join('\n\n').trim();
-  const base = cleaned ? (/[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`) : '';
-  return base ? `${base}\n\n${assignedCta}` : assignedCta;
+  return cleaned ? (/[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`) : '';
 }
 
 export function composeAlignedFallbackDescription(params: {
@@ -703,7 +702,7 @@ export function composeAlignedFallbackDescription(params: {
     ? `Residents benefit from a neighborhood location ${locParts.join(' and ')}.`
     : `Positioned in ${area}, the home sits close to neighborhood roads, shopping corridors, and community services.`;
 
-  return [para1, p2Sentences.join(' '), p3, params.assignedCta].filter(Boolean).join('\n\n');
+  return [para1, p2Sentences.join(' '), p3].filter(Boolean).join('\n\n');
 }
 
 export interface GeneratedDescriptionItem {
@@ -756,7 +755,7 @@ export async function generateSituationAwareDescriptions(
     const idx = i + seedOffset;
     const persona = WRITER_VOICE_PERSONAS[idx % WRITER_VOICE_PERSONAS.length];
     const archetype = DESCRIPTION_ARCHETYPES[idx % DESCRIPTION_ARCHETYPES.length];
-    const assignedCta = COMPLIANT_SUBMIT_CTAS[idx % COMPLIANT_SUBMIT_CTAS.length];
+    const assignedCta = '';
 
     const rawOriginal = asStr(row.original_description) || asStr(row.description) || '';
     const { sanitized } = sanitizeBaselineDescription(rawOriginal);
@@ -806,7 +805,7 @@ export async function generateSituationAwareDescriptions(
       usedOpeners.size > 0
         ? `- FORBIDDEN 3-WORD OPENERS already used in this list: ${Array.from(usedOpeners).map((o) => `"${o}"`).join(', ')}. Start with a completely fresh opening.`
         : '',
-      `- End your final paragraph with this exact closing sentence (after the home & location body): "${assignedCta}"`,
+      // No application CTA or submit link requested
       `VERIFIED_PROPERTY_AND_LOCATION_FACTS: ${JSON.stringify(verifiedFacts)}`,
       sanitized ? `SANITIZED_SOURCE: ${sanitized.slice(0, 1500)}` : '',
     ].filter(Boolean).join('\n');
