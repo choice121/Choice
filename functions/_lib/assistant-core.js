@@ -1967,10 +1967,9 @@ export async function chatWithCustomerAi(env, {
   actor = 'operator',
 } = {}) {
   if (!customerId || !UUID_RE.test(String(customerId))) throw new Error('customerId is required');
-  const detail = await getCustomer(env, customerId);
-  if (!detail?.customer) throw new Error('Customer not found');
-  const customer = detail.customer;
-  const history = Array.isArray(detail.messages) ? detail.messages.slice(-18) : [];
+  const customer = await getCustomer(env, customerId);
+  if (!customer || !customer.id) throw new Error('Customer not found');
+  const history = Array.isArray(customer.messages) ? customer.messages.slice(-18) : [];
 
   const presetMap = {
     shorter: 'Make the reply much shorter (1-2 crisp sentences), friendly and natural.',

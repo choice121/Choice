@@ -301,17 +301,20 @@ async function refreshActiveCustomerDetail(cid) {
   if (!state.online || !state.session || !cid) return;
   try {
     const out = await apiFetch(`/api/assistant/customers/${encodeURIComponent(cid)}`);
-    if (out?.customer) {
+    const custObj = out?.customer || (out?.id ? out : null);
+    const msgsArr = Array.isArray(out?.messages) ? out.messages : (Array.isArray(custObj?.messages) ? custObj.messages : null);
+    if (custObj) {
       const idx = state.clients.findIndex((x) => x.id === cid);
       if (idx >= 0) {
-        state.clients[idx] = { ...state.clients[idx], ...out.customer };
+        const { messages: _m, notes: _n, ...slim } = custObj;
+        state.clients[idx] = { ...state.clients[idx], ...slim };
         await putOne('clients', state.clients[idx]);
       }
     }
-    if (Array.isArray(out?.messages)) {
-      await putMany('messages', out.messages, false);
+    if (msgsArr) {
+      await putMany('messages', msgsArr, false);
       if (state.activeId === cid) {
-        state.activeMessages = out.messages;
+        state.activeMessages = msgsArr;
         const c = state.clients.find((x) => x.id === cid);
         if (c) {
           renderWorkspaceHeader(c);
