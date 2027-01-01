@@ -17,23 +17,36 @@ import { handleCors, jsonOk, jsonErr } from '../_shared/cors.ts';
 import { sendEmail } from '../_shared/send-email.ts';
 import { renewalNudgeHtml } from '../_shared/email.ts';
 const supabase = createClient(Deno.env.get('SUPABASE_URL'), Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'));
+const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const CRON_SECRET = Deno.env.get('CRON_SECRET') || '';
+function constantTimeEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
 async function verifyAuth(req) {
   // Cron path: explicit header secret
   const cronHeader = req.headers.get('x-cron-secret') || '';
-  if (CRON_SECRET && cronHeader && cronHeader === CRON_SECRET) {
+  if (CRON_SECRET && cronHeader && constantTimeEqual(cronHeader, CRON_SECRET)) {
     return {
       ok: true,
       actor: 'cron'
     };
   }
-  // Admin path: JWT
-  const token = (req.headers.get('Authorization') || '').replace('Bearer ', '').trim();
+  // Admin or service_role path: JWT / Bearer
+  const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
   if (!token) return {
     ok: false,
     actor: '',
     error: 'Missing authorization'
   };
+  if (SERVICE_ROLE_KEY && constantTimeEqual(token, SERVICE_ROLE_KEY)) {
+    return {
+      ok: true,
+      actor: 'cron_service_role'
+    };
+  }
   const { data: { user }, error } = await supabase.auth.getUser(token);
   if (error || !user) return {
     ok: false,

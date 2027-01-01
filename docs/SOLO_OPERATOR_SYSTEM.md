@@ -42,11 +42,13 @@ Choice Properties handles **Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, an
 
 ## 4. Zillow Curation & Catalog Health (`client-curation`)
 - **Migration `20270101000001`** added canonical columns on `public.properties`: `source_provider`, `source_zpid`, `source_url`, `availability_state`, `availability_checked_at`, `availability_check_method`.
-  - Backfilled **1,829** existing Zillow refs out of **4,826** non-archived homes (`286` active, `4,540` `private_placement`).
-- **Exact Catalog Counts (No 1,000-Row Cap):** `list_queues` and `warm_market_audit` now call SQL RPCs `public.curation_catalog_health()` and `public.curation_warm_market_audit()`.
-- **Availability Check Hardening:** `probeZillowUrlAvailability()` no longer retires properties based on free-text phrases like *"off market"* or *"no longer available"* inside descriptions — it checks structured JSON `homeStatus`, explicit status badges, and HTTP `404`/`410`. (Recommended next upgrade: run periodic Zillow availability verification through Apify structured JSON rather than direct Edge Function fetches to avoid bot challenges.)
+  - Backfilled **1,872** existing Zillow refs (with 100% `source_url`/`source_zpid` parity) out of **4,826** non-archived homes (`286` active, `4,540` `private_placement`) via migrations `20270101000001` and `20270101000002`.
+- **Exact Catalog Counts (No 1,000-Row Cap):** `list_queues` and `warm_market_audit` call SQL RPCs `public.curation_catalog_health()` and `public.curation_warm_market_audit()`.
+- **Apify Structured-JSON Availability Verification:** `client-curation` (`verify_availability` and `match_and_fill`) now defaults to Apify `maxcopell/zillow-detail-scraper` using the unified failover key pool (`availability_check_method = 'apify_detail_json'`), bypassing Zillow direct-fetch `403` bot challenges. Inconclusive results mark `needs_review` and never falsely retire active homes.
+- **Async Scrape Queue Sync:** `match_and_fill` saves `batch_id` from `orchestrate-batch`, and `sync_scraping_queue` (plus the **Sync Scraped Homes** button in Admin → Inquiry Assistant) transitions finished `scraping` entries to `pending_approval` with a fresh share link and policy overrides.
+- **Automated Daily Jobs (`pg_cron`):** `check-unsigned-leases-daily` (`0 14 * * *`) and `check-renewals-daily` (`0 15 * * *`) run daily via Supabase Vault secrets.
 - **Collision-Proof Share Aliases:** `client-curation` appends a 4-character unique suffix to `share_alias`.
-- **Client Favorites Note Sync:** `property-share` (`action: 'save_favorites'`) now persists `client_note` on `public.property_shares`.
+- **Client Favorites Note Sync:** `property-share` (`action: 'save_favorites'`) persists `client_note` on `public.property_shares`.
 
 ---
 

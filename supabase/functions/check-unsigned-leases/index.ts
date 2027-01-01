@@ -18,13 +18,22 @@ const supabase = createClient(
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
 
-async function isAuthorized(req: Request): Promise<boolean> {
-  const cronSecret = Deno.env.get('CRON_SECRET');
-  const provided = req.headers.get('x-cron-secret') || '';
-  if (cronSecret && provided && provided === cronSecret) return true;
+function constantTimeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
 
-  const token = (req.headers.get('Authorization') || '').replace('Bearer ', '').trim();
+async function isAuthorized(req: Request): Promise<boolean> {
+  const cronSecret = Deno.env.get('CRON_SECRET') || '';
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+  const provided = req.headers.get('x-cron-secret') || '';
+  if (cronSecret && provided && constantTimeEqual(provided, cronSecret)) return true;
+
+  const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
   if (!token) return false;
+  if (serviceKey && constantTimeEqual(token, serviceKey)) return true;
   const { data: { user }, error } = await supabase.auth.getUser(token);
   if (error || !user) return false;
   const { data: role } = await supabase.from('admin_roles').select('id').eq('user_id', user.id).maybeSingle();

@@ -1021,10 +1021,12 @@
           </div>
           <div style="font-size:0.78rem;color:var(--muted)">
             ${q.verified_available_count || 0} verified homes &bull; Scrape $${q.scrape_min_rent || 0}&ndash;$${q.scrape_max_rent || 0} &rarr; Publish $${q.publish_min_rent || 0}&ndash;$${q.publish_max_rent || 0}
+            ${q.batch_id ? ` &bull; Batch #${escapeHtml(q.batch_id)}` : ''}
           </div>
           ${q.share_url ? `<a href="${escapeHtml(q.share_url)}" target="_blank" rel="noopener" style="font-size:0.76rem;color:#60a5fa;word-break:break-all">${escapeHtml(q.share_url)}</a>` : ''}
           <textarea class="as-search-input q-msg-edit" data-qid="${escapeHtml(q.id)}" rows="3" style="font-size:0.78rem;padding:8px">${escapeHtml(q.draft_client_message || '')}</textarea>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${q.status === 'scraping' && q.batch_id ? `<button type="button" class="as-btn as-btn-sm btn-q-sync-scrape" data-qid="${escapeHtml(q.id)}">Sync Scraped Homes</button>` : ''}
             <button type="button" class="as-btn as-btn-sm as-btn-brand btn-q-approve" data-qid="${escapeHtml(q.id)}">Approve &amp; Copy Message</button>
             <button type="button" class="as-btn as-btn-sm btn-q-dismiss" data-qid="${escapeHtml(q.id)}">Dismiss</button>
           </div>
@@ -1045,6 +1047,24 @@
             if (currentCustomer) await loadCustomerById(currentCustomer.id);
           } catch (err) {
             notify('Approve failed: ' + err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+      body.querySelectorAll('.btn-q-sync-scrape').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const qid = btn.getAttribute('data-qid');
+          btn.disabled = true;
+          try {
+            const res = await curationFetch('sync_scraping_queue', { curation_id: qid });
+            if (res.synced_count > 0) {
+              notify(`Synced ${res.synced[0]?.total_count || 0} homes into Pending Approval!`, 'success');
+            } else {
+              notify('Batch is still scraping/validating — try again shortly.', 'info');
+            }
+            await loadQueues();
+          } catch (err) {
+            notify('Sync failed: ' + err.message, 'error');
             btn.disabled = false;
           }
         });
@@ -1070,11 +1090,39 @@
       body.innerHTML = '<div style="font-size:0.82rem;color:var(--muted)">Nothing queued in this view right now.</div>';
       return;
     }
+    const fmtStatus = (v) => String(v || '').replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
     body.innerHTML = list.slice(0, 12).map(c => {
       const name = c.alias || c.full_name || 'Customer';
       const idStr = c.phone_last4 ? '#' + c.phone_last4 : 'Lead';
       const favCount = Array.isArray(c.interested_property_ids) ? c.interested_property_ids.length : 0;
       const moveNote = c.target_move_in_date || c.move_in_date || c.move_in_window || '';
+      const badges = [];
+      if (c.linked_app_id) badges.push(`<span class="pill pill-info" style="font-size:0.66rem">App ${escapeHtml(c.linked_app_id)}</span>`);
+      if (c.application_status) badges.push(`<span class="pill pill-muted" style="font-size:0.66rem">${escapeHtml(fmtStatus(c.application_status))}</span>`);
+      if (c.application_fee_status) {
+        const feeCls = c.application_fee_status === 'paid' ? 'pill-success' : 'pill-muted';
+        badges.push(`<span class="pill ${feeCls}" style="font-size:0.66rem">Fee: ${escapeHtml(fmtStatus(c.application_fee_status))}</span>`);
+      }
+      if (c.holding_status) {
+        const holdCls = c.holding_status === 'refund_pending_24h' ? 'pill-warn' : (c.holding_status === 'paid' || c.holding_status === 'verified' ? 'pill-success' : 'pill-muted');
+        const amt = c.holding_amount ? ` $${Number(c.holding_amount).toLocaleString()}` : '';
+        badges.push(`<span class="pill ${holdCls}" style="font-size:0.66rem">Hold: ${escapeHtml(fmtStatus(c.holding_status))}${amt}</span>`);
+      }
+      if (Number(c.credit_balance) > 0) {
+        badges.push(`<span class="pill pill-success" style="font-size:0.66rem">${Number(c.credit_balance)} Credit${Number(c.credit_balance) === 1 ? '' : 's'}</span>`);
+      }
+      if (c.tour_status) {
+        const tourTxt = c.tour_code ? `Tour ${c.tour_code}: ${fmtStatus(c.tour_status)}` : `Tour: ${fmtStatus(c.tour_status)}`;
+        badges.push(`<span class="pill pill-info" style="font-size:0.66rem">${escapeHtml(tourTxt)}</span>`);
+      }
+      if (c.last_email_type) {
+        badges.push(`<span class="pill pill-muted" style="font-size:0.66rem">Email: ${escapeHtml(fmtStatus(c.last_email_type))}</span>`);
+      }
+      if (favCount > 0) {
+        badges.push(`<span class="pill pill-info" style="font-size:0.66rem">&#9829; ${favCount} Fav${favCount === 1 ? '' : 's'}</span>`);
+      }
+      const nextText = c.next_action || c.curation_stage || '';
+      const nextColor = c.holding_status === 'refund_pending_24h' ? '#fbbf24' : '#93c5fd';
       return `
         <div class="as-qcard">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
@@ -1084,9 +1132,9 @@
           <div style="font-size:0.78rem;color:var(--muted)">
             ${escapeHtml(c.target_city || 'City TBD')} &bull; ${c.target_beds || '?'}bd ${c.max_budget ? '&bull; $' + Number(c.max_budget).toLocaleString() : ''}
             ${moveNote ? '&bull; Move: ' + escapeHtml(moveNote) : ''}
-            ${favCount ? ' &bull; ♥ ' + favCount + ' Favorites' : ''}
           </div>
-          <div style="font-size:0.76rem;color:#93c5fd">${escapeHtml(c.next_action || c.curation_stage || '')}</div>
+          ${badges.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px">${badges.join('')}</div>` : ''}
+          ${nextText ? `<div style="font-size:0.76rem;color:${nextColor}">${escapeHtml(nextText)}</div>` : ''}
           <div>
             <button type="button" class="as-btn as-btn-sm as-btn-brand btn-q-open-cust" data-id="${escapeHtml(c.id)}">Open Customer</button>
           </div>

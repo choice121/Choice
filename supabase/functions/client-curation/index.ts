@@ -22,6 +22,10 @@ import {
   type BatchClientCue,
 } from '../_shared/terms-policy.ts';
 import { normalizeAndValidatePricingConfig } from '../_shared/pricing-engine.ts';
+import {
+  resolveUnifiedKeyPool,
+  fetchApifyWithFailover,
+} from '../_shared/apify-key-pool.ts';
 
 const FRESHNESS_HOURS = 48;
 
@@ -133,14 +137,53 @@ function extractOriginalRent(row: Record<string, unknown>): number {
   );
 }
 
-function extractSourceUrl(row: Record<string, unknown>): string | null {
+function extractZpidFromString(val: unknown): string | null {
+  const s = safeStr(val);
+  if (!s) return null;
+  if (/^\d{5,15}$/.test(s)) return s;
+  const m = s.match(/\/(\d{5,15})_zpid/i) || s.match(/\b(\d{5,15})_zpid\b/i);
+  return m ? m[1] : null;
+}
+
+function extractZpid(row: Record<string, unknown>): string | null {
   const od = (row.original_data && typeof row.original_data === 'object') ? (row.original_data as Record<string, unknown>) : {};
   const srp = (row.source_raw_payload && typeof row.source_raw_payload === 'object') ? (row.source_raw_payload as Record<string, unknown>) : {};
-  const raw = safeStr(od.source_url) || safeStr(od.detailUrl) || safeStr(srp.url) || safeStr(srp.hdpUrl);
+  return (
+    extractZpidFromString(row.source_zpid) ||
+    extractZpidFromString(row.source_url) ||
+    extractZpidFromString(srp.zpid) ||
+    extractZpidFromString(od.zpid) ||
+    extractZpidFromString(od.source_url) ||
+    extractZpidFromString(od.listingUrl) ||
+    extractZpidFromString(od.detailUrl) ||
+    extractZpidFromString(srp.url) ||
+    extractZpidFromString(srp.hdpUrl)
+  );
+}
+
+function extractSourceUrl(row: Record<string, unknown>): string | null {
+  const canonicalUrl = safeStr(row.source_url);
+  if (canonicalUrl && /^https?:\/\//i.test(canonicalUrl)) return canonicalUrl;
+  const canonicalZpid = extractZpidFromString(row.source_zpid);
+  if (canonicalZpid) return `https://www.zillow.com/homedetails/${canonicalZpid}_zpid/`;
+  const od = (row.original_data && typeof row.original_data === 'object') ? (row.original_data as Record<string, unknown>) : {};
+  const srp = (row.source_raw_payload && typeof row.source_raw_payload === 'object') ? (row.source_raw_payload as Record<string, unknown>) : {};
+  const raw = safeStr(od.source_url) || safeStr(od.listingUrl) || safeStr(od.detailUrl) || safeStr(srp.url);
   if (raw && /^https?:\/\//i.test(raw)) return raw;
-  const zpid = safeStr(srp.zpid) || safeStr(od.zpid);
+  const hdp = safeStr(srp.hdpUrl);
+  if (hdp) {
+    if (hdp.startsWith('/')) return `https://www.zillow.com${hdp}`;
+    if (/^https?:\/\//i.test(hdp)) return hdp;
+  }
+  const zpid = extractZpid(row);
   if (zpid) return `https://www.zillow.com/homedetails/${zpid}_zpid/`;
   return null;
+}
+
+function normalizeUrlKey(raw: unknown): string {
+  const s = safeStr(raw);
+  if (!s) return '';
+  return s.toLowerCase().split('?')[0].replace(/\/+$/, '');
 }
 
 function isFreshWithinHours(row: Record<string, unknown>, hours = FRESHNESS_HOURS): boolean {
@@ -246,6 +289,149 @@ async function probeZillowUrlAvailability(url: string): Promise<{ status: 'FOR_R
   }
 }
 
+const OFF_MARKET_HOME_STATUSES = new Set([
+  'FOR_SALE',
+  'RECENTLY_RENTED',
+  'OFF_MARKET',
+  'PENDING',
+  'SOLD',
+  'RECENTLY_SOLD',
+]);
+
+async function verifyUrlsViaApifyDetail(
+  adminClient: ReturnType<typeof createClient>,
+  urls: string[],
+  maxWaitSeconds = 60,
+): Promise<{
+  ok: boolean;
+  error?: string;
+  runId?: string;
+  datasetId?: string;
+  usedKeyLabel?: string;
+  itemCount: number;
+  byZpid: Map<string, { status: 'FOR_RENT' | 'off_market' | 'needs_review'; homeStatus: string | null; rawPrice: number | null; url: string | null }>;
+  byUrl: Map<string, { status: 'FOR_RENT' | 'off_market' | 'needs_review'; homeStatus: string | null; rawPrice: number | null; url: string | null }>;
+}> {
+  const byZpid = new Map<string, { status: 'FOR_RENT' | 'off_market' | 'needs_review'; homeStatus: string | null; rawPrice: number | null; url: string | null }>();
+  const byUrl = new Map<string, { status: 'FOR_RENT' | 'off_market' | 'needs_review'; homeStatus: string | null; rawPrice: number | null; url: string | null }>();
+  const uniqueUrls = Array.from(new Set(urls.map((u) => safeStr(u)).filter((u): u is string => Boolean(u && /^https?:\/\//i.test(u)))));
+  if (uniqueUrls.length === 0) return { ok: true, itemCount: 0, byZpid, byUrl };
+
+  const pool = await resolveUnifiedKeyPool(adminClient);
+  if (!pool.usableKeys || pool.usableKeys.length === 0) {
+    return { ok: false, error: 'no_usable_apify_keys', itemCount: 0, byZpid, byUrl };
+  }
+
+  // Start run with waitForFinish=10 (well inside fetchApifyWithFailover's 22s timeout)
+  const startRes = await fetchApifyWithFailover({
+    adminClient,
+    keys: pool.usableKeys,
+    method: 'POST',
+    path: '/acts/maxcopell~zillow-detail-scraper/runs?waitForFinish=10',
+    recordUseOnSuccess: true,
+    body: {
+      startUrls: uniqueUrls.map((url) => ({ url })),
+      propertyStatus: 'FOR_RENT',
+      extractBuildingUnits: 'disabled',
+    },
+  });
+
+  if (!startRes.ok || !startRes.usedKey) {
+    return { ok: false, error: startRes.error || `apify_start_failed_${startRes.status}`, itemCount: 0, byZpid, byUrl };
+  }
+
+  const runData = (startRes.data?.data && typeof startRes.data.data === 'object')
+    ? (startRes.data.data as Record<string, unknown>)
+    : {};
+  const runId = safeStr(runData.id) || '';
+  const datasetId = safeStr(runData.defaultDatasetId) || '';
+  let runStatus = String(runData.status || '').toUpperCase();
+  const token = startRes.usedKey.token;
+
+  if (!runId || !datasetId) {
+    return { ok: false, error: 'apify_missing_run_or_dataset', itemCount: 0, byZpid, byUrl };
+  }
+
+  const deadline = Date.now() + Math.min(Math.max(maxWaitSeconds, 15), 90) * 1000;
+  while (runStatus && !['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'].includes(runStatus) && Date.now() < deadline) {
+    try {
+      const pollRes = await fetch(`https://api.apify.com/v2/actor-runs/${encodeURIComponent(runId)}?waitForFinish=10`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!pollRes.ok) {
+        await pollRes.body?.cancel();
+        break;
+      }
+      const pj = await pollRes.json();
+      runStatus = String(pj?.data?.status || runStatus).toUpperCase();
+    } catch {
+      break;
+    }
+  }
+
+  if (runStatus !== 'SUCCEEDED') {
+    return {
+      ok: false,
+      error: `apify_run_${(runStatus || 'timeout').toLowerCase()}`,
+      runId,
+      datasetId,
+      usedKeyLabel: startRes.usedKey.label,
+      itemCount: 0,
+      byZpid,
+      byUrl,
+    };
+  }
+
+  let items: Array<Record<string, unknown>> = [];
+  try {
+    const dsRes = await fetch(
+      `https://api.apify.com/v2/datasets/${encodeURIComponent(datasetId)}/items?format=json&clean=true`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15000),
+      },
+    );
+    if (!dsRes.ok) {
+      await dsRes.body?.cancel();
+      return { ok: false, error: `apify_dataset_http_${dsRes.status}`, runId, datasetId, usedKeyLabel: startRes.usedKey.label, itemCount: 0, byZpid, byUrl };
+    }
+    const parsed = await dsRes.json();
+    if (Array.isArray(parsed)) items = parsed as Array<Record<string, unknown>>;
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'apify_dataset_fetch_failed', runId, datasetId, usedKeyLabel: startRes.usedKey.label, itemCount: 0, byZpid, byUrl };
+  }
+
+  for (const item of items) {
+    const hdpInfo = (item.hdpData && typeof item.hdpData === 'object' && (item.hdpData as Record<string, unknown>).homeInfo && typeof (item.hdpData as Record<string, unknown>).homeInfo === 'object')
+      ? ((item.hdpData as Record<string, unknown>).homeInfo as Record<string, unknown>)
+      : {};
+    const homeStatusRaw = safeStr(item.homeStatus) || safeStr(hdpInfo.homeStatus) || safeStr(item.listingStatus) || safeStr(item.status) || null;
+    const hs = homeStatusRaw ? homeStatusRaw.toUpperCase() : null;
+    let status: 'FOR_RENT' | 'off_market' | 'needs_review' = 'needs_review';
+    if (hs === 'FOR_RENT' || (!hs && item.isForRent === true)) status = 'FOR_RENT';
+    else if (hs && OFF_MARKET_HOME_STATUSES.has(hs)) status = 'off_market';
+
+    const itemUrl = safeStr(item.url) || safeStr(item.detailUrl) || (safeStr(item.hdpUrl) ? `https://www.zillow.com${safeStr(item.hdpUrl)}` : null);
+    const zpid = extractZpidFromString(item.zpid) || extractZpidFromString(hdpInfo.zpid) || extractZpidFromString(itemUrl);
+    const rawPrice = safeInt(item.price) ?? safeInt(hdpInfo.price);
+    const entry = { status, homeStatus: hs, rawPrice, url: itemUrl };
+    if (zpid) byZpid.set(zpid, entry);
+    const urlKey = normalizeUrlKey(itemUrl);
+    if (urlKey) byUrl.set(urlKey, entry);
+  }
+
+  return {
+    ok: true,
+    runId,
+    datasetId,
+    usedKeyLabel: startRes.usedKey.label,
+    itemCount: items.length,
+    byZpid,
+    byUrl,
+  };
+}
+
 function buildCuratedClientMessage(opts: {
   clientName?: string | null;
   city: string;
@@ -285,7 +471,7 @@ async function queryCandidates(
     includeAdjacent?: boolean;
   },
 ): Promise<{ exactRows: Array<Record<string, unknown>>; adjacentRows: Array<Record<string, unknown>> }> {
-  const selectCols = 'id, address, city, state, zip, county, neighborhood, lat, lng, batch_id, status, property_type, bedrooms, bathrooms, square_footage, year_built, lot_size_sqft, monthly_rent, admin_fee, hoa_fee, minimum_lease_months, available_date, source_status, last_verified_at, source_last_updated_at, source_commercial_facts, original_description, description, original_data, source_raw_payload, location_details, created_at';
+  const selectCols = 'id, address, city, state, zip, county, neighborhood, lat, lng, batch_id, status, property_type, bedrooms, bathrooms, square_footage, year_built, lot_size_sqft, monthly_rent, admin_fee, hoa_fee, minimum_lease_months, available_date, source_status, source_zpid, source_url, availability_state, availability_checked_at, last_verified_at, source_last_updated_at, source_commercial_facts, original_description, description, original_data, source_raw_payload, location_details, created_at';
 
   let q = adminClient
     .from('properties')
@@ -467,15 +653,17 @@ Deno.serve(async (req) => {
       }, 200, origin);
     }
 
-    // ── 2. VERIFY AVAILABILITY (Live Zillow Status Check + Off-Market Retirement) ──
+    // ── 2. VERIFY AVAILABILITY (Apify Detail JSON Default + Off-Market Retirement) ──
     if (action === 'verify_availability') {
       const ids = Array.isArray(body.property_ids) ? body.property_ids.map((x) => String(x)).slice(0, 30) : [];
       if (ids.length === 0) return jsonResp({ ok: false, error: 'property_ids_required' }, 400, origin);
       const dryRun = body.dry_run === true;
+      const force = body.force === true;
+      const useApify = body.use_apify !== false;
 
       const { data: rows, error: rErr } = await adminClient
         .from('properties')
-        .select('id, address, source_status, last_verified_at, original_data, source_raw_payload')
+        .select('id, address, source_status, source_zpid, source_url, availability_state, availability_checked_at, last_verified_at, original_data, source_raw_payload')
         .in('id', ids);
       if (rErr) return jsonResp({ ok: false, error: rErr.message }, 500, origin);
 
@@ -484,42 +672,135 @@ Deno.serve(async (req) => {
       let retiredCount = 0;
       let needsReviewCount = 0;
       const nowIso = new Date().toISOString();
+      const staleWithUrl: Array<{ row: Record<string, unknown>; url: string; zpid: string | null }> = [];
 
       for (const row of (rows || []) as Array<Record<string, unknown>>) {
-        if (isFreshWithinHours(row, FRESHNESS_HOURS) && row.source_status !== 'off_market') {
+        if (!force && isFreshWithinHours(row, FRESHNESS_HOURS) && row.source_status !== 'off_market') {
           availableCount++;
-          results.push({ id: row.id, address: row.address, status: 'FOR_RENT', cached: true });
+          results.push({ id: row.id, address: row.address, status: 'FOR_RENT', cached: true, availability_state: row.availability_state || 'verified_available' });
           continue;
         }
         const url = extractSourceUrl(row);
         if (!url) {
           needsReviewCount++;
+          if (!dryRun) {
+            await adminClient.from('properties').update({
+              availability_state: 'needs_review',
+              availability_checked_at: nowIso,
+            }).eq('id', row.id);
+          }
           results.push({ id: row.id, address: row.address, status: 'needs_review', reason: 'missing_source_url' });
           continue;
         }
-        const probe = await probeZillowUrlAvailability(url);
-        if (probe.status === 'FOR_RENT') availableCount++;
-        else if (probe.status === 'off_market') retiredCount++;
-        else needsReviewCount++;
+        staleWithUrl.push({ row, url, zpid: extractZpid(row) });
+      }
 
-        if (!dryRun) {
-          if (probe.status === 'FOR_RENT') {
-            await adminClient.from('properties').update({
-              source_status: 'FOR_RENT',
-              last_verified_at: nowIso,
-            }).eq('id', row.id);
-          } else if (probe.status === 'off_market') {
-            await adminClient.from('properties').update({
-              source_status: 'off_market',
-              last_verified_at: nowIso,
-            }).eq('id', row.id);
+      let apifyMeta: Record<string, unknown> | null = null;
+      if (staleWithUrl.length > 0 && useApify) {
+        const apifyRes = await verifyUrlsViaApifyDetail(
+          adminClient,
+          staleWithUrl.map((x) => x.url),
+          safeInt(body.max_wait_seconds) ?? 60,
+        );
+        apifyMeta = {
+          ok: apifyRes.ok,
+          run_id: apifyRes.runId || null,
+          dataset_id: apifyRes.datasetId || null,
+          item_count: apifyRes.itemCount,
+          used_key_label: apifyRes.usedKeyLabel || null,
+          error: apifyRes.error || null,
+        };
+        for (const item of staleWithUrl) {
+          const match = (item.zpid ? apifyRes.byZpid.get(item.zpid) : undefined)
+            || apifyRes.byUrl.get(normalizeUrlKey(item.url));
+          const status: 'FOR_RENT' | 'off_market' | 'needs_review' = match ? match.status : 'needs_review';
+          const reason = !apifyRes.ok
+            ? (apifyRes.error || 'apify_error')
+            : !match
+            ? 'not_returned_by_detail_actor'
+            : (match.homeStatus || status);
+
+          if (status === 'FOR_RENT') availableCount++;
+          else if (status === 'off_market') retiredCount++;
+          else needsReviewCount++;
+
+          if (!dryRun) {
+            if (status === 'FOR_RENT') {
+              await adminClient.from('properties').update({
+                source_status: 'FOR_RENT',
+                availability_state: 'verified_available',
+                availability_checked_at: nowIso,
+                availability_check_method: 'apify_detail_json',
+                last_verified_at: nowIso,
+              }).eq('id', item.row.id);
+            } else if (status === 'off_market') {
+              await adminClient.from('properties').update({
+                source_status: 'off_market',
+                availability_state: 'off_market',
+                availability_checked_at: nowIso,
+                availability_check_method: 'apify_detail_json',
+                last_verified_at: nowIso,
+              }).eq('id', item.row.id);
+            } else {
+              await adminClient.from('properties').update({
+                availability_state: 'needs_review',
+                availability_checked_at: nowIso,
+                availability_check_method: 'apify_detail_json',
+              }).eq('id', item.row.id);
+            }
           }
+          results.push({
+            id: item.row.id,
+            address: item.row.address,
+            zpid: item.zpid,
+            url: item.url,
+            status,
+            home_status: match?.homeStatus || null,
+            live_price: match?.rawPrice ?? null,
+            method: 'apify_detail_json',
+            reason,
+          });
         }
-        results.push({ id: row.id, address: row.address, url, ...probe });
+      } else if (staleWithUrl.length > 0) {
+        for (const item of staleWithUrl) {
+          const probe = await probeZillowUrlAvailability(item.url);
+          if (probe.status === 'FOR_RENT') availableCount++;
+          else if (probe.status === 'off_market') retiredCount++;
+          else needsReviewCount++;
+
+          if (!dryRun) {
+            if (probe.status === 'FOR_RENT') {
+              await adminClient.from('properties').update({
+                source_status: 'FOR_RENT',
+                availability_state: 'verified_available',
+                availability_checked_at: nowIso,
+                availability_check_method: 'direct_html_probe',
+                last_verified_at: nowIso,
+              }).eq('id', item.row.id);
+            } else if (probe.status === 'off_market') {
+              await adminClient.from('properties').update({
+                source_status: 'off_market',
+                availability_state: 'off_market',
+                availability_checked_at: nowIso,
+                availability_check_method: 'direct_html_probe',
+                last_verified_at: nowIso,
+              }).eq('id', item.row.id);
+            } else {
+              await adminClient.from('properties').update({
+                availability_state: 'needs_review',
+                availability_checked_at: nowIso,
+                availability_check_method: 'direct_html_probe',
+              }).eq('id', item.row.id);
+            }
+          }
+          results.push({ id: item.row.id, address: item.row.address, url: item.url, method: 'direct_html_probe', ...probe });
+        }
       }
 
       return jsonResp({
         ok: true,
+        method: useApify ? 'apify_detail_json' : 'direct_html_probe',
+        apify: apifyMeta,
         checked: results.length,
         available_count: availableCount,
         retired_off_market_count: retiredCount,
@@ -583,12 +864,29 @@ Deno.serve(async (req) => {
       pushPool(exactRows, false);
       if (includeAdjacent) pushPool(adjacentRows, true);
 
-      // Verify up to 18 top candidates if stale & requested
+      // Batch-verify top candidates via Apify detail scraper (default) when stale & requested
       let retiredCount = 0;
       const finalCandidates: Array<Record<string, unknown> & { orig_rent: number; is_adjacent: boolean }> = [];
       const nowIso = new Date().toISOString();
+      const useApifyVerify = body.use_apify !== false;
+      const verifySlice = eligiblePool.slice(0, Math.min(targetQty + 4, 24));
+      const staleVerifyItems = verifyStale
+        ? verifySlice
+            .filter((cand) => !isFreshWithinHours(cand, FRESHNESS_HOURS))
+            .map((cand) => ({ cand, url: extractSourceUrl(cand), zpid: extractZpid(cand) }))
+            .filter((x): x is { cand: Record<string, unknown> & { orig_rent: number; is_adjacent: boolean }; url: string; zpid: string | null } => Boolean(x.url))
+        : [];
 
-      for (const cand of eligiblePool) {
+      let apifyVerifyMap: Awaited<ReturnType<typeof verifyUrlsViaApifyDetail>> | null = null;
+      if (useApifyVerify && staleVerifyItems.length > 0) {
+        apifyVerifyMap = await verifyUrlsViaApifyDetail(
+          adminClient,
+          staleVerifyItems.map((x) => x.url),
+          45,
+        );
+      }
+
+      for (const cand of verifySlice) {
         if (finalCandidates.length >= targetQty) break;
         if (!verifyStale || isFreshWithinHours(cand, FRESHNESS_HOURS)) {
           finalCandidates.push(cand);
@@ -599,14 +897,59 @@ Deno.serve(async (req) => {
           finalCandidates.push(cand);
           continue;
         }
+        if (useApifyVerify && apifyVerifyMap) {
+          const zpid = extractZpid(cand);
+          const match = (zpid ? apifyVerifyMap.byZpid.get(zpid) : undefined)
+            || apifyVerifyMap.byUrl.get(normalizeUrlKey(url));
+          if (match?.status === 'off_market') {
+            retiredCount++;
+            await adminClient.from('properties').update({
+              source_status: 'off_market',
+              availability_state: 'off_market',
+              availability_checked_at: nowIso,
+              availability_check_method: 'apify_detail_json',
+              last_verified_at: nowIso,
+            }).eq('id', cand.id);
+            continue;
+          }
+          if (match?.status === 'FOR_RENT') {
+            await adminClient.from('properties').update({
+              source_status: 'FOR_RENT',
+              availability_state: 'verified_available',
+              availability_checked_at: nowIso,
+              availability_check_method: 'apify_detail_json',
+              last_verified_at: nowIso,
+            }).eq('id', cand.id);
+          } else {
+            await adminClient.from('properties').update({
+              availability_state: 'needs_review',
+              availability_checked_at: nowIso,
+              availability_check_method: 'apify_detail_json',
+            }).eq('id', cand.id);
+          }
+          finalCandidates.push(cand);
+          continue;
+        }
         const probe = await probeZillowUrlAvailability(url);
         if (probe.status === 'off_market') {
           retiredCount++;
-          await adminClient.from('properties').update({ source_status: 'off_market', last_verified_at: nowIso }).eq('id', cand.id);
+          await adminClient.from('properties').update({
+            source_status: 'off_market',
+            availability_state: 'off_market',
+            availability_checked_at: nowIso,
+            availability_check_method: 'direct_html_probe',
+            last_verified_at: nowIso,
+          }).eq('id', cand.id);
           continue;
         }
         if (probe.status === 'FOR_RENT') {
-          await adminClient.from('properties').update({ source_status: 'FOR_RENT', last_verified_at: nowIso }).eq('id', cand.id);
+          await adminClient.from('properties').update({
+            source_status: 'FOR_RENT',
+            availability_state: 'verified_available',
+            availability_checked_at: nowIso,
+            availability_check_method: 'direct_html_probe',
+            last_verified_at: nowIso,
+          }).eq('id', cand.id);
         }
         finalCandidates.push(cand);
       }
@@ -672,6 +1015,7 @@ Deno.serve(async (req) => {
             publish_max_rent: targetMaxRent,
             pricing_method: rawMethod,
             target_count: targetQty,
+            batch_id: topUpResult?.batch_id ? String(topUpResult.batch_id) : null,
             retired_off_market_count: retiredCount,
             excluded_conflicts: excludedConflicts,
             strategy_summary: { top_up_result: topUpResult, missing_slots: targetQty },
@@ -784,6 +1128,7 @@ Deno.serve(async (req) => {
           publish_max_rent: targetMaxRent,
           pricing_method: rawMethod,
           target_count: targetQty,
+          batch_id: topUpResult?.batch_id ? String(topUpResult.batch_id) : null,
           verified_available_count: selectedIds.length,
           retired_off_market_count: retiredCount,
           newly_scraped_count: 0,
@@ -922,6 +1267,170 @@ Deno.serve(async (req) => {
       }
 
       return jsonResp({ ok: true, curation: updated }, 200, origin);
+    }
+
+    // ── 5b. SYNC SCRAPING QUEUE (scraping -> pending_approval once batch publishes) ──
+    if (action === 'sync_scraping_queue') {
+      const curationId = safeStr(body.curation_id);
+      let qQuery = adminClient
+        .from('client_curation_queue')
+        .select('*')
+        .eq('status', 'scraping')
+        .not('batch_id', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(20);
+      if (curationId) qQuery = qQuery.eq('id', curationId);
+      const { data: scrapingRows, error: sqErr } = await qQuery;
+      if (sqErr) return jsonResp({ ok: false, error: sqErr.message }, 500, origin);
+
+      const synced: Array<Record<string, unknown>> = [];
+      const waiting: Array<Record<string, unknown>> = [];
+      const nowIso = new Date().toISOString();
+
+      for (const row of (scrapingRows || []) as Array<Record<string, unknown>>) {
+        const batchId = safeStr(row.batch_id);
+        if (!batchId) continue;
+        const { data: batchProps } = await adminClient
+          .from('properties')
+          .select('id, address, monthly_rent, admin_fee, hoa_fee, minimum_lease_months, original_description, description, source_commercial_facts, original_data, source_raw_payload, status, source_status')
+          .eq('batch_id', batchId)
+          .in('status', ['active', 'private_placement'])
+          .or('source_status.is.null,source_status.neq.off_market')
+          .limit(40);
+
+        const freshRows = (batchProps || []) as Array<Record<string, unknown>>;
+        if (freshRows.length === 0) {
+          waiting.push({ curation_id: row.id, batch_id: batchId, published_count: 0 });
+          continue;
+        }
+
+        const existingIds = Array.isArray(row.candidate_property_ids)
+          ? (row.candidate_property_ids as unknown[]).map((x) => String(x))
+          : [];
+        const existingSet = new Set(existingIds);
+        const newIds = freshRows.map((p) => String(p.id)).filter((id) => !existingSet.has(id));
+        const mergedIds = Array.from(new Set([...existingIds, ...newIds])).slice(0, Math.max(Number(row.target_count) || 12, 12));
+
+        const { data: allProps } = await adminClient
+          .from('properties')
+          .select('id, address, monthly_rent, admin_fee, hoa_fee, minimum_lease_months, original_description, description, source_commercial_facts, original_data, source_raw_payload')
+          .in('id', mergedIds);
+
+        const propList = (allProps || []) as Array<Record<string, unknown>>;
+        const scrapeMinRent = safeInt(row.scrape_min_rent) ?? safeInt(row.publish_min_rent) ?? 1000;
+        const scrapeMaxRent = safeInt(row.scrape_max_rent) ?? safeInt(row.publish_max_rent) ?? 1500;
+        const targetMinRent = safeInt(row.publish_min_rent) ?? scrapeMinRent;
+        const targetMaxRent = safeInt(row.publish_max_rent) ?? scrapeMaxRent;
+        const rawMethod = safeStr(row.pricing_method) || 'none';
+        const clientCue = sanitizeClientCue(row.client_cue) as BatchClientCue;
+        const city = safeStr(row.target_city) || 'Your Area';
+        const minBeds = safeInt(row.target_beds) ?? 3;
+
+        const rotationInput = propList.map((c) => ({
+          id: String(c.id),
+          monthly_rent: computeAdjustedRent(extractOriginalRent(c), rawMethod, scrapeMinRent, scrapeMaxRent, targetMinRent, targetMaxRent),
+          admin_fee: safeInt(c.admin_fee) || 0,
+          hoa_fee: safeInt(c.hoa_fee) || 0,
+          minimum_lease_months: safeInt(c.minimum_lease_months),
+          original_description: safeStr(c.original_description) || safeStr(c.description) || '',
+          source_commercial_facts: c.source_commercial_facts as Record<string, unknown> | null,
+        }));
+        const rotation = assignBatchRotation(rotationInput, {
+          client_cue: clientCue,
+          seed: `curation-sync-${batchId}-${Date.now()}`,
+        });
+
+        const overridesByPropertyId: Record<string, Record<string, unknown>> = {};
+        let minOut = Infinity;
+        let maxOut = 0;
+        for (let i = 0; i < propList.length; i++) {
+          const c = propList[i];
+          const a = rotation.assignments[i];
+          const adjRent = rotationInput[i].monthly_rent;
+          if (adjRent < minOut) minOut = adjRent;
+          if (adjRent > maxOut) maxOut = adjRent;
+          overridesByPropertyId[String(c.id)] = {
+            monthly_rent: adjRent,
+            security_deposit: a.deposit_policy.amount,
+            deposit_policy: a.deposit_policy,
+            screening_policy: a.screening_policy,
+            application_fee_display: 'structured_only',
+            ...(a.move_in_special_config
+              ? { move_in_special_config: a.move_in_special_config, move_in_special: a.move_in_special_config.label }
+              : {}),
+          };
+        }
+
+        const shareSuffix = crypto.randomUUID().slice(0, 4).toUpperCase();
+        const shareAlias = `${city.toUpperCase().replace(/[^A-Z0-9]+/g, '-')}-${minBeds}BR-${targetMinRent}-${targetMaxRent}-${new Date().toISOString().slice(0, 10)}-${shareSuffix}`.slice(0, 80);
+        const shareRes = await fetch(`${supabaseUrl}/functions/v1/property-share`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${serviceKey}`,
+          },
+          body: JSON.stringify({
+            action: 'create',
+            property_ids: propList.map((p) => String(p.id)),
+            overrides_by_property_id: overridesByPropertyId,
+            share_alias: shareAlias,
+            ttl_days: 90,
+          }),
+        });
+        const shareData = await shareRes.json().catch(() => ({}));
+        if (!shareRes.ok || !shareData?.token) {
+          waiting.push({ curation_id: row.id, batch_id: batchId, error: shareData?.error || 'share_create_failed' });
+          continue;
+        }
+
+        const shareUrl = `https://choice-properties-site.pages.dev/listings.html#share=${shareData.token}`;
+        const draftMessage = buildCuratedClientMessage({
+          clientName: null,
+          city,
+          count: propList.length,
+          minRent: Number.isFinite(minOut) ? minOut : targetMinRent,
+          maxRent: maxOut || targetMaxRent,
+          shareUrl,
+        });
+
+        await adminClient.from('client_curation_queue').update({
+          status: 'pending_approval',
+          verified_available_count: propList.length,
+          newly_scraped_count: newIds.length,
+          candidate_property_ids: propList.map((p) => String(p.id)),
+          share_id: shareData.share_id,
+          share_token: shareData.token,
+          share_url: shareUrl,
+          draft_client_message: draftMessage,
+          updated_at: nowIso,
+        }).eq('id', row.id);
+
+        if (row.customer_id) {
+          await adminClient.from('customer_profiles').update({
+            curation_stage: 'pending_curation',
+            recommended_property_ids: propList.map((p) => String(p.id)),
+            last_activity_at: nowIso,
+            updated_at: nowIso,
+          }).eq('id', row.customer_id);
+        }
+
+        synced.push({
+          curation_id: row.id,
+          batch_id: batchId,
+          newly_scraped_count: newIds.length,
+          total_count: propList.length,
+          share_url: shareUrl,
+        });
+      }
+
+      return jsonResp({
+        ok: true,
+        checked: (scrapingRows || []).length,
+        synced_count: synced.length,
+        waiting_count: waiting.length,
+        synced,
+        waiting,
+      }, 200, origin);
     }
 
     // ── 6. WARM MARKET AUDIT ─────────────────────────────────────────────────
