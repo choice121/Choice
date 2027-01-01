@@ -3080,7 +3080,7 @@ Deno.serve(async (req) => {
       record.batch_uuid = batchTargetBatchUuid;
       // Keep imported pipeline records completely raw & untouched until publish time
       record.enrichment_status = 'raw_staged';
-      record.description_mode = null;
+      record.description_mode = 'manual_rewrite';
       if (record.original_description) {
         record.description = record.original_description;
       }
@@ -3581,7 +3581,7 @@ Deno.serve(async (req) => {
   record.batch_id = targetBatchId;
   record.batch_uuid = targetBatchUuid;
   record.enrichment_status = 'raw_staged';
-  record.description_mode = null;
+  record.description_mode = 'manual_rewrite';
   if (record.original_description) {
     record.description = record.original_description;
   }
