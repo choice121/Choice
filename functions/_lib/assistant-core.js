@@ -1131,9 +1131,20 @@ export async function ingestExternalInquiry(
 
   const pushLabel = customer.full_name || customer.alias || (phoneLast4 ? 'Caller *' + phoneLast4 : 'Google Voice');
   const runEffects = async () => {
-    const tasks = [
-      generateReply(env, { customerId: customer.id, incomingMessage: rawBodyText }).catch(() => null),
-    ];
+    const draftTask = async () => {
+      const out = await generateReply(env, { customerId: customer.id, incomingMessage: rawBodyText }).catch(() => null);
+      if (out?.draftText) {
+        await addMessage(env, customer.id, {
+          sender: 'assistant',
+          message_text: out.draftText,
+          channel,
+          status: 'draft',
+          metadata: { modelUsed: out.modelUsed || 'gemini', source: 'auto_inbound' },
+        }).catch(() => {});
+      }
+      return out;
+    };
+    const tasks = [draftTask()];
     if (!suppressPush) {
       tasks.unshift(
         dispatchCopilotWebPush(env, {

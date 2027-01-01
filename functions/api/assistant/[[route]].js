@@ -505,6 +505,15 @@ export async function onRequest(context) {
         incomingMessage: rawText,
         operatorNotes: body.operatorNotes || '',
       });
+      if (reply?.draftText) {
+        await addMessage(env, resolved.customer.id, {
+          sender: 'assistant',
+          message_text: reply.draftText,
+          channel: 'google_voice',
+          status: 'draft',
+          metadata: { modelUsed: reply.modelUsed || 'gemini', source: 'quick_paste' },
+        }).catch(() => {});
+      }
       if (urlObj.searchParams.get('format') === 'text') {
         return new Response(reply.draftText || '', {
           status: 200,
