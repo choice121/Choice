@@ -76,9 +76,9 @@ export function jsonResponse(data, status = 200) {
 }
 
 export function getSupabaseConfig(env = {}) {
-  const url = String(env.SUPABASE_URL || 'https://tlfmwetmhthpyrytrcfo.supabase.co').replace(/\/$/, '');
-  const serviceKey = String(env.SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRsZm13ZXRtaHRocHlyeXRyY2ZvIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3NTE4MzAyNCwiZXhwIjoyMDkwNzU5MDI0fQ.oO9N8LslPcDjQrzZWiUoTkOlDBqUVHBiVhRSGLC-EPE').trim();
-  const anonKey = String(env.SUPABASE_ANON_KEY || '').trim();
+  const url = String(env?.SUPABASE_URL || 'https://tlfmwetmhthpyrytrcfo.supabase.co').replace(/\/$/, '');
+  const serviceKey = String(env?.SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRsZm13ZXRtaHRocHlyeXRyY2ZvIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3NTE4MzAyNCwiZXhwIjoyMDkwNzU5MDI0fQ.oO9N8LslPcDjQrzZWiUoTkOlDBqUVHBiVhRSGLC-EPE').trim();
+  const anonKey = String(env?.SUPABASE_ANON_KEY || '').trim();
   return { url, serviceKey, anonKey };
 }
 
