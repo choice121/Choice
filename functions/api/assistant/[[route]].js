@@ -154,6 +154,13 @@ export async function onRequest(context) {
       return jsonResponse({ ok: true, ...replyResult });
     }
 
+    // 12b. POST /api/assistant/inbound (Optional External Google Voice / Channel Relay)
+    if (pathname === '/api/assistant/inbound' && method === 'POST') {
+      const body = await readBody(request);
+      const inboundResult = await ingestExternalInquiry(env, body);
+      return jsonResponse({ ok: true, ...inboundResult }, inboundResult?.deduplicated ? 200 : 201);
+    }
+
     // 13. GET /api/assistant/export
     if (pathname === '/api/assistant/export' && method === 'GET') {
       const exportData = await exportAll(env);

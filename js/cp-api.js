@@ -763,11 +763,11 @@ const Properties = {
       ? [...new Set(favoriteIds.map(x => String(x || '').trim()).filter(Boolean))].slice(0, 25)
       : [];
     try {
-      const payload = { action: 'save_favorites', token, favorite_ids: cleanIds };
+      const payload = { action: 'save_favorites', token, property_ids: cleanIds, favorite_ids: cleanIds };
       if (customerName && String(customerName).trim()) payload.customer_name = String(customerName).trim().slice(0, 120);
       const res = await _invokePropertySharePublic(payload);
       if (!res?.ok) return { ok: false, data: null, error: res?.error || 'Could not save favorites.' };
-      const savedFavs = Array.isArray(res.data?.client_favorites) ? res.data.client_favorites.slice() : cleanIds;
+      const savedFavs = Array.isArray(res.data?.client_favorites) ? res.data.client_favorites.slice() : (Array.isArray(res.data?.favorites) ? res.data.favorites.slice() : cleanIds);
       const existing = _shareResolveCache.get(token);
       if (existing) {
         _shareResolveCache.set(token, { ...existing, client_favorites: savedFavs });

@@ -592,7 +592,7 @@ Deno.serve(async (req) => {
       if (new Date(shareData.expires_at) < new Date()) {
         return jsonResp({ error: 'share_expired' }, 410, origin);
       }
-      const rawFavs = Array.isArray(body.property_ids) ? body.property_ids : [];
+      const rawFavs = Array.isArray(body.property_ids) ? body.property_ids : (Array.isArray(body.favorite_ids) ? body.favorite_ids : []);
       const cleanReqIds = Array.from(new Set(rawFavs.map((x) => String(x || '').trim()).filter(Boolean))).slice(0, 25);
       const { data: linkedRows } = await supabase
         .from('property_share_properties')
@@ -636,7 +636,7 @@ Deno.serve(async (req) => {
       } catch {
         // Non-fatal best-effort sync
       }
-      return jsonResp({ ok: true, favorites: validFavorites, updated_at: nowIso }, 200, origin);
+      return jsonResp({ ok: true, favorites: validFavorites, client_favorites: validFavorites, updated_at: nowIso }, 200, origin);
     }
 
     if (action === 'revoke') {
