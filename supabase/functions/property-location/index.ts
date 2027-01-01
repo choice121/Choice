@@ -51,7 +51,7 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function isInternalAuthorized(req: Request): boolean {
+async function isInternalAuthorized(req: Request): Promise<boolean> {
   const auth = req.headers.get("authorization") || "";
   const match = auth.match(/^Bearer\s+(.+)$/i);
   const bearer = match ? match[1].trim() : "";
@@ -60,7 +60,26 @@ function isInternalAuthorized(req: Request): boolean {
   }
   const importSecret = Deno.env.get("SHORTCUT_IMPORT_SECRET") || Deno.env.get("IMPORT_SECRET") || "";
   const incomingSecret = req.headers.get("x-import-secret") || "";
-  return Boolean(importSecret && incomingSecret && constantTimeEqual(incomingSecret, importSecret));
+  if (importSecret && incomingSecret && constantTimeEqual(incomingSecret, importSecret)) {
+    return true;
+  }
+  // Support legacy service_role JWT alongside new sb_secret_ keys by verifying
+  // directly against GoTrue admin endpoint (never trusts unsigned JWT claims).
+  if (bearer && SERVICE_ROLE && bearer.startsWith("eyJ")) {
+    try {
+      const checkRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?page=1&per_page=1`, {
+        headers: {
+          Authorization: `Bearer ${bearer}`,
+          apikey: SERVICE_ROLE,
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (checkRes.ok) return true;
+    } catch {
+      // Fail closed on network/auth verification error
+    }
+  }
+  return false;
 }
 
 function json(data: unknown, status = 200, origin: string | null = null) {
@@ -402,7 +421,7 @@ async function resolveAndPersistForProperty(
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") return corsResponse(origin);
-  const internalAuth = isInternalAuthorized(req);
+  const internalAuth = await isInternalAuthorized(req);
   if (!internalAuth && !isAllowedOrigin(origin)) {
     return json({ error: "origin_not_allowed" }, 403, origin);
   }

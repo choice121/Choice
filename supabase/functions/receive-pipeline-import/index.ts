@@ -1661,6 +1661,32 @@ Deno.serve(async (req) => {
 
     const incompleteIds = briefs.filter((b) => b.missing_verification_fields.includes('full_original_description') || b.missing_detail_stage || b.missing_verification_fields.length >= 6).map((b) => b.pipeline_id);
     const conflictIds = briefs.filter((b) => b.eviction_source_conflict && batchCue === 'eviction_friendly').map((b) => b.pipeline_id);
+    const locationAudit = (rows as Array<Record<string, unknown>>).map((row) => {
+      const pid = String(row.id);
+      const flags: string[] = [];
+      const lat = safeFloat(row.lat);
+      const lng = safeFloat(row.lng);
+      if (lat == null || lng == null || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) {
+        flags.push('missing_or_invalid_coords');
+      }
+      const nbr = safeStr(row.neighborhood) || '';
+      const city = (safeStr(row.city) || '').toLowerCase();
+      const ld = (row.location_details && typeof row.location_details === 'object')
+        ? (row.location_details as Record<string, unknown>)
+        : {};
+      const ldNbr = safeStr(ld.neighborhood) || '';
+      if (/^\d{5}$/.test(nbr) || /^\d{5}$/.test(ldNbr)) flags.push('neighborhood_is_zip');
+      if (nbr && city && nbr.toLowerCase() === city) flags.push('neighborhood_equals_city');
+      if (nbr && /\b(corridor|enclave|area|district\s+unverified)\b|^(northwest|northeast|southwest|southeast)\s+[a-z\s]+city$/i.test(nbr)) {
+        flags.push('neighborhood_generic');
+      }
+      if (/chrisholm/i.test(nbr) || /chrisholm/i.test(ldNbr)) flags.push('neighborhood_typo_chrisholm');
+      if (!nbr) flags.push('neighborhood_missing');
+      const places = Array.isArray(ld.nearby_places) ? ld.nearby_places : [];
+      if (places.length === 0) flags.push('nearby_places_missing');
+      return { pipeline_id: pid, ok: flags.length === 0, flags };
+    });
+    const locationFlaggedIds = locationAudit.filter((a) => !a.ok).map((a) => a.pipeline_id);
 
     return permissiveJsonOk({
       ok: true,
@@ -1671,6 +1697,8 @@ Deno.serve(async (req) => {
       location_enrichment_ran: Boolean(runLocationEnrichment && geoapifyKey),
       incomplete_pipeline_ids: incompleteIds,
       eviction_conflict_pipeline_ids: conflictIds,
+      location_flagged_pipeline_ids: locationFlaggedIds,
+      location_audit: locationAudit,
       style_sheet: styleSheet,
       policy_snapshot: rotation,
       briefs,
