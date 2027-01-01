@@ -478,6 +478,13 @@ export async function onRequest(context) {
         alias: body.alias || '',
         messageText: rawText,
       });
+      await addMessage(env, resolved.customer.id, {
+        sender: 'customer',
+        message_text: rawText,
+        channel: 'google_voice',
+        status: 'received',
+        metadata: { source: 'quick_paste' },
+      });
       const reply = await generateReply(env, {
         customerId: resolved.customer.id,
         incomingMessage: rawText,

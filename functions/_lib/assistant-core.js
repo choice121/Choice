@@ -1125,7 +1125,7 @@ export async function ingestExternalInquiry(env, payload = {}) {
     dispatchCopilotWebPush(env, {
       title: `New ${channel.toUpperCase()} from ${customer.full_name || customer.alias || (phoneLast4 ? 'Client *' + phoneLast4 : 'Prospect')}`,
       body: rawBodyText.slice(0, 140),
-      url: `/copilot/?tab=chats&customer=${encodeURIComponent(customer.id)}`,
+      url: `/copilot/?tab=queue&customer=${encodeURIComponent(customer.id)}`,
       tag: `inbound-${customer.id}`,
       customerId: customer.id,
     }).catch(() => {}),
