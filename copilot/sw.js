@@ -1,5 +1,5 @@
-// Choice GV v10 — Offline-First Service Worker + Smart Playbooks & Stages
-const CACHE_NAME = 'cp-copilot-v10';
+// Choice GV v11 — Auto-Scrape & Multi-Key Pools — Offline-First Service Worker + Smart Playbooks & Stages
+const CACHE_NAME = 'cp-copilot-v11';
 const APP_SHELL = [
   '/copilot/',
   '/copilot/index.html',

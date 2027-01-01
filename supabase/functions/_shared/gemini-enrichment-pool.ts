@@ -1,30 +1,62 @@
 // ============================================================================
-// Choice Properties — Dedicated Gemini Enrichment Key Pool & Quota Monitor
+// Choice Properties — Unified Multi-Key Gemini Pool, Vault & Failover Engine
 // ============================================================================
-// Priority:
-//   1. GEMINI_ENRICHMENT_API_KEYS (comma/whitespace-separated dedicated pool)
-//   2. GEMINI_ENRICHMENT_API_KEY  (single dedicated enrichment key)
-//   3. GEMINI_API_KEY             (fallback shared test key while awaiting
-//                                  separate Google Cloud project key)
+// Priority / Sources:
+//   1. pipeline.gemini_api_keys (AES-256-GCM encrypted admin-managed pool — 10+ keys)
+//   2. GEMINI_ENRICHMENT_API_KEYS (comma/whitespace-separated Edge secrets)
+//   3. GEMINI_ENRICHMENT_API_KEY / GEMINI_API_KEYS / GEMINI_API_KEY_1..20
+//   4. GEMINI_API_KEY (fallback shared key)
 //
-// Silent-Exhaustion Prevention:
-//   - Tracks daily request/success/failure counts per key fingerprint in
-//     pipeline.ai_key_usage_state via public.record_ai_key_usage(...).
-//   - Sends deduplicated (24h window) admin email alert via sendEmail() at
-//     >= 80% of daily_soft_cap OR on first 429/403 quota/billing failure.
-//   - Automatically fails over across configured keys and surfaces health
-//     in Quality Scorecard without ever blocking curation publishing.
+// Features:
+//   - Load-spreads across healthy active keys (lowest daily_requests first)
+//   - Instant failover across ALL configured keys on 401/403/429/503
+//   - Automatic UTC-day counter reset & cooldown auto-recovery
+//   - Supports BOTH listing enrichment (generateDescriptionWithGeminiPool)
+//     AND general chat / translation / JSON (generateTextWithGeminiPool)
 // ============================================================================
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import {
+  decryptApifyToken,
+  encryptApifyToken,
+  fingerprintApifyToken,
+  maskApifyToken,
+} from './apify-key-pool.ts';
 import { getAdminEmails } from './config.ts';
 import { sendEmail } from './send-email.ts';
 
+export type GeminiKeyStatus =
+  | 'active'
+  | 'warning_80pct'
+  | 'rate_limited'
+  | 'exhausted'
+  | 'billing_blocked'
+  | 'invalid'
+  | 'disabled';
+
 export interface GeminiKeyCandidate {
+  id: string | null;
   token: string;
-  fingerprint: string;
+  tokenSuffix: string;
+  fingerprint: string;      // 16-char short fingerprint for ai_key_usage_state compat
+  fullFingerprint: string;  // 64-char SHA-256 for pipeline.gemini_api_keys
   label: string;
+  source: 'admin_pool' | 'edge_secret';
+  priority: number;
+  enabled: boolean;
+  status: GeminiKeyStatus;
   isDedicatedEnrichment: boolean;
+  dailyRequests: number;
+  dailySuccesses: number;
+  dailyFailures: number;
+  dailySoftCap: number;
+  lastHttpStatus: number | null;
+  lastError: string | null;
+  lastModel: string | null;
+  lastUsedAt: string | null;
+  cooldownUntil: string | null;
+  usageDate: string | null;
+  usableNow: boolean;
 }
 
 export interface GeminiCallResult {
@@ -42,11 +74,20 @@ export interface GeminiPoolHealthSummary {
   dedicated_configured: boolean;
   using_shared_test_key: boolean;
   configured_key_count: number;
+  active_count: number;
+  usable_count: number;
   daily_soft_cap: number;
   keys: Array<{
+    id: string | null;
+    key_fingerprint: string;
+    token_suffix: string;
     key_label: string;
+    source: string;
+    priority: number;
+    enabled: boolean;
     is_dedicated_enrichment: boolean;
     status: string;
+    usable_now: boolean;
     daily_requests: number;
     daily_successes: number;
     daily_failures: number;
@@ -54,6 +95,7 @@ export interface GeminiPoolHealthSummary {
     usage_pct: number;
     last_http_status: number | null;
     last_error: string | null;
+    last_model: string | null;
     last_used_at: string | null;
     cooldown_until: string | null;
   }>;
@@ -63,15 +105,6 @@ export interface GeminiPoolHealthSummary {
 const DEFAULT_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const FALLBACK_MODEL = 'gemini-2.5-flash';
 
-async function sha256Short(text: string): Promise<string> {
-  const bytes = new TextEncoder().encode(text);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-    .slice(0, 16);
-}
-
 export function getDailySoftCap(): number {
   const raw = Number(Deno.env.get('GEMINI_ENRICHMENT_DAILY_CAP') || '');
   if (Number.isFinite(raw) && raw >= 50 && raw <= 100000) {
@@ -80,55 +113,223 @@ export function getDailySoftCap(): number {
   return 900;
 }
 
-export async function resolveGeminiEnrichmentKeys(): Promise<{
+function getEnvGeminiEntries(): Array<{ token: string; label: string; dedicated: boolean; priority: number }> {
+  const out: Array<{ token: string; label: string; dedicated: boolean; priority: number }> = [];
+  const seen = new Set<string>();
+  const pushTok = (tok: string, label: string, dedicated: boolean, priority: number) => {
+    const clean = tok.trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    out.push({ token: clean, label, dedicated, priority });
+  };
+
+  const enrPool = (Deno.env.get('GEMINI_ENRICHMENT_API_KEYS') || '').trim();
+  if (enrPool) {
+    enrPool.split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean).forEach((t, i) => {
+      pushTok(t, `GEMINI_ENRICHMENT_API_KEYS#${i + 1}`, true, 120 + i);
+    });
+  }
+  const singleEnr = (Deno.env.get('GEMINI_ENRICHMENT_API_KEY') || '').trim();
+  if (singleEnr) pushTok(singleEnr, 'GEMINI_ENRICHMENT_API_KEY', true, 140);
+
+  const genPool = (Deno.env.get('GEMINI_API_KEYS') || '').trim();
+  if (genPool) {
+    genPool.split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean).forEach((t, i) => {
+      pushTok(t, `GEMINI_API_KEYS#${i + 1}`, true, 150 + i);
+    });
+  }
+  for (let i = 1; i <= 20; i++) {
+    const val = (Deno.env.get(`GEMINI_API_KEY_${i}`) || '').trim();
+    if (val) pushTok(val, `GEMINI_API_KEY_${i}`, true, 180 + i);
+  }
+  const sharedKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+  if (sharedKey) {
+    const hasDedicated = out.length > 0;
+    pushTok(sharedKey, hasDedicated ? 'GEMINI_API_KEY (backup)' : 'GEMINI_API_KEY (shared test)', false, 300);
+  }
+  return out;
+}
+
+export async function resolveGeminiEnrichmentKeys(adminClient?: SupabaseClient | null): Promise<{
   keys: GeminiKeyCandidate[];
   dedicatedConfigured: boolean;
   usingSharedTestKey: boolean;
 }> {
-  const poolRaw = (Deno.env.get('GEMINI_ENRICHMENT_API_KEYS') || '').trim();
-  const singleDedicated = (Deno.env.get('GEMINI_ENRICHMENT_API_KEY') || '').trim();
-  const sharedKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+  const softCap = getDailySoftCap();
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const byFullFp = new Map<string, GeminiKeyCandidate>();
 
-  const seen = new Set<string>();
-  const keys: GeminiKeyCandidate[] = [];
+  if (adminClient) {
+    try {
+      await adminClient.rpc('pipeline_gemini_auto_recover_keys');
+    } catch {
+      // Non-fatal if migration hasn't run yet
+    }
 
-  const pushKey = async (rawTok: string, label: string, dedicated: boolean) => {
-    const tok = rawTok.trim();
-    if (!tok || seen.has(tok)) return;
-    seen.add(tok);
-    keys.push({
-      token: tok,
-      fingerprint: await sha256Short(tok),
-      label,
-      isDedicatedEnrichment: dedicated,
-    });
-  };
+    try {
+      const { data: dbRows, error: dbErr } = await adminClient
+        .schema('pipeline')
+        .from('gemini_api_keys')
+        .select('*')
+        .order('priority', { ascending: true })
+        .order('created_at', { ascending: true });
 
-  if (poolRaw) {
-    const parts = poolRaw.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
-    for (let i = 0; i < parts.length; i++) {
-      await pushKey(parts[i], `GEMINI_ENRICHMENT_API_KEYS#${i + 1}`, true);
+      if (!dbErr && Array.isArray(dbRows)) {
+        for (const row of dbRows as Array<Record<string, unknown>>) {
+          let token = '';
+          if (row.encrypted_token) {
+            try {
+              token = await decryptApifyToken(String(row.encrypted_token));
+            } catch {
+              token = '';
+            }
+          }
+          const fullFp = String(row.key_fingerprint || '');
+          const sameDay = String(row.usage_date || '') === todayUtc;
+          const rawStatus = String(row.status || 'active') as GeminiKeyStatus;
+          const enabled = row.enabled !== false;
+          const effectiveStatus: GeminiKeyStatus = !enabled
+            ? 'disabled'
+            : (!sameDay && (rawStatus === 'exhausted' || rawStatus === 'rate_limited' || rawStatus === 'warning_80pct'))
+              ? 'active'
+              : rawStatus;
+          const cooldownMs = row.cooldown_until ? Date.parse(String(row.cooldown_until)) : 0;
+          const usableNow =
+            enabled &&
+            Boolean(token) &&
+            effectiveStatus !== 'invalid' &&
+            effectiveStatus !== 'billing_blocked' &&
+            effectiveStatus !== 'exhausted' &&
+            effectiveStatus !== 'disabled' &&
+            (!cooldownMs || cooldownMs <= Date.now());
+
+          byFullFp.set(fullFp, {
+            id: String(row.id || '') || null,
+            token,
+            tokenSuffix: String(row.token_suffix || '••••'),
+            fingerprint: fullFp.slice(0, 16),
+            fullFingerprint: fullFp,
+            label: String(row.label || `Gemini ••••${row.token_suffix || '••••'}`),
+            source: row.source === 'edge_secret' ? 'edge_secret' : 'admin_pool',
+            priority: Number(row.priority ?? 100),
+            enabled,
+            status: effectiveStatus,
+            isDedicatedEnrichment: row.source !== 'edge_secret' || !String(row.label || '').includes('shared test'),
+            dailyRequests: sameDay ? Number(row.daily_requests || 0) : 0,
+            dailySuccesses: sameDay ? Number(row.daily_successes || 0) : 0,
+            dailyFailures: sameDay ? Number(row.daily_failures || 0) : 0,
+            dailySoftCap: Number(row.daily_soft_cap || softCap),
+            lastHttpStatus: row.last_http_status != null ? Number(row.last_http_status) : null,
+            lastError: row.last_error ? String(row.last_error) : null,
+            lastModel: row.last_model ? String(row.last_model) : null,
+            lastUsedAt: row.last_used_at ? String(row.last_used_at) : null,
+            cooldownUntil: row.cooldown_until ? String(row.cooldown_until) : null,
+            usageDate: row.usage_date ? String(row.usage_date) : null,
+            usableNow,
+          });
+        }
+      }
+    } catch {
+      // Fall back to env secrets seamlessly
     }
   }
-  if (singleDedicated) {
-    await pushKey(singleDedicated, 'GEMINI_ENRICHMENT_API_KEY', true);
+
+  const envEntries = getEnvGeminiEntries();
+  for (const e of envEntries) {
+    const fullFp = await fingerprintApifyToken(e.token);
+    const existing = byFullFp.get(fullFp);
+    if (existing) {
+      if (!existing.token) existing.token = e.token;
+      existing.usableNow =
+        existing.enabled &&
+        existing.status !== 'invalid' &&
+        existing.status !== 'billing_blocked' &&
+        existing.status !== 'exhausted' &&
+        existing.status !== 'disabled' &&
+        (!existing.cooldownUntil || Date.parse(existing.cooldownUntil) <= Date.now());
+      continue;
+    }
+    const suffix = maskApifyToken(e.token);
+    byFullFp.set(fullFp, {
+      id: null,
+      token: e.token,
+      tokenSuffix: suffix,
+      fingerprint: fullFp.slice(0, 16),
+      fullFingerprint: fullFp,
+      label: e.label,
+      source: 'edge_secret',
+      priority: e.priority,
+      enabled: true,
+      status: 'active',
+      isDedicatedEnrichment: e.dedicated,
+      dailyRequests: 0,
+      dailySuccesses: 0,
+      dailyFailures: 0,
+      dailySoftCap: softCap,
+      lastHttpStatus: null,
+      lastError: null,
+      lastModel: null,
+      lastUsedAt: null,
+      cooldownUntil: null,
+      usageDate: todayUtc,
+      usableNow: true,
+    });
   }
 
-  const dedicatedConfigured = keys.length > 0;
-  if (sharedKey) {
-    await pushKey(
-      sharedKey,
-      dedicatedConfigured ? 'GEMINI_API_KEY (backup)' : 'GEMINI_API_KEY (shared test)',
-      false,
-    );
-  }
+  const keys = Array.from(byFullFp.values());
+  const dedicatedConfigured = keys.some((k) => k.isDedicatedEnrichment && k.enabled);
+  const usingSharedTestKey = !dedicatedConfigured && keys.length > 0;
 
-  return {
-    keys,
-    dedicatedConfigured,
-    usingSharedTestKey: !dedicatedConfigured && keys.length > 0,
-  };
+  return { keys, dedicatedConfigured, usingSharedTestKey };
 }
+
+export async function probeGeminiToken(token: string): Promise<{
+  ok: boolean;
+  status: 'active' | 'rate_limited' | 'exhausted' | 'billing_blocked' | 'invalid';
+  statusCode: number;
+  model: string;
+  error: string | null;
+}> {
+  const clean = String(token || '').trim();
+  const model = DEFAULT_PRIMARY_MODEL;
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(clean)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: 'Reply with OK' }] }],
+          generationConfig: { temperature: 0, maxOutputTokens: 8 },
+        }),
+        signal: AbortSignal.timeout(9000),
+      },
+    );
+    if (res.ok) {
+      await res.body?.cancel();
+      return { ok: true, status: 'active', statusCode: res.status, model, error: null };
+    }
+    const errBody = await res.text().catch(() => '');
+    const classified = classifyGeminiFailure(res.status, errBody);
+    return {
+      ok: false,
+      status: classified.nextStatus,
+      statusCode: res.status,
+      model,
+      error: classified.summary,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 'rate_limited',
+      statusCode: 0,
+      model,
+      error: err instanceof Error ? err.message : 'gemini_probe_timeout',
+    };
+  }
+}
+
+export { encryptApifyToken as encryptGeminiToken, fingerprintApifyToken as fingerprintGeminiToken, maskApifyToken as maskGeminiToken };
 
 function classifyGeminiFailure(httpStatus: number, bodyText: string): {
   nextStatus: 'rate_limited' | 'exhausted' | 'billing_blocked' | 'invalid';
@@ -144,7 +345,7 @@ function classifyGeminiFailure(httpStatus: number, bodyText: string): {
   ) {
     return {
       nextStatus: 'invalid',
-      cooldownSeconds: 21600, // 6 hours
+      cooldownSeconds: 21600,
       summary: `HTTP ${httpStatus}: Gemini API key invalid or rejected`,
     };
   }
@@ -157,8 +358,8 @@ function classifyGeminiFailure(httpStatus: number, bodyText: string): {
   ) {
     return {
       nextStatus: 'billing_blocked',
-      cooldownSeconds: 21600, // 6 hours
-      summary: `HTTP ${httpStatus}: Gemini project billing / free-trial permission blocked`,
+      cooldownSeconds: 21600,
+      summary: `HTTP ${httpStatus}: Gemini project billing or free-trial blocked`,
     };
   }
   if (
@@ -171,15 +372,23 @@ function classifyGeminiFailure(httpStatus: number, bodyText: string): {
   ) {
     return {
       nextStatus: 'exhausted',
-      cooldownSeconds: 14400, // 4 hours or until UTC midnight
-      summary: `HTTP 429: Gemini daily free-tier or quota limit exhausted`,
+      cooldownSeconds: 14400,
+      summary: 'HTTP 429: Gemini daily free-tier or quota limit exhausted',
     };
   }
   return {
     nextStatus: 'rate_limited',
     cooldownSeconds: 90,
-    summary: `HTTP ${httpStatus}: Gemini temporary rate limit / transient error`,
+    summary: `HTTP ${httpStatus}: Gemini temporary rate limit or overload`,
   };
+}
+
+function esc(s: unknown): string {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 async function sendGeminiQuotaAdminAlert(params: {
@@ -189,42 +398,34 @@ async function sendGeminiQuotaAdminAlert(params: {
   usagePct: number;
   dailyRequests: number;
   dailySoftCap: number;
-  errorDetail: string | null;
+  errorDetail?: string | null;
 }): Promise<boolean> {
   const admins = getAdminEmails();
   if (!admins.length) return false;
 
-  const esc = (s: string) =>
-    String(s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+  const isCritical =
+    params.alertReason === 'exhausted' ||
+    params.alertReason === 'billing_blocked' ||
+    params.alertReason === 'invalid' ||
+    params.alertReason === 'rate_limited';
 
-  const reasonLabels: Record<string, string> = {
-    warning_80pct: `Daily usage reached ${params.usagePct}% (${params.dailyRequests}/${params.dailySoftCap})`,
-    rate_limited: 'Repeated Gemini rate limits (HTTP 429)',
-    exhausted: 'Daily Gemini free-tier / quota exhausted (HTTP 429)',
-    billing_blocked: 'Gemini project billing / free-trial access blocked (HTTP 403)',
-    invalid: 'Gemini API key rejected as invalid (HTTP 400/401)',
-  };
-
-  const headline = reasonLabels[params.alertReason] || params.alertReason;
+  const badgeText = isCritical ? 'ACTION NEEDED' : 'WARNING (>= 80% QUOTA)';
   const setupHint = params.isDedicated
-    ? 'Check Google AI Studio billing & quotas for your dedicated enrichment project, or add a backup key to GEMINI_ENRICHMENT_API_KEYS in Supabase Edge Function secrets.'
-    : 'You are currently running enrichment on the shared GEMINI_API_KEY test slot. Create a dedicated API key in a separate Google Cloud project and save it as GEMINI_ENRICHMENT_API_KEY in Supabase Edge Function secrets to isolate quotas cleanly.';
+    ? 'Add more free Gemini keys in Choice GV (Rules -> Key Vault) or increase your daily cap.'
+    : 'Running on shared fallback key. Add 1 or more free Gemini API keys in Choice GV (Rules -> Key Vault).';
 
   const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;color:#0f172a">
-      <div style="font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#dc2626;margin-bottom:6px">Choice Properties · AI Enrichment Quota Alert</div>
-      <h2 style="margin:0 0 12px;font-size:18px;color:#0f172a">${esc(headline)}</h2>
-      <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
-        <strong>Key Slot:</strong> ${esc(params.keyLabel)}<br>
-        <strong>Usage Today (UTC):</strong> ${params.dailyRequests} / ${params.dailySoftCap} (${params.usagePct}%)<br>
-        ${params.errorDetail ? `<strong>Last API Response:</strong> ${esc(params.errorDetail)}<br>` : ''}
-      </p>
-      <div style="background:#f8fafc;border-left:4px solid #0284c7;padding:12px 14px;margin:14px 0;font-size:13.5px;line-height:1.55">
-        <strong>Zero-Downtime Fallback Active:</strong> While this alert is unresolved, Choice Properties automatically fails over to any backup key or the deterministic multi-persona description composer so client share links continue generating safely.<br><br>
-        <strong>Recommended Next Step:</strong> ${esc(setupHint)}
+    <div style="font-family:Arial,sans-serif;max-width:600px;color:#0f172a;line-height:1.5">
+      <div style="padding:14px 18px;border-radius:10px;background:${isCritical ? '#fef2f2' : '#fffbeb'};border:1px solid ${isCritical ? '#fecaca' : '#fde68a'};margin-bottom:16px">
+        <strong style="color:${isCritical ? '#b91c1c' : '#92400e'}">${esc(badgeText)}: Choice Properties Gemini Pool</strong>
+      </div>
+      <p>The Gemini key pool reported <strong>${esc(params.alertReason.replace(/_/g, ' '))}</strong> on <strong>${esc(params.keyLabel)}</strong>.</p>
+      <ul>
+        <li><strong>Daily Requests Used:</strong> ${params.dailyRequests} / ${params.dailySoftCap} (${params.usagePct}%)</li>
+        ${params.errorDetail ? `<li><strong>Last API Response:</strong> ${esc(params.errorDetail)}</li>` : ''}
+      </ul>
+      <div style="padding:12px 14px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0">
+        <strong>Next Step:</strong> ${esc(setupHint)}
       </div>
     </div>
   `;
@@ -233,7 +434,7 @@ async function sendGeminiQuotaAdminAlert(params: {
     const res = await sendEmail({
       to: admins[0],
       cc: admins.slice(1).join(', ') || null,
-      subject: `Choice Properties Alert: Gemini Enrichment ${params.alertReason.replace(/_/g, ' ')} (${params.keyLabel})`,
+      subject: `Choice Properties Alert: Gemini ${params.alertReason.replace(/_/g, ' ')} (${params.keyLabel})`,
       html,
     });
     return res.ok;
@@ -242,26 +443,29 @@ async function sendGeminiQuotaAdminAlert(params: {
   }
 }
 
-export async function generateDescriptionWithGeminiPool(
+export async function generateTextWithGeminiPool(
   adminClient: SupabaseClient,
   params: {
-    prompt: string;
+    contents: Array<{ role?: string; parts: Array<{ text: string }> }>;
+    systemInstruction?: string | null;
+    responseMimeType?: string | null;
     temperature?: number;
     maxOutputTokens?: number;
     preferredModel?: string;
     timeoutMs?: number;
+    minLength?: number;
   },
 ): Promise<GeminiCallResult> {
-  const { keys, usingSharedTestKey } = await resolveGeminiEnrichmentKeys();
+  const { keys, usingSharedTestKey } = await resolveGeminiEnrichmentKeys(adminClient);
   if (!keys.length) {
     return {
       ok: false,
       text: null,
       model: null,
       keyLabel: null,
-      usingSharedKey: false,
-      quotaStatus: 'not_configured',
-      error: 'no_gemini_key_configured',
+      usingSharedKey: true,
+      quotaStatus: 'unconfigured',
+      error: 'no_gemini_api_key_configured',
       alertSent: false,
     };
   }
@@ -269,7 +473,6 @@ export async function generateDescriptionWithGeminiPool(
   const softCap = getDailySoftCap();
   const todayUtc = new Date().toISOString().slice(0, 10);
 
-  // Load current cooldown states cleanly (non-fatal if table not queried)
   const stateMap = new Map<string, Record<string, unknown>>();
   try {
     const { data: stateRows } = await adminClient
@@ -281,20 +484,29 @@ export async function generateDescriptionWithGeminiPool(
       stateMap.set(String((r as Record<string, unknown>).key_fingerprint), r as Record<string, unknown>);
     }
   } catch {
-    // Continue even if state read fails
+    // Non-fatal
   }
 
-  const usableKeys = keys.filter((k) => {
-    const st = stateMap.get(k.fingerprint);
-    if (!st) return true;
-    const isSameDay = String(st.usage_date || '') === todayUtc;
-    const status = String(st.status || 'healthy');
-    if (status === 'invalid' || status === 'billing_blocked') return false;
-    if (isSameDay && status === 'exhausted') return false;
-    const cd = st.cooldown_until ? Date.parse(String(st.cooldown_until)) : 0;
-    if (cd > Date.now()) return false;
-    return true;
-  });
+  // Spread traffic across ALL healthy keys: sort by lowest daily requests today, then priority
+  const usableKeys = keys
+    .filter((k) => {
+      if (!k.usableNow || !k.token) return false;
+      const st = stateMap.get(k.fingerprint);
+      if (!st) return true;
+      const isSameDay = String(st.usage_date || '') === todayUtc;
+      const status = String(st.status || 'healthy');
+      if (status === 'invalid' || status === 'billing_blocked') return false;
+      if (isSameDay && status === 'exhausted') return false;
+      const cd = st.cooldown_until ? Date.parse(String(st.cooldown_until)) : 0;
+      if (cd > Date.now()) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const aReqs = Math.max(a.dailyRequests, Number(stateMap.get(a.fingerprint)?.daily_requests || 0));
+      const bReqs = Math.max(b.dailyRequests, Number(stateMap.get(b.fingerprint)?.daily_requests || 0));
+      if (aReqs !== bReqs) return aReqs - bReqs;
+      return a.priority - b.priority;
+    });
 
   if (!usableKeys.length) {
     return {
@@ -311,6 +523,7 @@ export async function generateDescriptionWithGeminiPool(
 
   const primaryModel = (params.preferredModel || Deno.env.get('GEMINI_ENRICHMENT_MODEL') || DEFAULT_PRIMARY_MODEL).trim();
   const timeoutMs = Math.min(Math.max(params.timeoutMs ?? 12000, 3000), 25000);
+  const minLength = Math.max(0, params.minLength ?? 1);
   let lastError = 'gemini_request_failed';
   let lastStatus = 'error';
   let anyAlertSent = false;
@@ -320,18 +533,24 @@ export async function generateDescriptionWithGeminiPool(
     for (let mIdx = 0; mIdx < modelsToTry.length; mIdx++) {
       const model = modelsToTry[mIdx];
       try {
+        const reqBody: Record<string, unknown> = {
+          contents: params.contents,
+          generationConfig: {
+            temperature: params.temperature ?? 0.35,
+            maxOutputTokens: params.maxOutputTokens ?? 420,
+            ...(params.responseMimeType ? { responseMimeType: params.responseMimeType } : {}),
+          },
+        };
+        if (params.systemInstruction) {
+          reqBody.systemInstruction = { parts: [{ text: params.systemInstruction }] };
+        }
+
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key.token)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: params.prompt }] }],
-              generationConfig: {
-                temperature: params.temperature ?? 0.35,
-                maxOutputTokens: params.maxOutputTokens ?? 420,
-              },
-            }),
+            body: JSON.stringify(reqBody),
             signal: AbortSignal.timeout(timeoutMs),
           },
         );
@@ -340,9 +559,20 @@ export async function generateDescriptionWithGeminiPool(
           const gj = await res.json();
           const txt = gj?.candidates?.[0]?.content?.parts?.[0]?.text;
           const cleanTxt = typeof txt === 'string' ? txt.trim() : '';
-          if (cleanTxt.length >= 40) {
+          if (cleanTxt.length >= minLength) {
             let quotaStatus = 'healthy';
             try {
+              if (key.id) {
+                await adminClient.rpc('pipeline_gemini_key_record_use', {
+                  p_key_fingerprint: key.fullFingerprint,
+                  p_success: true,
+                  p_http_status: res.status,
+                  p_error: null,
+                  p_next_status: null,
+                  p_cooldown_seconds: 0,
+                  p_model: model,
+                });
+              }
               const { data: rec } = await adminClient.rpc('record_ai_key_usage', {
                 p_key_fingerprint: key.fingerprint,
                 p_key_label: key.label,
@@ -388,7 +618,6 @@ export async function generateDescriptionWithGeminiPool(
         }
 
         const errBody = await res.text().catch(() => '');
-        // Try fallback model ONLY if HTTP 404 model not found
         if (res.status === 404 && mIdx === 0 && modelsToTry.length > 1) {
           continue;
         }
@@ -398,6 +627,17 @@ export async function generateDescriptionWithGeminiPool(
         lastStatus = classified.nextStatus;
 
         try {
+          if (key.id) {
+            await adminClient.rpc('pipeline_gemini_key_record_use', {
+              p_key_fingerprint: key.fullFingerprint,
+              p_success: false,
+              p_http_status: res.status,
+              p_error: classified.summary,
+              p_next_status: classified.nextStatus,
+              p_cooldown_seconds: classified.cooldownSeconds,
+              p_model: model,
+            });
+          }
           const { data: rec } = await adminClient.rpc('record_ai_key_usage', {
             p_key_fingerprint: key.fingerprint,
             p_key_label: key.label,
@@ -424,9 +664,10 @@ export async function generateDescriptionWithGeminiPool(
             if (sent) anyAlertSent = true;
           }
         } catch {
-          // Non-fatal logging failure
+          // Non-fatal
         }
-        break; // Move to next key candidate on quota/auth error
+
+        break;
       } catch (err) {
         lastError = err instanceof Error ? err.message : 'gemini_network_error';
         lastStatus = 'rate_limited';
@@ -447,8 +688,28 @@ export async function generateDescriptionWithGeminiPool(
   };
 }
 
+export async function generateDescriptionWithGeminiPool(
+  adminClient: SupabaseClient,
+  params: {
+    prompt: string;
+    temperature?: number;
+    maxOutputTokens?: number;
+    preferredModel?: string;
+    timeoutMs?: number;
+  },
+): Promise<GeminiCallResult> {
+  return await generateTextWithGeminiPool(adminClient, {
+    contents: [{ parts: [{ text: params.prompt }] }],
+    temperature: params.temperature ?? 0.35,
+    maxOutputTokens: params.maxOutputTokens ?? 420,
+    preferredModel: params.preferredModel,
+    timeoutMs: params.timeoutMs,
+    minLength: 40,
+  });
+}
+
 export async function getGeminiKeyPoolStatus(adminClient: SupabaseClient): Promise<GeminiPoolHealthSummary> {
-  const { keys, dedicatedConfigured, usingSharedTestKey } = await resolveGeminiEnrichmentKeys();
+  const { keys, dedicatedConfigured, usingSharedTestKey } = await resolveGeminiEnrichmentKeys(adminClient);
   const softCap = getDailySoftCap();
   const todayUtc = new Date().toISOString().slice(0, 10);
 
@@ -471,37 +732,48 @@ export async function getGeminiKeyPoolStatus(adminClient: SupabaseClient): Promi
   const summaryKeys = keys.map((k) => {
     const st = byFp.get(k.fingerprint);
     const sameDay = st && String(st.usage_date || '') === todayUtc;
-    const reqs = sameDay ? Number(st.daily_requests || 0) : 0;
-    const succ = sameDay ? Number(st.daily_successes || 0) : 0;
-    const fail = sameDay ? Number(st.daily_failures || 0) : 0;
-    const rawStatus = st ? String(st.status || 'healthy') : 'healthy';
+    const reqs = Math.max(k.dailyRequests, sameDay ? Number(st.daily_requests || 0) : 0);
+    const succ = Math.max(k.dailySuccesses, sameDay ? Number(st.daily_successes || 0) : 0);
+    const fail = Math.max(k.dailyFailures, sameDay ? Number(st.daily_failures || 0) : 0);
+    const rawStatus = k.id ? k.status : (st ? String(st.status || 'healthy') : 'healthy');
     const effectiveStatus =
       !sameDay && (rawStatus === 'exhausted' || rawStatus === 'rate_limited' || rawStatus === 'warning_80pct')
-        ? 'healthy'
+        ? (k.id ? 'active' : 'healthy')
         : rawStatus;
 
     return {
+      id: k.id,
+      key_fingerprint: k.fullFingerprint,
+      token_suffix: k.tokenSuffix,
       key_label: k.label,
+      source: k.source,
+      priority: k.priority,
+      enabled: k.enabled,
       is_dedicated_enrichment: k.isDedicatedEnrichment,
       status: effectiveStatus,
+      usable_now: k.usableNow,
       daily_requests: reqs,
       daily_successes: succ,
       daily_failures: fail,
-      daily_soft_cap: softCap,
-      usage_pct: Math.min(100, Math.round((reqs / softCap) * 1000) / 10),
-      last_http_status: st?.last_http_status != null ? Number(st.last_http_status) : null,
-      last_error: st?.last_error ? String(st.last_error) : null,
-      last_used_at: st?.last_used_at ? String(st.last_used_at) : null,
-      cooldown_until: st?.cooldown_until ? String(st.cooldown_until) : null,
+      daily_soft_cap: k.dailySoftCap || softCap,
+      usage_pct: Math.min(100, Math.round((reqs / (k.dailySoftCap || softCap)) * 1000) / 10),
+      last_http_status: k.lastHttpStatus ?? (st?.last_http_status != null ? Number(st.last_http_status) : null),
+      last_error: k.lastError || (st?.last_error ? String(st.last_error) : null),
+      last_model: k.lastModel || (st?.last_model ? String(st.last_model) : null),
+      last_used_at: k.lastUsedAt || (st?.last_used_at ? String(st.last_used_at) : null),
+      cooldown_until: k.cooldownUntil || (st?.cooldown_until ? String(st.cooldown_until) : null),
     };
   });
 
-  const alertActive = summaryKeys.some((k) => k.status !== 'healthy');
+  const usableCount = summaryKeys.filter((k) => k.usable_now).length;
+  const alertActive = usableCount === 0 || summaryKeys.some((k) => k.status === 'invalid' || k.status === 'billing_blocked');
 
   return {
     dedicated_configured: dedicatedConfigured,
     using_shared_test_key: usingSharedTestKey,
-    configured_key_count: keys.length,
+    configured_key_count: summaryKeys.length,
+    active_count: usableCount,
+    usable_count: usableCount,
     daily_soft_cap: softCap,
     keys: summaryKeys,
     alert_active: alertActive,

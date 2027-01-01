@@ -18,7 +18,16 @@ import {
   type DescriptionMode,
   type EnrichmentResult,
 } from '../_shared/description-enrichment.ts';
-import { getGeminiKeyPoolStatus } from '../_shared/gemini-enrichment-pool.ts';
+import {
+  encryptGeminiToken,
+  fingerprintGeminiToken,
+  generateTextWithGeminiPool,
+  getDailySoftCap,
+  getGeminiKeyPoolStatus,
+  maskGeminiToken,
+  probeGeminiToken,
+  resolveGeminiEnrichmentKeys,
+} from '../_shared/gemini-enrichment-pool.ts';
 import {
   generateSituationAwareDescriptions,
   hydrateAndVerifyPropertiesBatch,
@@ -185,10 +194,179 @@ Deno.serve(async (req) => {
     : undefined;
 
   try {
-    // ── 0. Gemini Key Pool & Quota Health ───────────────────────────────────
-    if (action === 'gemini_health') {
+    // ── 0. Gemini Key Pool & Quota Health + Vault Management ─────────────────
+    if (action === 'gemini_health' || action === 'list_gemini_keys') {
       const pool = await getGeminiKeyPoolStatus(adminClient);
       return jsonResp({ ok: true, ai_pool: pool }, 200, origin);
+    }
+
+    if (action === 'add_gemini_key' || action === 'add_gemini_keys_bulk') {
+      const rawList = Array.isArray(body.tokens)
+        ? body.tokens.map((x) => String(x || '').trim()).filter(Boolean)
+        : typeof body.tokens === 'string'
+          ? body.tokens.split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean)
+          : [String(body.token || body.api_key || '').trim()].filter(Boolean);
+      const uniqueTokens = Array.from(new Set(rawList)).filter((t) => t.length >= 20);
+      if (!uniqueTokens.length) {
+        return jsonResp({ ok: false, error: 'valid_gemini_token_required' }, 400, origin);
+      }
+      const validateLive = body.validate_live !== false;
+      const customLabel = typeof body.label === 'string' && body.label.trim() ? body.label.trim() : null;
+      const basePriority = Number.isFinite(Number(body.priority)) ? Math.min(Math.max(Math.round(Number(body.priority)), 1), 9999) : 30;
+      const softCap = Number.isFinite(Number(body.daily_soft_cap)) ? Math.min(Math.max(Math.round(Number(body.daily_soft_cap)), 50), 100000) : getDailySoftCap();
+
+      const added: Array<Record<string, unknown>> = [];
+      const rejected: Array<Record<string, unknown>> = [];
+      const nowIso = new Date().toISOString();
+
+      for (let i = 0; i < uniqueTokens.length; i++) {
+        const tok = uniqueTokens[i];
+        let probe = null;
+        if (validateLive) {
+          probe = await probeGeminiToken(tok);
+          if (!probe.ok && probe.status === 'invalid') {
+            rejected.push({ token_suffix: maskGeminiToken(tok), error: probe.error || 'invalid_gemini_key' });
+            continue;
+          }
+        }
+        const fp = await fingerprintGeminiToken(tok);
+        const suffix = maskGeminiToken(tok);
+        const enc = await encryptGeminiToken(tok);
+        const label = uniqueTokens.length === 1 && customLabel
+          ? customLabel
+          : (customLabel ? `${customLabel} #${i + 1}` : `Gemini Key (${suffix})`);
+
+        const { data: savedRow, error: upErr } = await adminClient
+          .schema('pipeline')
+          .from('gemini_api_keys')
+          .upsert({
+            label,
+            key_fingerprint: fp,
+            encrypted_token: enc,
+            token_suffix: suffix,
+            source: 'admin_pool',
+            priority: basePriority + i,
+            enabled: true,
+            status: probe ? probe.status : 'active',
+            daily_soft_cap: softCap,
+            last_error: probe?.error || null,
+            last_http_status: probe ? probe.statusCode : null,
+            last_checked_at: probe ? nowIso : null,
+            updated_at: nowIso,
+          }, { onConflict: 'key_fingerprint' })
+          .select('id, label, key_fingerprint, token_suffix, source, priority, enabled, status, daily_requests, daily_soft_cap, last_error')
+          .single();
+
+        if (upErr) {
+          rejected.push({ token_suffix: suffix, error: upErr.message });
+        } else if (savedRow) {
+          added.push(savedRow as Record<string, unknown>);
+        }
+      }
+
+      if (uniqueTokens.length === 1 && added.length === 0) {
+        return jsonResp({ ok: false, error: String(rejected[0]?.error || 'invalid_gemini_key'), rejected }, 400, origin);
+      }
+
+      const pool = await getGeminiKeyPoolStatus(adminClient);
+      return jsonResp({
+        ok: true,
+        added_count: added.length,
+        rejected_count: rejected.length,
+        added,
+        rejected,
+        ai_pool: pool,
+      }, 200, origin);
+    }
+
+    if (action === 'probe_gemini_keys') {
+      const resolved = await resolveGeminiEnrichmentKeys(adminClient);
+      const targetFp = typeof body.key_fingerprint === 'string' && body.key_fingerprint.trim() ? body.key_fingerprint.trim() : null;
+      const targets = targetFp
+        ? resolved.keys.filter((k) => k.fullFingerprint === targetFp || k.fingerprint === targetFp)
+        : resolved.keys;
+      const nowIso = new Date().toISOString();
+
+      await Promise.all(targets.map(async (k) => {
+        if (!k.token) return;
+        const probe = await probeGeminiToken(k.token);
+        const nextStatus = !k.enabled ? 'disabled' : probe.status;
+        if (k.id) {
+          await adminClient.schema('pipeline').from('gemini_api_keys').update({
+            status: nextStatus,
+            cooldown_until: nextStatus === 'active' ? null : k.cooldownUntil,
+            last_error: probe.error,
+            last_http_status: probe.statusCode,
+            last_checked_at: nowIso,
+            updated_at: nowIso,
+          }).eq('key_fingerprint', k.fullFingerprint);
+        }
+      }));
+
+      const pool = await getGeminiKeyPoolStatus(adminClient);
+      return jsonResp({ ok: true, checked_count: targets.length, ai_pool: pool }, 200, origin);
+    }
+
+    if (action === 'update_gemini_key') {
+      const id = typeof body.id === 'string' ? body.id.trim() : '';
+      const fp = typeof body.key_fingerprint === 'string' ? body.key_fingerprint.trim() : '';
+      if (!id && !fp) return jsonResp({ ok: false, error: 'key_id_or_fingerprint_required' }, 400, origin);
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (typeof body.label === 'string' && body.label.trim()) patch.label = body.label.trim();
+      if (typeof body.enabled === 'boolean') {
+        patch.enabled = body.enabled;
+        patch.status = body.enabled ? 'active' : 'disabled';
+        if (body.enabled) { patch.cooldown_until = null; patch.last_error = null; }
+      }
+      if (body.reset_status === true) {
+        patch.enabled = true;
+        patch.status = 'active';
+        patch.cooldown_until = null;
+        patch.last_error = null;
+        patch.last_http_status = null;
+      }
+      let q = adminClient.schema('pipeline').from('gemini_api_keys').update(patch);
+      q = id ? q.eq('id', id) : q.eq('key_fingerprint', fp);
+      const { data: updated, error: uErr } = await q.select('id, label, key_fingerprint, token_suffix, enabled, status').maybeSingle();
+      if (uErr) return jsonResp({ ok: false, error: uErr.message }, 500, origin);
+      if (!updated) return jsonResp({ ok: false, error: 'key_not_found' }, 404, origin);
+      const pool = await getGeminiKeyPoolStatus(adminClient);
+      return jsonResp({ ok: true, key: updated, ai_pool: pool }, 200, origin);
+    }
+
+    if (action === 'delete_gemini_key') {
+      const id = typeof body.id === 'string' ? body.id.trim() : '';
+      const fp = typeof body.key_fingerprint === 'string' ? body.key_fingerprint.trim() : '';
+      if (!id && !fp) return jsonResp({ ok: false, error: 'key_id_or_fingerprint_required' }, 400, origin);
+      let q = adminClient.schema('pipeline').from('gemini_api_keys').delete();
+      q = id ? q.eq('id', id) : q.eq('key_fingerprint', fp);
+      const { error: dErr } = await q;
+      if (dErr) return jsonResp({ ok: false, error: dErr.message }, 500, origin);
+      const pool = await getGeminiKeyPoolStatus(adminClient);
+      return jsonResp({ ok: true, deleted: true, ai_pool: pool }, 200, origin);
+    }
+
+    if (action === 'pool_generate') {
+      const contents = Array.isArray(body.contents) ? body.contents : [];
+      if (!contents.length) return jsonResp({ ok: false, error: 'contents_required' }, 400, origin);
+      const gen = await generateTextWithGeminiPool(adminClient, {
+        contents: contents as Array<{ role?: string; parts: Array<{ text: string }> }>,
+        systemInstruction: typeof body.systemInstruction === 'string' ? body.systemInstruction : null,
+        responseMimeType: typeof body.responseMimeType === 'string' ? body.responseMimeType : null,
+        temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
+        maxOutputTokens: typeof body.maxOutputTokens === 'number' ? body.maxOutputTokens : undefined,
+        preferredModel: typeof body.preferredModel === 'string' ? body.preferredModel : undefined,
+        timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : 11000,
+        minLength: 1,
+      });
+      return jsonResp({
+        ok: gen.ok,
+        text: gen.text,
+        model: gen.model,
+        keyLabel: gen.keyLabel,
+        quotaStatus: gen.quotaStatus,
+        error: gen.error,
+      }, gen.ok ? 200 : 502, origin);
     }
 
     // ── 1. Enrich Single Property (or save_manual_enrichment / dry_run) ──────

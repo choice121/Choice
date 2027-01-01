@@ -46,6 +46,10 @@ import {
   detectAndTranslateToEnglish,
   translateEnglishReply,
   extractPreferenceUpdates,
+  maybeAutoEnqueueCuration,
+  getKeyPoolOverview,
+  manageKeyPool,
+  prepareCurationReplyDraft,
 } from '../../_lib/assistant-core.js';
 
 
@@ -127,6 +131,8 @@ export async function onRequest(context) {
       const body = await readBody(request);
       const updated = await updateCustomer(env, custIdMatch[1], body);
       if (!updated) return jsonResponse({ ok: false, error: 'Customer not found' }, 404);
+      const wu = typeof context.waitUntil === 'function' ? context.waitUntil.bind(context) : null;
+      await maybeAutoEnqueueCuration(env, updated, wu, { auto: true }).catch(() => {});
       return jsonResponse({ ok: true, customer: updated });
     }
 
@@ -521,6 +527,9 @@ export async function onRequest(context) {
 
     // 26. POST /api/assistant/curation-action (Unified Proxy to client-curation Edge Function)
     if (pathname === '/api/assistant/curation-action' && method === 'POST') {
+      if (!authCheck.ok || authCheck.actor === 'inbound_relay') {
+        return jsonResponse({ ok: false, error: 'admin_required' }, 403);
+      }
       const body = await readBody(request);
       const { url, serviceKey } = getSupabaseConfig(env);
       if (!url || !serviceKey) return jsonResponse({ ok: false, error: 'supabase_unconfigured' }, 503);
@@ -725,6 +734,39 @@ export async function onRequest(context) {
         sample_threads: body.sample_threads || [],
       });
       return jsonResponse(out, 201);
+    }
+
+    // 35. GET & POST /api/assistant/pools (Encrypted Apify + Gemini Key Pools & Auto-Scrape Controls)
+    if (pathname === '/api/assistant/pools' && method === 'GET') {
+      if (!authCheck.ok || authCheck.actor === 'inbound_relay') {
+        return jsonResponse({ ok: false, error: 'admin_required' }, 403);
+      }
+      const overview = await getKeyPoolOverview(env);
+      return jsonResponse(overview);
+    }
+    if (pathname === '/api/assistant/pools' && method === 'POST') {
+      if (!authCheck.ok || authCheck.actor === 'inbound_relay') {
+        return jsonResponse({ ok: false, error: 'admin_required' }, 403);
+      }
+      const body = await readBody(request);
+      const out = await manageKeyPool(env, body);
+      return jsonResponse(out);
+    }
+
+    // 36. POST /api/assistant/curations/:id/draft-reply (Translate + Load Curated Share Draft into Copilot Composer)
+    const curDraftMatch = pathname.match(/^\/api\/assistant\/curations\/([^/]+)\/draft-reply$/);
+    if (curDraftMatch && method === 'POST') {
+      if (!authCheck.ok || authCheck.actor === 'inbound_relay') {
+        return jsonResponse({ ok: false, error: 'admin_required' }, 403);
+      }
+      const cid = decodeURIComponent(curDraftMatch[1]);
+      const body = await readBody(request);
+      const out = await prepareCurationReplyDraft(env, {
+        curationId: cid,
+        customerId: body.customer_id || body.customerId || null,
+        approve: body.approve === true,
+      });
+      return jsonResponse(out);
     }
 
     return jsonResponse({ ok: false, error: 'Endpoint not found' }, 404);

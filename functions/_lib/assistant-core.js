@@ -460,13 +460,138 @@ export function getCustomerPreferredLanguage(messages = [], fallbackCustomer = n
   return null;
 }
 
+function getLocalGeminiKeys(env = {}) {
+  const keys = [];
+  const push = (v) => {
+    const raw = String(v || '').trim();
+    if (!raw) return;
+    for (const part of raw.split(/[\r\n,;]+/)) {
+      const t = part.trim();
+      if (t.length >= 20 && !keys.includes(t)) keys.push(t);
+    }
+  };
+  push(env?.GEMINI_API_KEYS);
+  push(env?.GEMINI_ENRICHMENT_API_KEYS);
+  for (let i = 1; i <= 20; i++) push(env?.['GEMINI_API_KEY_' + i]);
+  push(env?.GEMINI_ENRICHMENT_API_KEY);
+  push(env?.GEMINI_API_KEY);
+  return keys;
+}
+
+async function callGeminiDirectKey(apiKey, {
+  systemInstruction = '',
+  contents = [],
+  temperature = 0.3,
+  maxOutputTokens = 400,
+  responseMimeType = '',
+  preferredModel = 'gemini-3.5-flash-lite',
+  timeoutMs = 8000,
+}) {
+  const model = preferredModel || 'gemini-3.5-flash-lite';
+  const genCfg = { temperature, maxOutputTokens };
+  if (responseMimeType) genCfg.responseMimeType = responseMimeType;
+  const payload = {
+    contents,
+    generationConfig: genCfg,
+  };
+  if (systemInstruction) {
+    payload.systemInstruction = { parts: [{ text: systemInstruction }] };
+  }
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(timeoutMs),
+    },
+  );
+  if (!res.ok) return { ok: false, status: res.status, text: '' };
+  const data = await res.json().catch(() => null);
+  const out = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+  if (!out) return { ok: false, status: res.status, text: '' };
+  return { ok: true, status: res.status, text: out, model };
+}
+
+export async function callGeminiWithPool(env, {
+  systemInstruction = '',
+  contents = [],
+  temperature = 0.3,
+  maxOutputTokens = 400,
+  responseMimeType = '',
+  preferredModel = 'gemini-3.5-flash-lite',
+  timeoutMs = 8500,
+} = {}) {
+  const localKeys = getLocalGeminiKeys(env);
+  const tryPoolEdge = async () => {
+    const { url, serviceKey } = getSupabaseConfig(env);
+    if (!url || !serviceKey) return { ok: false, text: '' };
+    try {
+      const pRes = await fetch(`${url}/functions/v1/enrich-description`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+        body: JSON.stringify({
+          action: 'pool_generate',
+          contents,
+          systemInstruction: systemInstruction || undefined,
+          responseMimeType: responseMimeType || undefined,
+          temperature,
+          maxOutputTokens,
+          preferredModel,
+          timeoutMs,
+        }),
+        signal: AbortSignal.timeout(Math.max(timeoutMs + 2500, 10000)),
+      });
+      if (!pRes.ok) return { ok: false, text: '' };
+      const pJson = await pRes.json().catch(() => null);
+      if (pJson?.ok && typeof pJson?.text === 'string' && pJson.text.trim()) {
+        return { ok: true, text: pJson.text.trim(), model: pJson.model || preferredModel || 'gemini-pool' };
+      }
+    } catch (_) {}
+    return { ok: false, text: '' };
+  };
+
+  // Hit the 10+ encrypted DB vault pool first when CF has 0-1 local keys so traffic spreads automatically
+  if (localKeys.length <= 1) {
+    const edgeOut = await tryPoolEdge();
+    if (edgeOut.ok) return edgeOut;
+  }
+
+  if (localKeys.length > 0) {
+    const startIdx = Math.floor(Date.now() / 1000) % localKeys.length;
+    const tries = Math.min(localKeys.length, 3);
+    for (let i = 0; i < tries; i++) {
+      const key = localKeys[(startIdx + i) % localKeys.length];
+      try {
+        const out = await callGeminiDirectKey(key, {
+          systemInstruction,
+          contents,
+          temperature,
+          maxOutputTokens,
+          responseMimeType,
+          preferredModel,
+          timeoutMs,
+        });
+        if (out.ok) return out;
+      } catch (_) {}
+    }
+  }
+
+  if (localKeys.length > 1) {
+    const edgeOut = await tryPoolEdge();
+    if (edgeOut.ok) return edgeOut;
+  }
+
+  return { ok: false, text: '' };
+}
+
 export async function detectAndTranslateToEnglish(env, text = '') {
   const raw = stripGoogleVoiceBoilerplate(text);
-  if (!raw) {
-    return { isEnglish: true, languageCode: 'en', languageLabel: 'English', englishText: raw };
-  }
-  const apiKey = String(env?.GEMINI_API_KEY || '').trim();
-  if (!isLikelyNonEnglish(raw) || !apiKey) {
+  if (!raw || !isLikelyNonEnglish(raw)) {
     return { isEnglish: true, languageCode: 'en', languageLabel: 'English', englishText: raw };
   }
   try {
@@ -478,20 +603,16 @@ export async function detectAndTranslateToEnglish(env, text = '') {
       '- "languageLabel": short English language name (e.g. "Spanish", "French", "Portuguese", "English")',
       '- "englishText": clear natural English translation (or original text if isEnglish is true). Preserve numbers, budgets, dates, cities, and names accurately.',
     ].join('\n');
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: sysPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: raw }] }],
-        generationConfig: { temperature: 0.1, maxOutputTokens: 360, responseMimeType: 'application/json' },
-      }),
-      signal: AbortSignal.timeout(7000),
+    const out = await callGeminiWithPool(env, {
+      systemInstruction: sysPrompt,
+      contents: [{ role: 'user', parts: [{ text: raw }] }],
+      temperature: 0.1,
+      maxOutputTokens: 360,
+      responseMimeType: 'application/json',
+      timeoutMs: 7500,
     });
-    if (!res.ok) return { isEnglish: true, languageCode: 'en', languageLabel: 'English', englishText: raw };
-    const data = await res.json().catch(() => null);
-    const jsonTxt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const parsed = JSON.parse(jsonTxt);
+    if (!out.ok || !out.text) return { isEnglish: true, languageCode: 'en', languageLabel: 'English', englishText: raw };
+    const parsed = JSON.parse(out.text);
     const code = String(parsed.languageCode || 'en').trim().toLowerCase().slice(0, 8) || 'en';
     const isEn = parsed.isEnglish === true || code === 'en';
     if (isEn) return { isEnglish: true, languageCode: 'en', languageLabel: 'English', englishText: raw };
@@ -524,17 +645,6 @@ export async function translateEnglishReply(env, {
       modelUsed: 'none',
     };
   }
-  const apiKey = String(env?.GEMINI_API_KEY || '').trim();
-  if (!apiKey) {
-    return {
-      ok: false,
-      englishText: cleanEn,
-      translatedText: cleanEn,
-      targetLanguageCode: code,
-      languageLabel: label,
-      modelUsed: 'unavailable',
-    };
-  }
   try {
     const sysPrompt = [
       `Translate this English leasing coordinator SMS reply into natural, warm, polite ${label}.`,
@@ -543,31 +653,27 @@ export async function translateEnglishReply(env, {
       'Never add voucher wording, harsh/scary requirements, quotes around the message, or explanations.',
       'Return ONLY the translated SMS message ready to send.',
     ].filter(Boolean).join(' ');
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: sysPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: cleanEn }] }],
-        generationConfig: { temperature: 0.25, maxOutputTokens: 520 },
-      }),
-      signal: AbortSignal.timeout(7500),
+    const gOut = await callGeminiWithPool(env, {
+      systemInstruction: sysPrompt,
+      contents: [{ role: 'user', parts: [{ text: cleanEn }] }],
+      temperature: 0.25,
+      maxOutputTokens: 520,
+      timeoutMs: 8000,
     });
-    if (!res.ok) {
-      return { ok: false, englishText: cleanEn, translatedText: cleanEn, targetLanguageCode: code, languageLabel: label, modelUsed: 'error' };
+    if (!gOut.ok || !gOut.text) {
+      return { ok: false, englishText: cleanEn, translatedText: cleanEn, targetLanguageCode: code, languageLabel: label, modelUsed: 'unavailable' };
     }
-    const data = await res.json().catch(() => null);
-    const out = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim().replace(/^["']|["']$/g, '').trim();
-    if (!out) {
+    const cleaned = String(gOut.text || '').trim().replace(/^["']|["']$/g, '').trim();
+    if (!cleaned) {
       return { ok: false, englishText: cleanEn, translatedText: cleanEn, targetLanguageCode: code, languageLabel: label, modelUsed: 'empty' };
     }
     return {
       ok: true,
       englishText: cleanEn,
-      translatedText: out,
+      translatedText: cleaned,
       targetLanguageCode: code,
       languageLabel: label,
-      modelUsed: 'gemini-3.5-flash-lite',
+      modelUsed: gOut.model || 'gemini-pool',
     };
   } catch (_) {
     return { ok: false, englishText: cleanEn, translatedText: cleanEn, targetLanguageCode: code, languageLabel: label, modelUsed: 'error' };
@@ -1126,8 +1232,6 @@ function normalizePhoneE164(raw) {
 }
 
 async function tryGeminiPolish(env, { draftText, customer, incomingMessage, operatorNotes, policies, learnedRules = [] }) {
-  const apiKey = String(env?.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
   const sysPrompt = [
     'You write warm, calm, human SMS replies for Choice Properties (site: https://choice-properties-site.pages.dev).',
     'STYLE (learned from 2,570 real owner chats): Aim for ~25 to 45 words (2 to 3 short, easy-to-read sentences). Sound natural and supportive, never robotic or overly formal.',
@@ -1159,20 +1263,14 @@ async function tryGeminiPolish(env, { draftText, customer, incomingMessage, oper
     'Suggested draft: ' + draftText,
   ].filter(Boolean).join('\n');
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: sysPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: { temperature: 0.3, maxOutputTokens: 280 },
-      }),
-      signal: AbortSignal.timeout(6500),
+    const gOut = await callGeminiWithPool(env, {
+      systemInstruction: sysPrompt,
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      temperature: 0.3,
+      maxOutputTokens: 280,
+      timeoutMs: 6500,
     });
-    if (!res.ok) return null;
-    const data = await res.json().catch(() => null);
-    const out = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    return typeof out === 'string' && out.trim() ? out.trim() : null;
+    return gOut.ok && gOut.text ? gOut.text : null;
   } catch (_) {
     return null;
   }
@@ -1487,6 +1585,9 @@ export async function ingestExternalInquiry(
         metadata: draftMeta,
       }).catch(() => {});
     }
+    // Auto-enqueue catalog match / Zillow scrape whenever 4/4 criteria are complete
+    const refreshedCustomer = await getCustomer(env, customer.id).catch(() => customer);
+    await maybeAutoEnqueueCuration(env, refreshedCustomer || customer, waitUntil, { auto: true, awaitResult: true }).catch(() => {});
     // Calm smart reminder: wait until draft + translation are saved, then send ONE grouped summary
     if (!suppressPush) {
       await evaluateAndSendSmartReminder(env, { reason: 'draft_ready' }).catch(() => {});
@@ -1754,7 +1855,7 @@ export async function coachDraft(env, {
   let finalDraft = baseDraft;
   let modelUsed = 'deterministic-coach-fallback';
 
-  if (apiKey) {
+  {
     const sysPrompt = [
       'You are the Choice Properties Leasing Copilot AI editor.',
       'Rewrite the coordinator reply strictly following the OPERATOR_TWIST_INSTRUCTION and all LEARNED_RULES.',
@@ -1782,26 +1883,16 @@ export async function coachDraft(env, {
     ].filter(Boolean).join('\n\n');
 
     try {
-      const gRes = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(apiKey),
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: sysPrompt }] },
-            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-            generationConfig: { temperature: 0.35, maxOutputTokens: 520 },
-          }),
-          signal: AbortSignal.timeout(8000),
-        },
-      );
-      if (gRes.ok) {
-        const gJson = await gRes.json().catch(() => null);
-        const rawOut = gJson?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (typeof rawOut === 'string' && rawOut.trim()) {
-          finalDraft = scrubClientCopy(rawOut.trim()).replace(/\s{2,}/g, ' ').trim();
-          modelUsed = 'gemini-3.5-flash-lite';
-        }
+      const gOut = await callGeminiWithPool(env, {
+        systemInstruction: sysPrompt,
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        temperature: 0.35,
+        maxOutputTokens: 520,
+        timeoutMs: 8000,
+      });
+      if (gOut.ok && gOut.text) {
+        finalDraft = scrubClientCopy(gOut.text).replace(/\s{2,}/g, ' ').trim();
+        modelUsed = gOut.model || 'gemini-pool';
       }
     } catch (_) {}
   }
@@ -1860,7 +1951,7 @@ export async function getMobileCopilotSync(env, { since = null, limit = 80, sour
     }),
     sbFetch(
       env,
-      '/rest/v1/client_curation_queue?select=id,customer_id,status,target_city,target_state,verified_available_count,share_url,updated_at&order=updated_at.desc&limit=20',
+      '/rest/v1/client_curation_queue?select=id,customer_id,status,target_city,target_state,target_beds,publish_max_rent,verified_available_count,share_url,draft_client_message,last_error,created_at,updated_at&order=updated_at.desc&limit=30',
     ),
     listLearnedRules(env),
     getReminderSettings(env).catch(() => null),
@@ -2065,6 +2156,10 @@ const DEFAULT_REMINDER_SETTINGS = {
   notify_drafts: true,
   notify_unreplied: true,
   notify_batches: true,
+  auto_scrape_enabled: true,
+  auto_scrape_target_count: 10,
+  auto_scrape_cooldown_hours: 24,
+  auto_scrape_daily_usd_cap: 5.0,
   last_sent_at: null,
   last_signature: null,
   last_summary: null,
@@ -2121,6 +2216,13 @@ export async function updateReminderSettings(env, patch = {}) {
   if (typeof patch.notify_drafts === 'boolean') safe.notify_drafts = patch.notify_drafts;
   if (typeof patch.notify_unreplied === 'boolean') safe.notify_unreplied = patch.notify_unreplied;
   if (typeof patch.notify_batches === 'boolean') safe.notify_batches = patch.notify_batches;
+  if (typeof patch.auto_scrape_enabled === 'boolean') safe.auto_scrape_enabled = patch.auto_scrape_enabled;
+  if (patch.auto_scrape_target_count !== undefined) safe.auto_scrape_target_count = clamp(patch.auto_scrape_target_count, 4, 20, 10);
+  if (patch.auto_scrape_cooldown_hours !== undefined) safe.auto_scrape_cooldown_hours = clamp(patch.auto_scrape_cooldown_hours, 1, 168, 24);
+  if (patch.auto_scrape_daily_usd_cap !== undefined) {
+    const cap = Number(patch.auto_scrape_daily_usd_cap);
+    if (Number.isFinite(cap)) safe.auto_scrape_daily_usd_cap = Math.min(100, Math.max(0.5, Number(cap.toFixed(2))));
+  }
 
   const res = await sbFetch(env, '/rest/v1/copilot_reminder_state?id=eq.default', {
     method: 'PATCH',
@@ -2402,12 +2504,11 @@ export async function chatWithCustomerAi(env, {
     ? learnedRules.slice(0, 12).map((r) => '- ' + r.rule_text).join('\n')
     : '(none)';
 
-  const apiKey = String(env.GEMINI_API_KEY || '').trim();
   let assistantMessage = '';
   let updatedDraft = '';
   let modelUsed = 'deterministic-assistant';
 
-  if (apiKey) {
+  {
     try {
       const sysPrompt = [
         'You are the private Choice Properties mobile assistant working inside ONE customer thread.',
@@ -2420,7 +2521,7 @@ export async function chatWithCustomerAi(env, {
         '- NEVER include voucher wording, "private tour", "private placement", "self-guided tour", scary/harsh requirements, or robotic disclaimers inside "updatedDraft".',
         '- Keep "updatedDraft" natural, varied, friendly, and ready to copy into Google Voice.',
         'SAVED OWNER RULES:\n' + ruleText,
-        'KEY POLICIES: App fee $' + (policies?.app_fee_amount ?? 65) + ' (credit protection included if not approved).',
+        'KEY POLICIES: App fee $' + (policies?.app_fee_amount ?? 50) + ' per adult with 2 application credits valid 30 days if not approved (24-48h review).',
       ].join('\n');
 
       const userPayload = [
@@ -2439,29 +2540,19 @@ export async function chatWithCustomerAi(env, {
         'OWNER INSTRUCTION: ' + userPrompt,
       ].join('\n\n');
 
-      const gRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: sysPrompt }] },
-            contents: [{ role: 'user', parts: [{ text: userPayload }] }],
-            generationConfig: {
-              temperature: 0.45,
-              maxOutputTokens: 520,
-              responseMimeType: 'application/json',
-            },
-          }),
-        },
-      );
-      if (gRes.ok) {
-        const gJson = await gRes.json().catch(() => null);
-        const raw = gJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const parsed = JSON.parse(raw);
+      const gOut = await callGeminiWithPool(env, {
+        systemInstruction: sysPrompt,
+        contents: [{ role: 'user', parts: [{ text: userPayload }] }],
+        temperature: 0.45,
+        maxOutputTokens: 520,
+        responseMimeType: 'application/json',
+        timeoutMs: 9000,
+      });
+      if (gOut.ok && gOut.text) {
+        const parsed = JSON.parse(gOut.text);
         assistantMessage = String(parsed.assistantMessage || '').trim();
         updatedDraft = scrubClientCopy(String(parsed.updatedDraft || '').trim());
-        modelUsed = 'gemini-3.5-flash-lite';
+        modelUsed = gOut.model || 'gemini-pool';
       }
     } catch {}
   }
@@ -2601,8 +2692,7 @@ export async function analyzeAndSaveTakeoutReport(env, {
   const safeThreads = Array.isArray(sample_threads) ? sample_threads.slice(0, 20) : [];
 
   let aiAnalysis = null;
-  const apiKey = String(env?.GEMINI_API_KEY || '').trim();
-  if (apiKey && (safePairs.length > 0 || safeThreads.length > 0)) {
+  if (safePairs.length > 0 || safeThreads.length > 0) {
     try {
       const sysPrompt = [
         'You are analyzing anonymized historical Google Voice SMS conversations for Choice Properties (a residential leasing coordinator).',
@@ -2621,24 +2711,16 @@ export async function analyzeAndSaveTakeoutReport(env, {
           `${i + 1}. [${p.topic || 'general'}/${p.lang || 'en'}] CLIENT: ${String(p.client || '').slice(0, 240)} || OWNER: ${String(p.owner || '').slice(0, 280)}`
         ).join('\n'),
       ].join('\n\n');
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: sysPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: {
-            temperature: 0.3,
-            maxOutputTokens: 1200,
-            responseMimeType: 'application/json',
-          },
-        }),
-        signal: AbortSignal.timeout(18000),
+      const gOut = await callGeminiWithPool(env, {
+        systemInstruction: sysPrompt,
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        temperature: 0.3,
+        maxOutputTokens: 1200,
+        responseMimeType: 'application/json',
+        timeoutMs: 18000,
       });
-      if (res.ok) {
-        const data = await res.json().catch(() => null);
-        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        aiAnalysis = JSON.parse(raw);
+      if (gOut.ok && gOut.text) {
+        aiAnalysis = JSON.parse(gOut.text);
       }
     } catch (_) {
       aiAnalysis = null;
@@ -2668,5 +2750,237 @@ export async function analyzeAndSaveTakeoutReport(env, {
       stats: safeStats,
       ai_analysis: aiAnalysis,
     },
+  };
+}
+
+
+// ============================================================================
+// Auto-Scrape 4/4 Criteria Trigger, Multi-Key Pool Vault & Curation Draft Reply
+// ============================================================================
+
+export function customerHasFourOfFourCriteria(customer) {
+  if (!customer || typeof customer !== 'object') return false;
+  const city = String(customer.target_city || '').trim();
+  const beds = Number(customer.target_beds || 0);
+  const budget = Number(customer.max_budget || 0);
+  const moveIn = String(customer.move_in_date || customer.target_move_in_date || customer.move_in_window || '').trim();
+  return Boolean(city && Number.isFinite(beds) && beds > 0 && Number.isFinite(budget) && budget > 0 && moveIn);
+}
+
+export async function maybeAutoEnqueueCuration(env, customer, waitUntil = null, opts = {}) {
+  if (!customer?.id || !customerHasFourOfFourCriteria(customer)) {
+    return { ok: true, queued: false, reason: 'incomplete_criteria' };
+  }
+  const stage = String(customer.curation_stage || 'new_lead');
+  if (!opts.force && ['pending_curation', 'list_sent', 'applied', 'approved', 'holding_requested', 'holding_paid', 'tour_scheduled', 'lease_stage'].includes(stage)) {
+    return { ok: true, queued: false, reason: 'already_beyond_curation' };
+  }
+  const { url, serviceKey } = getSupabaseConfig(env);
+  if (!url || !serviceKey) return { ok: false, queued: false, reason: 'supabase_unconfigured' };
+
+  const fire = async () => {
+    const res = await fetch(`${url}/functions/v1/client-curation`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
+      body: JSON.stringify({
+        action: 'enqueue_for_customer',
+        customer_id: customer.id,
+        auto: opts.auto !== false,
+        run_now: opts.runNow === true,
+        force: opts.force === true,
+      }),
+      signal: AbortSignal.timeout(45000),
+    });
+    return res.json().catch(() => ({ ok: res.ok }));
+  };
+
+  if (!opts.awaitResult && typeof waitUntil === 'function') {
+    waitUntil(fire().catch(() => {}));
+    return { ok: true, queued: true, deferred: true };
+  }
+  return fire();
+}
+
+export async function getKeyPoolOverview(env) {
+  const { url, serviceKey } = getSupabaseConfig(env);
+  if (!url || !serviceKey) {
+    throw new Error('Supabase configuration is missing');
+  }
+  const headers = {
+    'Content-Type': 'application/json',
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+  };
+  const [apifyRes, geminiRes, settings] = await Promise.all([
+    fetch(`${url}/functions/v1/apify-scrape-worker`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'list_keys' }),
+      signal: AbortSignal.timeout(12000),
+    }).then((r) => r.json().catch(() => null)).catch(() => null),
+    fetch(`${url}/functions/v1/enrich-description`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'list_gemini_keys' }),
+      signal: AbortSignal.timeout(12000),
+    }).then((r) => r.json().catch(() => null)).catch(() => null),
+    getReminderSettings(env).catch(() => ({ ...DEFAULT_REMINDER_SETTINGS })),
+  ]);
+
+  const apifyKeys = Array.isArray(apifyRes?.keys) ? apifyRes.keys : [];
+  const apifyRemainingUsd = Number(
+    apifyKeys
+      .filter((k) => k.enabled && (k.status === 'active' || k.status === 'warning_80pct'))
+      .reduce((acc, k) => acc + Math.max(0, Number(k.remaining_usd ?? (Number(k.limit_usd || 0) - Number(k.usage_usd || 0)))), 0)
+      .toFixed(2),
+  );
+
+  return {
+    ok: true,
+    apify: {
+      active_count: Number(apifyRes?.active_count || 0),
+      total_count: Number(apifyRes?.total_count || apifyKeys.length),
+      remaining_usd_approx: apifyRemainingUsd,
+      keys: apifyKeys,
+    },
+    gemini: geminiRes?.ai_pool || { total_keys: 0, usable_keys: 0, keys: [] },
+    settings,
+  };
+}
+
+export async function manageKeyPool(env, body = {}) {
+  const { url, serviceKey } = getSupabaseConfig(env);
+  if (!url || !serviceKey) throw new Error('Supabase configuration is missing');
+  const pool = String(body.pool || '').toLowerCase();
+  const action = String(body.action || '').trim();
+  const headers = {
+    'Content-Type': 'application/json',
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+  };
+
+  if (pool === 'settings' || action === 'update_settings') {
+    const updated = await updateReminderSettings(env, body.settings || body);
+    const overview = await getKeyPoolOverview(env);
+    return { ok: true, settings: updated, ...overview };
+  }
+
+  if (pool === 'apify') {
+    const allowed = new Set(['list_keys', 'add_key', 'add_keys_bulk', 'probe_keys', 'update_key', 'delete_key']);
+    if (!allowed.has(action)) throw new Error('Unsupported Apify pool action');
+    const r = await fetch(`${url}/functions/v1/apify-scrape-worker`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...body, action }),
+      signal: AbortSignal.timeout(45000),
+    });
+    const out = await r.json().catch(() => ({ ok: false, error: 'apify_pool_error' }));
+    if (!r.ok && out?.error) throw new Error(out.error);
+    const overview = await getKeyPoolOverview(env);
+    return { ok: true, result: out, ...overview };
+  }
+
+  if (pool === 'gemini') {
+    const allowed = new Set(['list_gemini_keys', 'add_gemini_key', 'add_gemini_keys_bulk', 'probe_gemini_keys', 'update_gemini_key', 'delete_gemini_key']);
+    if (!allowed.has(action)) throw new Error('Unsupported Gemini pool action');
+    const r = await fetch(`${url}/functions/v1/enrich-description`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...body, action }),
+      signal: AbortSignal.timeout(45000),
+    });
+    const out = await r.json().catch(() => ({ ok: false, error: 'gemini_pool_error' }));
+    if (!r.ok && out?.error) throw new Error(out.error);
+    const overview = await getKeyPoolOverview(env);
+    return { ok: true, result: out, ...overview };
+  }
+
+  throw new Error('pool must be apify, gemini, or settings');
+}
+
+export async function prepareCurationReplyDraft(env, { curationId, customerId = null, approve = false } = {}) {
+  if (!curationId && !customerId) throw new Error('curationId or customerId is required');
+  let qUrl = '/rest/v1/client_curation_queue?select=*';
+  if (curationId) qUrl += '&id=eq.' + encodeURIComponent(curationId);
+  else qUrl += '&customer_id=eq.' + encodeURIComponent(customerId) + '&order=updated_at.desc';
+  qUrl += '&limit=1';
+
+  const qRes = await sbFetch(env, qUrl);
+  const rows = qRes.ok ? await qRes.json().catch(() => []) : [];
+  const curation = Array.isArray(rows) ? rows[0] : null;
+  if (!curation) throw new Error('Curated property list not found');
+
+  const targetCustomerId = customerId || curation.customer_id;
+  const customer = targetCustomerId ? await getCustomer(env, targetCustomerId) : null;
+  const pref = customer ? getCustomerPreferredLanguage(customer.messages, customer) : null;
+  const first = customer?.full_name ? String(customer.full_name).trim().split(/\s+/)[0] : '';
+  const rawEng = String(curation.draft_client_message || '').trim() || (
+    curation.share_url
+      ? `Hi ${first || 'there'}, I put together ${curation.verified_available_count || 'a few'} verified homes in ${curation.target_city || 'your area'} for you here: ${curation.share_url} Take a look and reply with your top 1-2 favorites!`
+      : ''
+  );
+  const englishText = scrubClientCopy(rawEng);
+  let draftText = englishText;
+  let targetLanguage = pref?.code || 'en';
+  let languageLabel = pref?.label || 'English';
+
+  if (englishText && pref && pref.code !== 'en') {
+    const tr = await translateEnglishReply(env, {
+      englishText,
+      targetLanguageCode: pref.code,
+      targetLanguageLabel: pref.label,
+    });
+    if (tr.ok && tr.translatedText) {
+      draftText = scrubClientCopy(tr.translatedText);
+    }
+  }
+
+  if (targetCustomerId && draftText) {
+    await addMessage(env, targetCustomerId, {
+      sender: 'assistant',
+      message_text: draftText,
+      channel: 'google_voice',
+      status: 'draft',
+      metadata: {
+        source: 'curated_share_draft',
+        curation_id: curation.id,
+        share_url: curation.share_url,
+        ...(targetLanguage !== 'en' ? {
+          target_language: targetLanguage,
+          language_label: languageLabel,
+          english_text: englishText,
+        } : {}),
+      },
+    }).catch(() => {});
+  }
+
+  if (approve && curation.id) {
+    const nowIso = new Date().toISOString();
+    await sbFetch(env, '/rest/v1/client_curation_queue?id=eq.' + encodeURIComponent(curation.id), {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ status: 'approved_sent', approved_at: nowIso, updated_at: nowIso }),
+    }).catch(() => {});
+    if (targetCustomerId) {
+      await updateCustomer(env, targetCustomerId, {
+        curation_stage: 'list_sent',
+        next_action: 'Follow up after client reviews curated list',
+      }).catch(() => {});
+    }
+  }
+
+  return {
+    ok: true,
+    curation,
+    customerId: targetCustomerId,
+    share_url: curation.share_url || null,
+    englishText,
+    draftText,
+    targetLanguage,
+    languageLabel,
   };
 }

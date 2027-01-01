@@ -523,13 +523,81 @@ function buildCuratedClientMessage(opts: {
   const timelineNote = opts.isFuturePreview && opts.moveInLabel
     ? ` Since you're planning ahead for ${opts.moveInLabel}, these give you a helpful look at current options while we also watch for fresh openings closer to your move-in window.`
     : '';
-  // Strictly clean wording: zero "private tour", zero "private placement", zero payment timing claims.
+  // Strictly clean wording: zero em/en-dashes, zero "private tour", zero "private placement", zero payment timing claims.
   return `${greeting} thank you for sharing what you're looking for! I put together a tailored list of ${opts.count} verified rental home${opts.count === 1 ? '' : 's'} ${areaLine} ranging from $${opts.minRent.toLocaleString()} to $${opts.maxRent.toLocaleString()}/month.${timelineNote}
 
 You can browse the full details, photos, and neighborhood highlights here:
 ${opts.shareUrl}
 
-Take a look through the list and save or reply with your top 1–2 favorites. When you're ready to move forward toward a tour, you can submit your application directly from any listing and our team will coordinate the next steps right after review.`;
+Take a look through the list and save or reply with your top 1-2 favorites. Whenever you're ready, you can submit your application directly on any home and our team will coordinate next steps right after review.`;
+}
+
+function buildMarketBucket(opts: {
+  city: string;
+  state?: string | null;
+  minBeds?: number | null;
+  maxRent?: number | null;
+}): string {
+  const c = String(opts.city || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+  const st = String(opts.state || inferCoreStateForCity(opts.city) || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const beds = Math.max(1, Math.min(8, Number(opts.minBeds || 3)));
+  const rawRent = Number(opts.maxRent || 1500);
+  const rentBucket = Math.max(500, Math.round(rawRent / 250) * 250);
+  return `${c}${st ? '-' + st : ''}|${beds}br|${rentBucket}`;
+}
+
+function parseBudgetRangeFromMax(
+  maxBudgetRaw: unknown,
+  minRentOverride?: unknown,
+  maxRentOverride?: unknown,
+): { minRent: number; maxRent: number } {
+  const maxB = safeInt(maxRentOverride) ?? safeInt(maxBudgetRaw) ?? 1500;
+  const clampedMax = Math.max(600, Math.min(10000, maxB));
+  const minOv = safeInt(minRentOverride);
+  const derivedMin = minOv !== null
+    ? Math.max(400, Math.min(clampedMax, minOv))
+    : Math.max(600, Math.round((clampedMax * 0.7) / 50) * 50);
+  return { minRent: Math.min(derivedMin, clampedMax), maxRent: clampedMax };
+}
+
+function inferMoveInWindow(moveInStr: string | null, existingWindow: string | null): string | null {
+  if (existingWindow && ['immediate_14d', '15_30_days', '30_45_days', '45_60_days', '60_plus_days'].includes(existingWindow)) {
+    return existingWindow;
+  }
+  const s = String(moveInStr || '').toLowerCase();
+  if (!s) return null;
+  if (/(asap|immediately|now|right away|this week|next week|within 2 weeks|14 days?)/.test(s)) return 'immediate_14d';
+  if (/(this month|end of month|30 days?|1 month|2-3 weeks|3 weeks)/.test(s)) return '15_30_days';
+  if (/(45 days?|6 weeks|next month)/.test(s)) return '30_45_days';
+  if (/(60 days?|2 months?)/.test(s)) return '45_60_days';
+  if (/(90 days?|3 months?|later|flexible)/.test(s)) return '60_plus_days';
+  const parsed = Date.parse(s);
+  if (Number.isFinite(parsed)) {
+    const daysOut = Math.round((parsed - Date.now()) / 86400000);
+    if (daysOut <= 14) return 'immediate_14d';
+    if (daysOut <= 30) return '15_30_days';
+    if (daysOut <= 45) return '30_45_days';
+    if (daysOut <= 60) return '45_60_days';
+    return '60_plus_days';
+  }
+  return '15_30_days';
+}
+
+async function notifyCopilotCurationReady(serviceKey: string): Promise<void> {
+  try {
+    const siteUrl = (safeStr(Deno.env.get('PUBLIC_SITE_URL')) || 'https://choice-properties-site.pages.dev').replace(/\/+$/, '');
+    await fetch(`${siteUrl}/api/assistant/reminders/check`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${serviceKey}`,
+      },
+      body: JSON.stringify({ reason: 'curation_ready', force: false }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    // Non-fatal push trigger
+  }
 }
 
 async function queryCandidates(
@@ -892,32 +960,72 @@ Deno.serve(async (req) => {
       }, 200, origin);
     }
 
-    // ── 3. MATCH & FILL (Curate + Verify + Optional Top-Up + Stage Pending Share) ──
-    if (action === 'match_and_fill') {
-      const city = safeStr(body.city);
-      if (!city) return jsonResp({ ok: false, error: 'city_required' }, 400, origin);
-      const state = safeStr(body.state);
-      const customerId = safeStr(body.customer_id);
-      const clientName = safeStr(body.client_name);
-      const minBeds = safeInt(body.min_beds ?? body.bedrooms) ?? 3;
-      const minBaths = safeNum(body.min_baths ?? body.bathrooms) ?? 1;
-      const propTypes = normalizePropTypes(body.property_types ?? body.property_type);
-      const clientCue = sanitizeClientCue(body.client_cue) as BatchClientCue;
-      const targetQty = Math.min(Math.max(safeInt(body.target_count) ?? 12, 1), 25);
-      const targetMinRent = safeInt(body.target_min_rent ?? body.publish_min_rent) ?? 1000;
-      const targetMaxRent = safeInt(body.target_max_rent ?? body.publish_max_rent) ?? 1500;
-      const scrapeMinRent = safeInt(body.scrape_min_rent) ?? targetMinRent;
-      const scrapeMaxRent = safeInt(body.scrape_max_rent) ?? targetMaxRent;
-      const rawMethod = safeStr(body.pricing_method) || ((scrapeMinRent !== targetMinRent || scrapeMaxRent !== targetMaxRent) ? 'proportional_range' : 'none');
-      const includeAdjacent = body.include_adjacent === true;
-      const verifyStale = body.verify_stale !== false;
-      const autoTopUp = body.auto_top_up === true;
-      const moveInWindow = safeStr(body.move_in_window);
-      const targetMoveInDate = safeStr(body.target_move_in_date);
+    async function executeMatchAndFill(opts: {
+      city: string;
+      state: string | null;
+      customerId: string | null;
+      clientName: string | null;
+      minBeds: number;
+      minBaths: number;
+      propTypes: string[];
+      clientCue: BatchClientCue;
+      targetQty: number;
+      targetMinRent: number;
+      targetMaxRent: number;
+      scrapeMinRent: number;
+      scrapeMaxRent: number;
+      rawMethod: string;
+      includeAdjacent: boolean;
+      verifyStale: boolean;
+      autoTopUp: boolean;
+      useApifyVerify: boolean;
+      moveInWindow: string | null;
+      targetMoveInDate: string | null;
+      ownerPriorityMode: string;
+      skipGemini?: boolean;
+      existingCurationId?: string | null;
+      maxWaitSeconds?: number;
+      skipNotify?: boolean;
+    }): Promise<{ status: number; payload: Record<string, unknown> }> {
+      const {
+        city,
+        state,
+        customerId,
+        clientName,
+        minBeds,
+        minBaths,
+        propTypes,
+        clientCue,
+        targetQty,
+        targetMinRent,
+        targetMaxRent,
+        scrapeMinRent,
+        scrapeMaxRent,
+        rawMethod,
+        includeAdjacent,
+        verifyStale,
+        autoTopUp,
+        useApifyVerify,
+        moveInWindow,
+        targetMoveInDate,
+        ownerPriorityMode,
+        skipGemini = false,
+        existingCurationId = null,
+        maxWaitSeconds = 55,
+        skipNotify = false,
+      } = opts;
+
+      const resolvedState = state || inferCoreStateForCity(city);
+      const marketBucket = buildMarketBucket({
+        city,
+        state: resolvedState,
+        minBeds,
+        maxRent: scrapeMaxRent,
+      });
 
       const { exactRows, adjacentRows } = await queryCandidates(adminClient, {
         city,
-        state,
+        state: resolvedState,
         minBeds,
         minBaths,
         propTypes,
@@ -946,8 +1054,6 @@ Deno.serve(async (req) => {
       pushPool(exactRows, false);
       if (includeAdjacent) pushPool(adjacentRows, true);
 
-      // Rank ALL eligible (already hard-filtered!) homes by Client-Fit Score (owner priority ranks inside passing matches ONLY)
-      const ownerPriorityMode = safeStr(body.owner_priority_mode) || 'owner_first';
       const scoredPool = eligiblePool
         .map((c) => {
           const fit = scoreClientFit(c, {
@@ -973,11 +1079,9 @@ Deno.serve(async (req) => {
       eligiblePool.length = 0;
       eligiblePool.push(...scoredPool);
 
-      // Batch-verify top candidates via Apify detail scraper (default) when stale & requested
       let retiredCount = 0;
       const finalCandidates: Array<Record<string, unknown> & { orig_rent: number; is_adjacent: boolean }> = [];
       const nowIso = new Date().toISOString();
-      const useApifyVerify = body.use_apify !== false;
       const verifySlice = eligiblePool.slice(0, Math.min(targetQty + 4, 24));
       const staleVerifyItems = verifyStale
         ? verifySlice
@@ -1006,7 +1110,7 @@ Deno.serve(async (req) => {
           finalCandidates.push(cand);
           continue;
         }
-        if (useApifyVerify && apifyVerifyMap) {
+        if (useApifyVerify && apifyVerifyMap?.ok) {
           const zpid = extractZpid(cand);
           const match = (zpid ? apifyVerifyMap.byZpid.get(zpid) : undefined)
             || apifyVerifyMap.byUrl.get(normalizeUrlKey(url));
@@ -1082,7 +1186,7 @@ Deno.serve(async (req) => {
                 Authorization: `Bearer ${serviceKey}`,
               },
               body: JSON.stringify({
-                locations: [state ? `${city}, ${state}` : city],
+                locations: [resolvedState ? `${city}, ${resolvedState}` : city],
                 min_rent: scrapeMinRent,
                 max_rent: scrapeMaxRent,
                 min_beds: minBeds,
@@ -1093,9 +1197,9 @@ Deno.serve(async (req) => {
                 extraction_depth: 'with_insights',
                 pricing_config: pVal.normalized,
                 visibility: 'private_placement',
-                max_wait_seconds: 55,
+                max_wait_seconds: Math.min(Math.max(maxWaitSeconds, 10), 85),
               }),
-              signal: AbortSignal.timeout(65000),
+              signal: AbortSignal.timeout((Math.min(Math.max(maxWaitSeconds, 10), 85) + 12) * 1000),
             });
             topUpResult = await orchRes.json().catch(() => ({ ok: false, status: orchRes.status }));
           } catch (e) {
@@ -1104,45 +1208,100 @@ Deno.serve(async (req) => {
         }
       }
 
-      if (finalCandidates.length === 0) {
-        // Stage a pending_strategy/scheduled_future record so operator sees gap or Apify run result
-        const { data: qRow } = await adminClient
-          .from('client_curation_queue')
-          .insert({
-            customer_id: customerId || null,
-            status: topUpResult?.ok ? 'scraping' : 'pending_strategy',
-            target_city: city,
-            target_state: state,
-            target_beds: minBeds,
-            target_baths: minBaths,
-            property_types: propTypes,
-            client_cue: clientCue,
-            target_move_in_date: targetMoveInDate || null,
-            move_in_window: moveInWindow || null,
-            scrape_min_rent: scrapeMinRent,
-            scrape_max_rent: scrapeMaxRent,
-            publish_min_rent: targetMinRent,
-            publish_max_rent: targetMaxRent,
-            pricing_method: rawMethod,
-            target_count: targetQty,
-            batch_id: topUpResult?.batch_id ? String(topUpResult.batch_id) : null,
-            retired_off_market_count: retiredCount,
-            excluded_conflicts: excludedConflicts,
-            strategy_summary: { top_up_result: topUpResult, missing_slots: targetQty },
-          })
-          .select('*')
-          .single();
+      // If orchestrate-batch finished synchronously with published properties, fold them into finalCandidates immediately
+      if (topUpResult?.ok && topUpResult?.batch_id && Number(topUpResult?.published_count || 0) > 0) {
+        const { data: freshBatchRows } = await adminClient
+          .from('properties')
+          .select('id, address, city, state, zip, county, neighborhood, lat, lng, batch_id, status, property_type, bedrooms, bathrooms, square_footage, year_built, lot_size_sqft, monthly_rent, previous_rent, price_changed_at, admin_fee, hoa_fee, minimum_lease_months, available_date, source_status, source_zpid, source_url, availability_state, availability_checked_at, last_verified_at, source_last_updated_at, source_commercial_facts, poster_category, owner_confidence_score, is_owner_landlord, poster_company_name, enrichment_score, bad_geocode_flag, original_description, description, original_data, source_raw_payload, location_details, created_at')
+          .eq('batch_id', String(topUpResult.batch_id))
+          .in('status', ['active', 'private_placement'])
+          .or('source_status.is.null,source_status.neq.off_market')
+          .limit(25);
+        for (const fr of (freshBatchRows || []) as Array<Record<string, unknown>>) {
+          if (finalCandidates.length >= targetQty) break;
+          const k = normAddr(fr.address);
+          if (!k || seen.has(k)) continue;
+          if (clientCue === 'eviction_friendly' && hasEvictionConflict(fr)) continue;
+          seen.add(k);
+          const origRent = extractOriginalRent(fr);
+          const cand = { ...fr, orig_rent: origRent, is_adjacent: false };
+          const fit = scoreClientFit(cand, {
+            origRent,
+            scrapeMinRent,
+            scrapeMaxRent,
+            targetMinRent,
+            targetMaxRent,
+            isAdjacent: false,
+            clientCue,
+            moveInWindow,
+            freshnessHours: FRESHNESS_HOURS,
+          });
+          finalCandidates.push({ ...cand, _fit: fit } as Record<string, unknown> & { orig_rent: number; is_adjacent: boolean });
+        }
+      }
 
-        return jsonResp({
-          ok: true,
-          staged: true,
-          count: 0,
-          missing_slots: targetQty,
+      if (finalCandidates.length === 0) {
+        const isScraping = Boolean(topUpResult?.ok && (topUpResult?.batch_id || topUpResult?.status === 'in_progress'));
+        const nextAttempt = isScraping ? new Date(Date.now() + 90_000).toISOString() : new Date(Date.now() + 15 * 60_000).toISOString();
+        const queuePatch = {
+          customer_id: customerId || null,
+          status: isScraping ? 'scraping' : 'pending_strategy',
+          target_city: city,
+          target_state: resolvedState,
+          market_bucket: marketBucket,
+          target_beds: minBeds,
+          target_baths: minBaths,
+          property_types: propTypes,
+          client_cue: clientCue,
+          target_move_in_date: targetMoveInDate || null,
+          move_in_window: moveInWindow || null,
+          scrape_min_rent: scrapeMinRent,
+          scrape_max_rent: scrapeMaxRent,
+          publish_min_rent: targetMinRent,
+          publish_max_rent: targetMaxRent,
+          pricing_method: rawMethod,
+          target_count: targetQty,
+          batch_id: topUpResult?.batch_id ? String(topUpResult.batch_id) : null,
+          continue_payload: topUpResult?.continue_payload || null,
+          next_attempt_at: nextAttempt,
+          last_error: topUpResult?.ok === false ? String(topUpResult?.error || 'no_matches_yet').slice(0, 400) : null,
           retired_off_market_count: retiredCount,
-          excluded_eviction_conflicts: excludedConflicts.length,
-          top_up_result: topUpResult,
-          curation: qRow,
-        }, 200, origin);
+          excluded_conflicts: excludedConflicts,
+          strategy_summary: { top_up_result: topUpResult, missing_slots: targetQty, market_bucket: marketBucket },
+          updated_at: nowIso,
+        };
+
+        let qRow: Record<string, unknown> | null = null;
+        if (existingCurationId) {
+          const { data: updatedQ } = await adminClient
+            .from('client_curation_queue')
+            .update(queuePatch)
+            .eq('id', existingCurationId)
+            .select('*')
+            .maybeSingle();
+          qRow = updatedQ;
+        } else {
+          const { data: insertedQ } = await adminClient
+            .from('client_curation_queue')
+            .insert(queuePatch)
+            .select('*')
+            .single();
+          qRow = insertedQ;
+        }
+
+        return {
+          status: 200,
+          payload: {
+            ok: true,
+            staged: true,
+            count: 0,
+            missing_slots: targetQty,
+            retired_off_market_count: retiredCount,
+            excluded_eviction_conflicts: excludedConflicts.length,
+            top_up_result: topUpResult,
+            curation: qRow,
+          },
+        };
       }
 
       // Verify & hydrate all features, specs, owner tiers & location intelligence before enriching descriptions
@@ -1158,7 +1317,6 @@ Deno.serve(async (req) => {
         ...(hydratedById.get(String(c.id)) || {}),
       }));
 
-      // Compute policy rotation + dynamic situation-focused pipeline-aligned descriptions
       const rotationInput = hydratedCandidates.map((c) => ({
         id: String(c.id),
         monthly_rent: computeAdjustedRent(c.orig_rent, rawMethod, scrapeMinRent, scrapeMaxRent, targetMinRent, targetMaxRent),
@@ -1172,7 +1330,7 @@ Deno.serve(async (req) => {
       const descBatch = await generateSituationAwareDescriptions(adminClient, hydratedCandidates, {
         clientCue,
         isCuratedShare: true,
-        skipGemini: body.skip_gemini === true,
+        skipGemini,
       });
       const descById = new Map(descBatch.items.map((d) => [d.property_id, d.description]));
 
@@ -1218,7 +1376,7 @@ Deno.serve(async (req) => {
       });
       const shareData = await shareRes.json();
       if (!shareRes.ok || !shareData?.token) {
-        return jsonResp({ ok: false, error: shareData?.error || 'share_create_failed' }, 500, origin);
+        return { status: 500, payload: { ok: false, error: shareData?.error || 'share_create_failed' } };
       }
 
       const shareUrl = `https://choice-properties-site.pages.dev/listings.html#share=${shareData.token}`;
@@ -1239,81 +1397,104 @@ Deno.serve(async (req) => {
         const fit = (c as Record<string, unknown>)._fit as ReturnType<typeof scoreClientFit> | undefined;
         return fit || scoreClientFit(c, { origRent: c.orig_rent, scrapeMinRent, scrapeMaxRent, targetMinRent, targetMaxRent, isAdjacent: c.is_adjacent, clientCue, moveInWindow, freshnessHours: FRESHNESS_HOURS });
       });
-      const { data: qRow, error: qErr } = await adminClient
-        .from('client_curation_queue')
-        .insert({
-          customer_id: customerId || null,
-          status: 'pending_approval',
-          target_city: city,
-          target_state: state,
-          target_beds: minBeds,
-          target_baths: minBaths,
-          property_types: propTypes,
-          client_cue: clientCue,
-          target_move_in_date: targetMoveInDate || null,
-          move_in_window: moveInWindow || null,
-          scrape_min_rent: scrapeMinRent,
-          scrape_max_rent: scrapeMaxRent,
-          publish_min_rent: targetMinRent,
-          publish_max_rent: targetMaxRent,
-          pricing_method: rawMethod,
-          target_count: targetQty,
-          batch_id: topUpResult?.batch_id ? String(topUpResult.batch_id) : null,
-          verified_available_count: selectedIds.length,
-          retired_off_market_count: retiredCount,
-          newly_scraped_count: 0,
-          candidate_property_ids: selectedIds,
-          candidate_scores: finalCandidates.map((c) => {
-            const fit = (c as Record<string, unknown>)._fit as ReturnType<typeof scoreClientFit> | undefined;
-            const computed = fit || scoreClientFit(c, {
-              origRent: c.orig_rent,
-              scrapeMinRent,
-              scrapeMaxRent,
-              targetMinRent,
-              targetMaxRent,
-              isAdjacent: c.is_adjacent,
-              clientCue,
-              moveInWindow,
-              freshnessHours: FRESHNESS_HOURS,
-            });
-            return {
-              property_id: String(c.id),
-              address: String(c.address || ''),
-              city: String(c.city || ''),
-              state: String(c.state || ''),
-              fit_score: computed.fit_score,
-              owner_tier: computed.owner_tier,
-              owner_score: computed.owner_score,
-              enrichment_score: computed.enrichment_score,
-              fit_reasons: computed.fit_reasons,
-            };
-          }),
-          owner_priority_mode: ownerPriorityMode,
-          excluded_conflicts: excludedConflicts,
-          share_id: shareData.share_id,
-          share_token: shareData.token,
-          share_url: shareUrl,
-          draft_client_message: draftMessage,
-          strategy_summary: {
-            share_alias: shareAlias,
-            policy_registry_version: POLICY_REGISTRY.version,
-            includes_adjacent: finalCandidates.some((c) => c.is_adjacent),
-            top_up_result: topUpResult,
-            missing_slots: missingSlots,
-            enrichment_sync: {
-              hydrated_count: hydration.hydrated_count,
-              features_enriched_count: hydration.features_enriched_count,
-              location_verified_count: hydration.location_verified_count,
-              gemini_descriptions: descBatch.gemini_count,
-              fallback_descriptions: descBatch.fallback_count,
-              quota_status: descBatch.quota_status,
-            },
+      const sealedPatch = {
+        customer_id: customerId || null,
+        status: 'pending_approval',
+        target_city: city,
+        target_state: resolvedState,
+        market_bucket: marketBucket,
+        target_beds: minBeds,
+        target_baths: minBaths,
+        property_types: propTypes,
+        client_cue: clientCue,
+        target_move_in_date: targetMoveInDate || null,
+        move_in_window: moveInWindow || null,
+        scrape_min_rent: scrapeMinRent,
+        scrape_max_rent: scrapeMaxRent,
+        publish_min_rent: targetMinRent,
+        publish_max_rent: targetMaxRent,
+        pricing_method: rawMethod,
+        target_count: targetQty,
+        batch_id: topUpResult?.batch_id ? String(topUpResult.batch_id) : null,
+        continue_payload: null,
+        next_attempt_at: null,
+        last_error: null,
+        verified_available_count: selectedIds.length,
+        retired_off_market_count: retiredCount,
+        newly_scraped_count: Number(topUpResult?.published_count || 0),
+        candidate_property_ids: selectedIds,
+        candidate_scores: finalCandidates.map((c) => {
+          const fit = (c as Record<string, unknown>)._fit as ReturnType<typeof scoreClientFit> | undefined;
+          const computed = fit || scoreClientFit(c, {
+            origRent: c.orig_rent,
+            scrapeMinRent,
+            scrapeMaxRent,
+            targetMinRent,
+            targetMaxRent,
+            isAdjacent: c.is_adjacent,
+            clientCue,
+            moveInWindow,
+            freshnessHours: FRESHNESS_HOURS,
+          });
+          return {
+            property_id: String(c.id),
+            address: String(c.address || ''),
+            city: String(c.city || ''),
+            state: String(c.state || ''),
+            fit_score: computed.fit_score,
+            owner_tier: computed.owner_tier,
+            owner_score: computed.owner_score,
+            enrichment_score: computed.enrichment_score,
+            fit_reasons: computed.fit_reasons,
+          };
+        }),
+        owner_priority_mode: ownerPriorityMode,
+        excluded_conflicts: excludedConflicts,
+        share_id: shareData.share_id,
+        share_token: shareData.token,
+        share_url: shareUrl,
+        draft_client_message: draftMessage,
+        strategy_summary: {
+          share_alias: shareAlias,
+          policy_registry_version: POLICY_REGISTRY.version,
+          includes_adjacent: finalCandidates.some((c) => c.is_adjacent),
+          market_bucket: marketBucket,
+          top_up_result: topUpResult,
+          missing_slots: missingSlots,
+          enrichment_sync: {
+            hydrated_count: hydration.hydrated_count,
+            features_enriched_count: hydration.features_enriched_count,
+            location_verified_count: hydration.location_verified_count,
+            gemini_descriptions: descBatch.gemini_count,
+            fallback_descriptions: descBatch.fallback_count,
+            quota_status: descBatch.quota_status,
           },
-        })
-        .select('*')
-        .single();
+        },
+        updated_at: nowIso,
+      };
 
-      if (qErr) return jsonResp({ ok: false, error: qErr.message }, 500, origin);
+      let qRow: Record<string, unknown> | null = null;
+      let qErr: { message: string } | null = null;
+      if (existingCurationId) {
+        const res = await adminClient
+          .from('client_curation_queue')
+          .update(sealedPatch)
+          .eq('id', existingCurationId)
+          .select('*')
+          .single();
+        qRow = res.data;
+        qErr = res.error;
+      } else {
+        const res = await adminClient
+          .from('client_curation_queue')
+          .insert(sealedPatch)
+          .select('*')
+          .single();
+        qRow = res.data;
+        qErr = res.error;
+      }
+
+      if (qErr) return { status: 500, payload: { ok: false, error: qErr.message } };
 
       if (customerId) {
         await adminClient.from('customer_profiles').update({
@@ -1324,19 +1505,70 @@ Deno.serve(async (req) => {
         }).eq('id', customerId);
       }
 
-      return jsonResp({
-        ok: true,
-        curation: qRow,
-        share_url: shareUrl,
-        share_id: shareData.share_id,
-        count: selectedIds.length,
-        retired_off_market_count: retiredCount,
-        excluded_eviction_conflicts: excludedConflicts.length,
-        draft_client_message: draftMessage,
-        candidate_scores: qRow?.candidate_scores || candidateScores,
-        inferred_state: state || inferCoreStateForCity(city),
-        top_up_result: topUpResult,
-      }, 200, origin);
+      if (!skipNotify) {
+        await notifyCopilotCurationReady(serviceKey);
+      }
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          curation: qRow,
+          share_url: shareUrl,
+          share_id: shareData.share_id,
+          count: selectedIds.length,
+          retired_off_market_count: retiredCount,
+          excluded_eviction_conflicts: excludedConflicts.length,
+          draft_client_message: draftMessage,
+          candidate_scores: qRow?.candidate_scores || candidateScores,
+          inferred_state: resolvedState,
+          top_up_result: topUpResult,
+        },
+      };
+    }
+
+    // ── 3. MATCH & FILL (Curate + Verify + Optional Top-Up + Stage Pending Share) ──
+    if (action === 'match_and_fill') {
+      const city = safeStr(body.city);
+      if (!city) return jsonResp({ ok: false, error: 'city_required' }, 400, origin);
+      const minBeds = safeInt(body.min_beds ?? body.bedrooms) ?? 3;
+      const minBaths = safeNum(body.min_baths ?? body.bathrooms) ?? 1;
+      const propTypes = normalizePropTypes(body.property_types ?? body.property_type);
+      const targetQty = Math.min(Math.max(safeInt(body.target_count) ?? 12, 1), 25);
+      const targetMinRent = safeInt(body.target_min_rent ?? body.publish_min_rent) ?? 1000;
+      const targetMaxRent = safeInt(body.target_max_rent ?? body.publish_max_rent) ?? 1500;
+      const scrapeMinRent = safeInt(body.scrape_min_rent) ?? targetMinRent;
+      const scrapeMaxRent = safeInt(body.scrape_max_rent) ?? targetMaxRent;
+      const rawMethod = safeStr(body.pricing_method) || ((scrapeMinRent !== targetMinRent || scrapeMaxRent !== targetMaxRent) ? 'proportional_range' : 'none');
+
+      const out = await executeMatchAndFill({
+        city,
+        state: safeStr(body.state),
+        customerId: safeStr(body.customer_id),
+        clientName: safeStr(body.client_name),
+        minBeds,
+        minBaths,
+        propTypes,
+        clientCue: sanitizeClientCue(body.client_cue) as BatchClientCue,
+        targetQty,
+        targetMinRent,
+        targetMaxRent,
+        scrapeMinRent,
+        scrapeMaxRent,
+        rawMethod,
+        includeAdjacent: body.include_adjacent === true,
+        verifyStale: body.verify_stale !== false,
+        autoTopUp: body.auto_top_up === true,
+        useApifyVerify: body.use_apify !== false,
+        moveInWindow: safeStr(body.move_in_window),
+        targetMoveInDate: safeStr(body.target_move_in_date),
+        ownerPriorityMode: safeStr(body.owner_priority_mode) || 'owner_first',
+        skipGemini: body.skip_gemini === true,
+        existingCurationId: safeStr(body.existing_curation_id),
+        maxWaitSeconds: safeInt(body.max_wait_seconds) ?? 55,
+        skipNotify: body.skip_notify === true,
+      });
+      return jsonResp(out.payload, out.status, origin);
     }
 
     // ── 4. LIST QUEUES (Pending Replies, Curations, Future Move-Ins, Catalog Health) ──
@@ -1435,6 +1667,180 @@ Deno.serve(async (req) => {
       return jsonResp({ ok: true, curation: updated }, 200, origin);
     }
 
+    async function syncSingleScrapingRow(
+      row: Record<string, unknown>,
+      nowIso: string,
+      opts: { skipNotify?: boolean } = {},
+    ): Promise<Record<string, unknown>> {
+      const batchId = safeStr(row.batch_id);
+      if (!batchId) return { ok: false, waiting: true, curation_id: row.id, reason: 'missing_batch_id' };
+
+      const { data: batchProps } = await adminClient
+        .from('properties')
+        .select('id, address, monthly_rent, admin_fee, hoa_fee, minimum_lease_months, original_description, description, source_commercial_facts, original_data, source_raw_payload, status, source_status')
+        .eq('batch_id', batchId)
+        .in('status', ['active', 'private_placement'])
+        .or('source_status.is.null,source_status.neq.off_market')
+        .limit(40);
+
+      const freshRows = (batchProps || []) as Array<Record<string, unknown>>;
+      if (freshRows.length === 0) {
+        return { ok: false, waiting: true, curation_id: row.id, batch_id: batchId, published_count: 0 };
+      }
+
+      const existingIds = Array.isArray(row.candidate_property_ids)
+        ? (row.candidate_property_ids as unknown[]).map((x) => String(x))
+        : [];
+      const existingSet = new Set(existingIds);
+      const newIds = freshRows.map((p) => String(p.id)).filter((id) => !existingSet.has(id));
+      const mergedIds = Array.from(new Set([...existingIds, ...newIds])).slice(0, Math.max(Number(row.target_count) || 12, 12));
+
+      const { data: allProps } = await adminClient
+        .from('properties')
+        .select('id, address, monthly_rent, admin_fee, hoa_fee, minimum_lease_months, original_description, description, source_commercial_facts, original_data, source_raw_payload')
+        .in('id', mergedIds);
+
+      const propList = (allProps || []) as Array<Record<string, unknown>>;
+      if (propList.length === 0) {
+        return { ok: false, waiting: true, curation_id: row.id, batch_id: batchId, published_count: 0 };
+      }
+
+      let customerRow: Record<string, unknown> | null = null;
+      if (row.customer_id) {
+        const { data: custData } = await adminClient
+          .from('customer_profiles')
+          .select('id, full_name, move_in_window, target_move_in_date')
+          .eq('id', row.customer_id)
+          .maybeSingle();
+        customerRow = custData;
+      }
+
+      const scrapeMinRent = safeInt(row.scrape_min_rent) ?? safeInt(row.publish_min_rent) ?? 1000;
+      const scrapeMaxRent = safeInt(row.scrape_max_rent) ?? safeInt(row.publish_max_rent) ?? 1500;
+      const targetMinRent = safeInt(row.publish_min_rent) ?? scrapeMinRent;
+      const targetMaxRent = safeInt(row.publish_max_rent) ?? scrapeMaxRent;
+      const rawMethod = safeStr(row.pricing_method) || 'none';
+      const clientCue = sanitizeClientCue(row.client_cue) as BatchClientCue;
+      const city = safeStr(row.target_city) || 'Your Area';
+      const minBeds = safeInt(row.target_beds) ?? 3;
+
+      const rotationInput = propList.map((c) => ({
+        id: String(c.id),
+        monthly_rent: computeAdjustedRent(extractOriginalRent(c), rawMethod, scrapeMinRent, scrapeMaxRent, targetMinRent, targetMaxRent),
+        admin_fee: safeInt(c.admin_fee) || 0,
+        hoa_fee: safeInt(c.hoa_fee) || 0,
+        minimum_lease_months: safeInt(c.minimum_lease_months),
+        original_description: safeStr(c.original_description) || safeStr(c.description) || '',
+        source_commercial_facts: c.source_commercial_facts as Record<string, unknown> | null,
+      }));
+      const syncHydration = await hydrateAndVerifyPropertiesBatch(adminClient, propList.map((p) => String(p.id)), {
+        verifyLocation: true,
+        maxLocationCalls: 15,
+      });
+      const syncHydMap = new Map<string, Record<string, unknown>>();
+      for (const hp of syncHydration.properties) syncHydMap.set(String(hp.id), hp);
+      const hydratedPropList = propList.map((p) => ({ ...p, ...(syncHydMap.get(String(p.id)) || {}) }));
+      const rotation = assignBatchRotation(rotationInput, clientCue);
+      const syncDescBatch = await generateSituationAwareDescriptions(adminClient, hydratedPropList, {
+        clientCue,
+        isCuratedShare: true,
+      });
+      const syncDescMap = new Map(syncDescBatch.items.map((d) => [d.property_id, d.description]));
+      const overridesByPropertyId: Record<string, Record<string, unknown>> = {};
+      let minOut = Infinity;
+      let maxOut = 0;
+      for (let i = 0; i < hydratedPropList.length; i++) {
+        const c = hydratedPropList[i];
+        const a = rotation.assignments[i];
+        const adjRent = rotationInput[i].monthly_rent;
+        if (adjRent < minOut) minOut = adjRent;
+        if (adjRent > maxOut) maxOut = adjRent;
+        const dynDesc = syncDescMap.get(String(c.id));
+        overridesByPropertyId[String(c.id)] = {
+          monthly_rent: adjRent,
+          security_deposit: a.deposit_policy.amount,
+          deposit_policy: a.deposit_policy,
+          screening_policy: a.screening_policy,
+          application_fee_display: 'structured_only',
+          ...(dynDesc ? { published_description: dynDesc } : {}),
+          ...(a.move_in_special_config
+            ? { move_in_special_config: a.move_in_special_config, move_in_special: a.move_in_special_config.label }
+            : {}),
+        };
+      }
+      const shareSuffix = crypto.randomUUID().slice(0, 4).toUpperCase();
+      const shareAlias = `${city.toUpperCase().replace(/[^A-Z0-9]+/g, '-')}-${minBeds}BR-${targetMinRent}-${targetMaxRent}-${new Date().toISOString().slice(0, 10)}-${shareSuffix}`.slice(0, 80);
+      const shareRes = await fetch(`${supabaseUrl}/functions/v1/property-share`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${serviceKey}`,
+        },
+        body: JSON.stringify({
+          action: 'create',
+          property_ids: propList.map((p) => String(p.id)),
+          overrides_by_property_id: overridesByPropertyId,
+          share_alias: shareAlias,
+          ttl_days: 90,
+        }),
+      });
+      const shareData = await shareRes.json().catch(() => ({}));
+      if (!shareRes.ok || !shareData?.token) {
+        return { ok: false, waiting: true, curation_id: row.id, batch_id: batchId, error: shareData?.error || 'share_create_failed' };
+      }
+
+      const shareUrl = `https://choice-properties-site.pages.dev/listings.html#share=${shareData.token}`;
+      const effectiveWin = safeStr(row.move_in_window) || safeStr(customerRow?.move_in_window);
+      const isFuturePreview = effectiveWin === '45_60_days' || effectiveWin === '60_plus_days';
+      const draftMessage = buildCuratedClientMessage({
+        clientName: safeStr(customerRow?.full_name),
+        city,
+        count: propList.length,
+        minRent: Number.isFinite(minOut) ? minOut : targetMinRent,
+        maxRent: maxOut || targetMaxRent,
+        shareUrl,
+        isFuturePreview,
+        moveInLabel: safeStr(row.target_move_in_date) || safeStr(customerRow?.target_move_in_date),
+      });
+
+      await adminClient.from('client_curation_queue').update({
+        status: 'pending_approval',
+        verified_available_count: propList.length,
+        newly_scraped_count: newIds.length,
+        candidate_property_ids: propList.map((p) => String(p.id)),
+        share_id: shareData.share_id,
+        share_token: shareData.token,
+        share_url: shareUrl,
+        draft_client_message: draftMessage,
+        continue_payload: null,
+        next_attempt_at: null,
+        last_error: null,
+        updated_at: nowIso,
+      }).eq('id', row.id);
+
+      if (row.customer_id) {
+        await adminClient.from('customer_profiles').update({
+          curation_stage: 'pending_curation',
+          recommended_property_ids: propList.map((p) => String(p.id)),
+          last_activity_at: nowIso,
+          updated_at: nowIso,
+        }).eq('id', row.customer_id);
+      }
+
+      if (!opts.skipNotify) {
+        await notifyCopilotCurationReady(serviceKey);
+      }
+
+      return {
+        ok: true,
+        curation_id: row.id,
+        batch_id: batchId,
+        newly_scraped_count: newIds.length,
+        total_count: propList.length,
+        share_url: shareUrl,
+      };
+    }
+
     // ── 5b. SYNC SCRAPING QUEUE (scraping -> pending_approval once batch publishes) ──
     if (action === 'sync_scraping_queue') {
       const curationId = safeStr(body.curation_id);
@@ -1454,148 +1860,9 @@ Deno.serve(async (req) => {
       const nowIso = new Date().toISOString();
 
       for (const row of (scrapingRows || []) as Array<Record<string, unknown>>) {
-        const batchId = safeStr(row.batch_id);
-        if (!batchId) continue;
-        const { data: batchProps } = await adminClient
-          .from('properties')
-          .select('id, address, monthly_rent, admin_fee, hoa_fee, minimum_lease_months, original_description, description, source_commercial_facts, original_data, source_raw_payload, status, source_status')
-          .eq('batch_id', batchId)
-          .in('status', ['active', 'private_placement'])
-          .or('source_status.is.null,source_status.neq.off_market')
-          .limit(40);
-
-        const freshRows = (batchProps || []) as Array<Record<string, unknown>>;
-        if (freshRows.length === 0) {
-          waiting.push({ curation_id: row.id, batch_id: batchId, published_count: 0 });
-          continue;
-        }
-
-        const existingIds = Array.isArray(row.candidate_property_ids)
-          ? (row.candidate_property_ids as unknown[]).map((x) => String(x))
-          : [];
-        const existingSet = new Set(existingIds);
-        const newIds = freshRows.map((p) => String(p.id)).filter((id) => !existingSet.has(id));
-        const mergedIds = Array.from(new Set([...existingIds, ...newIds])).slice(0, Math.max(Number(row.target_count) || 12, 12));
-
-        const { data: allProps } = await adminClient
-          .from('properties')
-          .select('id, address, monthly_rent, admin_fee, hoa_fee, minimum_lease_months, original_description, description, source_commercial_facts, original_data, source_raw_payload')
-          .in('id', mergedIds);
-
-        const propList = (allProps || []) as Array<Record<string, unknown>>;
-        const scrapeMinRent = safeInt(row.scrape_min_rent) ?? safeInt(row.publish_min_rent) ?? 1000;
-        const scrapeMaxRent = safeInt(row.scrape_max_rent) ?? safeInt(row.publish_max_rent) ?? 1500;
-        const targetMinRent = safeInt(row.publish_min_rent) ?? scrapeMinRent;
-        const targetMaxRent = safeInt(row.publish_max_rent) ?? scrapeMaxRent;
-        const rawMethod = safeStr(row.pricing_method) || 'none';
-        const clientCue = sanitizeClientCue(row.client_cue) as BatchClientCue;
-        const city = safeStr(row.target_city) || 'Your Area';
-        const minBeds = safeInt(row.target_beds) ?? 3;
-
-        const rotationInput = propList.map((c) => ({
-          id: String(c.id),
-          monthly_rent: computeAdjustedRent(extractOriginalRent(c), rawMethod, scrapeMinRent, scrapeMaxRent, targetMinRent, targetMaxRent),
-          admin_fee: safeInt(c.admin_fee) || 0,
-          hoa_fee: safeInt(c.hoa_fee) || 0,
-          minimum_lease_months: safeInt(c.minimum_lease_months),
-          original_description: safeStr(c.original_description) || safeStr(c.description) || '',
-          source_commercial_facts: c.source_commercial_facts as Record<string, unknown> | null,
-        }));
-        const syncHydration = await hydrateAndVerifyPropertiesBatch(adminClient, propList.map((p) => String(p.id)), {
-          verifyLocation: true,
-          maxLocationCalls: 15,
-        });
-        const syncHydMap = new Map<string, Record<string, unknown>>();
-        for (const hp of syncHydration.properties) syncHydMap.set(String(hp.id), hp);
-        const hydratedPropList = propList.map((p) => ({ ...p, ...(syncHydMap.get(String(p.id)) || {}) }));
-        const rotation = assignBatchRotation(rotationInput, clientCue);
-        const syncDescBatch = await generateSituationAwareDescriptions(adminClient, hydratedPropList, {
-          clientCue,
-          isCuratedShare: true,
-        });
-        const syncDescMap = new Map(syncDescBatch.items.map((d) => [d.property_id, d.description]));
-        const overridesByPropertyId: Record<string, Record<string, unknown>> = {};
-        let minOut = Infinity;
-        let maxOut = 0;
-        for (let i = 0; i < hydratedPropList.length; i++) {
-          const c = hydratedPropList[i];
-          const a = rotation.assignments[i];
-          const adjRent = rotationInput[i].monthly_rent;
-          if (adjRent < minOut) minOut = adjRent;
-          if (adjRent > maxOut) maxOut = adjRent;
-          const dynDesc = syncDescMap.get(String(c.id));
-          overridesByPropertyId[String(c.id)] = {
-            monthly_rent: adjRent,
-            security_deposit: a.deposit_policy.amount,
-            deposit_policy: a.deposit_policy,
-            screening_policy: a.screening_policy,
-            application_fee_display: 'structured_only',
-            ...(dynDesc ? { published_description: dynDesc } : {}),
-            ...(a.move_in_special_config
-              ? { move_in_special_config: a.move_in_special_config, move_in_special: a.move_in_special_config.label }
-              : {}),
-          };
-        }
-        const shareSuffix = crypto.randomUUID().slice(0, 4).toUpperCase();
-        const shareAlias = `${city.toUpperCase().replace(/[^A-Z0-9]+/g, '-')}-${minBeds}BR-${targetMinRent}-${targetMaxRent}-${new Date().toISOString().slice(0, 10)}-${shareSuffix}`.slice(0, 80);
-        const shareRes = await fetch(`${supabaseUrl}/functions/v1/property-share`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${serviceKey}`,
-          },
-          body: JSON.stringify({
-            action: 'create',
-            property_ids: propList.map((p) => String(p.id)),
-            overrides_by_property_id: overridesByPropertyId,
-            share_alias: shareAlias,
-            ttl_days: 90,
-          }),
-        });
-        const shareData = await shareRes.json().catch(() => ({}));
-        if (!shareRes.ok || !shareData?.token) {
-          waiting.push({ curation_id: row.id, batch_id: batchId, error: shareData?.error || 'share_create_failed' });
-          continue;
-        }
-
-        const shareUrl = `https://choice-properties-site.pages.dev/listings.html#share=${shareData.token}`;
-        const draftMessage = buildCuratedClientMessage({
-          clientName: null,
-          city,
-          count: propList.length,
-          minRent: Number.isFinite(minOut) ? minOut : targetMinRent,
-          maxRent: maxOut || targetMaxRent,
-          shareUrl,
-        });
-
-        await adminClient.from('client_curation_queue').update({
-          status: 'pending_approval',
-          verified_available_count: propList.length,
-          newly_scraped_count: newIds.length,
-          candidate_property_ids: propList.map((p) => String(p.id)),
-          share_id: shareData.share_id,
-          share_token: shareData.token,
-          share_url: shareUrl,
-          draft_client_message: draftMessage,
-          updated_at: nowIso,
-        }).eq('id', row.id);
-
-        if (row.customer_id) {
-          await adminClient.from('customer_profiles').update({
-            curation_stage: 'pending_curation',
-            recommended_property_ids: propList.map((p) => String(p.id)),
-            last_activity_at: nowIso,
-            updated_at: nowIso,
-          }).eq('id', row.customer_id);
-        }
-
-        synced.push({
-          curation_id: row.id,
-          batch_id: batchId,
-          newly_scraped_count: newIds.length,
-          total_count: propList.length,
-          share_url: shareUrl,
-        });
+        const res = await syncSingleScrapingRow(row, nowIso, { skipNotify: body.skip_notify === true });
+        if (res.ok) synced.push(res);
+        else waiting.push(res);
       }
 
       return jsonResp({
@@ -1605,6 +1872,399 @@ Deno.serve(async (req) => {
         waiting_count: waiting.length,
         synced,
         waiting,
+      }, 200, origin);
+    }
+
+    // ── 5b2. ENQUEUE FOR CUSTOMER (Catalog-First $0 Check -> Immediate Seal or Background Auto-Scrape) ──
+    if (action === 'enqueue_for_customer') {
+      const customerId = safeStr(body.customer_id);
+      if (!customerId) return jsonResp({ ok: false, error: 'customer_id_required' }, 400, origin);
+      const force = body.force === true;
+      const runNow = body.run_now === true;
+      const autoMode = body.auto === true;
+      const skipNotify = body.skip_notify === true;
+
+      const [{ data: cust, error: cErr }, { data: remState }] = await Promise.all([
+        adminClient
+          .from('customer_profiles')
+          .select('id, full_name, alias, target_city, target_beds, target_baths, max_budget, property_type, move_in_date, target_move_in_date, move_in_window, curation_stage, client_cue')
+          .eq('id', customerId)
+          .maybeSingle(),
+        adminClient
+          .from('copilot_reminder_state')
+          .select('auto_scrape_enabled, auto_scrape_target_count, auto_scrape_cooldown_hours')
+          .eq('id', 'default')
+          .maybeSingle(),
+      ]);
+
+      if (cErr) return jsonResp({ ok: false, error: cErr.message }, 500, origin);
+      if (!cust) return jsonResp({ ok: false, error: 'customer_not_found' }, 404, origin);
+
+      if (autoMode && remState?.auto_scrape_enabled === false) {
+        return jsonResp({ ok: true, queued: false, reason: 'auto_scrape_disabled' }, 200, origin);
+      }
+
+      const stage = safeStr(cust.curation_stage) || 'new_lead';
+      if (!force && ['pending_curation', 'list_sent', 'applied', 'approved', 'holding_requested', 'holding_paid', 'tour_scheduled', 'lease_stage'].includes(stage)) {
+        return jsonResp({ ok: true, queued: false, reason: 'already_beyond_curation', curation_stage: stage }, 200, origin);
+      }
+
+      const city = safeStr(body.city) || safeStr(cust.target_city);
+      const minBeds = safeInt(body.min_beds ?? cust.target_beds);
+      const maxBudget = safeInt(body.max_rent ?? cust.max_budget);
+      const moveInLabel = safeStr(body.target_move_in_date ?? cust.target_move_in_date ?? cust.move_in_date);
+      const moveInWindow = inferMoveInWindow(moveInLabel, safeStr(body.move_in_window ?? cust.move_in_window));
+
+      const missing: string[] = [];
+      if (!city) missing.push('target_city');
+      if (!minBeds || minBeds <= 0) missing.push('target_beds');
+      if (!maxBudget || maxBudget <= 0) missing.push('max_budget');
+      if (!moveInLabel && !moveInWindow) missing.push('move_in_date');
+      if (missing.length > 0) {
+        return jsonResp({ ok: true, queued: false, reason: 'incomplete_criteria', missing }, 200, origin);
+      }
+
+      if (!force) {
+        const { data: existingQueue } = await adminClient
+          .from('client_curation_queue')
+          .select('*')
+          .eq('customer_id', customerId)
+          .in('status', ['pending_approval', 'pending_strategy', 'scraping', 'scheduled_future'])
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (existingQueue) {
+          return jsonResp({ ok: true, queued: false, deduplicated: true, curation: existingQueue }, 200, origin);
+        }
+      }
+
+      const state = safeStr(body.state) || inferCoreStateForCity(city);
+      const minBaths = safeNum(body.min_baths ?? cust.target_baths) ?? 1;
+      const propTypes = normalizePropTypes(body.property_types ?? cust.property_type);
+      const clientCue = sanitizeClientCue(body.client_cue ?? cust.client_cue) as BatchClientCue;
+      const { minRent: scrapeMinRent, maxRent: scrapeMaxRent } = parseBudgetRangeFromMax(
+        maxBudget,
+        body.scrape_min_rent ?? body.target_min_rent,
+        body.scrape_max_rent ?? body.target_max_rent,
+      );
+      const targetQty = Math.min(Math.max(safeInt(body.target_count) ?? safeInt(remState?.auto_scrape_target_count) ?? 10, 4), 20);
+      const marketBucket = buildMarketBucket({ city: city!, state, minBeds, maxRent: scrapeMaxRent });
+      const nowIso = new Date().toISOString();
+
+      // Check existing verified/eligible catalog FIRST ($0 Apify cost)
+      const { exactRows, adjacentRows } = await queryCandidates(adminClient, {
+        city: city!,
+        state,
+        minBeds: minBeds!,
+        minBaths,
+        propTypes,
+        includeAdjacent: true,
+      });
+      const seen = new Set<string>();
+      let catalogMatches = 0;
+      for (const r of [...exactRows, ...adjacentRows]) {
+        const k = normAddr(r.address);
+        if (!k || seen.has(k)) continue;
+        const origRent = extractOriginalRent(r);
+        if (origRent < scrapeMinRent || origRent > scrapeMaxRent) continue;
+        if (clientCue === 'eviction_friendly' && hasEvictionConflict(r)) continue;
+        seen.add(k);
+        catalogMatches++;
+      }
+
+      const shouldAutoTopUpNow = runNow && catalogMatches < 4;
+      if (catalogMatches >= 4 || runNow) {
+        const out = await executeMatchAndFill({
+          city: city!,
+          state,
+          customerId,
+          clientName: safeStr(cust.full_name),
+          minBeds: minBeds!,
+          minBaths,
+          propTypes,
+          clientCue,
+          targetQty,
+          targetMinRent: scrapeMinRent,
+          targetMaxRent: scrapeMaxRent,
+          scrapeMinRent,
+          scrapeMaxRent,
+          rawMethod: 'none',
+          includeAdjacent: true,
+          verifyStale: true,
+          autoTopUp: shouldAutoTopUpNow,
+          useApifyVerify: false,
+          moveInWindow,
+          targetMoveInDate: moveInLabel,
+          ownerPriorityMode: 'owner_first',
+          skipGemini: body.skip_gemini === true,
+          maxWaitSeconds: 45,
+          skipNotify,
+        });
+        return jsonResp({
+          ...out.payload,
+          queued: true,
+          mode: catalogMatches >= 4 ? 'instant_catalog_reuse' : (shouldAutoTopUpNow ? 'live_scrape' : 'instant_partial'),
+          catalog_matches_found: catalogMatches,
+        }, out.status, origin);
+      }
+
+      // Stage lightweight pending_strategy row so 2-minute pg_cron worker scrapes cleanly in background
+      const { data: stagedRow, error: insErr } = await adminClient
+        .from('client_curation_queue')
+        .insert({
+          customer_id: customerId,
+          status: 'pending_strategy',
+          target_city: city!,
+          target_state: state,
+          market_bucket: marketBucket,
+          target_beds: minBeds!,
+          target_baths: minBaths,
+          property_types: propTypes,
+          client_cue: clientCue,
+          target_move_in_date: moveInLabel || null,
+          move_in_window: moveInWindow || null,
+          scrape_min_rent: scrapeMinRent,
+          scrape_max_rent: scrapeMaxRent,
+          publish_min_rent: scrapeMinRent,
+          publish_max_rent: scrapeMaxRent,
+          pricing_method: 'none',
+          target_count: targetQty,
+          attempt_count: 0,
+          next_attempt_at: nowIso,
+          strategy_summary: {
+            source: autoMode ? 'auto_4of4_trigger' : 'manual_enqueue',
+            catalog_matches_found: catalogMatches,
+            market_bucket: marketBucket,
+          },
+          updated_at: nowIso,
+        })
+        .select('*')
+        .single();
+
+      if (insErr) return jsonResp({ ok: false, error: insErr.message }, 500, origin);
+      return jsonResp({
+        ok: true,
+        queued: true,
+        mode: 'background_worker',
+        catalog_matches_found: catalogMatches,
+        curation: stagedRow,
+      }, 200, origin);
+    }
+
+    // ── 5b3. PROCESS AUTO QUEUE (pg_cron 2-min worker: continue scraping + cooldown-aware top-ups) ──
+    if (action === 'process_auto_queue') {
+      const maxJobs = Math.min(Math.max(safeInt(body.max_jobs) ?? 3, 1), 6);
+      const ignoreToggle = body.ignore_toggle === true;
+      const targetCurationId = safeStr(body.curation_id);
+      const nowIso = new Date().toISOString();
+
+      const { data: remState } = await adminClient
+        .from('copilot_reminder_state')
+        .select('auto_scrape_enabled, auto_scrape_target_count, auto_scrape_cooldown_hours')
+        .eq('id', 'default')
+        .maybeSingle();
+
+      if (!ignoreToggle && remState?.auto_scrape_enabled === false) {
+        return jsonResp({ ok: true, paused: true, processed: 0, reason: 'auto_scrape_disabled' }, 200, origin);
+      }
+
+      const cooldownHours = Math.max(1, Math.min(168, Number(remState?.auto_scrape_cooldown_hours ?? 24)));
+      const processed: Array<Record<string, unknown>> = [];
+      let remainingSlots = maxJobs;
+
+      // Step A: Advance 'scraping' rows (continue_one_go OR sync published batches)
+      let scQ = adminClient
+        .from('client_curation_queue')
+        .select('*')
+        .eq('status', 'scraping')
+        .lt('attempt_count', 12)
+        .or(`next_attempt_at.is.null,next_attempt_at.lte.${nowIso}`)
+        .order('created_at', { ascending: true })
+        .limit(remainingSlots);
+      if (targetCurationId) scQ = scQ.eq('id', targetCurationId);
+      const { data: scrapingRows } = await scQ;
+
+      for (const row of (scrapingRows || []) as Array<Record<string, unknown>>) {
+        if (remainingSlots <= 0) break;
+        remainingSlots--;
+        const attempts = Number(row.attempt_count || 0) + 1;
+        const contPayload = (row.continue_payload && typeof row.continue_payload === 'object')
+          ? (row.continue_payload as Record<string, unknown>)
+          : null;
+
+        if (contPayload?.action === 'continue_one_go') {
+          try {
+            const orchRes = await fetch(`${supabaseUrl}/functions/v1/orchestrate-batch`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${serviceKey}`,
+              },
+              body: JSON.stringify({ ...contPayload, max_wait_seconds: 35 }),
+              signal: AbortSignal.timeout(48000),
+            });
+            const orchData = await orchRes.json().catch(() => ({ ok: false, status: orchRes.status }));
+            if (orchRes.status === 202 || orchData?.status === 'in_progress') {
+              await adminClient.from('client_curation_queue').update({
+                attempt_count: attempts,
+                continue_payload: orchData.continue_payload || contPayload,
+                next_attempt_at: new Date(Date.now() + 90_000).toISOString(),
+                last_error: null,
+                updated_at: new Date().toISOString(),
+              }).eq('id', row.id);
+              processed.push({ curation_id: row.id, stage: 'scraping_continued', attempt: attempts });
+              continue;
+            }
+            if (!orchRes.ok && !orchData?.ok) {
+              const errMsg = String(orchData?.error || `orchestrate_http_${orchRes.status}`).slice(0, 400);
+              await adminClient.from('client_curation_queue').update({
+                attempt_count: attempts,
+                status: attempts >= 10 ? 'pending_strategy' : 'scraping',
+                continue_payload: attempts >= 10 ? null : contPayload,
+                next_attempt_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+                last_error: errMsg,
+                updated_at: new Date().toISOString(),
+              }).eq('id', row.id);
+              processed.push({ curation_id: row.id, stage: 'scraping_error', error: errMsg });
+              continue;
+            }
+          } catch (e) {
+            const errMsg = (e instanceof Error ? e.message : String(e)).slice(0, 400);
+            await adminClient.from('client_curation_queue').update({
+              attempt_count: attempts,
+              next_attempt_at: new Date(Date.now() + 2 * 60_000).toISOString(),
+              last_error: errMsg,
+              updated_at: new Date().toISOString(),
+            }).eq('id', row.id);
+            processed.push({ curation_id: row.id, stage: 'scraping_timeout_retry', error: errMsg });
+            continue;
+          }
+        }
+
+        const synced = await syncSingleScrapingRow(row, new Date().toISOString(), { skipNotify: body.skip_notify === true });
+        if (synced.ok) {
+          processed.push({ curation_id: row.id, stage: 'sealed_pending_approval', share_url: synced.share_url });
+        } else {
+          await adminClient.from('client_curation_queue').update({
+            attempt_count: attempts,
+            next_attempt_at: new Date(Date.now() + 2 * 60_000).toISOString(),
+            last_error: synced.error ? String(synced.error).slice(0, 400) : null,
+            updated_at: new Date().toISOString(),
+          }).eq('id', row.id);
+          processed.push({ curation_id: row.id, stage: 'waiting_publish', detail: synced });
+        }
+      }
+
+      // Step B: Process due 'pending_strategy' rows with 24h market cooldown + Apify pool awareness
+      if (remainingSlots > 0) {
+        let stQ = adminClient
+          .from('client_curation_queue')
+          .select('*')
+          .eq('status', 'pending_strategy')
+          .lt('attempt_count', 12)
+          .or(`next_attempt_at.is.null,next_attempt_at.lte.${nowIso}`)
+          .order('created_at', { ascending: true })
+          .limit(remainingSlots);
+        if (targetCurationId) stQ = stQ.eq('id', targetCurationId);
+        const { data: pendingRows } = await stQ;
+
+        if ((pendingRows || []).length > 0) {
+          const apifyPool = await resolveUnifiedKeyPool(adminClient);
+          const hasApifyKeys = (apifyPool.usableKeys || []).length > 0;
+          const cooldownCutoff = new Date(Date.now() - cooldownHours * 3600_000).toISOString();
+
+          for (const row of (pendingRows || []) as Array<Record<string, unknown>>) {
+            if (remainingSlots <= 0) break;
+            remainingSlots--;
+            const city = safeStr(row.target_city);
+            if (!city) continue;
+            const attempts = Number(row.attempt_count || 0) + 1;
+            const state = safeStr(row.target_state) || inferCoreStateForCity(city);
+            const bucket = safeStr(row.market_bucket) || buildMarketBucket({
+              city,
+              state,
+              minBeds: safeInt(row.target_beds) ?? 3,
+              maxRent: safeInt(row.scrape_max_rent) ?? safeInt(row.publish_max_rent) ?? 1500,
+            });
+
+            // 24h market cooldown check: avoid duplicate Apify scrapes in same city/beds/budget bucket
+            const { data: recentMarketScrape } = await adminClient
+              .from('client_curation_queue')
+              .select('id, batch_id, status, created_at')
+              .eq('market_bucket', bucket)
+              .neq('id', row.id)
+              .gte('created_at', cooldownCutoff)
+              .not('batch_id', 'is', null)
+              .limit(1)
+              .maybeSingle();
+
+            let clientName: string | null = null;
+            if (row.customer_id) {
+              const { data: cProf } = await adminClient
+                .from('customer_profiles')
+                .select('full_name')
+                .eq('id', row.customer_id)
+                .maybeSingle();
+              clientName = safeStr(cProf?.full_name);
+            }
+
+            const allowTopUp = !recentMarketScrape && hasApifyKeys;
+            await adminClient.from('client_curation_queue').update({
+              attempt_count: attempts,
+              updated_at: new Date().toISOString(),
+            }).eq('id', row.id);
+
+            const mRes = await executeMatchAndFill({
+              city,
+              state,
+              customerId: safeStr(row.customer_id),
+              clientName,
+              minBeds: safeInt(row.target_beds) ?? 3,
+              minBaths: safeNum(row.target_baths) ?? 1,
+              propTypes: normalizePropTypes(row.property_types),
+              clientCue: sanitizeClientCue(row.client_cue) as BatchClientCue,
+              targetQty: Math.min(Math.max(safeInt(row.target_count) ?? safeInt(remState?.auto_scrape_target_count) ?? 10, 4), 20),
+              targetMinRent: safeInt(row.publish_min_rent) ?? safeInt(row.scrape_min_rent) ?? 1000,
+              targetMaxRent: safeInt(row.publish_max_rent) ?? safeInt(row.scrape_max_rent) ?? 1500,
+              scrapeMinRent: safeInt(row.scrape_min_rent) ?? safeInt(row.publish_min_rent) ?? 1000,
+              scrapeMaxRent: safeInt(row.scrape_max_rent) ?? safeInt(row.publish_max_rent) ?? 1500,
+              rawMethod: safeStr(row.pricing_method) || 'none',
+              includeAdjacent: true,
+              verifyStale: true,
+              autoTopUp: allowTopUp,
+              useApifyVerify: false,
+              moveInWindow: safeStr(row.move_in_window),
+              targetMoveInDate: safeStr(row.target_move_in_date),
+              ownerPriorityMode: safeStr(row.owner_priority_mode) || 'owner_first',
+              existingCurationId: String(row.id),
+              maxWaitSeconds: 45,
+              skipNotify: body.skip_notify === true,
+            });
+
+            if (!hasApifyKeys && Number(mRes.payload?.count || 0) === 0) {
+              await adminClient.from('client_curation_queue').update({
+                next_attempt_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+                last_error: 'apify_pool_exhausted',
+                updated_at: new Date().toISOString(),
+              }).eq('id', row.id);
+            }
+
+            processed.push({
+              curation_id: row.id,
+              market_bucket: bucket,
+              cooldown_active: Boolean(recentMarketScrape),
+              apify_used: allowTopUp,
+              count: mRes.payload?.count ?? 0,
+              share_url: mRes.payload?.share_url || null,
+            });
+          }
+        }
+      }
+
+      return jsonResp({
+        ok: true,
+        processed_count: processed.length,
+        processed,
       }, 200, origin);
     }
 

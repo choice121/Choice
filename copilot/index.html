@@ -141,6 +141,65 @@
             </div>
           </div>
 
+          <div class="section-card" id="poolsCard">
+            <div class="section-label">
+              <span>Auto-Scrape &amp; Key Pools</span>
+              <span id="autoScrapeStatus">Active</span>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Auto-Scrape 4/4 Clients</div>
+                <div class="setting-sub">Reuses catalog first ($0), scrapes new markets automatically</div>
+              </div>
+              <input type="checkbox" id="autoScrapeEnabled" checked>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Market Cooldown &amp; Target</div>
+                <div class="setting-sub">Avoid duplicate scrapes in same city</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px">
+                <select class="select-input" id="autoScrapeCooldown" aria-label="Market cooldown">
+                  <option value="24" selected>24h</option>
+                  <option value="48">48h</option>
+                  <option value="12">12h</option>
+                </select>
+                <select class="select-input" id="autoScrapeTarget" aria-label="Target homes">
+                  <option value="8">8 homes</option>
+                  <option value="10" selected>10 homes</option>
+                  <option value="12">12 homes</option>
+                </select>
+              </div>
+            </div>
+            <div class="pool-summary-box">
+              <div class="pool-row">
+                <div>
+                  <div class="setting-title">Apify Pool (Zillow)</div>
+                  <div class="pool-meta tnum" id="apifyPoolSummary">Loading keys...</div>
+                </div>
+                <div class="pool-actions">
+                  <button class="btn xs" id="probeApifyBtn" type="button">Probe</button>
+                  <button class="btn xs dark" id="openApifyBulkBtn" type="button">+ Keys</button>
+                </div>
+              </div>
+              <div class="pool-row">
+                <div>
+                  <div class="setting-title">Gemini Pool (AI &amp; Spanish)</div>
+                  <div class="pool-meta tnum" id="geminiPoolSummary">Loading keys...</div>
+                </div>
+                <div class="pool-actions">
+                  <button class="btn xs" id="probeGeminiBtn" type="button">Probe</button>
+                  <button class="btn xs dark" id="openGeminiBulkBtn" type="button">+ Keys</button>
+                </div>
+              </div>
+            </div>
+            <div class="btn-row" style="margin-top:10px">
+              <button class="btn sm dark" id="saveAutoScrapeBtn" type="button">Save Auto-Scrape</button>
+              <button class="btn sm" id="runQueueNowBtn" type="button">Run Queue Now</button>
+            </div>
+            <div class="pool-key-list" id="poolsKeyList"></div>
+          </div>
+
           <div class="section-card" id="batchesCard">
             <div class="section-label"><span>Curated Batches (Browser)</span></div>
             <div id="batchesList"></div>
@@ -333,6 +392,67 @@
           <input class="text-input" id="pasteCaller" type="text" placeholder="Optional: name or phone number">
         </div>
         <button class="btn primary full lg" id="pasteSubmitBtn" type="button" style="margin-top:12px">Save &amp; Draft Reply</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Match Homes Sheet (Catalog $0 Check + Live Zillow Top-Up + Use in Reply) -->
+  <div class="workspace hidden" id="matchSheet" role="dialog" aria-modal="true">
+    <header class="ws-header">
+      <button class="btn sm" id="matchCloseBtn" type="button">Close</button>
+      <div class="ws-title-col" style="text-align:center">
+        <div class="ws-name" id="matchTitle">Match Homes</div>
+        <div class="ws-sub tnum" id="matchSub">Catalog-first ($0) + Apify top-up</div>
+      </div>
+      <button class="btn sm" id="matchRefreshBtn" type="button">Refresh</button>
+    </header>
+    <div class="rules-wrap">
+      <div class="section-card">
+        <div class="section-label"><span>Client Search Criteria</span></div>
+        <div class="match-stat-box" id="matchCriteriaBox">Checking catalog...</div>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn sm dark" id="matchCatalogBtn" type="button">Match Catalog ($0)</button>
+          <button class="btn sm primary" id="matchScrapeBtn" type="button">Scrape &amp; Match</button>
+        </div>
+      </div>
+      <div class="section-card hidden" id="matchShareCard">
+        <div class="section-label">
+          <span>Curated Property List Ready</span>
+          <span id="matchShareStatus">Ready</span>
+        </div>
+        <div class="match-stat-box" id="matchShareDetails"></div>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn sm primary" id="matchUseReplyBtn" type="button">Use in Reply</button>
+          <button class="btn sm" id="matchCopyUrlBtn" type="button">Copy Link</button>
+          <a class="btn sm" id="matchOpenUrlBtn" href="#" target="_blank" rel="noopener">Open</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bulk Key Vault Sheet (Paste 10+ Free Apify or Gemini Keys) -->
+  <div class="workspace hidden" id="bulkKeysSheet" role="dialog" aria-modal="true">
+    <header class="ws-header">
+      <button class="btn sm" id="bulkCloseBtn" type="button">Cancel</button>
+      <div class="ws-title-col" style="text-align:center">
+        <div class="ws-name">Add Keys to Encrypted Vault</div>
+        <div class="ws-sub">Paste 1 to 20 keys (1 per line or comma-separated)</div>
+      </div>
+      <span style="width:48px"></span>
+    </header>
+    <div class="rules-wrap">
+      <div class="section-card">
+        <div class="section-label"><span>Key Pool</span></div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <select class="select-input" id="bulkPoolSelect" style="width:100%">
+            <option value="apify">Apify API Keys (Zillow Scraping)</option>
+            <option value="gemini">Gemini API Keys (AI &amp; Spanish Translation)</option>
+          </select>
+          <input class="text-input" id="bulkKeyPrefix" type="text" placeholder="Optional label prefix (e.g. Free Acct)">
+          <textarea class="draft-box" id="bulkKeysText" style="min-height:150px" placeholder="Paste API keys here, one per line..."></textarea>
+          <div class="helper-text" id="bulkKeyCountNote">Keys are validated live and AES-256 encrypted before saving.</div>
+          <button class="btn primary full lg" id="bulkKeysSaveBtn" type="button">Validate &amp; Encrypt Keys</button>
+        </div>
       </div>
     </div>
   </div>

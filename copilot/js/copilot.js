@@ -1,4 +1,4 @@
-// Choice GV v5 — Dedicated Customer Chat Workspace + Persistent In-Thread AI Memory
+// Choice GV v11 — Auto-Scrape 4/4 Pipeline + Multi-Key Vault + Dedicated Chat Workspace
 // Calm, flat, zero-blur, zero-heat, offline-first. NO WebSockets, NO polling loops.
 
 import {
@@ -25,6 +25,9 @@ const state = {
   rules: [],
   takeoutReport: null,
   takeoutLoaded: false,
+  poolsOverview: null,
+  poolsLoaded: false,
+  activeMatchCuration: null,
   reminders: null,
   outbox: [],
   vapidPublicKey: null,
@@ -581,6 +584,7 @@ function renderCriteriaStrip(c) {
     pill(st.budget, 'Budget', c?.max_budget ? ('$' + Number(c.max_budget).toLocaleString()) : ''),
     pill(st.moveIn, 'Move-in', moveInVal ? moveInVal.slice(0, 12) : ''),
     `<span class="crit-score tnum ${st.count === 4 ? 'ready' : ''}">${st.count}/4 ${st.count === 4 ? 'Ready' : 'Info'}</span>`,
+    `<button class="crit-match-btn" id="openMatchSheetBtn" type="button">Match Homes</button>`,
   ].join('');
   el.innerHTML = html;
 }
@@ -689,26 +693,33 @@ function renderRules() {
     : '<p class="helper-text">No custom rules saved yet.</p>';
 
   const bEl = $('batchesList');
-  const ready = state.curations.filter((c) => c.share_url).slice(0, 8);
+  const ready = state.curations.filter((c) => c.share_url || c.status === 'scraping' || c.status === 'pending_strategy').slice(0, 10);
   bEl.innerHTML = ready.length
     ? ready.map((b) => {
         const label = [b.target_city, b.target_state].filter(Boolean).join(', ') || 'Property Batch';
-        const cnt = b.verified_available_count ? `${b.verified_available_count} homes` : b.status;
+        const cnt = b.verified_available_count ? `${b.verified_available_count} homes · ${b.status}` : b.status;
+        const useBtn = (b.share_url && b.customer_id)
+          ? `<button class="btn xs primary" type="button" data-use-batch-id="${esc(b.id)}" data-use-cust-id="${esc(b.customer_id)}">Reply</button>`
+          : '';
+        const copyBtn = b.share_url
+          ? `<button class="btn sm" type="button" data-copy-batch="${esc(b.share_url)}">Copy</button>`
+          : '';
+        const openBtn = b.share_url
+          ? `<a class="btn sm" href="${esc(b.share_url)}" target="_blank" rel="noopener">Open</a>`
+          : '';
         return `<div class="list-item">
           <div>
             <div style="font-weight:600">${esc(label)}</div>
             <div class="helper-text" style="margin-top:2px">${esc(cnt)}</div>
           </div>
-          <div style="display:flex;gap:6px;flex-shrink:0">
-            <button class="btn sm" type="button" data-copy-batch="${esc(b.share_url)}">Copy</button>
-            <a class="btn sm" href="${esc(b.share_url)}" target="_blank" rel="noopener">Open</a>
-          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">${useBtn}${copyBtn}${openBtn}</div>
         </div>`;
       }).join('')
     : '<p class="helper-text">No curated property batches ready yet.</p>';
 
   renderTakeoutReport();
   renderReminderControls();
+  renderPoolsCard();
   updateAccountLabels();
   if (!state.takeoutLoaded && state.online && state.session) {
     state.takeoutLoaded = true;
@@ -716,6 +727,176 @@ function renderRules() {
       if (out?.report) { state.takeoutReport = out.report; renderTakeoutReport(); }
     }).catch(() => {});
   }
+  if (!state.poolsLoaded && state.online && state.session) {
+    state.poolsLoaded = true;
+    loadPoolsOverview().catch(() => {});
+  }
+}
+
+function renderPoolsCard() {
+  const ov = state.poolsOverview;
+  const st = ov?.settings || state.reminders;
+  if (st && $('autoScrapeEnabled')) {
+    $('autoScrapeEnabled').checked = st.auto_scrape_enabled !== false;
+    $('autoScrapeCooldown').value = String(st.auto_scrape_cooldown_hours || 24);
+    $('autoScrapeTarget').value = String(st.auto_scrape_target_count || 10);
+    $('autoScrapeStatus').textContent = st.auto_scrape_enabled === false ? 'Paused' : 'Active';
+  }
+  if ($('apifyPoolSummary')) {
+    if (!ov) {
+      $('apifyPoolSummary').textContent = state.online ? 'Tap Probe or + Keys to load' : 'Offline';
+    } else {
+      const a = ov.apify || {};
+      $('apifyPoolSummary').textContent = `${a.active_count || 0}/${a.total_count || 0} active · $${Number(a.remaining_usd_approx || 0).toFixed(2)} left`;
+    }
+  }
+  if ($('geminiPoolSummary')) {
+    if (!ov) {
+      $('geminiPoolSummary').textContent = state.online ? 'Tap Probe or + Keys to load' : 'Offline';
+    } else {
+      const g = ov.gemini || {};
+      const gKeys = Array.isArray(g.keys) ? g.keys : [];
+      const reqs = gKeys.reduce((acc, k) => acc + Number(k.daily_requests || 0), 0);
+      $('geminiPoolSummary').textContent = `${g.usable_keys || 0}/${g.total_keys || gKeys.length} active · ${reqs} today`;
+    }
+  }
+  const kList = $('poolsKeyList');
+  if (!kList) return;
+  if (!ov) { kList.innerHTML = ''; return; }
+  const rows = [];
+  for (const k of (ov.apify?.keys || [])) {
+    const ok = k.status === 'active' || k.status === 'warning_80pct';
+    const rem = k.remaining_usd != null ? `$${Number(k.remaining_usd).toFixed(2)}` : (k.status || 'unknown');
+    rows.push(`<div class="pool-key-row">
+      <div>
+        <div><strong>Apify</strong> · ${esc(k.label || k.token_suffix || 'Key')}</div>
+        <div class="helper-text tnum">${esc(k.token_suffix || '')} · ${esc(rem)} <span class="pool-badge ${ok ? 'ok' : 'warn'}">${esc(k.status || '')}</span></div>
+      </div>
+      <div class="pool-actions">
+        <button class="btn xs" type="button" data-pool-toggle="apify" data-key-id="${esc(k.id || '')}" data-key-fp="${esc(k.key_fingerprint || '')}" data-next-enabled="${k.enabled ? '0' : '1'}">${k.enabled ? 'Off' : 'On'}</button>
+        <button class="btn xs danger" type="button" data-pool-del="apify" data-key-id="${esc(k.id || '')}" data-key-fp="${esc(k.key_fingerprint || '')}">Del</button>
+      </div>
+    </div>`);
+  }
+  for (const k of (ov.gemini?.keys || [])) {
+    const ok = k.status === 'active' || k.status === 'warning_80pct';
+    const capTxt = `${Number(k.daily_requests || 0)}/${Number(k.daily_soft_cap || 900)}`;
+    rows.push(`<div class="pool-key-row">
+      <div>
+        <div><strong>Gemini</strong> · ${esc(k.label || k.token_suffix || 'Key')}</div>
+        <div class="helper-text tnum">${esc(k.token_suffix || '')} · ${esc(capTxt)} <span class="pool-badge ${ok ? 'ok' : 'warn'}">${esc(k.status || '')}</span></div>
+      </div>
+      <div class="pool-actions">
+        ${k.id ? `<button class="btn xs" type="button" data-pool-toggle="gemini" data-key-id="${esc(k.id)}" data-key-fp="${esc(k.key_fingerprint || '')}" data-next-enabled="${k.enabled ? '0' : '1'}">${k.enabled ? 'Off' : 'On'}</button>
+        <button class="btn xs danger" type="button" data-pool-del="gemini" data-key-id="${esc(k.id)}" data-key-fp="${esc(k.key_fingerprint || '')}">Del</button>` : ''}
+      </div>
+    </div>`);
+  }
+  kList.innerHTML = rows.join('');
+}
+
+async function loadPoolsOverview() {
+  if (!state.online || !state.session) return;
+  const ov = await apiFetch('/api/assistant/pools');
+  if (ov?.ok) {
+    state.poolsOverview = ov;
+    if (ov.settings) { state.reminders = ov.settings; await setMeta('reminder_settings', ov.settings); }
+    renderPoolsCard();
+  }
+}
+
+function renderMatchShareBox(curation) {
+  state.activeMatchCuration = curation || null;
+  const card = $('matchShareCard');
+  if (!card) return;
+  if (!curation || (!curation.share_url && curation.status !== 'scraping' && curation.status !== 'pending_strategy')) {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  $('matchShareStatus').textContent = curation.share_url ? 'Share Ready' : (curation.status || 'Queued');
+  const lines = [];
+  if (curation.verified_available_count) lines.push(`<strong>${esc(curation.verified_available_count)} verified homes</strong> in ${esc(curation.target_city || 'area')}`);
+  if (curation.share_url) lines.push(`Link: ${esc(curation.share_url)}`);
+  if (!curation.share_url && curation.status === 'scraping') lines.push('Background Zillow scrape in progress (auto-notifies when ready).');
+  if (!curation.share_url && curation.status === 'pending_strategy') lines.push('Queued for background Zillow worker.');
+  if (curation.last_error) lines.push(`Note: ${esc(curation.last_error)}`);
+  $('matchShareDetails').innerHTML = lines.join('<br>');
+  $('matchUseReplyBtn').disabled = !curation.share_url;
+  $('matchCopyUrlBtn').disabled = !curation.share_url;
+  $('matchOpenUrlBtn').href = curation.share_url || '#';
+  $('matchOpenUrlBtn').classList.toggle('hidden', !curation.share_url);
+}
+
+async function openMatchSheet(c) {
+  if (!c) return;
+  $('matchTitle').textContent = `Match Homes · ${labelOf(c)}`;
+  const st = criteriaStateOf(c);
+  const moveStr = c.move_in_date || c.target_move_in_date || 'Missing';
+  $('matchCriteriaBox').innerHTML = [
+    `City: <strong>${esc(c.target_city || 'Missing')}</strong> · Beds: <strong>${esc(c.target_beds || 'Missing')}</strong>`,
+    `Budget: <strong>${c.max_budget ? '$' + Number(c.max_budget).toLocaleString() : 'Missing'}</strong> · Move-in: <strong>${esc(moveStr)}</strong>`,
+    st.count < 4 ? '<span style="color:var(--new)">Add all 4 details first in Details above.</span>' : 'Checking existing catalog...',
+  ].join('<br>');
+  const existing = state.curations.find((x) => x.customer_id === c.id && (x.share_url || x.status === 'scraping' || x.status === 'pending_strategy')) || null;
+  renderMatchShareBox(existing);
+  $('matchCatalogBtn').disabled = st.count < 4;
+  $('matchScrapeBtn').disabled = st.count < 4;
+  $('matchSheet').classList.remove('hidden');
+
+  if (st.count === 4 && state.online) {
+    try {
+      const maxB = Number(c.max_budget || 1500);
+      const minB = Math.max(600, Math.round((maxB * 0.7) / 50) * 50);
+      const prev = await apiFetch('/api/assistant/curation-action', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'preview_strategy',
+          city: c.target_city,
+          min_beds: c.target_beds,
+          scrape_min_rent: minB,
+          scrape_max_rent: maxB,
+          publish_min_rent: minB,
+          publish_max_rent: maxB,
+          include_adjacent: true,
+        }),
+      });
+      if (prev?.ok) {
+        $('matchCriteriaBox').innerHTML = [
+          `City: <strong>${esc(c.target_city)}</strong> · Beds: <strong>${esc(c.target_beds)}+</strong> · Max: <strong>$${maxB.toLocaleString()}</strong>`,
+          `Catalog matches right now: <strong>${esc(prev.available_count ?? 0)} homes</strong> (${esc(prev.fresh_available_count ?? 0)} fresh) — $0 Apify`,
+        ].join('<br>');
+      }
+    } catch (_) {}
+  }
+}
+
+async function applyCurationToComposer(curationId, customerId) {
+  if (!curationId || !state.online) { toast('Connect to load draft'); return; }
+  const out = await apiFetch(`/api/assistant/curations/${encodeURIComponent(curationId)}/draft-reply`, {
+    method: 'POST',
+    body: JSON.stringify({ customer_id: customerId || state.activeId || null }),
+  });
+  if (!out?.ok || !out?.draftText) throw new Error(out?.error || 'Could not build draft');
+  const targetCid = out.customerId || customerId || state.activeId;
+  if (targetCid && targetCid !== state.activeId) {
+    await openWorkspace(targetCid);
+  }
+  const c = state.clients.find((x) => x.id === (targetCid || state.activeId));
+  $('draftInput').value = out.draftText;
+  if (out.englishText) $('engDraftInput').value = out.englishText;
+  if (c) {
+    c.latest_draft_text = out.draftText;
+    if (out.englishText) c.latest_draft_english = out.englishText;
+    await putOne('clients', c);
+    syncBilingualComposer(c);
+  }
+  state.wsMode = 'reply';
+  $('replyModePane').classList.remove('hidden');
+  $('aiModePane').classList.add('hidden');
+  document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === 'reply'));
+  $('matchSheet').classList.add('hidden');
+  toast('Property link loaded in Reply — tap Copy');
 }
 
 function renderTakeoutReport() {
@@ -1132,10 +1313,15 @@ function bindEvents() {
     const c = state.clients.find((x) => x.id === state.activeId);
     if (c) renderWorkspaceHeader(c);
   });
-  $('criteriaStrip').addEventListener('click', () => {
-    state.profileOpen = !state.profileOpen;
+  $('criteriaStrip').addEventListener('click', (e) => {
     const c = state.clients.find((x) => x.id === state.activeId);
-    if (c) renderWorkspaceHeader(c);
+    if (!c) return;
+    if (e.target.closest('#openMatchSheetBtn')) {
+      openMatchSheet(c);
+      return;
+    }
+    state.profileOpen = !state.profileOpen;
+    renderWorkspaceHeader(c);
   });
   $('wsCopyNumBtn').addEventListener('click', async () => {
     const c = state.clients.find((x) => x.id === state.activeId);
@@ -1426,8 +1612,195 @@ function bindEvents() {
     apiFetch(`/api/assistant/rules/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
   });
   $('batchesList').addEventListener('click', async (e) => {
+    const useBtn = e.target.closest('[data-use-batch-id]');
+    if (useBtn) {
+      useBtn.disabled = true;
+      try {
+        await applyCurationToComposer(useBtn.dataset.useBatchId, useBtn.dataset.useCustId);
+      } catch (err) { toast(err.message || 'Could not load reply'); }
+      finally { useBtn.disabled = false; }
+      return;
+    }
     const b = e.target.closest('[data-copy-batch]');
     if (b && await copyText(b.dataset.copyBatch)) toast('Batch link copied');
+  });
+
+  // Auto-Scrape & Key Pools controls
+  $('saveAutoScrapeBtn').addEventListener('click', async () => {
+    if (!state.online) { toast('Connect to save'); return; }
+    try {
+      const out = await apiFetch('/api/assistant/pools', {
+        method: 'POST',
+        body: JSON.stringify({
+          pool: 'settings',
+          auto_scrape_enabled: $('autoScrapeEnabled').checked,
+          auto_scrape_cooldown_hours: Number($('autoScrapeCooldown').value || 24),
+          auto_scrape_target_count: Number($('autoScrapeTarget').value || 10),
+        }),
+      });
+      state.poolsOverview = out;
+      if (out.settings) { state.reminders = out.settings; await setMeta('reminder_settings', out.settings); }
+      renderPoolsCard();
+      toast('Auto-scrape settings saved');
+    } catch (err) { toast(err.message || 'Save failed'); }
+  });
+  $('runQueueNowBtn').addEventListener('click', async () => {
+    if (!state.online) { toast('Connect to run queue'); return; }
+    const btn = $('runQueueNowBtn');
+    btn.disabled = true;
+    btn.textContent = 'Running...';
+    try {
+      const out = await apiFetch('/api/assistant/curation-action', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'process_auto_queue', max_jobs: 3 }),
+      });
+      toast(`Processed ${out?.processed_count ?? 0} client job(s)`);
+      runSync(false);
+    } catch (err) { toast(err.message || 'Queue run failed'); }
+    finally { btn.disabled = false; btn.textContent = 'Run Queue Now'; }
+  });
+  $('probeApifyBtn').addEventListener('click', async () => {
+    if (!state.online) return;
+    $('probeApifyBtn').disabled = true;
+    try {
+      const out = await apiFetch('/api/assistant/pools', { method: 'POST', body: JSON.stringify({ pool: 'apify', action: 'probe_keys' }) });
+      state.poolsOverview = out;
+      renderPoolsCard();
+      toast('Apify keys probed');
+    } catch (err) { toast(err.message || 'Probe failed'); }
+    finally { $('probeApifyBtn').disabled = false; }
+  });
+  $('probeGeminiBtn').addEventListener('click', async () => {
+    if (!state.online) return;
+    $('probeGeminiBtn').disabled = true;
+    try {
+      const out = await apiFetch('/api/assistant/pools', { method: 'POST', body: JSON.stringify({ pool: 'gemini', action: 'probe_gemini_keys' }) });
+      state.poolsOverview = out;
+      renderPoolsCard();
+      toast('Gemini keys probed');
+    } catch (err) { toast(err.message || 'Probe failed'); }
+    finally { $('probeGeminiBtn').disabled = false; }
+  });
+  const openBulk = (pool) => {
+    $('bulkPoolSelect').value = pool;
+    $('bulkKeysText').value = '';
+    $('bulkKeyPrefix').value = '';
+    $('bulkKeyCountNote').textContent = 'Keys are validated live and AES-256 encrypted before saving.';
+    $('bulkKeysSheet').classList.remove('hidden');
+  };
+  $('openApifyBulkBtn').addEventListener('click', () => openBulk('apify'));
+  $('openGeminiBulkBtn').addEventListener('click', () => openBulk('gemini'));
+  $('bulkCloseBtn').addEventListener('click', () => $('bulkKeysSheet').classList.add('hidden'));
+  $('bulkKeysText').addEventListener('input', () => {
+    const cnt = $('bulkKeysText').value.split(/[\r\n,;]+/).map((x) => x.trim()).filter((x) => x.length >= 12).length;
+    $('bulkKeyCountNote').textContent = cnt ? `Ready to validate & encrypt ${cnt} key(s).` : 'Paste 1 to 20 API keys, one per line.';
+  });
+  $('bulkKeysSaveBtn').addEventListener('click', async () => {
+    if (!state.online) { toast('Connect to save keys'); return; }
+    const pool = $('bulkPoolSelect').value;
+    const tokens = $('bulkKeysText').value.trim();
+    if (!tokens) { toast('Paste at least 1 key'); return; }
+    const btn = $('bulkKeysSaveBtn');
+    btn.disabled = true;
+    btn.textContent = 'Validating & Encrypting...';
+    try {
+      const out = await apiFetch('/api/assistant/pools', {
+        method: 'POST',
+        body: JSON.stringify({
+          pool,
+          action: pool === 'apify' ? 'add_keys_bulk' : 'add_gemini_keys_bulk',
+          tokens,
+          label: $('bulkKeyPrefix').value.trim() || undefined,
+          validate_live: true,
+        }),
+      });
+      state.poolsOverview = out;
+      renderPoolsCard();
+      $('bulkKeysSheet').classList.add('hidden');
+      const r = out.result || {};
+      toast(`Added ${r.added_count ?? 1} key(s)${r.rejected_count ? ` (${r.rejected_count} rejected)` : ''}`);
+    } catch (err) { toast(err.message || 'Key import failed'); }
+    finally { btn.disabled = false; btn.textContent = 'Validate & Encrypt Keys'; }
+  });
+  $('poolsKeyList').addEventListener('click', async (e) => {
+    const tBtn = e.target.closest('[data-pool-toggle]');
+    const dBtn = e.target.closest('[data-pool-del]');
+    const btn = tBtn || dBtn;
+    if (!btn || !state.online) return;
+    btn.disabled = true;
+    const pool = btn.dataset.poolToggle || btn.dataset.poolDel;
+    const action = tBtn
+      ? (pool === 'apify' ? 'update_key' : 'update_gemini_key')
+      : (pool === 'apify' ? 'delete_key' : 'delete_gemini_key');
+    try {
+      const out = await apiFetch('/api/assistant/pools', {
+        method: 'POST',
+        body: JSON.stringify({
+          pool,
+          action,
+          id: btn.dataset.keyId || undefined,
+          key_fingerprint: btn.dataset.keyFp || undefined,
+          ...(tBtn ? { enabled: btn.dataset.nextEnabled === '1', reset_status: btn.dataset.nextEnabled === '1' } : {}),
+        }),
+      });
+      state.poolsOverview = out;
+      renderPoolsCard();
+      toast(tBtn ? 'Key updated' : 'Key removed');
+    } catch (err) { toast(err.message || 'Update failed'); btn.disabled = false; }
+  });
+
+  // Match Homes Sheet listeners
+  $('matchCloseBtn').addEventListener('click', () => $('matchSheet').classList.add('hidden'));
+  $('matchRefreshBtn').addEventListener('click', () => {
+    const c = state.clients.find((x) => x.id === state.activeId);
+    if (c) openMatchSheet(c);
+  });
+  const runClientMatch = async (runNow) => {
+    const c = state.clients.find((x) => x.id === state.activeId);
+    if (!c || !state.online) { toast('Connect to match homes'); return; }
+    const btn = runNow ? $('matchScrapeBtn') : $('matchCatalogBtn');
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = runNow ? 'Matching...' : 'Checking...';
+    try {
+      const out = await apiFetch('/api/assistant/curation-action', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'enqueue_for_customer',
+          customer_id: c.id,
+          run_now: runNow,
+          force: true,
+        }),
+      });
+      if (out?.curation) {
+        const idx = state.curations.findIndex((x) => x.id === out.curation.id);
+        if (idx >= 0) state.curations[idx] = out.curation;
+        else state.curations.unshift(out.curation);
+        await putMany('curations', state.curations, true);
+        renderMatchShareBox(out.curation);
+      }
+      if (out?.share_url) toast(`Matched ${out.count || ''} homes — tap Use in Reply!`);
+      else if (out?.staged || out?.queued) toast('Background Zillow scrape queued');
+      else toast(out?.reason || 'Match updated');
+    } catch (err) { toast(err.message || 'Match failed'); }
+    finally { btn.disabled = false; btn.textContent = orig; }
+  };
+  $('matchCatalogBtn').addEventListener('click', () => runClientMatch(false));
+  $('matchScrapeBtn').addEventListener('click', () => runClientMatch(true));
+  $('matchCopyUrlBtn').addEventListener('click', async () => {
+    if (state.activeMatchCuration?.share_url && await copyText(state.activeMatchCuration.share_url)) {
+      toast('Share link copied');
+    }
+  });
+  $('matchUseReplyBtn').addEventListener('click', async () => {
+    const c = state.clients.find((x) => x.id === state.activeId);
+    const cur = state.activeMatchCuration;
+    if (!c || !cur?.id) return;
+    $('matchUseReplyBtn').disabled = true;
+    try {
+      await applyCurationToComposer(cur.id, c.id);
+    } catch (err) { toast(err.message || 'Could not build reply'); }
+    finally { $('matchUseReplyBtn').disabled = false; }
   });
   $('remSaveBtn').addEventListener('click', async () => {
     if (!state.online) { toast('Connect to save'); return; }

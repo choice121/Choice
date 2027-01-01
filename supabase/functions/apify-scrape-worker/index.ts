@@ -1375,6 +1375,79 @@ Deno.serve(async (req) => {
     }, 200, origin);
   }
 
+  // ── 4b. Bulk Add Multiple Apify API Keys (10+ Free Keys in 1 Tap) ─────────
+  if (action === 'add_keys_bulk') {
+    const rawList = Array.isArray(body.tokens)
+      ? body.tokens.map((x) => String(x || '').trim()).filter(Boolean)
+      : typeof body.tokens === 'string'
+        ? body.tokens.split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean)
+        : [];
+    const uniqueTokens = Array.from(new Set(rawList)).filter((t) => t.length >= 12);
+    if (!uniqueTokens.length) {
+      return jsonResp({ ok: false, error: 'valid_apify_tokens_required' }, 400, origin);
+    }
+    const validateLive = body.validate_live !== false;
+    const basePriority = Math.min(Math.max(safeInt(body.priority) ?? 50, 1), 9999);
+    const customPrefix = safeStr(body.label);
+    const added: Array<Record<string, unknown>> = [];
+    const rejected: Array<Record<string, unknown>> = [];
+
+    for (let i = 0; i < uniqueTokens.length; i++) {
+      const rawToken = uniqueTokens[i];
+      let probe = null;
+      if (validateLive) {
+        probe = await probeApifyTokenLimits(rawToken);
+        if (!probe.ok && probe.status === 'invalid') {
+          rejected.push({ token_suffix: maskApifyToken(rawToken), error: probe.error || 'invalid_apify_token' });
+          continue;
+        }
+      }
+      const fp = await fingerprintApifyToken(rawToken);
+      const suffix = maskApifyToken(rawToken);
+      const encrypted = await encryptApifyToken(rawToken);
+      const label = customPrefix
+        ? `${customPrefix} #${i + 1}`
+        : (probe?.apify_username ? `Apify (${probe.apify_username})` : `Apify (${suffix})`);
+      const { data: savedRow, error: upErr } = await adminClient
+        .schema('pipeline')
+        .from('apify_api_keys')
+        .upsert({
+          label,
+          key_fingerprint: fp,
+          encrypted_token: encrypted,
+          token_suffix: suffix,
+          source: 'admin_pool',
+          priority: basePriority + i,
+          enabled: true,
+          status: probe ? probe.status : 'active',
+          cooldown_until: null,
+          monthly_reset_at: probe?.monthly_reset_at || null,
+          usage_usd_cached: probe?.usage_usd ?? null,
+          limit_usd_cached: probe?.limit_usd ?? null,
+          apify_username: probe?.apify_username ?? null,
+          last_error: probe?.error ?? null,
+          last_error_code: probe && !probe.ok ? probe.status_code : null,
+          last_checked_at: probe ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'key_fingerprint' })
+        .select('id, label, key_fingerprint, token_suffix, status, usage_usd_cached, limit_usd_cached, apify_username')
+        .single();
+      if (upErr) rejected.push({ token_suffix: suffix, error: upErr.message });
+      else if (savedRow) added.push(savedRow as Record<string, unknown>);
+    }
+
+    const pool = await resolveUnifiedKeyPool(adminClient);
+    return jsonResp({
+      ok: true,
+      added_count: added.length,
+      rejected_count: rejected.length,
+      added,
+      rejected,
+      active_count: pool.usableKeys.length,
+      total_count: pool.allKeys.length,
+    }, 200, origin);
+  }
+
   // ── 5. Probe All Key Quotas Against Apify ─────────────────────────────────
   if (action === 'probe_keys') {
     const pool = await resolveUnifiedKeyPool(adminClient);
