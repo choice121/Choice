@@ -549,6 +549,27 @@ export async function onRequest(context) {
       return jsonResponse(out);
     }
 
+    // 30. Smart Action Reminders (Calm summary alerts — no per-message buzzing)
+    if (pathname === '/api/assistant/reminders' && method === 'GET') {
+      const settings = await getReminderSettings(env);
+      const pending = await getReminderPendingCounts(env, settings);
+      return jsonResponse({ ok: true, settings, pending });
+    }
+    if (pathname === '/api/assistant/reminders' && method === 'PUT') {
+      const body = await readBody(request);
+      const settings = await updateReminderSettings(env, body);
+      return jsonResponse({ ok: true, settings });
+    }
+    if (pathname === '/api/assistant/reminders/check' && method === 'POST') {
+      const body = await readBody(request);
+      const canForce = authCheck.actor !== 'inbound_relay' && body?.force === true;
+      const result = await evaluateAndSendSmartReminder(env, {
+        reason: body?.reason || 'manual',
+        force: canForce,
+      });
+      return jsonResponse(result);
+    }
+
     return jsonResponse({ ok: false, error: 'Endpoint not found' }, 404);
   } catch (err) {
     return jsonResponse({ ok: false, error: err.message || 'Internal server error' }, 500);
