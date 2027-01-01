@@ -615,10 +615,10 @@ export function statusUpdateHtml(
       </div>
       ${safeReason ? `<div class="callout green"><p>${safeReason}</p></div>` : ''}
       <div class="callout amber">
-        <h4>${es ? 'Distinción Importante y Siguiente Paso' : 'Key Distinction &amp; Next Step'}</h4>
+        <h4>${es ? 'Siguiente Paso y Términos de Créditos' : 'Important Next Steps &amp; Credit Terms'}</h4>
         <p>${es
-          ? 'La aprobación confirma que su solicitud califica, pero <strong>aún no retira la propiedad del mercado ni constituye un contrato de arrendamiento</strong>. Si se ofrece una reserva, recibirá instrucciones por separado con los términos y el plazo de vigencia asignados por Choice Properties (100% acreditado a sus costos de mudanza al firmar el contrato).'
-          : 'Approval confirms your eligibility—it does <strong>not yet remove the property from active availability or create an executed lease</strong>. If you are offered a reservation, you will receive separate written instructions specifying the holding deposit amount and reservation window (credited 100% toward move-in costs upon lease execution).'}</p>
+          ? 'La aprobación confirma su elegibilidad, pero <strong>la propiedad permanece disponible</strong> hasta completar los siguientes pasos y la reserva escrita o firma de contrato. Importante: debido a que su evaluación fue completada y aprobada, <strong>las solicitudes aprobadas no conservan ni generan créditos gratuitos de reaplicación</strong>. Si no continúa con este inmueble o si otro solicitante calificado lo asegura primero, aplicar a otra vivienda requerirá una nueva tarifa estándar de solicitud ($50 por adulto).'
+          : 'Approval confirms your eligibility, though the <strong>home remains active until final next steps are completed</strong>. Please reply promptly or review your Applicant Portal to proceed before another qualified applicant secures the property. <strong>Credit Terms:</strong> Because your screening review completed successfully, <strong>approved applications do not receive or carry 30-day reapplication credits</strong> — if you choose not to proceed or the home is leased to another applicant, applying for another home requires a new standard application fee ($50 per adult).'}</p>
       </div>
       <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir a Mi Portal' : 'Open Applicant Portal'}</a></div>
       ${renderClosing(loc)}`;
