@@ -1283,6 +1283,7 @@ function renderProperty(p) {
   _wireApply('applyBtn');
   _wireApply('sidebarApplyBtn');
   _wireApply('csCardApply');
+  _wireApply('aboutApplyBtn');
   try {
     const _draftRaw = localStorage.getItem('choicePropertiesRentalApp');
     if (_draftRaw) {
@@ -1293,7 +1294,7 @@ function renderProperty(p) {
       const _matchesThisProp = (_draftPid && _draftPid === String(p.id).toLowerCase()) ||
         (p.address && _draftAddr && _draftAddr.includes(String(p.address).toLowerCase()));
       if (_matchesThisProp && (p.status === 'active' || p.status === 'private_placement')) {
-        ['applyBtn', 'sidebarApplyBtn', 'csCardApply', 'mobApplyBtn'].forEach(id => {
+        ['applyBtn', 'sidebarApplyBtn', 'csCardApply', 'mobApplyBtn', 'aboutApplyBtn'].forEach(id => {
           const el = document.getElementById(id);
           if (el) el.innerHTML = 'Resume Application <i class="fas fa-arrow-right" style="font-size:13px"></i>';
         });

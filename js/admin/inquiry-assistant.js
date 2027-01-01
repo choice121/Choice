@@ -1022,14 +1022,23 @@
       const s = data.scorecard?.summary || {};
       const sc = data.scorecard || {};
       const pool = data.apify_pool || {};
+      const aiPool = data.ai_pool || {};
+      const aiKeys = Array.isArray(aiPool.keys) ? aiPool.keys : [];
+      const activeAi = aiKeys[0] || null;
+      const aiLabel = !activeAi
+        ? '<span class="pill pill-warn" style="font-size:0.65rem">Gemini Unset</span>'
+        : activeAi.status === 'healthy'
+        ? `<span class="pill pill-success" style="font-size:0.65rem">${activeAi.is_dedicated_enrichment ? 'Dedicated' : 'Shared Test'} · ${activeAi.daily_requests ?? 0}/${activeAi.daily_soft_cap ?? 900}</span>`
+        : `<span class="pill pill-warn" style="font-size:0.65rem">${escapeHtml(activeAi.status)} · ${activeAi.daily_requests ?? 0}/${activeAi.daily_soft_cap ?? 900}</span>`;
       const poolAlert = pool.low_pool_alert ? ' <span class="pill pill-warn" style="font-size:0.65rem">Low Keys</span>' : '';
       el.innerHTML =
         `Owners: <strong>${s.total_owner_priority_count ?? 0}</strong> (${sc.owner_priority_pct ?? 0}%) &bull; ` +
         `Avg Enrich: <strong>${s.avg_enrichment_score ?? 0}/100</strong> &bull; ` +
         `Slug URLs: <strong>${s.full_slug_url_count ?? 0}</strong> &bull; ` +
         `Fresh (48h): <strong>${s.fresh_verified_48h ?? 0}</strong> &bull; ` +
-        `Loc Intel: <strong>${s.has_location_intel_count ?? 0}</strong> &bull; ` +
-        `Apify: <strong>${pool.usable_keys ?? 0} keys</strong> (~$${pool.remaining_usd_approx ?? 0})${poolAlert}`;
+        `Loc Insights: <strong>${s.with_location_insights_count ?? s.has_location_intel_count ?? 0}</strong> &bull; ` +
+        `Apify: <strong>${pool.usable_keys ?? 0} keys</strong> (~${pool.remaining_usd_approx ?? 0})${poolAlert} &bull; ` +
+        `Gemini: ${aiLabel}`;
     } catch (e) {
       el.textContent = 'Quality Scorecard unavailable (' + e.message + ')';
     }

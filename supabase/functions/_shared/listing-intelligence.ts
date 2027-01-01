@@ -387,7 +387,7 @@ export function scoreClientFit(
     if (owner.is_owner_landlord) flexPts += 5;
     if (facts.mentions_no_evictions !== true) flexPts += 5;
   } else if (criteria.clientCue === 'low_credit' || criteria.clientCue === 'voucher') {
-    if (facts.mentions_vouchers === true) { flexPts += 6; reasons.push('Vouchers Mentioned'); }
+    if (facts.mentions_vouchers === true) { flexPts += 6; reasons.push('Flexible Fit Cue'); }
     if (owner.is_owner_landlord) flexPts += 4;
   } else {
     if (facts.mentions_move_in_special === true) { flexPts += 5; reasons.push('Move-In Special'); }

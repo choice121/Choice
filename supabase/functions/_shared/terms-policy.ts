@@ -104,13 +104,17 @@ export type BatchClientCue =
   | 'default'
   | 'eviction_friendly'
   | 'low_upfront'
-  | 'simpler_upkeep';
+  | 'simpler_upkeep'
+  | 'credit_building'
+  | 'pet_friendly';
 
 export const BATCH_CLIENT_CUES: readonly BatchClientCue[] = [
   'default',
   'eviction_friendly',
   'low_upfront',
   'simpler_upkeep',
+  'credit_building',
+  'pet_friendly',
 ] as const;
 
 export const VALID_LAUNDRY_TYPES = new Set<string>([
@@ -397,15 +401,24 @@ const VALID_FEE_DISPLAY = new Set<ApplicationFeeDisplay>([
 ]);
 
 export function sanitizeClientCue(raw: unknown): BatchClientCue {
-  const s = String(raw || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
+  const rawVal = (raw && typeof raw === 'object' && 'client_cue' in (raw as Record<string, unknown>))
+    ? (raw as Record<string, unknown>).client_cue
+    : raw;
+  const s = String(rawVal || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
   if (s === 'eviction' || s === 'eviction_friendly' || s === 'second_chance' || s === 'second_chance_eviction') {
     return 'eviction_friendly';
   }
-  if (s === 'low_upfront' || s === 'low_move_in' || s === 'low_deposit') {
+  if (s === 'low_upfront' || s === 'low_move_in' || s === 'low_deposit' || s === 'zero_deposit') {
     return 'low_upfront';
   }
-  if (s === 'simpler_upkeep' || s === 'all_inclusive_simple' || s === 'simple_upkeep') {
+  if (s === 'simpler_upkeep' || s === 'all_inclusive_simple' || s === 'simple_upkeep' || s === 'budget_conscious' || s === 'voucher' || s === 'vouchers' || s === 'section_8' || s === 'section8' || s === 'housing_voucher' || s === 'subsidy') {
     return 'simpler_upkeep';
+  }
+  if (s === 'credit_building' || s === 'flexible_credit' || s === 'credit_flexible' || s === 'low_credit') {
+    return 'credit_building';
+  }
+  if (s === 'pet_friendly' || s === 'pets') {
+    return 'pet_friendly';
   }
   return 'default';
 }
@@ -1089,6 +1102,16 @@ export function validateManualDescription(input: {
   // Never mention renters insurance (or tenant/liability insurance) inside description prose
   if (/\b(?:renter'?s?|tenant|resident|personal\s+liability|liability)\s+insurance\b|\bproof\s+of\s+(?:renter'?s?\s+)?insurance\b/i.test(text)) {
     blockers.push('renters_insurance_in_description: Remove all renters insurance wording from the listing description; insurance requirements are handled separately during leasing/move-in.');
+  }
+
+  // Strict rule: zero Section 8 / housing voucher / subsidy wording inside descriptions
+  if (/\b(?:section\s*8|housing\s+(?:choice\s+)?vouchers?|vouchers?|subsidized\s+housing|housing\s+authority|hcv|hud[- ]?vash)\b/i.test(text)) {
+    blockers.push('voucher_wording_in_description: Remove all voucher, Section 8, and subsidy wording from the listing description.');
+  }
+
+  // Strict rule: never include intimidating credit score cutoffs, income multipliers, background warnings, or "must have" rules in prose
+  if (/\b(?:minimum\s+credit(?:\s+score)?(?:\s+of)?\s*\d{3}|\d{3}\+?\s*(?:fico|credit\s+score)|(?:3|2\.5)x\s+(?:the\s+)?(?:monthly\s+)?(?:rent|income)|make\s+3\s*times|clean\s+(?:background|rental\s+history)|no\s+(?:felonies|evictions?\s+or\s+felonies)|criminal\s+(?:background|history)|background\s+(?:check|screening)\s+(?:required|must)|non[- ]?refundable\s+(?:holding|admin|processing|move[- ]in)\s+fee|zero\s+tolerance|applicants?\s+must\s+have|income\s+must\s+be)\b/i.test(text)) {
+    blockers.push('scary_requirements_in_description: Remove intimidating screening thresholds, score/income cutoffs, background warnings, or "applicants must" rules from the description.');
   }
 
   // Enforce professional application CTAs — block casual "apply straight" / "whenever you can/ready" phrasing

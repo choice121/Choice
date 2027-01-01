@@ -27,7 +27,7 @@ export function scrubManualDescriptionLeaksOnly(raw: string): string {
     .trim();
 
   const leakOnlyCategories = PROHIBITED_CATEGORIES.filter((c) =>
-    ['phone_or_email', 'portal_or_url', 'illustrative_photos_disclaimer'].includes(c.key),
+    ['phone_or_email', 'portal_or_url', 'illustrative_photos_disclaimer', 'voucher_or_subsidy', 'scary_screening_thresholds', 'renters_insurance'].includes(c.key),
   );
 
   const paragraphs = text.split(/\n{2,}/);
@@ -122,6 +122,16 @@ const PROHIBITED_CATEGORIES: Array<{ key: string; pattern: RegExp }> = [
     key: 'renters_insurance',
     pattern:
       /\b(?:renter'?s?|tenant|resident|personal\s+liability|liability)\s+insurance\b|\bproof\s+of\s+(?:renter'?s?\s+)?insurance\b/i,
+  },
+  {
+    key: 'voucher_or_subsidy',
+    pattern:
+      /\b(?:section\s*8|housing\s+(?:choice\s+)?vouchers?|vouchers?(?:\s+(?:accepted|welcome|friendly|program|programs|holders?|tenants?))?|subsidized\s+housing|govt\.?\s+subsid(?:y|ies)|government\s+subsid(?:y|ies)|housing\s+authority|hcv(?:\s+(?:accepted|welcome|holders?))?|hud[- ]?vash)\b/i,
+  },
+  {
+    key: 'scary_screening_thresholds',
+    pattern:
+      /\b(?:minimum\s+credit(?:\s+score)?(?:\s+of)?\s*\d{3}|\d{3}\+?\s*(?:fico|credit\s+score)|(?:3|2\.5)x\s+(?:the\s+)?(?:monthly\s+)?(?:rent|income)|make\s+3\s*times|clean\s+(?:background|rental\s+history)|no\s+(?:felonies|evictions?\s+or\s+felonies)|background\s+(?:check|screening)\s+(?:required|must)|non[- ]?refundable\s+(?:holding|admin|processing|move[- ]in)\s+fee|zero\s+tolerance)\b/i,
   },
   {
     key: 'prohibited_fee_or_sale',

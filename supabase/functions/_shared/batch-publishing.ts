@@ -508,12 +508,15 @@ function coerceNonNegativeMoney(v: unknown, max = 100000): number | undefined {
   return Math.round(n * 100) / 100;
 }
 
+const OVERRIDE_VOUCHER_RE = /\b(?:section\s*8|housing\s+(?:choice\s+)?vouchers?|vouchers?|subsidized\s+housing|housing\s+authority|hcv|hud[- ]?vash)\b/i;
+
 function sanitizeOverrideText(v: unknown, maxLen: number): string | undefined {
   if (typeof v !== 'string') return undefined;
   const trimmed = v.trim();
   if (!trimmed) return undefined;
   if (EXTERNAL_PORTAL_RE.test(trimmed)) return undefined;
   if (PRIVATE_LABEL_RE.test(trimmed)) return undefined;
+  if (OVERRIDE_VOUCHER_RE.test(trimmed)) return undefined;
   return trimmed.slice(0, maxLen);
 }
 

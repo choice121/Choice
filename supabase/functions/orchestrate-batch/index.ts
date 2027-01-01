@@ -253,6 +253,9 @@ Deno.serve(async (req) => {
     }, 400, origin);
   }
   taskConfig.pricing_config = pricingValidation.normalized;
+  if (!taskConfig.extraction_depth && taskConfig.include_insights !== false && taskConfig.include_property_insights !== false) {
+    taskConfig.extraction_depth = 'with_insights';
+  }
   const extractionDepth = resolveExtractionDepth(taskConfig);
   taskConfig.extraction_depth = extractionDepth;
 
@@ -815,10 +818,11 @@ Deno.serve(async (req) => {
       }, pubRes.status >= 400 ? pubRes.status : 422, origin);
     }
 
-    // ── Phase E2: Zero-Cost Stage-1 Structured Enrichment & Owner Scoring ───
+    // ── Phase E2: Deep Feature, Location Intelligence & Optional AI Enrichment ───
     let stage1Enrichment: Record<string, unknown> | null = null;
     if (Array.isArray(pubRes.data.property_ids) && pubRes.data.property_ids.length > 0) {
       try {
+        const useAiDesc = body.enrich_descriptions_ai === true || taskConfig.enrich_descriptions_ai === true;
         const enrRes = await invokeEdgeFunction({
           supabaseUrl,
           authHeader: auth.authHeader,
@@ -826,11 +830,21 @@ Deno.serve(async (req) => {
           fnName: 'enrich-description',
           workerId,
           leaseToken,
-          body: {
-            action: 'enrich_batch_structured',
-            property_ids: pubRes.data.property_ids,
-          },
-          timeoutMs: 15_000,
+          body: useAiDesc
+            ? {
+                action: 'enrich_batch_curated',
+                property_ids: pubRes.data.property_ids,
+                client_cue: safeStr(taskConfig.client_cue) || 'default',
+                is_curated_share: false,
+                persist_to_base: true,
+                verify_location: true,
+              }
+            : {
+                action: 'enrich_batch_structured',
+                property_ids: pubRes.data.property_ids,
+                verify_location: true,
+              },
+          timeoutMs: useAiDesc ? 40_000 : 25_000,
         });
         stage1Enrichment = enrRes.data || null;
       } catch {

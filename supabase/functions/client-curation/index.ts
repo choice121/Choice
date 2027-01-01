@@ -32,6 +32,11 @@ import {
   inferCoreStateForCity,
   scoreClientFit,
 } from '../_shared/listing-intelligence.ts';
+import { getGeminiKeyPoolStatus } from '../_shared/gemini-enrichment-pool.ts';
+import {
+  generateSituationAwareDescriptions,
+  hydrateAndVerifyPropertiesBatch,
+} from '../_shared/property-enrichment-sync.ts';
 
 const FRESHNESS_HOURS = 48;
 
@@ -1085,6 +1090,7 @@ Deno.serve(async (req) => {
                 property_types: propTypes,
                 target_qty: Math.min(Math.max(missingSlots + 4, 8), 20),
                 client_cue: clientCue,
+                extraction_depth: 'with_insights',
                 pricing_config: pVal.normalized,
                 visibility: 'private_placement',
                 max_wait_seconds: 55,
@@ -1139,8 +1145,21 @@ Deno.serve(async (req) => {
         }, 200, origin);
       }
 
-      // Compute policy rotation + per-property client_overrides
-      const rotationInput = finalCandidates.map((c) => ({
+      // Verify & hydrate all features, specs, owner tiers & location intelligence before enriching descriptions
+      const rawSelectedIds = finalCandidates.map((c) => String(c.id));
+      const hydration = await hydrateAndVerifyPropertiesBatch(adminClient, rawSelectedIds, {
+        verifyLocation: true,
+        maxLocationCalls: 15,
+      });
+      const hydratedById = new Map<string, Record<string, unknown>>();
+      for (const hp of hydration.properties) hydratedById.set(String(hp.id), hp);
+      const hydratedCandidates = finalCandidates.map((c) => ({
+        ...c,
+        ...(hydratedById.get(String(c.id)) || {}),
+      }));
+
+      // Compute policy rotation + dynamic situation-focused pipeline-aligned descriptions
+      const rotationInput = hydratedCandidates.map((c) => ({
         id: String(c.id),
         monthly_rent: computeAdjustedRent(c.orig_rent, rawMethod, scrapeMinRent, scrapeMaxRent, targetMinRent, targetMaxRent),
         admin_fee: safeInt(c.admin_fee) || 0,
@@ -1149,34 +1168,37 @@ Deno.serve(async (req) => {
         original_description: safeStr(c.original_description) || safeStr(c.description) || '',
         source_commercial_facts: c.source_commercial_facts as Record<string, unknown> | null,
       }));
-      const rotation = assignBatchRotation(rotationInput, {
-        client_cue: clientCue,
-        seed: `curation-${city}-${Date.now()}`,
+      const rotation = assignBatchRotation(rotationInput, clientCue);
+      const descBatch = await generateSituationAwareDescriptions(adminClient, hydratedCandidates, {
+        clientCue,
+        isCuratedShare: true,
+        skipGemini: body.skip_gemini === true,
       });
+      const descById = new Map(descBatch.items.map((d) => [d.property_id, d.description]));
 
       const overridesByPropertyId: Record<string, Record<string, unknown>> = {};
       let minOut = Infinity;
       let maxOut = 0;
-
-      for (let i = 0; i < finalCandidates.length; i++) {
-        const c = finalCandidates[i];
+      for (let i = 0; i < hydratedCandidates.length; i++) {
+        const c = hydratedCandidates[i];
         const a = rotation.assignments[i];
         const adjRent = rotationInput[i].monthly_rent;
         if (adjRent < minOut) minOut = adjRent;
         if (adjRent > maxOut) maxOut = adjRent;
+        const dynDesc = descById.get(String(c.id));
         overridesByPropertyId[String(c.id)] = {
           monthly_rent: adjRent,
           security_deposit: a.deposit_policy.amount,
           deposit_policy: a.deposit_policy,
           screening_policy: a.screening_policy,
           application_fee_display: 'structured_only',
+          ...(dynDesc ? { published_description: dynDesc } : {}),
           ...(a.move_in_special_config
             ? { move_in_special_config: a.move_in_special_config, move_in_special: a.move_in_special_config.label }
             : {}),
         };
       }
-
-      const selectedIds = finalCandidates.map((c) => String(c.id));
+      const selectedIds = hydratedCandidates.map((c) => String(c.id));
       const shareSuffix = crypto.randomUUID().slice(0, 4).toUpperCase();
       const shareAlias = `${city.toUpperCase().replace(/[^A-Z0-9]+/g, '-')}-${minBeds}BR-${targetMinRent}-${targetMaxRent}-${new Date().toISOString().slice(0, 10)}-${shareSuffix}`.slice(0, 80);
 
@@ -1278,6 +1300,14 @@ Deno.serve(async (req) => {
             includes_adjacent: finalCandidates.some((c) => c.is_adjacent),
             top_up_result: topUpResult,
             missing_slots: missingSlots,
+            enrichment_sync: {
+              hydrated_count: hydration.hydrated_count,
+              features_enriched_count: hydration.features_enriched_count,
+              location_verified_count: hydration.location_verified_count,
+              gemini_descriptions: descBatch.gemini_count,
+              fallback_descriptions: descBatch.fallback_count,
+              quota_status: descBatch.quota_status,
+            },
           },
         })
         .select('*')
@@ -1471,32 +1501,41 @@ Deno.serve(async (req) => {
           original_description: safeStr(c.original_description) || safeStr(c.description) || '',
           source_commercial_facts: c.source_commercial_facts as Record<string, unknown> | null,
         }));
-        const rotation = assignBatchRotation(rotationInput, {
-          client_cue: clientCue,
-          seed: `curation-sync-${batchId}-${Date.now()}`,
+        const syncHydration = await hydrateAndVerifyPropertiesBatch(adminClient, propList.map((p) => String(p.id)), {
+          verifyLocation: true,
+          maxLocationCalls: 15,
         });
-
+        const syncHydMap = new Map<string, Record<string, unknown>>();
+        for (const hp of syncHydration.properties) syncHydMap.set(String(hp.id), hp);
+        const hydratedPropList = propList.map((p) => ({ ...p, ...(syncHydMap.get(String(p.id)) || {}) }));
+        const rotation = assignBatchRotation(rotationInput, clientCue);
+        const syncDescBatch = await generateSituationAwareDescriptions(adminClient, hydratedPropList, {
+          clientCue,
+          isCuratedShare: true,
+        });
+        const syncDescMap = new Map(syncDescBatch.items.map((d) => [d.property_id, d.description]));
         const overridesByPropertyId: Record<string, Record<string, unknown>> = {};
         let minOut = Infinity;
         let maxOut = 0;
-        for (let i = 0; i < propList.length; i++) {
-          const c = propList[i];
+        for (let i = 0; i < hydratedPropList.length; i++) {
+          const c = hydratedPropList[i];
           const a = rotation.assignments[i];
           const adjRent = rotationInput[i].monthly_rent;
           if (adjRent < minOut) minOut = adjRent;
           if (adjRent > maxOut) maxOut = adjRent;
+          const dynDesc = syncDescMap.get(String(c.id));
           overridesByPropertyId[String(c.id)] = {
             monthly_rent: adjRent,
             security_deposit: a.deposit_policy.amount,
             deposit_policy: a.deposit_policy,
             screening_policy: a.screening_policy,
             application_fee_display: 'structured_only',
+            ...(dynDesc ? { published_description: dynDesc } : {}),
             ...(a.move_in_special_config
               ? { move_in_special_config: a.move_in_special_config, move_in_special: a.move_in_special_config.label }
               : {}),
           };
         }
-
         const shareSuffix = crypto.randomUUID().slice(0, 4).toUpperCase();
         const shareAlias = `${city.toUpperCase().replace(/[^A-Z0-9]+/g, '-')}-${minBeds}BR-${targetMinRent}-${targetMaxRent}-${new Date().toISOString().slice(0, 10)}-${shareSuffix}`.slice(0, 80);
         const shareRes = await fetch(`${supabaseUrl}/functions/v1/property-share`, {
@@ -1569,11 +1608,12 @@ Deno.serve(async (req) => {
       }, 200, origin);
     }
 
-    // ── 5c. QUALITY SCORECARD (Owner Tiers + Enrichment + Apify Key Runway) ──
+    // ── 5c. QUALITY SCORECARD (Owner Tiers + Enrichment + Apify & Gemini Key Health) ──
     if (action === 'quality_scorecard') {
-      const [scRes, pool] = await Promise.all([
+      const [scRes, pool, aiPool] = await Promise.all([
         adminClient.rpc('curation_owner_and_enrichment_scorecard'),
         resolveUnifiedKeyPool(adminClient),
+        getGeminiKeyPoolStatus(adminClient),
       ]);
       if (scRes.error) return jsonResp({ ok: false, error: scRes.error.message }, 500, origin);
       const usableKeys = pool.usableKeys || [];
@@ -1593,6 +1633,7 @@ Deno.serve(async (req) => {
           remaining_usd_approx: remainingUsd,
           low_pool_alert: usableKeys.length < 2,
         },
+        ai_pool: aiPool,
       }, 200, origin);
     }
 

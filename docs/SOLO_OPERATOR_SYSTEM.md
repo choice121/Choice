@@ -79,3 +79,19 @@ Choice Properties handles **Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, an
   2. Off-market & price-drift tracking handles `home_status: "other"` sale-level prices (`>= $50k` or `>= 10x` prior rent) and tracks `previous_rent` / `price_changed_at`.
   3. Fact-grounded description rewriting (`enrich-description` `enrich_with_gemini`) uses **Gemini 3.5 Flash Lite** via Supabase `GEMINI_API_KEY` secret (with deterministic fallback).
 - **Admin Quality Scorecard & Delta Refresh:** `quality_scorecard`, `warm_market_delta_refresh` (cost-capped Apify refresh, max 20/call), and `find_address_duplicates` are live in `client-curation` and wired into Admin → Inquiry Assistant.
+---
+
+## 8. Unified Enrichment, Quota Monitoring, Situation Cues & Submit CTAs
+
+- **Shared Enrichment & Verification Engine (`_shared/property-enrichment-sync.ts`):**
+  - `enrich-description`, `orchestrate-batch`, and `client-curation` share the exact same policy, feature-extraction, location-intelligence, and validation pipeline.
+  - `orchestrate-batch` now defaults `taskConfig.extraction_depth = 'with_insights'`, and `client-curation` always requests `with_insights` on top-ups and verifies both structured features and **US Census TIGERweb school districts + Geoapify nearby highlights & reverse geocode** (`location_details.insights`) before sealing a curated share.
+- **Zero-Voucher & Zero-Scary-Rules Policy:**
+  - `_shared/terms-policy.ts`, `_shared/description-enrichment.ts`, and `_shared/batch-publishing.ts` strictly block **all voucher / Section 8 / subsidy wording** (`voucher_or_subsidy`, `OVERRIDE_VOUCHER_RE`) and scary screening hurdles (credit score minimums, income multipliers, background check warnings, `applicants must`, renters insurance, security deposits, application fee prose, lease durations).
+- **Dynamic Client-Situation Enrichment (Per-Share Isolation):**
+  - Supports situation cues (`default`, `eviction_friendly`, `low_upfront`, `simpler_upkeep`, `credit_building`, `pet_friendly`) stored per-share inside `property_share_properties.client_overrides.published_description` without mutating shared `public.properties.description`.
+  - Rotates across 10 `WRITER_VOICE_PERSONAS`, 6 `DESCRIPTION_ARCHETYPES`, 10 opening hooks, and 6 varied compliant **"Submit Application Now"** ending CTAs, plus an interactive `#aboutApplyBtn` (**Submit Application Now →**) button directly below the description on `property.html`.
+- **Silent Quota Exhaustion Guard (`pipeline.ai_key_usage_state` + `_shared/gemini-enrichment-pool.ts`):**
+  - Every Gemini enrichment call logs UTC-day usage and failure modes (`warning_80pct`, `rate_limited`, `exhausted`, `billing_blocked`, `invalid`) via `public.record_ai_key_usage()`.
+  - At `>= 80%` of daily cap or on quota/billing failure, the pool sends a **24-hour deduplicated email alert** to `ADMIN_EMAILS`/`ADMIN_EMAIL` via `GAS_EMAIL_URL` and updates the Admin Quality Scorecard `Gemini:` health pill while falling back seamlessly to deterministic fact-grounded prose.
+  - Currently runs on `GEMINI_API_KEY` (`Shared Test`); drop in `GEMINI_ENRICHMENT_API_KEY` from a separate Google Cloud project anytime without code changes.

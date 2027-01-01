@@ -108,3 +108,21 @@ Supabase Database
 
 ### Store fails with 403
 - Ensure the `write_secret` matches the current `WRITE_SECRET` in `credentials-config.mjs`.
+
+## Dedicated Gemini Enrichment Key Pool (Zero-Code-Change Swap)
+
+Choice Properties separates **interactive CSR replies** from **batch property description enrichment** via two Supabase Edge Function secret tiers in `supabase/functions/_shared/gemini-enrichment-pool.ts`:
+
+| Secret Name | Scope | Current Status |
+|---|---|---|
+| `GEMINI_API_KEY` | Shared project Gemini key (CSR Assistant + current fallback for enrichment testing) | **Active now** (`shared_fallback`) |
+| `GEMINI_ENRICHMENT_API_KEY` (or `GEMINI_ENRICHMENT_API_KEYS`) | Dedicated key (or comma-separated pool) solely for `enrich-description` & `client-curation` | **Reserved for future separate GCP project** |
+| `GEMINI_ENRICHMENT_DAILY_CAP` | Optional daily per-key request cap before 80% warning & cap-pause (default `900`) | Optional override |
+
+### Why Use a Separate Google Cloud Project Later?
+Google AI Studio / Gemini free-tier and quota buckets (RPM, TPM, RPD) are enforced **per Google Cloud project**, not per key created inside the same project. When scaling enrichment volume:
+1. Create a **new Google Cloud project** dedicated to Property Enrichment (and optionally enable billing alerts at $5/$15).
+2. Enable the **Generative Language API** and generate a new API key.
+3. Add it in Supabase Dashboard -> Edge Functions -> Secrets as `GEMINI_ENRICHMENT_API_KEY` (or comma-separated `GEMINI_ENRICHMENT_API_KEYS` across multiple projects).
+4. **No code changes or redeployments are needed** — `gemini-enrichment-pool.ts` automatically prioritizes `GEMINI_ENRICHMENT_API_KEYS` -> `GEMINI_ENRICHMENT_API_KEY` -> `GEMINI_API_KEY` fallback, and displays the active tier (`Dedicated` vs `Shared Test`) inside **Admin -> Inquiry Assistant**.
+

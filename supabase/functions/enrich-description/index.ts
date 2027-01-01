@@ -1,26 +1,29 @@
 // ============================================================
 // Choice Properties — enrich-description Edge Function
-// Phase 7: Centralized Description Enrichment Engine
-// ============================================================
-// Actions:
+// Phase 7 + Unified Pipeline-Aligned Gemini Enrichment:
 //   - enrich_property        : Enriches a single staged pipeline_id or dry_run listing
 //   - save_manual_enrichment : Validates & persists a bespoke description manually rewritten by the assisting AI
-//   - enrich_batch           : Runs deterministic sanitization across a batch (flags manual rewrite needed)
+//   - enrich_batch           : Enriches staged pipeline batch (deterministic or AI-aligned via use_ai: true)
 //   - enrichment_summary     : Counts & audit summary for batch/queue
+//   - enrich_batch_structured: Deep feature/spec extraction + owner classification + Census/Geoapify location verify
+//   - enrich_with_gemini     : Unified 3-stage Gemini enrichment + feature/location verification + quota guard
+//   - enrich_batch_curated   : Hydrates features & location intelligence + generates voice-rotated situation descriptions
+//   - gemini_health          : Live dedicated/shared Gemini key pool quota & alert status
 // ============================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import {
-  classifyOwnerTier,
-  extractStructuredFacts,
-  computeEnrichmentScore,
-} from '../_shared/listing-intelligence.ts';
 import { buildCorsHeaders, corsResponse } from '../_shared/cors.ts';
 import {
   enrichPropertyDescription,
   type DescriptionMode,
   type EnrichmentResult,
 } from '../_shared/description-enrichment.ts';
+import { getGeminiKeyPoolStatus } from '../_shared/gemini-enrichment-pool.ts';
+import {
+  generateSituationAwareDescriptions,
+  hydrateAndVerifyPropertiesBatch,
+} from '../_shared/property-enrichment-sync.ts';
+import { sanitizeClientCue } from '../_shared/terms-policy.ts';
 import { verifyBatchWorkerLease } from '../_shared/worker-lease.ts';
 
 function jsonResp(data: unknown, status: number, origin: string | null) {
@@ -53,7 +56,6 @@ async function verifyAdminOrService(
   const authHeader = req.headers.get('authorization') || '';
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   if (!match) return { ok: false, status: 401, error: 'admin_auth_required', actor: 'anonymous', isHumanAdmin: false };
-
   const token = match[1].trim();
   if (!token) return { ok: false, status: 401, error: 'admin_auth_required', actor: 'anonymous', isHumanAdmin: false };
 
@@ -68,7 +70,6 @@ async function verifyAdminOrService(
       .select('user_id')
       .eq('user_id', userData.user.id)
       .maybeSingle();
-
     if (roleErr) return { ok: false, status: 500, error: 'admin_check_failed', actor: userData.user.id, isHumanAdmin: false };
     if (!adminRow) return { ok: false, status: 403, error: 'admin_required', actor: userData.user.id, isHumanAdmin: false };
     return { ok: true, status: 200, actor: userData.user.email || userData.user.id, isHumanAdmin: true };
@@ -118,25 +119,16 @@ async function persistEnrichmentResult(
   const { data, error } = await adminClient.rpc('pipeline_record_enrichment_result', {
     p_id: propertyId,
     p_enrichment_status: result.status,
-    p_ai_description_draft: result.ai_description_draft,
     p_approved_description: result.approved_description,
-    p_enrichment_meta: {
-      mode: result.mode,
-      model: result.model,
-      changes: result.changes,
-      reasons: result.reasons,
-      ruleset_version: result.ruleset_version,
-      enriched_by: actor,
-    },
-    p_enrichment_version: result.ruleset_version || 'v1',
-    p_last_enriched_hash: result.original_hash,
-    p_needs_review: result.needs_review,
+    p_ai_description_draft: result.ai_description_draft,
+    p_sanitized_baseline: result.sanitized_baseline,
+    p_enrichment_reasons: result.reasons,
+    p_enrichment_needs_review: result.needs_review,
     p_review_reason: result.review_reason,
-    p_original_hash: result.original_hash,
-    p_cleaned_hash: result.cleaned_hash,
-    p_changes: result.changes,
-    p_reasons: result.reasons,
-    p_confidence: result.confidence,
+    p_original_description_hash: result.original_hash,
+    p_cleaned_description_hash: result.cleaned_hash,
+    p_enrichment_changes: result.changes,
+    p_enrichment_confidence: result.confidence,
     p_ruleset_version: result.ruleset_version,
     p_model: result.model,
     p_triggered_by: `enrich-description:${actor}`,
@@ -193,6 +185,12 @@ Deno.serve(async (req) => {
     : undefined;
 
   try {
+    // ── 0. Gemini Key Pool & Quota Health ───────────────────────────────────
+    if (action === 'gemini_health') {
+      const pool = await getGeminiKeyPoolStatus(adminClient);
+      return jsonResp({ ok: true, ai_pool: pool }, 200, origin);
+    }
+
     // ── 1. Enrich Single Property (or save_manual_enrichment / dry_run) ──────
     if (action === 'enrich_property' || action === 'save_manual_enrichment') {
       const batchId = typeof body.batch_id === 'string' && body.batch_id.trim()
@@ -205,11 +203,20 @@ Deno.serve(async (req) => {
 
       if (body.dry_run === true && body.listing && typeof body.listing === 'object') {
         const policy = await loadEffectivePolicy(adminClient, batchId);
+        let candidateManual = manualDescription;
+        if (!candidateManual && body.use_ai === true) {
+          const gen = await generateSituationAwareDescriptions(
+            adminClient,
+            [body.listing as Record<string, unknown>],
+            { clientCue: body.client_cue, isCuratedShare: body.is_curated_share === true },
+          );
+          candidateManual = gen.items[0]?.description || null;
+        }
         const result = await enrichPropertyDescription(body.listing as Record<string, unknown>, {
-          policy: manualDescription ? { mode: 'manual_rewrite' } : (overrideMode ? { mode: overrideMode } : undefined),
+          policy: candidateManual ? { mode: 'manual_rewrite' } : (overrideMode ? { mode: overrideMode } : undefined),
           rulesMap: policy.rulesMap,
           policySet: policy.policySet,
-          manualDescription,
+          manualDescription: candidateManual,
           useAi: false,
         });
         return jsonResp({ ok: true, dry_run: true, result }, 200, origin);
@@ -226,7 +233,6 @@ Deno.serve(async (req) => {
         .select('*')
         .eq('id', propertyId)
         .maybeSingle();
-
       if (fetchErr) return jsonResp({ ok: false, error: fetchErr.message }, 500, origin);
       if (!row) return jsonResp({ ok: false, error: 'pipeline_property_not_found' }, 404, origin);
 
@@ -243,11 +249,21 @@ Deno.serve(async (req) => {
       }
 
       const policy = await loadEffectivePolicy(adminClient, effectiveBatchId);
+      let effectiveManual = manualDescription;
+      if (!effectiveManual && body.use_ai === true) {
+        const gen = await generateSituationAwareDescriptions(
+          adminClient,
+          [row as Record<string, unknown>],
+          { clientCue: body.client_cue, isCuratedShare: body.is_curated_share === true },
+        );
+        effectiveManual = gen.items[0]?.description || null;
+      }
+
       const result = await enrichPropertyDescription(row as Record<string, unknown>, {
-        policy: manualDescription ? { mode: 'manual_rewrite' } : (overrideMode ? { mode: overrideMode } : undefined),
+        policy: effectiveManual ? { mode: 'manual_rewrite' } : (overrideMode ? { mode: overrideMode } : undefined),
         rulesMap: policy.rulesMap,
         policySet: policy.policySet,
-        manualDescription,
+        manualDescription: effectiveManual,
         useAi: false,
       });
 
@@ -276,6 +292,7 @@ Deno.serve(async (req) => {
       const limit = Math.min(Math.max(Number(body.limit ?? 100) || 100, 1), 300);
       const dryRun = body.dry_run === true;
       const onlyValidated = body.only_validated === true;
+      const useAiBatch = body.use_ai === true;
 
       if (!batchId && !auth.isHumanAdmin && !dryRun) {
         return jsonResp({
@@ -297,7 +314,6 @@ Deno.serve(async (req) => {
       }
 
       const policy = await loadEffectivePolicy(adminClient, batchId);
-
       const { data: candData, error: candErr } = await adminClient.rpc('pipeline_enrich_batch', {
         p_batch_id: batchId,
         p_status_filter: statusFilter,
@@ -310,6 +326,18 @@ Deno.serve(async (req) => {
       let rows = Array.isArray(candParsed.properties) ? candParsed.properties : [];
       if (onlyValidated) {
         rows = rows.filter((r: Record<string, unknown>) => r.validation_status === 'passed');
+      }
+
+      const aiMap = new Map<string, string>();
+      if (useAiBatch && rows.length > 0) {
+        const genBatch = await generateSituationAwareDescriptions(
+          adminClient,
+          rows as Array<Record<string, unknown>>,
+          { clientCue: body.client_cue, isCuratedShare: body.is_curated_share === true },
+        );
+        for (const gi of genBatch.items) {
+          if (gi.property_id && gi.description) aiMap.set(gi.property_id, gi.description);
+        }
       }
 
       const results: Array<{
@@ -331,10 +359,12 @@ Deno.serve(async (req) => {
         const chunk = rows.slice(i, i + 4);
         const chunkResults = await Promise.all(
           chunk.map(async (item: Record<string, unknown>) => {
+            const aiText = aiMap.get(String(item.id || '')) || null;
             const result = await enrichPropertyDescription(item, {
-              policy: overrideMode ? { mode: overrideMode } : undefined,
+              policy: aiText ? { mode: 'manual_rewrite' } : (overrideMode ? { mode: overrideMode } : undefined),
               rulesMap: policy.rulesMap,
               policySet: policy.policySet,
+              manualDescription: aiText,
               useAi: false,
             });
             if (!dryRun && typeof item.id === 'string') {
@@ -362,7 +392,10 @@ Deno.serve(async (req) => {
         }
       }
 
-      const effectiveMode = overrideMode || String(policy.rulesMap?.description_mode || 'sanitize_only');
+      const effectiveMode = useAiBatch
+        ? 'manual_rewrite'
+        : (overrideMode || String(policy.rulesMap?.description_mode || 'sanitize_only'));
+
       return jsonResp({
         ok: true,
         dry_run: dryRun,
@@ -370,8 +403,9 @@ Deno.serve(async (req) => {
         policy_version: policy.policySet?.version_label || null,
         effective_mode: effectiveMode,
         manual_enrichment_required: false,
-        manual_workflow_note:
-          'Authentic source descriptions preserved and sanitized cleanly (sanitize_only policy).',
+        manual_workflow_note: useAiBatch
+          ? 'Pipeline-aligned Gemini enrichment applied with validation gate.'
+          : 'Authentic source descriptions preserved and sanitized cleanly (sanitize_only policy).',
         total: rows.length,
         enriched_count: enrichedCount,
         needs_review_count: needsReviewCount,
@@ -392,8 +426,8 @@ Deno.serve(async (req) => {
         .select('id, address, batch_id, enrichment_status, needs_review, review_reason, enriched_at')
         .neq('status', 'archived')
         .limit(500);
-      if (batchId) propQuery = propQuery.eq('batch_id', batchId);
 
+      if (batchId) propQuery = propQuery.eq('batch_id', batchId);
       const { data: rows, error: propErr } = await propQuery;
       if (propErr) return jsonResp({ ok: false, error: propErr.message }, 500, origin);
 
@@ -402,8 +436,8 @@ Deno.serve(async (req) => {
         .select('*')
         .order('created_at', { ascending: false })
         .limit(50);
-      if (batchId) auditQuery = auditQuery.eq('batch_id', batchId);
 
+      if (batchId) auditQuery = auditQuery.eq('batch_id', batchId);
       const { data: audits } = await auditQuery;
 
       const counts = { pending: 0, enriched: 0, needs_review: 0, failed: 0 };
@@ -424,163 +458,138 @@ Deno.serve(async (req) => {
       }, 200, origin);
     }
 
-    // ── 4. Zero-Cost Stage-1 Structured Enrichment & Owner Classification ──
+    // ── 4. Stage-1 Deep Structured Features & Location Intelligence Sync ──
     if (action === 'enrich_batch_structured') {
       const ids = Array.isArray(body.property_ids) ? body.property_ids.map((x) => String(x)).slice(0, 200) : [];
       const limit = Math.min(Math.max(Number(body.limit) || 100, 1), 200);
-      let q = adminClient
-        .from('properties')
-        .select('id, address, city, state, zip, county, neighborhood, property_type, square_footage, year_built, lot_size_sqft, lat, lng, bad_geocode_flag, source_url, source_status, source_commercial_facts, location_details, description, original_description, original_data, source_raw_payload, poster_category, is_owner_landlord, poster_company_name')
-        .neq('status', 'archived');
-      if (ids.length > 0) q = q.in('id', ids);
-      else q = q.order('enrichment_score', { ascending: true, nullsFirst: true }).limit(limit);
+      const verifyLocation = body.verify_location !== false;
 
-      const { data: props, error: pErr } = await q;
-      if (pErr) return jsonResp({ ok: false, error: pErr.message }, 500, origin);
-      const rows = (props || []) as Array<Record<string, unknown>>;
-      const nowIso = new Date().toISOString();
-      let updatedCount = 0;
-      let ownerCount = 0;
-
-      for (const row of rows) {
-        const owner = classifyOwnerTier(row);
-        const facts = extractStructuredFacts(row);
-        const mergedFacts = {
-          ...(row.source_commercial_facts && typeof row.source_commercial_facts === 'object' ? (row.source_commercial_facts as Record<string, unknown>) : {}),
-          ...facts.commercial_facts,
-        };
-        const enrichedRow = {
-          ...row,
-          year_built: facts.year_built ?? row.year_built,
-          lot_size_sqft: facts.lot_size_sqft ?? row.lot_size_sqft,
-          bad_geocode_flag: facts.bad_geocode_flag,
-          source_commercial_facts: mergedFacts,
-        };
-        const { score } = computeEnrichmentScore(enrichedRow);
-        if (owner.is_owner_landlord) ownerCount++;
-        const { error: uErr } = await adminClient.from('properties').update({
-          poster_category: owner.poster_category,
-          is_owner_landlord: owner.is_owner_landlord,
-          owner_confidence_score: owner.owner_confidence_score,
-          poster_company_name: owner.poster_company_name,
-          year_built: facts.year_built ?? row.year_built,
-          lot_size_sqft: facts.lot_size_sqft ?? row.lot_size_sqft,
-          bad_geocode_flag: facts.bad_geocode_flag,
-          source_commercial_facts: mergedFacts,
-          enrichment_score: score,
-          enrichment_updated_at: nowIso,
-        }).eq('id', row.id);
-        if (!uErr) updatedCount++;
+      let targetIds = ids;
+      if (targetIds.length === 0) {
+        const { data: props, error: pErr } = await adminClient
+          .from('properties')
+          .select('id')
+          .neq('status', 'archived')
+          .order('enrichment_score', { ascending: true, nullsFirst: true })
+          .limit(limit);
+        if (pErr) return jsonResp({ ok: false, error: pErr.message }, 500, origin);
+        targetIds = (props || []).map((r: Record<string, unknown>) => String(r.id));
       }
+
+      const hyd = await hydrateAndVerifyPropertiesBatch(adminClient, targetIds, {
+        verifyLocation,
+        maxLocationCalls: Math.min(Math.max(Number(body.max_location_calls) || 15, 0), 30),
+      });
+      const ownerCount = hyd.properties.filter((p) => p.is_owner_landlord === true).length;
 
       return jsonResp({
         ok: true,
-        processed: rows.length,
-        updated_count: updatedCount,
+        processed: hyd.properties.length,
+        updated_count: hyd.hydrated_count,
+        features_enriched_count: hyd.features_enriched_count,
+        location_verified_count: hyd.location_verified_count,
         owner_priority_count: ownerCount,
       }, 200, origin);
     }
 
-    // ── 5. Fact-Grounded Gemini Description Rewrite (gemini-3.5-flash-lite) ──
+    // ── 5. Pipeline-Aligned Single-Property Gemini Enrichment ──────────────
     if (action === 'enrich_with_gemini') {
       const propertyId = typeof body.property_id === 'string' ? body.property_id.trim() : '';
       const dryRun = body.dry_run === true;
+      const clientCue = sanitizeClientCue(body.client_cue);
+      const isCuratedShare = body.is_curated_share === true;
       if (!propertyId) return jsonResp({ ok: false, error: 'property_id_required' }, 400, origin);
 
-      const { data: prop, error: pErr } = await adminClient
-        .from('properties')
-        .select('id, address, city, state, zip, neighborhood, county, property_type, bedrooms, bathrooms, square_footage, year_built, lot_size_sqft, monthly_rent, description, original_description, source_commercial_facts, location_details')
-        .eq('id', propertyId)
-        .maybeSingle();
-      if (pErr) return jsonResp({ ok: false, error: pErr.message }, 500, origin);
+      const hyd = await hydrateAndVerifyPropertiesBatch(adminClient, [propertyId], {
+        verifyLocation: body.verify_location !== false,
+        maxLocationCalls: 1,
+      });
+      const prop = hyd.properties[0];
       if (!prop) return jsonResp({ ok: false, error: 'property_not_found' }, 404, origin);
 
-      const factsObj = {
-        address: prop.address,
-        city: prop.city,
-        state: prop.state,
-        neighborhood: prop.neighborhood || null,
-        property_type: prop.property_type,
-        bedrooms: prop.bedrooms,
-        bathrooms: prop.bathrooms,
-        square_footage: prop.square_footage || null,
-        year_built: prop.year_built || null,
-        lot_size_sqft: prop.lot_size_sqft || null,
-        monthly_rent: prop.monthly_rent,
-        commercial_facts: prop.source_commercial_facts || {},
-      };
-      const originalText = String(prop.original_description || prop.description || '').trim();
-      const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
-      let modelUsed = 'deterministic_fact_composer';
-      let rewritten = '';
+      const gen = await generateSituationAwareDescriptions(adminClient, [prop], {
+        clientCue,
+        isCuratedShare,
+        skipGemini: body.skip_gemini === true,
+      });
+      const item = gen.items[0];
+      if (!item) return jsonResp({ ok: false, error: 'description_generation_failed' }, 500, origin);
 
-      if (geminiKey) {
-        const prompt = [
-          'Rewrite this rental listing description into a polished, trustworthy, Fair-Housing-compliant 2-short-paragraph summary (75-130 words).',
-          'STRICT RULES:',
-          '- ONLY mention facts explicitly present in VERIFIED_FACTS or ORIGINAL_DESCRIPTION.',
-          '- Do NOT invent amenities, appliances, school ratings, distances, or fees.',
-          '- Do NOT mention Zillow, private placement, third-party links, landlord phone numbers, emails, or external URLs.',
-          '- Plain text only (no markdown headings or bullet spam).',
-          `VERIFIED_FACTS: ${JSON.stringify(factsObj)}`,
-          `ORIGINAL_DESCRIPTION: ${originalText.slice(0, 1800)}`,
-        ].join('\n');
-
-        try {
-          const gRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: prompt }] }],
-                generationConfig: { temperature: 0.25, maxOutputTokens: 280 },
-              }),
-              signal: AbortSignal.timeout(12000),
-            },
-          );
-          if (gRes.ok) {
-            const gj = await gRes.json();
-            const candidate = gj?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (typeof candidate === 'string' && candidate.trim().length >= 40) {
-              rewritten = candidate.trim()
-                .replace(/https?:\/\/\S+/gi, '')
-                .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '')
-                .replace(/\b\d{3}[-.)\s]?\d{3}[-.\s]?\d{4}\b/g, '')
-                .trim();
-              modelUsed = 'gemini-3.5-flash-lite';
-            }
-          } else {
-            await gRes.body?.cancel();
-          }
-        } catch {
-          // Graceful deterministic fallback below
-        }
-      }
-
-      if (!rewritten) {
-        const specs = [
-          `${prop.bedrooms} bed, ${prop.bathrooms} bath`,
-          prop.square_footage ? `${Number(prop.square_footage).toLocaleString()} sq ft` : null,
-          prop.year_built ? `built in ${prop.year_built}` : null,
-        ].filter(Boolean).join(' • ');
-        const area = prop.neighborhood ? `${prop.neighborhood} in ${prop.city}, ${prop.state}` : `${prop.city}, ${prop.state}`;
-        rewritten = `Welcome to ${prop.address}, a ${specs} rental home located in ${area}. Available at $${Number(prop.monthly_rent || 0).toLocaleString()}/month, this residence offers verified listing details and a clear application experience. Reach out to review current availability and next steps.`;
-      }
-
-      if (!dryRun) {
+      if (!dryRun && !isCuratedShare) {
         await adminClient.from('properties').update({
-          description: rewritten,
+          description: item.description,
           enrichment_updated_at: new Date().toISOString(),
-        }).eq('id', prop.id);
+        }).eq('id', propertyId);
       }
 
       return jsonResp({
         ok: true,
-        property_id: prop.id,
+        property_id: propertyId,
         dry_run: dryRun,
-        model_used: modelUsed,
-        description: rewritten,
+        client_cue: clientCue,
+        model_used: item.model_used,
+        persona_id: item.persona_id,
+        archetype_id: item.archetype_id,
+        validation_ok: item.validation_ok,
+        validation_warnings: item.validation_warnings,
+        used_repair: item.used_repair,
+        used_fallback: item.used_fallback,
+        quota_status: item.quota_status,
+        alert_sent: item.alert_sent,
+        location_verified_count: hyd.location_verified_count,
+        features_enriched_count: hyd.features_enriched_count,
+        description: item.description,
+      }, 200, origin);
+    }
+
+    // ── 6. Batch Situation-Focused Enrichment (for Curation & Published Batches)
+    if (action === 'enrich_batch_curated') {
+      const propertyIds = Array.isArray(body.property_ids)
+        ? body.property_ids.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 30)
+        : [];
+      if (!propertyIds.length) return jsonResp({ ok: false, error: 'property_ids_required' }, 400, origin);
+
+      const clientCue = sanitizeClientCue(body.client_cue);
+      const isCuratedShare = body.is_curated_share !== false;
+      const persistToBase = body.persist_to_base === true && !isCuratedShare;
+
+      const hyd = await hydrateAndVerifyPropertiesBatch(adminClient, propertyIds, {
+        verifyLocation: body.verify_location !== false,
+        maxLocationCalls: Math.min(Math.max(Number(body.max_location_calls) || 15, 0), 30),
+      });
+
+      const gen = await generateSituationAwareDescriptions(adminClient, hyd.properties, {
+        clientCue,
+        isCuratedShare,
+        skipGemini: body.skip_gemini === true,
+      });
+
+      if (persistToBase) {
+        const nowIso = new Date().toISOString();
+        for (const it of gen.items) {
+          if (it.property_id && it.description && it.validation_ok) {
+            await adminClient.from('properties').update({
+              description: it.description,
+              enrichment_updated_at: nowIso,
+            }).eq('id', it.property_id);
+          }
+        }
+      }
+
+      return jsonResp({
+        ok: true,
+        client_cue: clientCue,
+        is_curated_share: isCuratedShare,
+        total: gen.items.length,
+        hydrated_count: hyd.hydrated_count,
+        features_enriched_count: hyd.features_enriched_count,
+        location_verified_count: hyd.location_verified_count,
+        gemini_count: gen.gemini_count,
+        fallback_count: gen.fallback_count,
+        quota_status: gen.quota_status,
+        alert_sent: gen.alert_sent,
+        descriptions_by_property_id: Object.fromEntries(gen.items.map((it) => [it.property_id, it.description])),
+        items: gen.items,
       }, 200, origin);
     }
 
