@@ -217,10 +217,10 @@ export function sanitizeBaselineDescription(raw: string): {
   const strippedSet = new Set<string>();
   let removedSegmentCount = 0;
 
-  // Strip Choice's own footer if already present so it is applied strictly once at the end
-  text = text
-    .replace(/Application\s+Fee:\s*\$50\.\s*Submit\s+your\s+rental\s+application\s+today\s+at\s+Choice\s+Properties\.?/gi, '')
-    .trim();
+  // Preserve Choice's exact approved closing line strictly once at the end
+  const approvedFooterRe = /Application\s+Fee:\s*\$50\.\s*Submit\s+your\s+rental\s+application\s+today\s+at\s+Choice\s+Properties\.?/gi;
+  const hadApprovedFooter = approvedFooterRe.test(text);
+  text = text.replace(approvedFooterRe, '').trim();
 
   const segments = text
     .split(/\n+|(?<=[.!?])\s+|\s+-\s+(?=[A-Z])/)
@@ -252,6 +252,10 @@ export function sanitizeBaselineDescription(raw: string): {
 
   if (sanitized && !/[.!?]$/.test(sanitized)) {
     sanitized += '.';
+  }
+  if (hadApprovedFooter) {
+    const approvedFooter = 'Application Fee: $50. Submit your rental application today at Choice Properties.';
+    sanitized = sanitized ? `${sanitized} ${approvedFooter}` : approvedFooter;
   }
 
   return {

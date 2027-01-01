@@ -1081,10 +1081,14 @@ export function validateManualDescription(input: {
     if (re.test(text)) blockers.push(`leaked_forbidden_content:${key}`);
   }
 
-  // Application fee belongs ONLY in structured UI — never inside descriptions, and never waived!
+  // Allow Choice's exact approved closing line; block all other application fee wording or waived/free claims
+  const textWithoutApprovedFooter = text.replace(
+    /Application\s+Fee:\s*\$50\.\s*Submit\s+your\s+rental\s+application\s+today\s+at\s+Choice\s+Properties\.?/gi,
+    '',
+  );
   if (
-    /\$\s*(?:50|59)\b[^.]{0,25}\b(?:application|app)\s+fee\b|\bapplication\s+fee\s*:\s*\$?\d+/i.test(text) ||
-    /\b(?:waived|free|no|zero|complimentary|\$0)\s+(?:application|app)\s+fee\b|\b(?:application|app)\s+fee\s+(?:is\s+)?waived\b/i.test(text)
+    /\$\s*(?:50|59)\b[^.]{0,25}\b(?:application|app)\s+fee\b|\bapplication\s+fee\s*:\s*\$?\d+/i.test(textWithoutApprovedFooter) ||
+    /\b(?:waived|free|no|zero|complimentary|\$0)\s+(?:application|app)\s+fee\b|\b(?:application|app)\s+fee\s+(?:is\s+)?waived\b/i.test(textWithoutApprovedFooter)
   ) {
     blockers.push('application_fee_in_description: Remove application fee wording from the description; the standard $50/applicant fee displays cleanly in structured UI only and is never waived.');
   }
