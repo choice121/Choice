@@ -1412,45 +1412,63 @@ export async function extractAndSaveVoiceNote(env, { customerId, noteText, autho
   return { ok: true, note, detectedUpdates: extracted, customer: updatedCustomer };
 }
 
-export async function getMobileCopilotSync(env, { since = null, limit = 150, skipExternalSync = false } = {}) {
-  if (!skipExternalSync) {
+export async function getMobileCopilotSync(env, { since = null, limit = 80, source = 'google_voice', skipExternalSync = false } = {}) {
+  const cleanSource = String(source || 'google_voice').trim().toLowerCase() || 'google_voice';
+  // Only run external website/application sync when explicitly requested (source=all).
+  // Mobile triage defaults strictly to Google Voice inquiries for minimal payload and zero clutter.
+  if (cleanSource === 'all' && !skipExternalSync) {
     await sbFetch(env, '/rest/v1/rpc/copilot_sync_external_records', { method: 'POST', body: '{}' }).catch(() => {});
   }
-  const [snapRes, curRes, rules, policies, msgRes] = await Promise.all([
+  const [snapRes, curRes, rules] = await Promise.all([
     sbFetch(env, '/rest/v1/rpc/copilot_priority_snapshot', {
       method: 'POST',
-      body: JSON.stringify({ p_limit: Math.min(Math.max(Number(limit) || 150, 10), 250) }),
+      body: JSON.stringify({
+        p_limit: Math.min(Math.max(Number(limit) || 80, 10), 200),
+        p_source: cleanSource,
+      }),
     }),
     sbFetch(
       env,
-      '/rest/v1/client_curation_queue?order=updated_at.desc&limit=45',
+      '/rest/v1/client_curation_queue?select=id,customer_id,status,target_city,target_state,verified_available_count,share_url,updated_at&order=updated_at.desc&limit=20',
     ),
     listLearnedRules(env),
-    getPolicies(env),
-    since
-      ? sbFetch(env, '/rest/v1/customer_conversations?created_at=gt.' + encodeURIComponent(since) + '&order=created_at.asc&limit=150')
-      : sbFetch(env, '/rest/v1/customer_conversations?order=created_at.desc&limit=120'),
   ]);
-
   const clientsRaw = snapRes.ok ? await snapRes.json().catch(() => []) : [];
   const clients = Array.isArray(clientsRaw) ? clientsRaw : [];
   const curationsRaw = curRes.ok ? await curRes.json().catch(() => []) : [];
   const curations = Array.isArray(curationsRaw) ? curationsRaw : [];
-  const recentMessagesRaw = msgRes.ok ? await msgRes.json().catch(() => []) : [];
-  const recentMessages = Array.isArray(recentMessagesRaw) ? recentMessagesRaw : [];
+
+  // Fetch recent messages ONLY for the synced Google Voice customer IDs (keeps payload tiny)
+  let recentMessages = [];
+  if (clients.length > 0) {
+    const idList = clients.slice(0, 60).map((c) => c.id).filter(Boolean);
+    if (idList.length > 0) {
+      let msgUrl = '/rest/v1/customer_conversations?select=id,customer_id,channel,sender,message_text,status,created_at&customer_id=in.(' + idList.map(encodeURIComponent).join(',') + ')';
+      if (since) {
+        msgUrl += '&created_at=gt.' + encodeURIComponent(since) + '&order=created_at.asc&limit=100';
+      } else {
+        msgUrl += '&order=created_at.desc&limit=120';
+      }
+      const msgRes = await sbFetch(env, msgUrl).catch(() => null);
+      if (msgRes && msgRes.ok) {
+        const raw = await msgRes.json().catch(() => []);
+        recentMessages = Array.isArray(raw) ? raw : [];
+      }
+    }
+  }
 
   const counts = {
     total_clients: clients.length,
-    needs_reply: clients.filter((c) => c.workflow_stage === 'needs_reply').length,
+    needs_reply: clients.filter((c) => c.triage_status === 'needs_reply').length,
+    draft_ready: clients.filter((c) => c.triage_status === 'draft_ready').length,
+    queue_total: clients.filter((c) => c.triage_status === 'needs_reply' || c.triage_status === 'draft_ready' || c.needs_reply).length,
+    done: clients.filter((c) => c.triage_status === 'done').length,
     curation_ready: curations.filter((c) => c.status === 'pending_approval').length,
-    scraping: curations.filter((c) => c.status === 'scraping').length,
-    paid_review: clients.filter((c) => c.workflow_stage === 'paid_review').length,
-    app_unpaid: clients.filter((c) => c.workflow_stage === 'app_unpaid').length,
-    follow_up: clients.filter((c) => c.workflow_stage === 'follow_up').length,
   };
 
   return {
     ok: true,
+    source: cleanSource,
     server_time: new Date().toISOString(),
     delta: Boolean(since),
     vapid_public_key: String(env?.VAPID_PUBLIC_KEY || '').trim() || null,
@@ -1458,7 +1476,6 @@ export async function getMobileCopilotSync(env, { since = null, limit = 150, ski
     clients,
     curations,
     rules,
-    policies,
     recent_messages: recentMessages,
   };
 }
@@ -1565,4 +1582,29 @@ export async function dismissCustomerThread(env, customerId) {
     },
   ).catch(() => {});
   return { ok: msgRes.ok };
+}
+
+export async function reopenCustomerThread(env, customerId) {
+  if (!customerId) throw new Error('customerId is required');
+  const nowIso = new Date().toISOString();
+  // Find latest customer message and reopen it back into the active triage queue
+  const latestRes = await sbFetch(
+    env,
+    '/rest/v1/customer_conversations?select=id&customer_id=eq.' + encodeURIComponent(customerId) + '&sender=eq.customer&order=created_at.desc&limit=1',
+  );
+  const latestRows = latestRes.ok ? await latestRes.json().catch(() => []) : [];
+  const latestId = latestRows?.[0]?.id;
+  if (latestId) {
+    await sbFetch(
+      env,
+      '/rest/v1/customer_conversations?id=eq.' + encodeURIComponent(latestId),
+      { method: 'PATCH', body: JSON.stringify({ status: 'received' }) },
+    );
+  }
+  await sbFetch(
+    env,
+    '/rest/v1/customer_profiles?id=eq.' + encodeURIComponent(customerId),
+    { method: 'PATCH', body: JSON.stringify({ updated_at: nowIso }) },
+  ).catch(() => {});
+  return { ok: true, reopened: Boolean(latestId) };
 }

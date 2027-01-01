@@ -30,6 +30,7 @@ import {
   subscribeCopilotPush,
   dispatchCopilotWebPush,
   dismissCustomerThread,
+  reopenCustomerThread,
   resolveOrAutoCreate,
 } from '../../_lib/assistant-core.js';
 
@@ -361,8 +362,9 @@ export async function onRequest(context) {
     // 21. GET /api/assistant/sync (Mobile Pocket Copilot Delta Sync)
     if (pathname === '/api/assistant/sync' && method === 'GET') {
       const since = urlObj.searchParams.get('since') || null;
-      const limit = Number(urlObj.searchParams.get('limit') || 150);
-      const syncData = await getMobileCopilotSync(env, { since, limit });
+      const limit = Number(urlObj.searchParams.get('limit') || 80);
+      const source = urlObj.searchParams.get('source') || 'google_voice';
+      const syncData = await getMobileCopilotSync(env, { since, limit, source });
       return jsonResponse(syncData);
     }
 
@@ -501,6 +503,14 @@ export async function onRequest(context) {
     if (dismissMatch && method === 'POST') {
       const cid = decodeURIComponent(dismissMatch[1]);
       const out = await dismissCustomerThread(env, cid);
+      return jsonResponse(out);
+    }
+
+    // 29. POST /api/assistant/customers/:id/reopen (Move item from Done back to Queue)
+    const reopenMatch = pathname.match(/^\/api\/assistant\/customers\/([^/]+)\/reopen$/);
+    if (reopenMatch && method === 'POST') {
+      const cid = decodeURIComponent(reopenMatch[1]);
+      const out = await reopenCustomerThread(env, cid);
       return jsonResponse(out);
     }
 

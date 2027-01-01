@@ -1,5 +1,5 @@
-// Choice Copilot — Dedicated Offline-First Service Worker + Native iPhone Web Push
-const CACHE_NAME = 'cp-copilot-v2';
+// Choice GV — Lightweight Offline-First Service Worker + Native iOS Web Push
+const CACHE_NAME = 'cp-copilot-v3';
 const APP_SHELL = [
   '/copilot/',
   '/copilot/index.html',
@@ -35,13 +35,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/config.js') return;
 
-  // Never cache dynamic API calls or runtime Supabase config
-  if (url.pathname.startsWith('/api/') || url.pathname === '/config.js') {
-    return;
-  }
-
-  // App shell navigation -> instant cache-first with background refresh so it opens offline in <50ms
   if (req.mode === 'navigate' && url.pathname.startsWith('/copilot')) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
@@ -50,13 +45,12 @@ self.addEventListener('fetch', (event) => {
           if (resp && resp.ok) cache.put('/copilot/index.html', resp.clone());
           return resp;
         }).catch(() => null);
-        return cached || netPromise || new Response('Offline — Copilot Shell unavailable', { status: 503 });
+        return cached || netPromise || new Response('Offline — open again when connected.', { status: 503 });
       }),
     );
     return;
   }
 
-  // Static copilot assets -> stale-while-revalidate
   if (url.pathname.startsWith('/copilot/') || url.pathname === '/js/supabase.min.js') {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
@@ -71,20 +65,17 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
-// Native iOS 16.4+ Lock-Screen Web Push Handler
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'Choice Copilot',
-    body: 'New client activity ready for review.',
-    url: '/copilot/?tab=action',
-    tag: 'choice-copilot',
+    title: 'Google Voice Inquiry',
+    body: 'New message ready for review.',
+    url: '/copilot/?tab=queue',
+    tag: 'choice-gv',
   };
   try {
     if (event.data) {
       const parsed = event.data.json();
-      if (parsed && typeof parsed === 'object') {
-        payload = { ...payload, ...parsed };
-      }
+      if (parsed && typeof parsed === 'object') payload = { ...payload, ...parsed };
     }
   } catch {
     try {
@@ -92,13 +83,12 @@ self.addEventListener('push', (event) => {
       if (txt) payload.body = txt;
     } catch {}
   }
-
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: '/copilot/icons/icon-192.png',
       badge: '/copilot/icons/icon-192.png',
-      tag: payload.tag || 'choice-copilot',
+      tag: payload.tag || 'choice-gv',
       renotify: true,
       data: { url: payload.url || '/copilot/' },
     }),
@@ -116,9 +106,7 @@ self.addEventListener('notificationclick', (event) => {
           return client.focus();
         }
       }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
-      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
     }),
   );
 });

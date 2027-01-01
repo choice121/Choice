@@ -1,14 +1,14 @@
 {
   "id": "/copilot/",
-  "name": "Choice Copilot",
-  "short_name": "Choice",
-  "description": "Choice Properties mobile Pocket Copilot for live chats, AI coaching, client priority stages, and curated batches.",
+  "name": "Choice GV",
+  "short_name": "Choice GV",
+  "description": "Fast, lightweight Google Voice inquiry triage queue for Choice Properties.",
   "start_url": "/copilot/",
   "scope": "/copilot/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#090d16",
-  "theme_color": "#090d16",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "icons": [
     {
       "src": "/copilot/icons/icon-192.png",

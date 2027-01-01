@@ -1,15 +1,15 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script src="/js/cp-error-reporter.js?v=1798786712964"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-  <meta name="theme-color" content="#090d16">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c0c0e" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Choice">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Choice GV">
   <meta name="robots" content="noindex, nofollow">
-  <title>Choice Copilot</title>
+  <title>Choice GV</title>
   <link rel="manifest" href="/copilot/manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="/copilot/icons/icon-180.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/copilot/icons/icon-192.png">
@@ -17,198 +17,260 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Status Bar -->
     <header class="topbar">
-      <div class="brand-row">
-        <span class="brand-dot" id="connDot"></span>
-        <span class="brand-title">Choice Copilot</span>
-        <span class="sync-pill" id="syncPill">Ready</span>
+      <div class="title-wrap">
+        <span class="status-dot" id="connDot"></span>
+        <h1 class="app-title" id="pageTitle">Google Voice</h1>
+        <span class="status-text" id="syncStatus">Ready</span>
       </div>
       <div class="top-actions">
-        <button class="icon-btn" id="rulesBtn" title="AI Taught Rules" aria-label="AI Rules">🧠</button>
-        <button class="icon-btn" id="settingsBtn" title="Alerts & PIN Lock" aria-label="Settings">🔔</button>
-        <button class="icon-btn hidden" id="quickLockBtn" title="Lock Copilot" aria-label="Lock">🔒</button>
+        <button class="icon-btn" id="lockBtn" type="button" title="Lock" aria-label="Lock" hidden>Lock</button>
+        <button class="icon-btn" id="refreshBtn" type="button" aria-label="Refresh">Sync</button>
+        <button class="icon-btn primary" id="quickPasteOpenBtn" type="button" aria-label="Paste inquiry">+ Paste</button>
       </div>
     </header>
 
-    <!-- Search -->
-    <div class="search-wrap">
-      <input type="search" id="searchInput" class="search-input" placeholder="Search name, phone *last4, city, App ID...">
-    </div>
+    <main class="main-scroll" id="mainScroll">
+      <div class="pull-hint" id="pullHint">Release to sync</div>
 
-    <!-- Stage Filter Chips (shown cleanly on Clients/Curations tabs) -->
-    <div class="chip-row hidden" id="stageChips">
-      <button class="chip active" data-stage="all">All</button>
-      <button class="chip" data-stage="needs_reply">Needs Reply</button>
-      <button class="chip" data-stage="curation_ready">Batch Ready</button>
-      <button class="chip" data-stage="paid_review">Paid Review</button>
-      <button class="chip" data-stage="app_unpaid">Unpaid App</button>
-      <button class="chip" data-stage="follow_up">Follow-Up</button>
-    </div>
+      <!-- Tab: Queue -->
+      <section id="tabQueue">
+        <div class="queue-list" id="queueList"></div>
+        <div class="more-wrap hidden" id="queueMoreWrap">
+          <button class="btn sm" id="queueMoreBtn" type="button">Show more</button>
+        </div>
+      </section>
 
-    <!-- Main Scroll Area -->
-    <main class="tab-content" id="mainFeed"></main>
+      <!-- Tab: Done -->
+      <section id="tabDone" class="hidden">
+        <div class="search-bar">
+          <input class="search-input" id="doneSearch" type="search" placeholder="Search handled inquiries...">
+        </div>
+        <div class="queue-list" id="doneList"></div>
+        <div class="more-wrap hidden" id="doneMoreWrap">
+          <button class="btn sm" id="doneMoreBtn" type="button">Show more</button>
+        </div>
+      </section>
 
-    <!-- WhatsApp-Speed Bottom Nav -->
-    <nav class="bottom-nav" aria-label="Main Tabs">
-      <button class="nav-tab active" data-tab="action">
-        <span class="nav-ico">⚡</span>
-        <span>Action</span>
-        <span class="nav-badge hidden" id="badgeAction">0</span>
+      <!-- Tab: Rules & Setup -->
+      <section id="tabRules" class="hidden">
+        <div class="rules-wrap">
+          <div class="section-card">
+            <div class="section-label"><span>Saved AI Reply Rules</span></div>
+            <div class="coach-input-row">
+              <input class="text-input" id="newRuleInput" type="text" placeholder="e.g. Keep replies under 2 sentences">
+              <button class="btn sm dark" id="addRuleBtn" type="button">Add</button>
+            </div>
+            <div id="rulesList" style="margin-top:8px"></div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-label"><span>Alerts &amp; Device</span></div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Lock-Screen Alerts</div>
+                <div class="setting-sub">Notify when a Google Voice inquiry arrives</div>
+              </div>
+              <button class="btn sm" id="enablePushBtn" type="button">Enable</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Test Alert</div>
+                <div class="setting-sub">Send a test notification to this iPhone</div>
+              </div>
+              <button class="btn sm" id="testPushBtn" type="button">Send</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Optional PIN Lock</div>
+                <div class="setting-sub" id="pinStateLabel">Off</div>
+              </div>
+              <button class="btn sm" id="pinToggleBtn" type="button">Set PIN</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Full Resync</div>
+                <div class="setting-sub" id="lastSyncLabel">Syncs only when open or pulled</div>
+              </div>
+              <button class="btn sm" id="forceResyncBtn" type="button">Resync</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Account</div>
+                <div class="setting-sub" id="accountEmailLabel">Stays signed in automatically</div>
+              </div>
+              <button class="btn sm danger" id="signOutBtn" type="button">Sign Out</button>
+            </div>
+          </div>
+
+          <div class="section-card" id="batchesCard">
+            <div class="section-label"><span>Curated Batches (Browser)</span></div>
+            <div id="batchesList"></div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-label"><span>Google Account Safety</span></div>
+            <p class="helper-text" style="margin-top:0">
+              This app never signs into Google, never scrapes Google Voice, and never auto-sends texts.
+              Use <strong>+ Paste</strong> to draft with zero Google account activity, or copy replies and send manually inside Google Voice.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="Primary">
+      <button class="tab-btn active" data-tab="queue" type="button">
+        <span class="tab-label-row">Queue <span class="tab-count tnum hidden" id="badgeQueue">0</span></span>
       </button>
-      <button class="nav-tab" data-tab="chats">
-        <span class="nav-ico">💬</span>
-        <span>Chats</span>
-        <span class="nav-badge hidden" id="badgeChats">0</span>
+      <button class="tab-btn" data-tab="done" type="button">
+        <span class="tab-label-row">Done</span>
       </button>
-      <button class="nav-tab" data-tab="clients">
-        <span class="nav-ico">👥</span>
-        <span>Clients</span>
-      </button>
-      <button class="nav-tab" data-tab="curations">
-        <span class="nav-ico">🏠</span>
-        <span>Curations</span>
-        <span class="nav-badge hidden" id="badgeCurations">0</span>
+      <button class="tab-btn" data-tab="rules" type="button">
+        <span class="tab-label-row">Rules</span>
       </button>
     </nav>
   </div>
 
-  <!-- Slide-in Thread & AI Coach Screen -->
-  <section class="overlay-page" id="threadView" aria-hidden="true">
-    <div class="thread-header">
-      <button class="back-btn" id="threadBackBtn">‹ Back</button>
-      <div style="flex:1;min-width:0">
-        <div id="threadName" style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Client</div>
-        <div id="threadSub" style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Syncing memory...</div>
+  <!-- Action Briefing Sheet (NOT chat bubbles) -->
+  <div class="sheet hidden" id="detailSheet" role="dialog" aria-modal="true">
+    <div class="sheet-header">
+      <button class="btn sm" id="detailCloseBtn" type="button">← Back</button>
+      <div class="sheet-title-col">
+        <div class="sheet-name" id="detailName">Inquiry</div>
+        <div class="sheet-sub tnum" id="detailSub">Google Voice</div>
       </div>
-      <button class="btn sm" id="threadClientBtn">Memory</button>
+      <button class="btn sm" id="detailDoneBtn" type="button">Done</button>
     </div>
 
-    <div class="memory-strip">
-      <button class="memory-toggle" id="memToggleBtn">
-        <span id="memSummaryLine">Memory & Situation</span>
-        <span>▾</span>
-      </button>
-      <div class="memory-body hidden" id="memDetailsBody"></div>
-    </div>
-
-    <div class="messages-scroll" id="messagesScroll"></div>
-
-    <div class="composer-dock">
-      <div class="twist-chips" id="twistChips">
-        <button class="twist-chip" data-preset="warmer">✨ Warmer</button>
-        <button class="twist-chip" data-preset="shorter">⚡ Shorter</button>
-        <button class="twist-chip" data-preset="eviction_friendly">🤝 2nd Chance</button>
-        <button class="twist-chip" data-preset="payment_reassure">🛡️ Payment Reassure</button>
-        <button class="twist-chip" data-preset="push_apply">📝 Nudge Apply</button>
-        <button class="twist-chip" data-preset="push_curated">🏠 Push Options</button>
+    <div class="sheet-scroll">
+      <div class="quick-row">
+        <a class="btn sm" id="detailCallBtn" href="#">Call</a>
+        <button class="btn sm" id="detailCopyNumBtn" type="button">Copy #</button>
+        <button class="btn sm" id="detailSmsBtn" type="button">Text App</button>
       </div>
 
-      <div class="twist-row">
-        <input type="text" id="twistInput" class="twist-input" placeholder="Tell AI how to twist or improve...">
-        <button class="btn sm primary" id="twistGoBtn">Twist</button>
+      <div class="section-card hidden" id="detailFactsCard">
+        <div class="section-label"><span>Detected Needs</span></div>
+        <p class="facts-line" id="detailFacts"></p>
       </div>
-      <label class="rule-check">
-        <input type="checkbox" id="saveRuleCheck">
-        <span>Remember this as a permanent AI rule across future chats</span>
-      </label>
 
-      <textarea id="draftTextarea" class="draft-box" placeholder="AI draft or custom reply appears here..."></textarea>
-
-      <div class="btn-row" style="margin-top:0">
-        <button class="btn green" style="flex:1" id="copyGvBtn">📋 Copy for GV</button>
-        <button class="btn primary" id="markSentBtn">✓ Log Sent</button>
-        <a class="btn" id="openGvLink" href="googlevoice://" target="_blank" rel="noopener">GV App</a>
+      <div class="section-card">
+        <div class="section-label">
+          <span>Google Voice Message</span>
+          <span class="tnum" id="detailMsgTime"></span>
+        </div>
+        <p class="msg-text" id="detailMsgText">No message loaded.</p>
+        <div class="hidden" id="earlierWrap">
+          <button class="btn sm" id="toggleEarlierBtn" type="button" style="margin-top:10px">Show earlier</button>
+          <div class="earlier-list hidden" id="earlierList"></div>
+        </div>
       </div>
-    </div>
-  </section>
 
-  <!-- Slide-in Client Memory & Voice Note Screen -->
-  <section class="overlay-page" id="clientDetailView" aria-hidden="true">
-    <div class="thread-header">
-      <button class="back-btn" id="clientBackBtn">‹ Back</button>
-      <div style="flex:1;min-width:0">
-        <div id="cdName" style="font-weight:700;font-size:15px">Client Profile</div>
-        <div id="cdStage" style="font-size:11px;color:#94a3b8">Stage</div>
+      <div class="section-card">
+        <div class="section-label">
+          <span>Suggested Reply</span>
+          <span id="draftModelLabel"></span>
+        </div>
+        <textarea class="textarea" id="draftInput" placeholder="Tap Generate to draft a reply for this inquiry..."></textarea>
+        <button class="btn primary full lg" id="copyOpenGvBtn" type="button" style="margin-top:10px">Copy &amp; Open Google Voice</button>
+        <div class="btn-row">
+          <button class="btn sm" id="generateDraftBtn" type="button">Generate</button>
+          <button class="btn sm" id="copyOnlyBtn" type="button">Copy Only</button>
+          <button class="btn sm" id="sheetMarkDoneBtn" type="button">Mark Done</button>
+        </div>
       </div>
-      <button class="btn sm primary" id="cdOpenChatBtn">Open Chat</button>
-    </div>
-    <div class="tab-content" id="cdBody"></div>
-  </section>
 
-  <!-- Auth Sign-In Modal (Shown only when no Supabase session exists) -->
-  <div class="modal-backdrop hidden" id="authModal">
-    <div class="modal-card">
-      <div style="font-size:19px;font-weight:800">Choice Pocket Copilot</div>
-      <div style="font-size:13px;color:#94a3b8">Sign in once with your Admin account to sync live chats, clients, and curated batches to this iPhone.</div>
-      <input type="email" id="loginEmail" class="field" placeholder="Admin email" autocomplete="email">
-      <input type="password" id="loginPassword" class="field" placeholder="Password" autocomplete="current-password">
-      <div id="loginError" style="font-size:12px;color:#fca5a5" class="hidden"></div>
-      <button class="btn primary" id="loginSubmitBtn" style="height:44px">Sign In & Sync</button>
+      <div class="section-card">
+        <div class="section-label"><span>Adjust Reply</span></div>
+        <div class="preset-row">
+          <button class="preset-btn" data-preset="shorter" type="button">Shorter</button>
+          <button class="preset-btn" data-preset="warmer" type="button">Warmer</button>
+          <button class="preset-btn" data-preset="ask_move_in" type="button">Move-In</button>
+          <button class="preset-btn" data-preset="direct" type="button">Direct</button>
+        </div>
+        <div class="coach-input-row">
+          <input class="text-input" id="coachInput" type="text" placeholder="Tell AI how to twist this reply...">
+          <button class="btn sm dark" id="coachApplyBtn" type="button">Apply</button>
+        </div>
+        <label class="check-row">
+          <input type="checkbox" id="coachSaveRule">
+          <span>Remember as a permanent rule</span>
+        </label>
+      </div>
     </div>
   </div>
 
-  <!-- 4-Digit Quick PIN Lock Screen -->
+  <!-- Zero-Footprint Quick Paste Sheet -->
+  <div class="sheet hidden" id="pasteSheet" role="dialog" aria-modal="true">
+    <div class="sheet-header">
+      <button class="btn sm" id="pasteCloseBtn" type="button">Cancel</button>
+      <div class="sheet-title-col">
+        <div class="sheet-name">Quick Paste</div>
+        <div class="sheet-sub">Zero Google account activity</div>
+      </div>
+      <button class="btn sm" id="pasteClipBtn" type="button">Paste</button>
+    </div>
+    <div class="sheet-scroll">
+      <div class="section-card">
+        <div class="section-label"><span>Google Voice Text</span></div>
+        <textarea class="textarea" id="pasteText" placeholder="Long-press a message in Google Voice → Copy → tap Paste above." style="min-height:140px"></textarea>
+        <div class="field-gap" style="margin-top:10px">
+          <input class="text-input" id="pasteCaller" type="text" placeholder="Optional: name or phone number">
+        </div>
+        <button class="btn primary full lg" id="pasteDraftBtn" type="button">Draft Reply</button>
+        <p class="helper-text">Creates a Google Voice inquiry card and drafts your reply immediately on our server. Sending stays manual in Google Voice.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sign-In Modal (only shown when signed out or explicitly logged out) -->
+  <div class="modal-backdrop hidden" id="authModal">
+    <div class="modal-card">
+      <h2 class="modal-title">Sign In Once</h2>
+      <p class="modal-sub">Your session stays active automatically on this iPhone until you choose Sign Out.</p>
+      <form id="authForm">
+        <div class="field-gap">
+          <input class="text-input" id="authEmail" type="email" autocomplete="email" placeholder="Admin email" required>
+        </div>
+        <div class="field-gap">
+          <input class="text-input" id="authPassword" type="password" autocomplete="current-password" placeholder="Password" required>
+        </div>
+        <button class="btn primary full lg" id="authSubmitBtn" type="submit">Sign In</button>
+        <p class="helper-text" id="authError" style="color:var(--danger)"></p>
+      </form>
+    </div>
+  </div>
+
+  <!-- Optional PIN Lock Modal -->
   <div class="modal-backdrop hidden" id="pinModal">
     <div class="modal-card" style="text-align:center">
-      <div style="font-size:18px;font-weight:800">Copilot Locked</div>
-      <div style="font-size:12px;color:#94a3b8" id="pinSubLabel">Enter your 4-digit PIN</div>
+      <h2 class="modal-title" id="pinTitle">Enter PIN</h2>
+      <p class="modal-sub" id="pinSub">Unlock Choice GV</p>
       <div class="pin-dots" id="pinDots">
         <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
       </div>
-      <div class="keypad" id="pinKeypad">
-        <button class="key-btn" data-k="1">1</button><button class="key-btn" data-k="2">2</button><button class="key-btn" data-k="3">3</button>
-        <button class="key-btn" data-k="4">4</button><button class="key-btn" data-k="5">5</button><button class="key-btn" data-k="6">6</button>
-        <button class="key-btn" data-k="7">7</button><button class="key-btn" data-k="8">8</button><button class="key-btn" data-k="9">9</button>
-        <button class="key-btn" data-k="clear" style="font-size:13px">Clear</button><button class="key-btn" data-k="0">0</button><button class="key-btn" data-k="del" style="font-size:15px">⌫</button>
+      <div class="pin-grid">
+        <button class="pin-key" data-pin="1" type="button">1</button>
+        <button class="pin-key" data-pin="2" type="button">2</button>
+        <button class="pin-key" data-pin="3" type="button">3</button>
+        <button class="pin-key" data-pin="4" type="button">4</button>
+        <button class="pin-key" data-pin="5" type="button">5</button>
+        <button class="pin-key" data-pin="6" type="button">6</button>
+        <button class="pin-key" data-pin="7" type="button">7</button>
+        <button class="pin-key" data-pin="8" type="button">8</button>
+        <button class="pin-key" data-pin="9" type="button">9</button>
+        <button class="pin-key" data-pin="cancel" type="button" style="font-size:13px">Cancel</button>
+        <button class="pin-key" data-pin="0" type="button">0</button>
+        <button class="pin-key" data-pin="del" type="button" style="font-size:14px">Del</button>
       </div>
-    </div>
-  </div>
-
-  <!-- Rules & Settings Modals -->
-  <div class="modal-backdrop hidden" id="rulesModal">
-    <div class="modal-card">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <strong style="font-size:17px">🧠 Permanent AI Coaching Rules</strong>
-        <button class="btn sm" id="closeRulesBtn">Done</button>
-      </div>
-      <div style="font-size:12px;color:#94a3b8">Every rule added here is automatically obeyed across future replies and AI twists.</div>
-      <div class="twist-row">
-        <input type="text" id="newRuleInput" class="twist-input" placeholder="e.g. Never quote deposit dollar amounts">
-        <button class="btn sm primary" id="addRuleBtn">Add</button>
-      </div>
-      <div id="rulesList" style="display:flex;flex-direction:column;gap:8px;max-height:46dvh;overflow-y:auto"></div>
-    </div>
-  </div>
-
-  <div class="modal-backdrop hidden" id="settingsModal">
-    <div class="modal-card">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <strong style="font-size:17px">🔔 iPhone Alerts & Lock</strong>
-        <button class="btn sm" id="closeSettingsBtn">Done</button>
-      </div>
-      <div id="iosInstallHint" style="font-size:12px;background:#1e293b;padding:10px;border-radius:10px;color:#cbd5e1">
-        <strong>iPhone App Mode ($0):</strong> In Safari tap <strong>Share → Add to Home Screen</strong> to remove browser bars, cache offline, and unlock iOS lock-screen push notifications.
-      </div>
-      <button class="btn primary" id="enablePushBtn">Enable Lock-Screen Push Alerts</button>
-      <button class="btn" id="testPushBtn">Send Test Notification to This iPhone</button>
-      <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;display:flex;flex-direction:column;gap:8px">
-        <strong style="font-size:14px">Quick Privacy PIN Lock</strong>
-        <div class="twist-row">
-          <input type="tel" maxlength="4" id="setPinInput" class="twist-input" placeholder="Set 4-digit PIN">
-          <button class="btn sm primary" id="savePinBtn">Save PIN</button>
-          <button class="btn sm" id="clearPinBtn">Disable</button>
-        </div>
-      </div>
-      <button class="btn" id="forceResyncBtn">Force Full Sync Now</button>
-      <button class="btn" id="signOutBtn" style="color:#fca5a5">Sign Out</button>
     </div>
   </div>
 
   <div class="toast" id="toastEl"></div>
 
   <script defer src="/config.js"></script>
-  <script defer src="/js/supabase.min.js?v=1798786712964"></script>
+  <script defer src="/js/supabase.min.js"></script>
   <script type="module" src="/copilot/js/copilot.js"></script>
 </body>
 </html>
