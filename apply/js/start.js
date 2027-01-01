@@ -29,7 +29,7 @@
       feeItem1: '<strong>Standard Fee:</strong> $50 per adult applicant, co-applicant, guarantor, or co-signer (subject to state limits).',
       feeItem2: '<strong>Flexible Household Entry:</strong> Enter household members\' details yourself or send them a personal link by text after submitting.',
       feeItem4: '<strong>30-Day Credit Protection:</strong> If an application is not approved after payment (or withdrawn before review begins), you receive <strong>2 reusable application credits</strong> valid for 30 days (max 2 active) toward another Choice Properties home (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Credit Policy</a>).',
-      feeItem5: '<strong>After Approval (Holding Deposit):</strong> When offered, you can reserve an approved home for the hold period stated in your written offer with a holding deposit — 100% credited toward your move-in total and 100% refundable anytime before lease signing (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Holding Deposit Policy</a>).',
+      feeItem5: '<strong>Approved Application Terms:</strong> Reapplication credits apply strictly when an application is not approved (or withdrawn before review). Once approved, screening is complete — if you do not proceed or another applicant secures the home first, applying to another property requires a new standard fee (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Credit Policy</a>).',
       footerQuestionsLabel: 'Questions?',
       footerTextLink: 'Text Us Now',
       footerContactLink: 'Contact Us'
@@ -61,7 +61,7 @@
       feeItem1: '<strong>Tarifa Estándar:</strong> $50 por cada solicitante adulto, co-solicitante, garante o co-firmante (sujeto a límites estatales).',
       feeItem2: '<strong>Registro Flexible del Hogar:</strong> Ingrese los datos usted mismo o envíe un enlace personal por texto después de enviar.',
       feeItem4: '<strong>Protección de Crédito por 30 Días:</strong> Si la solicitud no es aprobada tras el pago (o se retira antes de iniciar la revisión), recibe <strong>2 créditos reutilizables de solicitud</strong> vigentes durante 30 días (máx. 2 activos) para otra vivienda de Choice Properties (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Política de Crédito</a>).',
-      feeItem5: '<strong>Después de la Aprobación (Depósito de Reserva):</strong> Si se extiende una oferta, puede reservar una vivienda aprobada por el plazo indicado por escrito con un depósito de reserva — 100% acreditado al total de mudanza y 100% reembolsable en cualquier momento antes de firmar el contrato (<a href="/holding-deposit-policy.html" target="_blank" rel="noopener">Política de Depósito de Reserva</a>).',
+      feeItem5: '<strong>Términos de Solicitud Aprobada:</strong> Los créditos aplican únicamente si su solicitud no es aprobada (o se retira antes de revisión). Una solicitud aprobada concluye la evaluación y no conserva créditos si no continúa o si otro solicitante asegura la vivienda primero (<a href="/application-credit-policy.html" target="_blank" rel="noopener">Política de Crédito</a>).',
       footerQuestionsLabel: '¿Preguntas?',
       footerTextLink: 'Envíenos un Texto',
       footerContactLink: 'Contáctenos'
