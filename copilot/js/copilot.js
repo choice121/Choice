@@ -516,23 +516,93 @@ function queueItemsForWindow() {
       const ms = realTimeMs(c);
       return ms === 0 || (now - ms) <= maxAgeMs;
     })
-    .sort((a, b) => realTimeMs(b) - realTimeMs(a));
+    .sort((a, b) => {
+      const aLow = funnelStageOf(a).low ? 1 : 0;
+      const bLow = funnelStageOf(b).low ? 1 : 0;
+      if (aLow !== bLow) return aLow - bLow;
+      return realTimeMs(b) - realTimeMs(a);
+    });
 }
+function criteriaStateOf(c) {
+  const city = Boolean(String(c?.target_city || '').trim());
+  const beds = Number(c?.target_beds) > 0;
+  const budget = Number(c?.max_budget) > 0;
+  const moveIn = Boolean(String(c?.move_in_date || c?.target_move_in_date || '').trim());
+  const count = (city ? 1 : 0) + (beds ? 1 : 0) + (budget ? 1 : 0) + (moveIn ? 1 : 0);
+  return { city, beds, budget, moveIn, count };
+}
+
+function isShortAckText(txt) {
+  const clean = cleanDisplayText(txt || '').trim();
+  if (!clean) return false;
+  return /^(ok(ay)?|thanks?|thank you|thx|ty|got it|sounds good|alright|appreciate it|will do|gracias|perfecto|de acuerdo)[\s!.?]*$/i.test(clean);
+}
+
+function funnelStageOf(c) {
+  const txt = cleanDisplayText(c?.last_message_english || c?.last_message_text || '');
+  const st = statusOf(c);
+  if (isShortAckText(txt) && st !== 'done') {
+    return { key: 'thanks', label: 'Thanks', low: true };
+  }
+  if (st === 'done' && (c?.last_sent_status === 'sent' || c?.last_sent_status === 'copied' || c?.last_direction === 'staff')) {
+    return { key: 'replied', label: 'Replied', low: false };
+  }
+  if (/tiktok|tik tok|facebook|fb\b|instagram|ig\b|saw your video|saw your post|reel|social/i.test(txt)) {
+    return { key: 'tiktok', label: 'TikTok', low: false };
+  }
+  if (/app fee|application fee|paid|payment|cash app|zelle|venmo|paypal|apple pay|chime|applied|\$50|50\s*fee|holding deposit/i.test(txt)) {
+    return { key: 'fee', label: 'App / $50', low: false };
+  }
+  if (/verify|verifying|availability|still available|is it available/i.test(txt) && c?.last_direction === 'staff') {
+    return { key: 'verifying', label: 'Verifying', low: false };
+  }
+  if (/batch|list|homes for you|here are/i.test(txt) && c?.last_direction === 'staff') {
+    return { key: 'list_sent', label: 'List Sent', low: false };
+  }
+  if (criteriaStateOf(c).count === 4) {
+    return { key: 'ready', label: 'Ready 4/4', low: false };
+  }
+  if (isShortAckText(txt)) {
+    return { key: 'thanks', label: 'Thanks', low: true };
+  }
+  return { key: 'info', label: 'Needs Info', low: false };
+}
+
+function renderCriteriaStrip(c) {
+  const el = $('criteriaStrip');
+  if (!el) return;
+  const st = criteriaStateOf(c);
+  const pill = (ok, label, val) =>
+    `<span class="crit-pill ${ok ? 'ok' : ''}">${ok ? '✓ ' : ''}${esc(val || label)}</span>`;
+  const moveInVal = String(c?.move_in_date || c?.target_move_in_date || '').trim();
+  const html = [
+    pill(st.city, 'City', c?.target_city),
+    pill(st.beds, 'Beds', c?.target_beds ? (c.target_beds + ' bd') : ''),
+    pill(st.budget, 'Budget', c?.max_budget ? ('$' + Number(c.max_budget).toLocaleString()) : ''),
+    pill(st.moveIn, 'Move-in', moveInVal ? moveInVal.slice(0, 12) : ''),
+    `<span class="crit-score tnum ${st.count === 4 ? 'ready' : ''}">${st.count}/4 ${st.count === 4 ? 'Ready' : 'Info'}</span>`,
+  ].join('');
+  el.innerHTML = html;
+}
+
 function cardHtml(c, showQuickDone = false) {
   const st = statusOf(c);
-  const stLabel = st === 'draft_ready' ? 'Reply ready' : st === 'needs_reply' ? 'Needs reply' : 'Done';
+  const stage = funnelStageOf(c);
+  const stLabel = stage.low ? 'Low' : (st === 'draft_ready' ? 'Reply ready' : st === 'needs_reply' ? 'Needs reply' : 'Done');
+  const stClass = stage.low ? 'low' : st;
   const time = relTime(c.last_message_at || c.last_activity_at || c.updated_at);
   const rawPrev = c.last_message_english || c.last_message_text || '';
-  const preview = rawPrev ? cleanDisplayText(rawPrev) : 'No messages yet — tap to start';
+  const preview = rawPrev ? cleanDisplayText(rawPrev) : 'No messages yet, tap to start';
   const langCode = c.preferred_language && c.preferred_language !== 'en' ? String(c.preferred_language).toUpperCase() : '';
   const langChip = langCode ? `<span class="lang-chip">${esc(langCode)}</span>` : '';
   const summary = c.summary_line ? `<div class="card-summary">${esc(c.summary_line)}</div>` : '';
+  const stageChip = `<span class="stage-badge ${esc(stage.key)} ${stage.low ? 'low' : ''}">${esc(stage.label)}</span>`;
   const aiMeta = c.ai_chat_count > 0 ? `<span class="status-chip ai">AI · ${c.ai_chat_count}</span>` : '';
   const copiedMeta = c.last_sent_at
     ? `<span class="meta-note">${c.last_sent_status === 'sent' ? 'Replied' : 'Copied'} ${esc(relTime(c.last_sent_at))}</span>`
     : '';
-  const openBtn = `<button class="queue-card" type="button" data-open-id="${esc(c.id)}">
-    <span class="avatar ${langCode ? 'lang' : st}">${esc(initialsOf(c))}</span>
+  const openBtn = `<button class="queue-card${stage.low ? ' is-low' : ''}" type="button" data-open-id="${esc(c.id)}">
+    <span class="avatar ${langCode ? 'lang' : stClass}">${esc(initialsOf(c))}</span>
     <span class="card-main">
       <span class="card-top">
         <span class="card-name">${esc(labelOf(c))}${langChip}</span>
@@ -541,7 +611,8 @@ function cardHtml(c, showQuickDone = false) {
       ${summary}
       <span class="card-preview">${esc(preview)}</span>
       <span class="card-footer">
-        <span class="status-chip ${st}">${stLabel}</span>
+        <span class="status-chip ${stClass}">${stLabel}</span>
+        ${stageChip}
         ${aiMeta}
         ${copiedMeta}
       </span>
@@ -737,6 +808,7 @@ function renderWorkspaceHeader(c) {
   $('edMoveIn').value = c.move_in_date || c.target_move_in_date || '';
   $('edPets').value = c.pet_details || (c.has_pets ? 'Yes' : '');
   $('edNotes').value = c.additional_notes || '';
+  renderCriteriaStrip(c);
 }
 
 function renderTimeline(c) {
@@ -752,7 +824,7 @@ function renderTimeline(c) {
   });
   if (!visible.length) {
     const sub = state.wsFilter === 'ai'
-      ? 'Ask your AI anything about this client below — every prompt and answer saves right here.'
+      ? 'Ask your AI anything about this client below. Every prompt and answer saves right here.'
       : 'No messages logged yet. Paste a message, save a note, or draft a friendly opener right away.';
     tl.innerHTML = `<div class="quickstart-card"><p class="quickstart-title">${state.wsFilter === 'ai' ? 'Start talking to your AI' : 'Ready to get started'}</p><p class="quickstart-sub">${sub}</p><div class="qs-grid"><button class="btn sm" type="button" data-qs="paste">Paste Message</button><button class="btn sm" type="button" data-qs="opener">Draft Opener</button><button class="btn sm" type="button" data-qs="move_in">Ask Move-In</button><button class="btn sm" type="button" data-qs="summarize">Summarize</button></div></div>`;
     return;
@@ -894,7 +966,7 @@ async function sendAiChat({ prompt = '', preset = '' } = {}) {
       $('aiSaveRule').checked = false;
       toast('Saved AI reply & rule');
     } else if (out.updatedDraft) {
-      toast('Draft updated — tap Reply to copy');
+      toast('Draft updated. Tap Reply to copy.');
     }
     c.ai_chat_count = (c.ai_chat_count || 0) + 2;
     await putOne('clients', c);
@@ -1060,6 +1132,11 @@ function bindEvents() {
     const c = state.clients.find((x) => x.id === state.activeId);
     if (c) renderWorkspaceHeader(c);
   });
+  $('criteriaStrip').addEventListener('click', () => {
+    state.profileOpen = !state.profileOpen;
+    const c = state.clients.find((x) => x.id === state.activeId);
+    if (c) renderWorkspaceHeader(c);
+  });
   $('wsCopyNumBtn').addEventListener('click', async () => {
     const c = state.clients.find((x) => x.id === state.activeId);
     if (await copyText(c?.phone_e164 || c?.phone_last4 || '')) toast('Number copied');
@@ -1205,7 +1282,7 @@ function bindEvents() {
         c.latest_draft_text = out.translatedText;
         c.latest_draft_english = eng;
         await putOne('clients', c);
-        toast(lang.label + ' updated — tap Copy');
+        toast(lang.label + ' updated. Tap Copy.');
       }
     } catch (err) {
       toast(err.message || 'Translate failed');

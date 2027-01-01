@@ -952,11 +952,18 @@ export function extractPreferenceUpdates(message) {
 
 function scrubClientCopy(text) {
   let out = String(text || '');
+  // Honor owner active rule: never include em-dash or en-dash in client-facing text
+  out = out.replace(/(\d)\s*[–—]\s*(\d)/g, '$1-$2');
+  out = out.replace(/\s*[—–]\s*/g, ', ');
+  out = out.replace(/,\s*,+/g, ', ');
+  out = out.replace(/\s+,/g, ',');
   out = out.replace(/\bprivate\s+(tour|tours|walkthrough|walkthroughs|showing|showings)\b/gi, (_, w) => w.toLowerCase());
+  out = out.replace(/\bself[- ]guided\s+(tour|tours|viewing|viewings)\b/gi, 'coordinated viewing');
   out = out.replace(/\bprivate\s+placement\b/gi, 'curated list');
   out = out.replace(/no payment due while applying[^.]*\.?/gi, '');
   out = out.replace(/\$(?:0|35|40|45|55|60|65|75|100)\s*(?:application fee|app fee)/gi, '$50 application fee');
   out = out.replace(/(?:free|waived)\s*application/gi, '$50 application fee');
+  out = out.replace(/\s{2,}/g, ' ');
   return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -975,123 +982,130 @@ function buildMissingCriteriaList(customer, merged = {}) {
 
 export function generateDomainFallbackResponse({ customer, incomingMessage, policies, detectedUpdates = {} }) {
   const msgLower = (incomingMessage || '').toLowerCase();
-  const name = customer.alias || customer.full_name || '';
-  const first = name ? String(name).trim().split(/\s+/)[0] : '';
-  const greeting = first ? `Hi ${first},` : 'Hi there,';
-  const isOngoing = Array.isArray(customer.messages) && customer.messages.length > 0;
+  const name = customer.full_name || customer.alias || '';
+  const first = name && !/^GV\s*#/i.test(name) && !/^Caller/i.test(name) && !/^New Renter/i.test(name)
+    ? String(name).trim().split(/\s+/)[0]
+    : '';
+  const greeting = first ? `Hi ${first},` : 'Hi,';
+  const isOngoing = Array.isArray(customer.messages) && customer.messages.length > 1;
   const opener = isOngoing ? '' : `${greeting} `;
   const { missing, city, beds, budget, moveIn } = buildMissingCriteriaList(customer, detectedUpdates);
-  const missingStr = missing.length === 0 ? '' : (missing.length === 1 ? missing[0] : missing.slice(0, -1).join(', ') + ' and ' + missing[missing.length - 1]);
+  // Keep questions short & low-friction (max 3 missing items so single-message drop-offs shrink!)
+  const askList = missing.slice(0, 3);
+  const missingStr = askList.length === 0 ? '' : (askList.length === 1 ? askList[0] : askList.slice(0, -1).join(', ') + ', and ' + askList[askList.length - 1]);
 
-  // 1. Eviction / Broken Lease / Credit Background (Consultative CSR first, zero judgment)
-  if (/eviction|evicted|broken lease|bankruptcy|credit|score|qualify|disqualif|second chance/i.test(msgLower)) {
-    const qFollow = missingStr
-      ? `To make sure we only pull homes that fit your situation, could you share your ${missingStr}?`
-      : `Since we have your target ${beds ? beds + '-bedroom ' : ''}preferences in ${city || 'your area'} around $${Number(budget || 1400).toLocaleString()}/month, I'll review matching options that fit your background and send a curated list once verified.`;
-
-    const primary = `${opener}thank you for being upfront about your rental history—I appreciate you sharing that. We work with applicants across different credit and rental backgrounds and look at each file as a whole rather than writing anyone off automatically. ${qFollow}`.trim();
-    const warm = `${opener}I appreciate you reaching out and letting me know what you're navigating. Having a past eviction or credit bump doesn't automatically stop us from helping you find a good fit—we skip listings with strict restrictions and focus on homes open to reviewing the full picture. ${qFollow}`.trim();
-    const concise = `${opener}thanks for sharing that context. We can focus strictly on homes without restrictive eviction/credit exclusions and review your application holistically. ${missingStr ? 'Please confirm your ' + missingStr + ' so I can put the right list together.' : 'Let me verify current openings for your criteria and follow right up.'}`.trim();
-
+  // 0. Short thanks/ok acknowledgment
+  if (/^(ok(ay)?|thanks?|thank you|thx|got it|sounds good|alright|appreciate it|gracias)[\s!.?]*$/i.test(msgLower.trim())) {
+    const p = 'You are welcome! Just reach back out anytime you are ready or have questions.';
     return {
-      primary: scrubClientCopy(primary),
-      stage: missing.length ? 'stage_1_qualify' : 'stage_2_ready_to_curate',
-      options: [
-        { id: 'recommended', label: 'Consultative CSR (Recommended)', text: scrubClientCopy(primary) },
-        { id: 'warm', label: 'Warm & Reassuring', text: scrubClientCopy(warm) },
-        { id: 'concise', label: 'Short & Direct', text: scrubClientCopy(concise) },
-      ],
+      primary: scrubClientCopy(p),
+      stage: 'stage_ack',
+      options: [{ id: 'recommended', label: 'Warm Ack', text: scrubClientCopy(p) }],
     };
   }
 
-  // 2. Tour / Viewing Inquiry (Soft transition: Apply -> Quick Review -> Tour Scheduled, NO "private tour")
-  if (/\b(?:tour|view|see the house|look inside|showing|walkthrough|walk through)\b/i.test(msgLower)) {
-    const qFollow = missingStr
-      ? `Also, if you'd like me to check other strong matches at the same time, share your ${missingStr}.`
-      : `Once your application is in, our team reviews it promptly and reaches out right away to lock in your tour time.`;
-
-    const primary = `${opener}happy to help arrange a tour! To keep showings organized for each home, we review a quick rental application first and schedule tours immediately after review. ${qFollow}`.trim();
-    const warm = `${opener}thank you for reaching out! We'd love to get a tour set up for you. Our process starts with a quick online application so our team can review readiness first, and then we coordinate your tour time right afterward. ${missingStr ? 'Could you also confirm your ' + missingStr + '?' : 'Let me know which home stood out most and I can point you straight to the next step.'}`.trim();
-    const concise = `${opener}we schedule all home tours directly following application review so every showing runs smoothly. Once you submit your application on a property, we follow up promptly with tour times.`.trim();
-
+  // 1. TikTok / Social link / "saw your video" (20% of real inbound volume!)
+  if (/tiktok|tik tok|facebook|instagram|saw your (?:video|post|page)|link/i.test(msgLower)) {
+    const hasDetails = Boolean(city || beds || budget);
+    const primary = hasDetails
+      ? `${opener}thanks for reaching out from our post! Those homes move quickly, so feel free to send a screenshot if you want me to check a specific one. ${missingStr ? 'To pull current matches for you, could you share your ' + missingStr + '?' : 'Let me verify active openings that match your details and send them over.'}`.trim()
+      : `${opener}thanks for reaching out from our post! Could you send a screenshot of the listing you saw so I can check if it is still open? If you want similar options too, just share your preferred city, bedrooms, and monthly budget.`.trim();
+    const concise = `${opener}thanks for messaging! Send a quick screenshot of that post if you have it, plus your city and monthly budget so I can check active matches.`.trim();
     return {
       primary: scrubClientCopy(primary),
-      stage: 'stage_1_qualify',
+      stage: missing.length ? 'stage_1_tiktok' : 'stage_2_ready_to_curate',
       options: [
-        { id: 'recommended', label: 'Soft Tour Transition (Recommended)', text: scrubClientCopy(primary) },
-        { id: 'warm', label: 'Warm Step-by-Step', text: scrubClientCopy(warm) },
-        { id: 'concise', label: 'Short & Clear', text: scrubClientCopy(concise) },
-      ],
-    };
-  }
-
-  // 3. Future Move-In Timeline (Next month / 2+ months out)
-  const isFutureMove = /45_60_days|60_plus_days|30_days/.test(String(detectedUpdates.move_in_window || customer.move_in_window || '')) || /next month|2 months|two months|60 days|few months/i.test(msgLower);
-  if (isFutureMove) {
-    const labelTime = moveIn || 'your target move-in window';
-    const primary = `${opener}thanks for planning ahead for ${labelTime}! Most rental homes become lockable within 2–4 weeks of move-in, so today's inventory will turn over before then—but I can save your exact preferences now and either send a quick preview list so you can compare neighborhoods, or reach back out with freshly verified openings about 30 days before your move. ${missingStr ? 'To save your file accurately, could you confirm your ' + missingStr + '?' : 'Would you like a planning preview now, or should I line up fresh matches as we get closer?'}`.trim();
-    const warm = `${opener}it's great that you're getting a head start for ${labelTime}. Because rentals lease fairly quickly, we handle future move-ins in two steps: locking in your ideal area and budget today, then verifying live openings right when landlords open leases for your dates. ${missingStr ? 'Share your ' + missingStr + ' and I will set that up for you.' : 'Let me know if you want to look at sample pricing now!'}`.trim();
-    const concise = `${opener}noted for ${labelTime}! Rentals usually open 2–4 weeks before move-in, so I've logged your preferences and can send either a quick area/price preview now or fresh active homes right when your window opens.`.trim();
-
-    return {
-      primary: scrubClientCopy(primary),
-      stage: 'stage_future_movein',
-      options: [
-        { id: 'recommended', label: 'Future Move-In Plan (Recommended)', text: scrubClientCopy(primary) },
-        { id: 'warm', label: 'Consultative Planning', text: scrubClientCopy(warm) },
-        { id: 'concise', label: 'Short Confirmation', text: scrubClientCopy(concise) },
-      ],
-    };
-  }
-
-  // 4. Fee / Deposit Questions
-  if (/\b(?:fee|cost to apply|application fee|deposit|security deposit|move-in cost)\b/i.test(msgLower)) {
-    const fee = policies.application_fee || 50;
-    const primary = `${opener}the application fee is $${fee} per adult applicant, and standard security deposits are typically equal to one month's rent (with select homes offering reduced move-in options). ${missingStr ? 'Before sending homes, could you share your ' + missingStr + ' so I send only strong fits?' : 'Let me know if you are ready for me to pull verified matches for ' + (city || 'your area') + '.'}`.trim();
-    const concise = `${opener}our application fee is $${fee} per adult applicant, and our team reviews completed files promptly. ${missingStr ? 'Share your ' + missingStr + ' whenever ready.' : ''}`.trim();
-    return {
-      primary: scrubClientCopy(primary),
-      stage: missing.length ? 'stage_1_qualify' : 'stage_2_ready_to_curate',
-      options: [
-        { id: 'recommended', label: 'Clear Policy Reply (Recommended)', text: scrubClientCopy(primary) },
-        { id: 'concise', label: 'Short & Direct', text: scrubClientCopy(concise) },
-      ],
-    };
-  }
-
-  // 5. General Stage-1 Qualification vs Ready-to-Curate Transition
-  if (missing.length > 0) {
-    const ackParts = [];
-    if (city) ackParts.push(`${city}`);
-    if (beds) ackParts.push(`${beds}-bedroom`);
-    if (budget) ackParts.push(`around $${Number(budget).toLocaleString()}/month`);
-    const ackText = ackParts.length ? `I'd be glad to help you look for a ${ackParts.join(', ')} home. ` : '';
-
-    const primary = `${opener}thank you for reaching out to Choice Properties! ${ackText}Before I pull active listings, could you share your ${missingStr} (and let me know if there are any must-haves or background details I should keep in mind)? That way every option I send actually fits your situation.`.trim();
-    const warm = `${opener}happy to help with your home search! ${ackText}To make sure I only send homes that are truly available and aligned with your needs, could you confirm your ${missingStr}?`.trim();
-    const concise = `${opener}thanks for messaging! Please share your ${missingStr} so I can verify live openings and send the right options.`.trim();
-
-    return {
-      primary: scrubClientCopy(primary),
-      stage: 'stage_1_qualify',
-      options: [
-        { id: 'recommended', label: 'Stage 1 CSR Qualification (Recommended)', text: scrubClientCopy(primary) },
-        { id: 'warm', label: 'Warm Concierge Check', text: scrubClientCopy(warm) },
+        { id: 'recommended', label: 'TikTok Pivot (Recommended)', text: scrubClientCopy(primary) },
         { id: 'concise', label: 'Short & Fast', text: scrubClientCopy(concise) },
       ],
     };
   }
 
-  const readyPrimary = `${opener}thank you for confirming everything! I have your search noted for a ${beds}-bedroom home in ${city} around $${Number(budget).toLocaleString()}/month (${moveIn}). Let me verify which matching homes are currently available and check any requirements—I will send over a curated link shortly.`.trim();
-  const readyConcise = `${opener}got it—I have your ${beds}-bedroom search in ${city} ($${Number(budget).toLocaleString()}/mo, ${moveIn}) logged. Verifying live availability now and sending your options next.`.trim();
+  // 2. "Do you have a website?" / "Is this real?"
+  if (/website|web site|is this real|is it real|legit|scam|site/i.test(msgLower)) {
+    const primary = /real|legit|scam/i.test(msgLower)
+      ? `${opener}yes, feel free to send a screenshot of the listing you are asking about and I will confirm availability and details for you right away.`.trim()
+      : `${opener}yes, our site is choice-properties-site.pages.dev. Because inventory changes fast, share your ${missingStr || 'preferred city and budget'} and I will send you a direct link to active matches.`.trim();
+    return {
+      primary: scrubClientCopy(primary),
+      stage: missing.length ? 'stage_1_qualify' : 'stage_2_ready_to_curate',
+      options: [{ id: 'recommended', label: 'Website / Trust Reply', text: scrubClientCopy(primary) }],
+    };
+  }
 
+  // 3. Eviction / Broken Lease / Credit Background (owner's real winning reassurance + 2 free re-apply credits!)
+  if (/eviction|evicted|broken lease|bankruptcy|credit|score|qualify|disqualif|second chance|desalojo|cr[eé]dito/i.test(msgLower)) {
+    const qFollow = missingStr
+      ? `To pull the right options for you, could you share your ${missingStr}?`
+      : `I will verify active options that fit your background and follow right up.`;
+    const primary = `${opener}thank you for being upfront. We review each application as a whole rather than auto-denying for credit or past rental history, and if a paid $50 application is not approved you automatically get 2 application credits (valid 30 days) to reapply. ${qFollow}`.trim();
+    const concise = `${opener}we review each application as a whole, with no rigid minimum credit score, and not-approved applications include 2 free reapply credits for 30 days. ${missingStr ? 'Please share your ' + missingStr + '.' : 'Let me verify open matches for you now.'}`.trim();
+    return {
+      primary: scrubClientCopy(primary),
+      stage: missing.length ? 'stage_1_qualify' : 'stage_2_ready_to_curate',
+      options: [
+        { id: 'recommended', label: 'Reassuring + 2 Credits', text: scrubClientCopy(primary) },
+        { id: 'concise', label: 'Short & Direct', text: scrubClientCopy(concise) },
+      ],
+    };
+  }
+
+  // 4. Tour / Viewing Inquiry (aligned with current policy: review first, then coordinate viewing)
+  if (/\b(?:tour|view|see the house|look inside|showing|walkthrough|walk through)\b/i.test(msgLower)) {
+    const primary = `${opener}we would be happy to help you take the next step. We complete a quick application review first and then coordinate viewing right afterward. ${missingStr ? 'If you want other active matches too, share your ' + missingStr + '.' : 'Let me know which home stood out most!'}`.trim();
+    return {
+      primary: scrubClientCopy(primary),
+      stage: 'stage_1_qualify',
+      options: [{ id: 'recommended', label: 'Step-by-Step Viewing', text: scrubClientCopy(primary) }],
+    };
+  }
+
+  // 5. Application Fee / Payment / Holding Deposit
+  if (/app fee|application fee|how to apply|pay|payment|cash app|zelle|venmo|deposit|holding|refund/i.test(msgLower)) {
+    const primary = /holding|deposit|refund/i.test(msgLower)
+      ? `${opener}an optional holding deposit is 100% credited to your move-in costs when the lease is signed, and 100% refundable within 24 hours anytime before lease signing if you decide not to proceed.`.trim()
+      : `${opener}the application fee is $50 per adult (reviewed within 24 to 48 hours after payment). We accept Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, or Card, and if an application is not approved you receive 2 application credits valid for 30 days.`.trim();
+    return {
+      primary: scrubClientCopy(primary),
+      stage: 'stage_fee',
+      options: [{ id: 'recommended', label: 'Clear Policy Reply', text: scrubClientCopy(primary) }],
+    };
+  }
+
+  // 6. Future Move-In Timeline
+  const isFutureMove = /45_60_days|60_plus_days/.test(String(detectedUpdates.move_in_window || customer.move_in_window || '')) || /2 months|two months|60 days|few months/i.test(msgLower);
+  if (isFutureMove) {
+    const labelTime = moveIn || 'your move-in window';
+    const primary = `${opener}thanks for planning ahead for ${labelTime}! Rentals usually open 2 to 4 weeks before move-in, so I can save your details now and send freshly verified options closer to your date. ${missingStr ? 'Could you share your ' + missingStr + '?' : 'Would you also like a quick area preview now?'}`.trim();
+    return {
+      primary: scrubClientCopy(primary),
+      stage: 'stage_future_movein',
+      options: [{ id: 'recommended', label: 'Future Move-In Plan', text: scrubClientCopy(primary) }],
+    };
+  }
+
+  // 7. Missing criteria (concise, warm, max 3 questions to prevent drop-offs!)
+  if (missing.length > 0) {
+    const ackBits = [
+      city || null,
+      beds ? `${beds}-bed` : null,
+      budget ? `under $${Number(budget).toLocaleString()}` : null,
+    ].filter(Boolean);
+    const ack = ackBits.length ? `I have ${ackBits.join(', ')} noted. ` : '';
+    const primary = `${opener}thanks for reaching out! ${ack}To send you active matches that truly fit, could you share your ${missingStr}?`.trim();
+    return {
+      primary: scrubClientCopy(primary),
+      stage: 'stage_1_qualify',
+      options: [{ id: 'recommended', label: 'Concise Qualification', text: scrubClientCopy(primary) }],
+    };
+  }
+
+  // 8. All key criteria collected -> signature "verify availability first" trust line!
+  const readyPrimary = `${opener}thank you for the details! I have ${beds}-bedroom options in ${city} around $${Number(budget).toLocaleString()}/month for ${moveIn} noted. It may take a little longer since we verify availability first so you only see homes that are actually open. I will follow up with matches shortly.`.trim();
   return {
     primary: scrubClientCopy(readyPrimary),
     stage: 'stage_2_ready_to_curate',
-    options: [
-      { id: 'recommended', label: 'Ready to Curate Bridge (Recommended)', text: scrubClientCopy(readyPrimary) },
-      { id: 'concise', label: 'Short Status Update', text: scrubClientCopy(readyConcise) },
-    ],
+    options: [{ id: 'recommended', label: 'Verify First Trust Line', text: scrubClientCopy(readyPrimary) }],
   };
 }
 
@@ -1115,24 +1129,35 @@ async function tryGeminiPolish(env, { draftText, customer, incomingMessage, oper
   const apiKey = String(env?.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
   const sysPrompt = [
-    'You are a calm, transparent, professional leasing coordinator for Choice Properties (portal: https://choice-properties-site.pages.dev).',
-    'All payments (application fees and optional holding deposits via Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, or Card/Bank) are coordinated manually per transaction — there is NO fixed public payment account — using the applicant App ID as the memo code, followed by an official PDF receipt with a QR verification link.',
-    'Holding deposits are 100% credited to move-in costs upon lease execution and 100% refundable within 24 hours prior to lease signing.',
-    'Never mention AI, bots, Zillow, internal policies, or high-pressure urgency.',
-    'Never invent addresses, payment handles, phone numbers, or prices not provided in the draft.',
-    'Return ONLY the single polished reply message under 480 characters.',
-    policies?.holding_policy ? `Holding policy: ${policies.holding_policy}` : '',
-    Array.isArray(learnedRules) && learnedRules.length > 0 ? `Operator-taught permanent AI rules (MUST obey): ${learnedRules.map((r) => r.rule_text).join(' | ')}` : '',
-  ].filter(Boolean).join(' ');
-
-  const userPrompt = [
-    `Client message: ${incomingMessage}`,
-    operatorNotes ? `Operator guidance (MUST honor): ${operatorNotes}` : '',
-    `Base draft to polish: ${draftText}`,
-    customer?.target_city ? `Target city: ${customer.target_city}` : '',
-    customer?.max_budget ? `Max budget: ${customer.max_budget}` : '',
+    'You write warm, calm, human SMS replies for Choice Properties (site: https://choice-properties-site.pages.dev).',
+    'STYLE (learned from 2,570 real owner chats): Aim for ~25 to 45 words (2 to 3 short, easy-to-read sentences). Sound natural and supportive, never robotic or overly formal.',
+    'STRICT RULES:',
+    '- NEVER use the em-dash character (—) or en-dash (–). Use commas or periods instead.',
+    '- NEVER ask more than 3 missing details at once, and NEVER re-ask details the client already shared.',
+    '- NEVER mention AI, bots, Zillow, "private placement", "private tour", or "self-guided tour".',
+    '- NEVER bring up housing vouchers proactively.',
+    '- NEVER dump payment methods, Cash App/Zelle/Venmo, or PDF/QR receipt details UNLESS the client specifically asked about paying, applying, or fees.',
+    '- REAL CURRENT POLICIES (use only when relevant): Application fee is $50 per adult (24 to 48 hour review after payment). If a paid application is NOT approved, the applicant automatically receives 2 application credits valid for 30 days (not retained on approved applications). Optional holding deposit is 100% credited to move-in costs and 100% refundable within 24 hours prior to lease signing.',
+    '- On TikTok / social post inquiries: note homes move fast and ask for a screenshot if unclear, then ask only missing criteria.',
+    '- On eviction/credit concerns: reassure warmly that each application is reviewed as a whole with no rigid minimum credit score.',
+    '- On completed criteria: use the trust line that we verify availability first so they only see homes that are actually open.',
+    '- Return ONLY the single ready-to-send SMS text (English).',
+    Array.isArray(learnedRules) && learnedRules.length > 0 ? 'Operator permanent rules (MUST obey): ' + learnedRules.map((r) => r.rule_text).join(' | ') : '',
   ].filter(Boolean).join('\n');
-
+  const known = [
+    customer?.target_city ? 'City: ' + customer.target_city : '',
+    customer?.target_beds ? 'Beds: ' + customer.target_beds : '',
+    customer?.max_budget ? 'Max budget: $' + customer.max_budget : '',
+    customer?.move_in_date || customer?.target_move_in_date ? 'Move-in: ' + (customer.move_in_date || customer.target_move_in_date) : '',
+    customer?.eviction_history ? 'Rental history note: ' + customer.eviction_history : '',
+    customer?.has_pets ? 'Pets: ' + (customer.pet_details || 'yes') : '',
+  ].filter(Boolean).join(' | ');
+  const userPrompt = [
+    'Client message: ' + incomingMessage,
+    known ? 'Already known (DO NOT re-ask): ' + known : '',
+    operatorNotes ? 'Owner guidance (MUST honor): ' + operatorNotes : '',
+    'Suggested draft: ' + draftText,
+  ].filter(Boolean).join('\n');
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
       method: 'POST',
@@ -1140,7 +1165,7 @@ async function tryGeminiPolish(env, { draftText, customer, incomingMessage, oper
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: sysPrompt }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: { temperature: 0.3, maxOutputTokens: 480 },
+        generationConfig: { temperature: 0.3, maxOutputTokens: 280 },
       }),
       signal: AbortSignal.timeout(6500),
     });
@@ -2310,11 +2335,18 @@ export async function chatWithCustomerAi(env, {
   const history = Array.isArray(customer.messages) ? customer.messages.slice(-18) : [];
 
   const presetMap = {
-    shorter: 'Make the reply much shorter (1-2 crisp sentences), friendly and natural.',
+    tiktok: 'Draft a friendly TikTok pivot reply: mention homes move fast, ask for a screenshot of the listing if unclear, and ask only missing criteria (max 2 to 3 items).',
+    verify_first: 'Draft a warm confirmation using our trust line: it may take a little longer since we verify availability first so they only see homes that are actually open.',
+    credits: 'Reassure them kindly with no rigid minimum credit score, whole-application review, and our real policy: $50 application fee includes 2 application credits valid for 30 days if not approved.',
+    fee_checkin: 'Draft a gentle, low-pressure check-in asking when they expect to complete the $50 application fee (24 to 48 hour review after payment, multiple payment options available).',
+    already_rented: 'Politely let them know the listing they saw has already been rented, and pivot smoothly to finding similar active homes using only their missing criteria.',
+    morning_batch: 'Politely apologize for the wait due to high volume and let them know we will send their verified options tomorrow morning between 7 and 8 AM Central.',
+    follow_up: 'Draft a super short, warm, zero-pressure follow-up asking if they are still looking or had any questions on the options.',
+    shorter: 'Make the reply much shorter (1 to 2 crisp sentences, under 30 words), friendly and natural.',
     warmer: 'Make the reply warmer, reassuring, and conversational without sounding robotic.',
-    move_in: 'Ask gently for their target move-in date, beds needed, and approximate budget.',
+    move_in: 'Ask gently for only the missing basics: target move-in date, beds needed, or comfortable budget.',
     summarize: 'Summarize everything we know about this client and suggest the single best next step.',
-    opener: 'Draft a short, friendly first message opener asking what they are looking for.',
+    opener: 'Draft a short, friendly first message opener asking what city, bedrooms, and budget they are aiming for.',
   };
   const userPrompt = String(prompt || '').trim() || presetMap[preset] || 'Improve the current reply draft.';
 
@@ -2383,7 +2415,9 @@ export async function chatWithCustomerAi(env, {
         'RULES:',
         '- Always write BOTH "assistantMessage" and "updatedDraft" in CLEAR ENGLISH so the owner understands every word (the system automatically translates "updatedDraft" into the client language afterwards).',
         '- Return STRICT JSON only with keys: "assistantMessage" (string, concise 1-3 sentences speaking directly to the owner), "updatedDraft" (string or empty string — only include if writing/revising a message to send to the client).',
-        '- NEVER include voucher wording, scary/harsh requirements, or robotic disclaimers inside "updatedDraft".',
+        '- NEVER use the em-dash character (—) or en-dash (–) inside "updatedDraft". Use commas or periods.',
+        '- Keep "updatedDraft" around 25 to 45 words (2 to 3 warm, concise sentences), matching real policies: $50 app fee per adult, 2 application credits valid 30 days if not approved (not retained on approved apps), optional holding deposit 100% credited to move-in and 100% refundable within 24h before lease signing.',
+        '- NEVER include voucher wording, "private tour", "private placement", "self-guided tour", scary/harsh requirements, or robotic disclaimers inside "updatedDraft".',
         '- Keep "updatedDraft" natural, varied, friendly, and ready to copy into Google Voice.',
         'SAVED OWNER RULES:\n' + ruleText,
         'KEY POLICIES: App fee $' + (policies?.app_fee_amount ?? 65) + ' (credit protection included if not approved).',
@@ -2443,13 +2477,31 @@ export async function chatWithCustomerAi(env, {
       assistantMessage = bits.length
         ? 'Summary: Looking for ' + bits.join(', ') + '. Tap Reply to copy or ask to rewrite.'
         : 'Limited details saved so far. Ask for their move-in date, beds, and budget.';
+    } else if (preset && ({
+      tiktok: true, verify_first: true, credits: true, fee_checkin: true,
+      already_rented: true, morning_batch: true, follow_up: true,
+    })[preset]) {
+      const miss = buildMissingCriteriaList(customer);
+      const ask = miss.length ? ' Could you share your ' + miss.slice(0, 3).join(', ') + '?' : '';
+      const map = {
+        tiktok: 'Homes from TikTok move fast! If you have a screenshot of the one you saw, send it over so I can check it.' + (ask || ' We will verify what is still open right now.'),
+        verify_first: 'Thank you for your patience! It may take a little longer because we verify availability first so you only see homes that are actually open.',
+        credits: 'We do not use a strict minimum credit score and review each application as a whole. The $50 application fee includes 2 application credits valid for 30 days if not approved.',
+        fee_checkin: 'Just checking in warmly! Do you have an idea when you plan to complete the $50 application fee? Review takes 24-48 hours after payment confirmation, and we accept several payment options.',
+        already_rented: 'That listing has already been rented, sorry about that! I can pull similar open homes for you instead.' + ask,
+        morning_batch: 'Sorry for the wait, we have had high message volume. We are verifying open homes now and will send your options tomorrow morning between 7 and 8 AM Central.',
+        follow_up: 'Hi! Just checking back in to see if you are still looking or have any questions about the options. No rush at all.',
+      };
+      updatedDraft = scrubClientCopy(map[preset]);
+      assistantMessage = 'Updated your reply draft below.';
+      modelUsed = 'playbook-fallback';
     } else {
       const fallback = await generateReply(env, {
         customerId,
         incomingMessage: history.filter((m) => m.sender === 'customer').slice(-1)[0]?.message_text || userPrompt,
         operatorNotes: userPrompt,
       });
-      updatedDraft = fallback.draftText;
+      updatedDraft = scrubClientCopy(fallback.draftText);
       assistantMessage = 'Updated your reply draft below.';
       modelUsed = fallback.modelUsed;
     }
@@ -2467,7 +2519,7 @@ export async function chatWithCustomerAi(env, {
       targetLanguageLabel: prefLang.label,
     });
     if (tr.ok && tr.translatedText) {
-      sendDraft = tr.translatedText;
+      sendDraft = scrubClientCopy(tr.translatedText);
     }
   }
 

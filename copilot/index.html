@@ -176,7 +176,7 @@
               </div>
               <button class="btn sm" id="forceResyncBtn" type="button">Resync</button>
             </div>
-            <p class="helper-text" style="padding-top:4px">Google Voice only emails incoming texts (and Gmail replies). Tapping Copy or the ✓ button on a card marks a thread Replied immediately — if they text again, it pops right back to the top.</p>
+            <p class="helper-text" style="padding-top:4px">Google Voice only emails incoming texts (and Gmail replies). Tapping Copy or the ✓ button on a card marks a thread Replied immediately. If they text again, it pops right back to the top.</p>
             <div class="setting-row">
               <div>
                 <div class="setting-title">Account</div>
@@ -257,6 +257,8 @@
       </div>
     </div>
 
+    <div class="criteria-strip" id="criteriaStrip" aria-label="Match criteria completeness"></div>
+
     <div class="filter-row" role="tablist" aria-label="History filter">
       <button class="filter-chip active" data-filter="all" type="button">All</button>
       <button class="filter-chip" data-filter="messages" type="button">Messages</button>
@@ -278,7 +280,7 @@
             <span id="engDraftLabel">English (for you)</span>
             <button class="btn xs" id="translateBtn" type="button">To Spanish</button>
           </div>
-          <textarea class="eng-draft-box" id="engDraftInput" rows="2" placeholder="English reply — edit here, then tap To Spanish."></textarea>
+          <textarea class="eng-draft-box" id="engDraftInput" rows="2" placeholder="English reply. Edit here, then tap To Spanish."></textarea>
         </div>
         <div class="bilingual-label hidden" id="draftTargetLabel">
           <span id="draftTargetText">Spanish · ready to copy</span>
@@ -292,10 +294,16 @@
       </div>
 
       <div id="aiModePane" class="hidden">
-        <div class="chip-strip">
+        <div class="chip-strip" role="toolbar" aria-label="Reply playbooks">
+          <button class="mini-chip playbook" data-preset="tiktok" type="button">TikTok</button>
+          <button class="mini-chip playbook" data-preset="verify_first" type="button">Verify First</button>
+          <button class="mini-chip playbook" data-preset="credits" type="button">2 Credits</button>
+          <button class="mini-chip playbook" data-preset="fee_checkin" type="button">$50 Fee</button>
+          <button class="mini-chip playbook" data-preset="already_rented" type="button">Rented</button>
+          <button class="mini-chip playbook" data-preset="morning_batch" type="button">7–8 AM</button>
+          <button class="mini-chip playbook" data-preset="follow_up" type="button">Follow-Up</button>
           <button class="mini-chip" data-preset="shorter" type="button">Shorter</button>
           <button class="mini-chip" data-preset="warmer" type="button">Warmer</button>
-          <button class="mini-chip" data-preset="move_in" type="button">Move-In</button>
           <button class="mini-chip" data-preset="summarize" type="button">Summary</button>
         </div>
         <textarea class="ai-box" id="aiPromptInput" placeholder="Talk to your AI about this client (saved in history)..."></textarea>
