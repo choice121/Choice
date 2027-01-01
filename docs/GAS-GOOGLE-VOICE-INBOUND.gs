@@ -29,7 +29,7 @@ function getOrCreateLabel_(name) {
 }
 
 function cleanGoogleVoiceBody_(rawText) {
-  var text = String(rawText || '').replace(/\r\n/g, '\n');
+  var text = String(rawText || '').replace(/\r\n/g, '\n').replace(/<?https?:\/\/voice\.google\.com\/?\s*>?\s*/gi, '');
   var stopMarkers = [
     'YOUR ACCOUNT',
     'To respond to this text message',

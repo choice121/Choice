@@ -403,6 +403,177 @@ export async function linkCustomers(env, primaryId, secondaryId) {
   return getCustomer(env, primaryId);
 }
 
+export function stripGoogleVoiceBoilerplate(text = '') {
+  let s = String(text || '');
+  // Remove leading/inline Google Voice link artifacts like "<https://voice.google.com> " or "https://voice.google.com"
+  s = s.replace(/<?https?:\/\/voice\.google\.com\/?\s*>?\s*/gi, '');
+  // Remove trailing Google Voice email footer if ever pasted raw
+  const stopMarkers = [
+    'To respond to this text message',
+    'To reply to this SMS',
+    'YOUR ACCOUNT',
+    'HELP CENTER',
+    'EMAIL PREFERENCES',
+    'help.google.com/voice',
+  ];
+  for (const marker of stopMarkers) {
+    const idx = s.indexOf(marker);
+    if (idx > 0) s = s.slice(0, idx);
+  }
+  return s.replace(/[ \t]{2,}/g, ' ').trim();
+}
+
+const NON_LATIN_RE = /[\u0400-\u04FF\u0600-\u06FF\u0590-\u05FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0E00-\u0E7F]/;
+const SPANISH_DIACRITICS_RE = /[¿¡ñáéíóúüÑÁÉÍÓÚÜ]/;
+const NON_ENGLISH_WORD_RE = /\b(hola|buenos\s+d[ií]as|buenas\s+(?:tardes|noches)|busco|estoy\s+buscando|necesito|quiero|me\s+interesa|apartamento|rec[aá]mara|rec[aá]maras|habitaci[oó]n|habitaciones|cuarto|cuartos|renta|alquiler|cu[aá]nto|cuesta|precio|econ[oó]mico|economico|disponible|disponibles|mudarme|mudanza|perro|perrito|gato|mascota|mascotas|gracias|por\s+favor|tiene|tienen|puedo|d[oó]nde|cerca|ba[nñ]o|ba[nñ]os|casa|depa|departamento|familia|esposo|esposa|hijos|ni[nñ]os|ma[nñ]ana|hoy|mes|pr[oó]ximo|bonjour|merci|appartement|disponible|loyer|ol[aá]|obrigado|procurando|aluguel|quarto)\b/i;
+
+export function isLikelyNonEnglish(text = '') {
+  const s = stripGoogleVoiceBoilerplate(text);
+  if (!s) return false;
+  if (NON_LATIN_RE.test(s)) return true;
+  if (SPANISH_DIACRITICS_RE.test(s)) return true;
+  if (NON_ENGLISH_WORD_RE.test(s)) return true;
+  return false;
+}
+
+export function getCustomerPreferredLanguage(messages = [], fallbackCustomer = null) {
+  const arr = Array.isArray(messages) ? messages : [];
+  for (let i = arr.length - 1; i >= 0; i--) {
+    const m = arr[i];
+    if (m && m.sender === 'customer' && m.metadata && typeof m.metadata === 'object') {
+      const code = String(m.metadata.detected_language || '').trim().toLowerCase();
+      if (code && code !== 'en') {
+        return {
+          code,
+          label: String(m.metadata.language_label || (code === 'es' ? 'Spanish' : code.toUpperCase())).trim(),
+        };
+      }
+    }
+  }
+  const fbCode = String(fallbackCustomer?.preferred_language || '').trim().toLowerCase();
+  if (fbCode && fbCode !== 'en') {
+    return {
+      code: fbCode,
+      label: String(fallbackCustomer?.preferred_language_label || (fbCode === 'es' ? 'Spanish' : fbCode.toUpperCase())).trim(),
+    };
+  }
+  return null;
+}
+
+export async function detectAndTranslateToEnglish(env, text = '') {
+  const raw = stripGoogleVoiceBoilerplate(text);
+  if (!raw) {
+    return { isEnglish: true, languageCode: 'en', languageLabel: 'English', englishText: raw };
+  }
+  const apiKey = String(env?.GEMINI_API_KEY || '').trim();
+  if (!isLikelyNonEnglish(raw) || !apiKey) {
+    return { isEnglish: true, languageCode: 'en', languageLabel: 'English', englishText: raw };
+  }
+  try {
+    const sysPrompt = [
+      'Detect the language of the incoming renter SMS message and translate it into natural, clear English for the property manager.',
+      'Return STRICT JSON ONLY with keys:',
+      '- "isEnglish": boolean (true if message is predominantly English)',
+      '- "languageCode": lowercase ISO 639-1 code (e.g. "es", "fr", "pt", "en")',
+      '- "languageLabel": short English language name (e.g. "Spanish", "French", "Portuguese", "English")',
+      '- "englishText": clear natural English translation (or original text if isEnglish is true). Preserve numbers, budgets, dates, cities, and names accurately.',
+    ].join('\n');
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: raw }] }],
+        generationConfig: { temperature: 0.1, maxOutputTokens: 360, responseMimeType: 'application/json' },
+      }),
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!res.ok) return { isEnglish: true, languageCode: 'en', languageLabel: 'English', englishText: raw };
+    const data = await res.json().catch(() => null);
+    const jsonTxt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parsed = JSON.parse(jsonTxt);
+    const code = String(parsed.languageCode || 'en').trim().toLowerCase().slice(0, 8) || 'en';
+    const isEn = parsed.isEnglish === true || code === 'en';
+    if (isEn) return { isEnglish: true, languageCode: 'en', languageLabel: 'English', englishText: raw };
+    return {
+      isEnglish: false,
+      languageCode: code,
+      languageLabel: String(parsed.languageLabel || (code === 'es' ? 'Spanish' : code.toUpperCase())).trim(),
+      englishText: String(parsed.englishText || raw).trim(),
+    };
+  } catch (_) {
+    return { isEnglish: true, languageCode: 'en', languageLabel: 'English', englishText: raw };
+  }
+}
+
+export async function translateEnglishReply(env, {
+  englishText = '',
+  targetLanguageCode = 'es',
+  targetLanguageLabel = 'Spanish',
+} = {}) {
+  const cleanEn = scrubClientCopy(String(englishText || '').trim());
+  const code = String(targetLanguageCode || 'en').trim().toLowerCase().slice(0, 8) || 'en';
+  const label = String(targetLanguageLabel || (code === 'es' ? 'Spanish' : code.toUpperCase())).trim();
+  if (!cleanEn || code === 'en') {
+    return {
+      ok: true,
+      englishText: cleanEn,
+      translatedText: cleanEn,
+      targetLanguageCode: 'en',
+      languageLabel: 'English',
+      modelUsed: 'none',
+    };
+  }
+  const apiKey = String(env?.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      englishText: cleanEn,
+      translatedText: cleanEn,
+      targetLanguageCode: code,
+      languageLabel: label,
+      modelUsed: 'unavailable',
+    };
+  }
+  try {
+    const sysPrompt = [
+      `Translate this English leasing coordinator SMS reply into natural, warm, polite ${label}.`,
+      code === 'es' ? 'Use clear everyday US/Mexican Spanish with respectful friendly tone (usted or natural warm phrasing).' : '',
+      'Preserve exact prices, dollar amounts, bedroom counts, dates, city names, URLs, and "Choice Properties" unchanged.',
+      'Never add voucher wording, harsh/scary requirements, quotes around the message, or explanations.',
+      'Return ONLY the translated SMS message ready to send.',
+    ].filter(Boolean).join(' ');
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: cleanEn }] }],
+        generationConfig: { temperature: 0.25, maxOutputTokens: 520 },
+      }),
+      signal: AbortSignal.timeout(7500),
+    });
+    if (!res.ok) {
+      return { ok: false, englishText: cleanEn, translatedText: cleanEn, targetLanguageCode: code, languageLabel: label, modelUsed: 'error' };
+    }
+    const data = await res.json().catch(() => null);
+    const out = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim().replace(/^["']|["']$/g, '').trim();
+    if (!out) {
+      return { ok: false, englishText: cleanEn, translatedText: cleanEn, targetLanguageCode: code, languageLabel: label, modelUsed: 'empty' };
+    }
+    return {
+      ok: true,
+      englishText: cleanEn,
+      translatedText: out,
+      targetLanguageCode: code,
+      languageLabel: label,
+      modelUsed: 'gemini-3.5-flash-lite',
+    };
+  } catch (_) {
+    return { ok: false, englishText: cleanEn, translatedText: cleanEn, targetLanguageCode: code, languageLabel: label, modelUsed: 'error' };
+  }
+}
+
 export async function addMessage(env, customerId, { sender, message_text, channel = 'sms', status = 'sent', metadata = {} } = {}) {
   if (!customerId || !UUID_RE.test(String(customerId))) return null;
   const now = new Date().toISOString();
@@ -410,7 +581,7 @@ export async function addMessage(env, customerId, { sender, message_text, channe
     id: crypto.randomUUID(),
     customer_id: customerId,
     sender: sender || 'customer',
-    message_text: String(message_text || '').trim(),
+    message_text: (sender === 'customer' ? stripGoogleVoiceBoilerplate(message_text) : String(message_text || '').trim()),
     channel: channel || 'sms',
     status: status || 'sent',
     metadata: metadata || {},
@@ -982,47 +1153,103 @@ async function tryGeminiPolish(env, { draftText, customer, incomingMessage, oper
   }
 }
 
-export async function generateReply(env, { customerId, incomingMessage, operatorNotes = '' }) {
+export async function generateReply(env, {
+  customerId,
+  incomingMessage,
+  operatorNotes = '',
+  targetLanguage = '',
+  targetLanguageLabel = '',
+  detectedEnglish = '',
+} = {}) {
   if (!customerId) throw new Error('customerId is required');
   const customer = await getCustomer(env, customerId);
   if (!customer) throw new Error(`Customer not found for id: ${customerId}`);
+  const cleanIncoming = stripGoogleVoiceBoilerplate(incomingMessage);
   const [policies, learnedRules] = await Promise.all([getPolicies(env), listLearnedRules(env)]);
-  const preferenceUpdates = extractPreferenceUpdates(incomingMessage);
+
+  let langCode = String(targetLanguage || '').trim().toLowerCase();
+  let langLabel = String(targetLanguageLabel || '').trim();
+  let englishIncoming = String(detectedEnglish || '').trim();
+
+  if (!langCode) {
+    const det = await detectAndTranslateToEnglish(env, cleanIncoming);
+    if (!det.isEnglish) {
+      langCode = det.languageCode;
+      langLabel = det.languageLabel;
+      englishIncoming = det.englishText;
+    } else {
+      const pref = getCustomerPreferredLanguage(customer.messages, customer);
+      if (pref) {
+        langCode = pref.code;
+        langLabel = pref.label;
+      }
+    }
+  }
+  if (!langCode) langCode = 'en';
+  if (!langLabel) langLabel = langCode === 'es' ? 'Spanish' : (langCode === 'en' ? 'English' : langCode.toUpperCase());
+
+  const messageForAnalysis = englishIncoming || cleanIncoming;
+  const preferenceUpdates = {
+    ...extractPreferenceUpdates(cleanIncoming),
+    ...(englishIncoming ? extractPreferenceUpdates(englishIncoming) : {}),
+  };
   const result = generateDomainFallbackResponse({
     customer,
-    incomingMessage,
+    incomingMessage: messageForAnalysis,
     policies,
     detectedUpdates: preferenceUpdates,
   });
 
   const cleanText = (txt) => scrubClientCopy(String(txt || '')).replace(/\s{2,}/g, ' ').trim();
   const cleanNote = String(operatorNotes || '').trim();
-  let primaryDraft = cleanText(result.primary);
+  let englishDraft = cleanText(result.primary);
   if (cleanNote) {
-    primaryDraft = cleanText(`${primaryDraft} ${cleanNote}`);
+    englishDraft = cleanText(`${englishDraft} ${cleanNote}`);
   }
   let modelUsed = 'csr-template-engine (2027-01-01)';
   const geminiPolished = await tryGeminiPolish(env, {
-    draftText: primaryDraft,
+    draftText: englishDraft,
     customer,
-    incomingMessage,
+    incomingMessage: messageForAnalysis,
     operatorNotes: cleanNote,
     policies,
     learnedRules,
   });
   if (geminiPolished) {
-    primaryDraft = cleanText(geminiPolished);
+    englishDraft = cleanText(geminiPolished);
     modelUsed = 'gemini-3.5-flash-lite';
+  }
+
+  let sendDraft = englishDraft;
+  let translatedOk = false;
+  if (langCode !== 'en') {
+    const tr = await translateEnglishReply(env, {
+      englishText: englishDraft,
+      targetLanguageCode: langCode,
+      targetLanguageLabel: langLabel,
+    });
+    if (tr.ok && tr.translatedText) {
+      sendDraft = tr.translatedText;
+      translatedOk = true;
+    }
   }
 
   return {
     success: true,
     customerId: customer.id,
-    draftText: primaryDraft,
+    draftText: sendDraft,
+    englishText: englishDraft,
+    translatedText: langCode !== 'en' ? sendDraft : null,
+    targetLanguage: langCode,
+    languageLabel: langLabel,
+    isBilingual: langCode !== 'en' && translatedOk,
+    detectedLanguage: langCode,
+    detectedLanguageLabel: langLabel,
+    englishTranslation: langCode !== 'en' ? (englishIncoming || null) : null,
     stage: result.stage,
     options: result.options.map((o, idx) => ({
       ...o,
-      text: idx === 0 ? primaryDraft : cleanText(o.text),
+      text: idx === 0 ? sendDraft : cleanText(o.text),
     })),
     modelUsed,
     detectedUpdates: preferenceUpdates,
@@ -1035,7 +1262,7 @@ export async function ingestExternalInquiry(
   payload = {},
   { deferEffects = false, waitUntil = null, suppressPush = false } = {},
 ) {
-  const rawBodyText = String(payload.body_text || payload.message || payload.text || '').trim();
+  const rawBodyText = stripGoogleVoiceBoilerplate(payload.body_text || payload.message || payload.text || '');
   if (!rawBodyText) throw new Error('body_text is required');
   const extMsgId = payload.external_message_id ? String(payload.external_message_id).trim().slice(0, 180) : null;
   const channel = String(payload.channel || 'google_voice').trim().slice(0, 40) || 'google_voice';
@@ -1104,7 +1331,12 @@ export async function ingestExternalInquiry(
   }
 
   // Persist inquiry (dedup anchor) + incoming conversation row immediately
-  const [inqRes] = await Promise.all([
+  const baseMsgMeta = {
+    external_message_id: extMsgId,
+    subject: payload.subject || null,
+    received_at: payload.received_at || null,
+  };
+  const [inqRes, incomingRow] = await Promise.all([
     sbFetch(env, '/rest/v1/inquiries', {
       method: 'POST',
       headers: { Prefer: 'return=representation' },
@@ -1124,28 +1356,70 @@ export async function ingestExternalInquiry(
       message_text: rawBodyText,
       channel,
       status: 'received',
-      metadata: {
-        external_message_id: extMsgId,
-        subject: payload.subject || null,
-        received_at: payload.received_at || null,
-      },
+      metadata: baseMsgMeta,
     }),
   ]);
   const inqRows = inqRes.ok ? await inqRes.json().catch(() => []) : [];
   const inquiryId = Array.isArray(inqRows) && inqRows[0]?.id ? inqRows[0].id : null;
 
   const runEffects = async () => {
-    const out = await generateReply(env, { customerId: customer.id, incomingMessage: rawBodyText }).catch(() => null);
+    const det = await detectAndTranslateToEnglish(env, rawBodyText).catch(() => ({
+      isEnglish: true, languageCode: 'en', languageLabel: 'English', englishText: rawBodyText,
+    }));
+    let targetLang = 'en';
+    let targetLabel = 'English';
+    let detectedEn = '';
+    if (!det.isEnglish) {
+      targetLang = det.languageCode;
+      targetLabel = det.languageLabel;
+      detectedEn = det.englishText;
+      if (incomingRow?.id) {
+        await updateMessage(env, customer.id, incomingRow.id, {
+          metadata: {
+            ...baseMsgMeta,
+            detected_language: targetLang,
+            language_label: targetLabel,
+            english_translation: detectedEn,
+          },
+        }).catch(() => {});
+      }
+      const enExtracted = extractPreferenceUpdates(detectedEn);
+      const enHint = extractIdentityHint(detectedEn);
+      const patch = {
+        ...enExtracted,
+        ...(!customer.full_name && enHint.name ? { full_name: enHint.name } : {}),
+        ...(!customer.phone_last4 && enHint.phone_last4 ? { phone_last4: enHint.phone_last4 } : {}),
+      };
+      if (Object.keys(patch).length > 0) {
+        await updateCustomer(env, customer.id, patch).catch(() => {});
+      }
+    }
+    const out = await generateReply(env, {
+      customerId: customer.id,
+      incomingMessage: rawBodyText,
+      targetLanguage: targetLang,
+      targetLanguageLabel: targetLabel,
+      detectedEnglish: detectedEn,
+    }).catch(() => null);
     if (out?.draftText) {
+      const draftMeta = {
+        modelUsed: out.modelUsed || 'gemini',
+        source: 'auto_inbound',
+        ...(out.targetLanguage && out.targetLanguage !== 'en' ? {
+          target_language: out.targetLanguage,
+          language_label: out.languageLabel,
+          english_text: out.englishText,
+        } : {}),
+      };
       await addMessage(env, customer.id, {
         sender: 'assistant',
         message_text: out.draftText,
         channel,
         status: 'draft',
-        metadata: { modelUsed: out.modelUsed || 'gemini', source: 'auto_inbound' },
+        metadata: draftMeta,
       }).catch(() => {});
     }
-    // Calm smart reminder: wait until draft is saved, then send ONE grouped summary (respects quiet hours & cooldown)
+    // Calm smart reminder: wait until draft + translation are saved, then send ONE grouped summary
     if (!suppressPush) {
       await evaluateAndSendSmartReminder(env, { reason: 'draft_ready' }).catch(() => {});
     }
@@ -1164,7 +1438,6 @@ export async function ingestExternalInquiry(
       detectedUpdates: extracted,
     };
   }
-
   const replyDraft = await runEffects();
   return {
     ok: true,
@@ -1174,6 +1447,9 @@ export async function ingestExternalInquiry(
     inquiry_id: inquiryId,
     curation_stage: nextStage,
     detectedUpdates: extracted,
+    detected_language: replyDraft?.detectedLanguage || 'en',
+    language_label: replyDraft?.detectedLanguageLabel || 'English',
+    english_translation: replyDraft?.englishTranslation || null,
     draftReply: replyDraft,
   };
 }
@@ -1531,7 +1807,7 @@ export async function getMobileCopilotSync(env, { since = null, limit = 80, sour
   if (clients.length > 0) {
     const idList = clients.slice(0, 60).map((c) => c.id).filter(Boolean);
     if (idList.length > 0) {
-      let msgUrl = '/rest/v1/customer_conversations?select=id,customer_id,channel,sender,message_text,status,created_at&customer_id=in.(' + idList.map(encodeURIComponent).join(',') + ')';
+      let msgUrl = '/rest/v1/customer_conversations?select=id,customer_id,channel,sender,message_text,status,metadata,created_at&customer_id=in.(' + idList.map(encodeURIComponent).join(',') + ')';
       if (since) {
         msgUrl += '&created_at=gt.' + encodeURIComponent(since) + '&order=created_at.asc&limit=100';
       } else {
@@ -1814,12 +2090,14 @@ export async function getReminderPendingCounts(env, settingsOverride = null) {
     draft_ready_items: draftReady.slice(0, 4).map((c) => ({
       id: c.id,
       label: c.display_label || c.full_name || (c.phone_last4 ? 'GV #' + c.phone_last4 : 'Caller'),
-      summary: c.summary_line || '',
+      lang: c.preferred_language && c.preferred_language !== 'en' ? String(c.preferred_language).toUpperCase() : '',
+      summary: c.summary_line || stripGoogleVoiceBoilerplate(c.last_message_english || ''),
     })),
     unreplied_items: unrepliedOld.slice(0, 4).map((c) => ({
       id: c.id,
       label: c.display_label || c.full_name || (c.phone_last4 ? 'GV #' + c.phone_last4 : 'Caller'),
-      summary: c.summary_line || '',
+      lang: c.preferred_language && c.preferred_language !== 'en' ? String(c.preferred_language).toUpperCase() : '',
+      summary: c.summary_line || stripGoogleVoiceBoilerplate(c.last_message_english || ''),
     })),
     batch_items: batchesReady.slice(0, 3).map((b) => ({
       id: b.id,
@@ -1868,18 +2146,17 @@ export async function evaluateAndSendSmartReminder(env, { reason = 'scheduled', 
   }
 
   const formatNames = (items, total) => {
-    const names = items.slice(0, 3).map((i) => i.label).filter(Boolean);
+    const names = items.slice(0, 3).map((i) => (i.label ? (i.lang ? i.label + ' (' + i.lang + ')' : i.label) : '')).filter(Boolean);
     const extra = Math.max(0, total - names.length);
     return names.join(', ') + (extra > 0 ? ' +' + extra + ' more' : '');
   };
-
   let title = 'Choice GV';
   const bodyParts = [];
   let url = '/copilot/?tab=queue';
 
   if (showDrafts && pending.draft_ready_count === 1 && !showBatches && pending.unreplied_old_count <= 1) {
     const item = pending.draft_ready_items[0];
-    title = item.label + ' — Reply ready';
+    title = item.label + (item.lang ? ' · ' + item.lang : '') + ' — Reply ready';
     bodyParts.push(item.summary ? item.summary + ' · tap to copy' : 'Drafted reply ready to copy');
     url = '/copilot/?tab=queue&customer=' + encodeURIComponent(item.id);
   } else if (showDrafts) {
@@ -1887,7 +2164,7 @@ export async function evaluateAndSendSmartReminder(env, { reason = 'scheduled', 
     bodyParts.push(formatNames(pending.draft_ready_items, pending.draft_ready_count));
   } else if (showUnreplied && pending.unreplied_old_count === 1 && !showBatches) {
     const item = pending.unreplied_items[0];
-    title = item.label + ' — Waiting ' + settings.nudge_after_minutes + 'm+';
+    title = item.label + (item.lang ? ' · ' + item.lang : '') + ' — Waiting ' + settings.nudge_after_minutes + 'm+';
     bodyParts.push(item.summary || 'Tap to review and draft reply');
     url = '/copilot/?tab=queue&customer=' + encodeURIComponent(item.id);
   } else if (showUnreplied) {
@@ -1944,16 +2221,22 @@ export function extractIdentityHint(text = '') {
   };
 }
 
-export async function logCopiedReply(env, customerId, text) {
+export async function logCopiedReply(env, customerId, text, meta = {}) {
   if (!customerId || !UUID_RE.test(String(customerId))) throw new Error('Invalid customerId');
   const clean = String(text || '').trim();
   if (!clean) throw new Error('Reply text is required');
+  const extraMeta = {};
+  if (meta && typeof meta === 'object') {
+    if (meta.english_text) extraMeta.english_text = String(meta.english_text).trim().slice(0, 2000);
+    if (meta.target_language) extraMeta.target_language = String(meta.target_language).trim().toLowerCase().slice(0, 8);
+    if (meta.language_label) extraMeta.language_label = String(meta.language_label).trim().slice(0, 40);
+  }
   const row = await addMessage(env, customerId, {
     sender: 'staff',
     message_text: clean,
     channel: 'google_voice',
     status: 'copied',
-    metadata: { source: 'manual_copy' },
+    metadata: { source: 'manual_copy', ...extraMeta },
   });
   return { ok: true, message: row };
 }
@@ -2012,13 +2295,19 @@ export async function chatWithCustomerAi(env, {
     }).catch(() => null);
   }
 
+  const prefLang = getCustomerPreferredLanguage(customer.messages, customer);
   const timelineText = history.length
     ? history.map((m) => {
         const who = m.sender === 'customer' ? 'CLIENT'
           : m.sender === 'staff' ? 'OPERATOR_COPIED'
           : m.sender === 'operator_ai' ? 'OWNER_TO_AI'
           : (m.status === 'draft' ? 'DRAFT' : 'AI_NOTE');
-        return `[${who}] ${String(m.message_text || '').slice(0, 350)}`;
+        const enSub = m.metadata?.english_translation || m.metadata?.english_text || '';
+        const cleanBody = m.sender === 'customer' ? stripGoogleVoiceBoilerplate(m.message_text || '') : String(m.message_text || '');
+        const body = enSub
+          ? `${String(enSub).slice(0, 260)} (orig: ${cleanBody.slice(0, 180)})`
+          : cleanBody.slice(0, 350);
+        return `[${who}] ${body}`;
       }).join('\n')
     : '(No prior messages yet — new or empty client thread.)';
 
@@ -2037,6 +2326,7 @@ export async function chatWithCustomerAi(env, {
         'You are the private Choice Properties mobile assistant working inside ONE customer thread.',
         'Help the owner smoothly manage this renter inquiry: answer questions, summarize context, save details, or write/revise a client-ready text reply.',
         'RULES:',
+        '- Always write BOTH "assistantMessage" and "updatedDraft" in CLEAR ENGLISH so the owner understands every word (the system automatically translates "updatedDraft" into the client language afterwards).',
         '- Return STRICT JSON only with keys: "assistantMessage" (string, concise 1-3 sentences speaking directly to the owner), "updatedDraft" (string or empty string — only include if writing/revising a message to send to the client).',
         '- NEVER include voucher wording, scary/harsh requirements, or robotic disclaimers inside "updatedDraft".',
         '- Keep "updatedDraft" natural, varied, friendly, and ready to copy into Google Voice.',
@@ -2110,22 +2400,57 @@ export async function chatWithCustomerAi(env, {
     }
   }
 
+  let englishDraft = updatedDraft || '';
+  let sendDraft = updatedDraft || '';
+  let targetLanguage = prefLang?.code || 'en';
+  let languageLabel = prefLang?.label || 'English';
+
+  if (englishDraft && prefLang && prefLang.code !== 'en') {
+    const tr = await translateEnglishReply(env, {
+      englishText: englishDraft,
+      targetLanguageCode: prefLang.code,
+      targetLanguageLabel: prefLang.label,
+    });
+    if (tr.ok && tr.translatedText) {
+      sendDraft = tr.translatedText;
+    }
+  }
+
+  const aiBubbleText = englishDraft
+    ? (prefLang && prefLang.code !== 'en'
+        ? `${assistantMessage}\n\nEnglish reply: "${englishDraft}"\n(${languageLabel} draft updated — switch to Reply to copy.)`
+        : `${assistantMessage}\n\nDraft updated below — switch to Reply to copy.`)
+    : assistantMessage;
+
   // Persist AI conversational reply permanently in this customer's timeline
   const aiRow = await addMessage(env, customerId, {
     sender: 'assistant',
-    message_text: assistantMessage + (updatedDraft ? '\n\nDraft updated below — switch to Reply to copy.' : ''),
+    message_text: aiBubbleText,
     channel: 'ai_chat',
     status: 'ai_reply',
-    metadata: { modelUsed, updatedDraft: Boolean(updatedDraft) },
+    metadata: {
+      modelUsed,
+      updatedDraft: Boolean(sendDraft),
+      ...(englishDraft ? { english_text: englishDraft } : {}),
+      ...(prefLang && prefLang.code !== 'en' ? { target_language: targetLanguage, language_label: languageLabel } : {}),
+    },
   });
 
-  if (updatedDraft) {
+  if (sendDraft) {
     await addMessage(env, customerId, {
       sender: 'assistant',
-      message_text: updatedDraft,
+      message_text: sendDraft,
       channel: 'google_voice',
       status: 'draft',
-      metadata: { modelUsed, source: 'in_thread_ai' },
+      metadata: {
+        modelUsed,
+        source: 'in_thread_ai',
+        ...(prefLang && prefLang.code !== 'en' ? {
+          target_language: targetLanguage,
+          language_label: languageLabel,
+          english_text: englishDraft,
+        } : {}),
+      },
     });
   }
 
@@ -2133,7 +2458,11 @@ export async function chatWithCustomerAi(env, {
     ok: true,
     customerId,
     assistantMessage,
-    updatedDraft: updatedDraft || null,
+    updatedDraft: sendDraft || null,
+    englishDraft: englishDraft || null,
+    translatedDraft: (prefLang && prefLang.code !== 'en' && sendDraft) ? sendDraft : null,
+    targetLanguage,
+    languageLabel,
     detectedUpdates: profilePatch,
     savedRule,
     modelUsed,

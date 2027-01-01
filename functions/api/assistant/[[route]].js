@@ -39,6 +39,10 @@ import {
   logCopiedReply,
   chatWithCustomerAi,
   resolveOrAutoCreate,
+  stripGoogleVoiceBoilerplate,
+  detectAndTranslateToEnglish,
+  translateEnglishReply,
+  extractPreferenceUpdates,
 } from '../../_lib/assistant-core.js';
 
 
@@ -127,7 +131,29 @@ export async function onRequest(context) {
     const custMsgMatch = pathname.match(/^\/api\/assistant\/customers\/([a-zA-Z0-9_-]+)\/messages$/);
     if (custMsgMatch && method === 'POST') {
       const body = await readBody(request);
-      const message = await addMessage(env, custMsgMatch[1], body);
+      const cid = custMsgMatch[1];
+      let msgPayload = { ...body };
+      if ((msgPayload.sender || 'customer') === 'customer' && msgPayload.message_text) {
+        const cleaned = stripGoogleVoiceBoilerplate(msgPayload.message_text);
+        const det = await detectAndTranslateToEnglish(env, cleaned);
+        msgPayload.message_text = cleaned;
+        msgPayload.metadata = {
+          ...(msgPayload.metadata && typeof msgPayload.metadata === 'object' ? msgPayload.metadata : {}),
+          ...(!det.isEnglish ? {
+            detected_language: det.languageCode,
+            language_label: det.languageLabel,
+            english_translation: det.englishText,
+          } : {}),
+        };
+        const extracted = {
+          ...extractPreferenceUpdates(cleaned),
+          ...(!det.isEnglish ? extractPreferenceUpdates(det.englishText) : {}),
+        };
+        if (Object.keys(extracted).length > 0) {
+          await updateCustomer(env, cid, extracted).catch(() => {});
+        }
+      }
+      const message = await addMessage(env, cid, msgPayload);
       if (!message) return jsonResponse({ ok: false, error: 'Customer not found' }, 404);
       return jsonResponse({ ok: true, message }, 201);
     }
@@ -160,11 +186,35 @@ export async function onRequest(context) {
     // 12. POST /api/assistant/generate-reply
     if (pathname === '/api/assistant/generate-reply' && method === 'POST') {
       const body = await readBody(request);
-      const { customerId, incomingMessage, operatorNotes } = body;
+      const { customerId, incomingMessage, operatorNotes, targetLanguage, targetLanguageLabel, detectedEnglish } = body;
       if (!customerId || !incomingMessage) {
         return jsonResponse({ ok: false, error: 'customerId and incomingMessage are required' }, 400);
       }
-      const replyResult = await generateReply(env, { customerId, incomingMessage, operatorNotes: typeof operatorNotes === 'string' ? operatorNotes : '' });
+      const replyResult = await generateReply(env, {
+        customerId,
+        incomingMessage: stripGoogleVoiceBoilerplate(incomingMessage),
+        operatorNotes: typeof operatorNotes === 'string' ? operatorNotes : '',
+        targetLanguage: typeof targetLanguage === 'string' ? targetLanguage : '',
+        targetLanguageLabel: typeof targetLanguageLabel === 'string' ? targetLanguageLabel : '',
+        detectedEnglish: typeof detectedEnglish === 'string' ? detectedEnglish : '',
+      });
+      if (replyResult?.draftText) {
+        await addMessage(env, customerId, {
+          sender: 'assistant',
+          message_text: replyResult.draftText,
+          channel: 'google_voice',
+          status: 'draft',
+          metadata: {
+            modelUsed: replyResult.modelUsed || 'gemini',
+            source: 'manual_draft',
+            ...(replyResult.targetLanguage && replyResult.targetLanguage !== 'en' ? {
+              target_language: replyResult.targetLanguage,
+              language_label: replyResult.languageLabel,
+              english_text: replyResult.englishText,
+            } : {}),
+          },
+        }).catch(() => {});
+      }
       return jsonResponse({ ok: true, ...replyResult });
     }
 
@@ -491,25 +541,36 @@ export async function onRequest(context) {
         return jsonResponse({ ok: false, error: authCheck.error || 'unauthorized' }, authCheck.status || 401);
       }
       const body = await readBody(request);
-      const rawText = String(body.text || body.message || '').trim();
+      const rawText = stripGoogleVoiceBoilerplate(body.text || body.message || '');
       if (!rawText) return jsonResponse({ ok: false, error: 'text is required' }, 400);
+      const det = await detectAndTranslateToEnglish(env, rawText);
       const resolved = await resolveOrAutoCreate(env, {
         identifier: body.identifier || body.phone || '',
         phone: body.phone || '',
         alias: body.alias || '',
-        messageText: rawText,
+        messageText: det.isEnglish ? rawText : (det.englishText + ' ' + rawText),
       });
       await addMessage(env, resolved.customer.id, {
         sender: 'customer',
         message_text: rawText,
         channel: 'google_voice',
         status: 'received',
-        metadata: { source: 'quick_paste' },
+        metadata: {
+          source: 'quick_paste',
+          ...(!det.isEnglish ? {
+            detected_language: det.languageCode,
+            language_label: det.languageLabel,
+            english_translation: det.englishText,
+          } : {}),
+        },
       });
       const reply = await generateReply(env, {
         customerId: resolved.customer.id,
         incomingMessage: rawText,
         operatorNotes: body.operatorNotes || '',
+        targetLanguage: det.isEnglish ? '' : det.languageCode,
+        targetLanguageLabel: det.isEnglish ? '' : det.languageLabel,
+        detectedEnglish: det.isEnglish ? '' : det.englishText,
       });
       if (reply?.draftText) {
         await addMessage(env, resolved.customer.id, {
@@ -517,7 +578,15 @@ export async function onRequest(context) {
           message_text: reply.draftText,
           channel: 'google_voice',
           status: 'draft',
-          metadata: { modelUsed: reply.modelUsed || 'gemini', source: 'quick_paste' },
+          metadata: {
+            modelUsed: reply.modelUsed || 'gemini',
+            source: 'quick_paste',
+            ...(reply.targetLanguage && reply.targetLanguage !== 'en' ? {
+              target_language: reply.targetLanguage,
+              language_label: reply.languageLabel,
+              english_text: reply.englishText,
+            } : {}),
+          },
         }).catch(() => {});
       }
       if (urlObj.searchParams.get('format') === 'text') {
@@ -529,6 +598,11 @@ export async function onRequest(context) {
       return jsonResponse({
         ok: true,
         draft: reply.draftText,
+        english_draft: reply.englishText || reply.draftText,
+        translated_draft: reply.translatedText || null,
+        detected_language: reply.targetLanguage || 'en',
+        language_label: reply.languageLabel || 'English',
+        english_translation: det.isEnglish ? null : det.englishText,
         detected_customer: resolved.customer,
         customer_id: resolved.customer.id,
         modelUsed: reply.modelUsed,
@@ -593,8 +667,38 @@ export async function onRequest(context) {
     if (copiedMatch && method === 'POST') {
       const cid = decodeURIComponent(copiedMatch[1]);
       const body = await readBody(request);
-      const out = await logCopiedReply(env, cid, body.text || '');
+      const out = await logCopiedReply(env, cid, body.text || '', {
+        english_text: body.english_text || null,
+        target_language: body.target_language || null,
+        language_label: body.language_label || null,
+      });
       return jsonResponse(out);
+    }
+
+    // 33. POST /api/assistant/translate (Translate owner-edited English reply into client language)
+    if (pathname === '/api/assistant/translate' && method === 'POST') {
+      const body = await readBody(request);
+      const englishText = String(body.englishText || body.text || '').trim();
+      if (!englishText) return jsonResponse({ ok: false, error: 'englishText is required' }, 400);
+      const targetLanguageCode = String(body.targetLanguageCode || body.targetLanguage || 'es').trim().toLowerCase();
+      const targetLanguageLabel = String(body.targetLanguageLabel || (targetLanguageCode === 'es' ? 'Spanish' : targetLanguageCode.toUpperCase())).trim();
+      const tr = await translateEnglishReply(env, { englishText, targetLanguageCode, targetLanguageLabel });
+      if (body.saveDraft && body.customerId && tr.ok && tr.translatedText) {
+        await addMessage(env, body.customerId, {
+          sender: 'assistant',
+          message_text: tr.translatedText,
+          channel: 'google_voice',
+          status: 'draft',
+          metadata: {
+            modelUsed: tr.modelUsed || 'gemini-3.5-flash-lite',
+            source: 'manual_translate',
+            target_language: tr.targetLanguageCode,
+            language_label: tr.languageLabel,
+            english_text: tr.englishText,
+          },
+        }).catch(() => {});
+      }
+      return jsonResponse(tr, tr.ok ? 200 : 502);
     }
 
     return jsonResponse({ ok: false, error: 'Endpoint not found' }, 404);

@@ -75,6 +75,71 @@ function relTime(iso) {
   return `${Math.floor(hr / 24)}d`;
 }
 
+function cleanDisplayText(v) {
+  return String(v || '')
+    .replace(/<?https?:\/\/voice\.google\.com\/?\s*>?\s*/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+function clientLangOf(c) {
+  const code = String(c?.preferred_language || '').trim().toLowerCase();
+  if (code && code !== 'en') {
+    return {
+      code,
+      label: String(c?.preferred_language_label || (code === 'es' ? 'Spanish' : code.toUpperCase())).trim(),
+    };
+  }
+  const arr = Array.isArray(state.activeMessages) && state.activeId === c?.id ? state.activeMessages : [];
+  for (let i = arr.length - 1; i >= 0; i--) {
+    const m = arr[i];
+    if (m?.sender === 'customer' && m?.metadata?.detected_language && m.metadata.detected_language !== 'en') {
+      const mc = String(m.metadata.detected_language).trim().toLowerCase();
+      return {
+        code: mc,
+        label: String(m.metadata.language_label || (mc === 'es' ? 'Spanish' : mc.toUpperCase())).trim(),
+      };
+    }
+  }
+  return null;
+}
+function latestDraftMetaOf(c) {
+  const arr = Array.isArray(state.activeMessages) && state.activeId === c?.id ? state.activeMessages : [];
+  for (let i = arr.length - 1; i >= 0; i--) {
+    const m = arr[i];
+    if (m?.status === 'draft') {
+      return {
+        text: m.message_text || '',
+        english: m.metadata?.english_text || '',
+        targetLang: m.metadata?.target_language || '',
+        langLabel: m.metadata?.language_label || '',
+      };
+    }
+  }
+  return {
+    text: c?.latest_draft_text || '',
+    english: c?.latest_draft_english || '',
+    targetLang: c?.latest_draft_language || '',
+    langLabel: c?.preferred_language_label || '',
+  };
+}
+function syncBilingualComposer(c) {
+  const lang = clientLangOf(c);
+  const engWrap = $('engDraftWrap');
+  const targetLbl = $('draftTargetLabel');
+  if (lang) {
+    engWrap.classList.remove('hidden');
+    targetLbl.classList.remove('hidden');
+    $('engDraftLabel').textContent = 'English (for you)';
+    $('draftTargetText').textContent = lang.label + ' — copied when you tap Copy';
+    $('translateBtn').textContent = 'To ' + lang.label;
+    $('draftInput').placeholder = 'Tap Draft to write an English + ' + lang.label + ' reply...';
+  } else {
+    engWrap.classList.add('hidden');
+    targetLbl.classList.add('hidden');
+    $('engDraftInput').value = '';
+    $('draftInput').placeholder = 'Tap Draft to write a reply for this client...';
+  }
+}
 function labelOf(c) {
   if (!c) return 'Caller';
   if (c.display_label) return c.display_label;
@@ -237,7 +302,15 @@ async function flushOutbox() {
       } else if (item.actionType === 'reopen') {
         await apiFetch(`/api/assistant/customers/${encodeURIComponent(item.payload.customerId)}/reopen`, { method: 'POST', body: '{}' });
       } else if (item.actionType === 'log_copied') {
-        await apiFetch(`/api/assistant/customers/${encodeURIComponent(item.payload.customerId)}/log-copied`, { method: 'POST', body: JSON.stringify({ text: item.payload.text }) });
+        await apiFetch(`/api/assistant/customers/${encodeURIComponent(item.payload.customerId)}/log-copied`, {
+          method: 'POST',
+          body: JSON.stringify({
+            text: item.payload.text,
+            english_text: item.payload.english_text || null,
+            target_language: item.payload.target_language || null,
+            language_label: item.payload.language_label || null,
+          }),
+        });
       } else if (item.actionType === 'add_rule') {
         await apiFetch('/api/assistant/rules', { method: 'POST', body: JSON.stringify(item.payload) });
       } else if (item.actionType === 'delete_rule') {
@@ -286,6 +359,7 @@ async function runSync(full = false) {
         state.activeMessages = await getMessagesForCustomer(state.activeId);
         renderWorkspaceHeader(c);
         renderTimeline(c);
+        syncBilingualComposer(c);
       }
     }
   } catch (err) {
@@ -319,6 +393,10 @@ async function refreshActiveCustomerDetail(cid) {
         if (c) {
           renderWorkspaceHeader(c);
           renderTimeline(c);
+          syncBilingualComposer(c);
+          const dm = latestDraftMetaOf(c);
+          if (!$('draftInput').value.trim() && dm.text) $('draftInput').value = dm.text;
+          if (!$('engDraftInput').value.trim() && dm.english) $('engDraftInput').value = dm.english;
         }
       }
     }
@@ -395,7 +473,7 @@ function filterList(items, query) {
   const q = query.trim().toLowerCase();
   if (!q) return items;
   return items.filter((c) =>
-    [c.display_label, c.full_name, c.alias, c.phone_e164, c.phone_last4, c.target_city, c.summary_line, c.last_message_text]
+    [c.display_label, c.full_name, c.alias, c.phone_e164, c.phone_last4, c.target_city, c.summary_line, c.last_message_text, c.last_message_english]
       .some((v) => String(v || '').toLowerCase().includes(q)),
   );
 }
@@ -404,7 +482,10 @@ function cardHtml(c) {
   const st = statusOf(c);
   const stLabel = st === 'draft_ready' ? 'Reply ready' : st === 'needs_reply' ? 'Needs reply' : 'Done';
   const time = relTime(c.last_message_at || c.last_activity_at || c.updated_at);
-  const preview = c.last_message_text ? c.last_message_text.trim() : 'No messages yet — tap to start';
+  const rawPrev = c.last_message_english || c.last_message_text || '';
+  const preview = rawPrev ? cleanDisplayText(rawPrev) : 'No messages yet — tap to start';
+  const langCode = c.preferred_language && c.preferred_language !== 'en' ? String(c.preferred_language).toUpperCase() : '';
+  const langChip = langCode ? `<span class="lang-chip">${esc(langCode)}</span>` : '';
   const summary = c.summary_line ? `<div class="card-summary">${esc(c.summary_line)}</div>` : '';
   const aiMeta = c.ai_chat_count > 0 ? `<span class="status-chip ai">AI · ${c.ai_chat_count}</span>` : '';
   const copiedMeta = c.last_sent_at ? `<span class="meta-note">Copied ${esc(relTime(c.last_sent_at))}</span>` : '';
@@ -412,7 +493,7 @@ function cardHtml(c) {
     <span class="avatar ${st}">${esc(initialsOf(c))}</span>
     <span class="card-main">
       <span class="card-top">
-        <span class="card-name">${esc(labelOf(c))}</span>
+        <span class="card-name">${esc(labelOf(c))}${langChip}</span>
         <span class="card-time tnum">${esc(time)}</span>
       </span>
       ${summary}
@@ -534,7 +615,9 @@ function renderWorkspaceHeader(c) {
   $('wsAvatar').textContent = initialsOf(c);
   $('wsAvatar').className = `avatar sm ${statusOf(c)}`;
   $('wsName').textContent = labelOf(c);
-  $('wsSub').textContent = c.phone_e164 || (c.phone_last4 ? `Ends in ${c.phone_last4} · Google Voice` : 'Google Voice');
+  const wsLang = clientLangOf(c);
+  const wsBaseSub = c.phone_e164 || (c.phone_last4 ? `Ends in ${c.phone_last4} · Google Voice` : 'Google Voice');
+  $('wsSub').textContent = wsLang ? `${wsBaseSub} · ${wsLang.label}` : wsBaseSub;
   $('wsDoneBtn').textContent = isDone ? 'Reopen' : 'Done';
   $('markDoneAfterBtn').textContent = isDone ? 'Reopen' : 'Done';
   $('wsSummaryLine').textContent = c.summary_line || 'Tap to add or edit client details';
@@ -586,16 +669,38 @@ function renderTimeline(c) {
   tl.innerHTML = visible.map((m) => {
     const t = relTime(m.created_at);
     if (m.sender === 'customer') {
+      const orig = cleanDisplayText(m.message_text || '');
+      const enTr = m.metadata?.english_translation ? cleanDisplayText(m.metadata.english_translation) : '';
+      const lLbl = m.metadata?.language_label || 'Original';
+      if (enTr && m.metadata?.detected_language && m.metadata.detected_language !== 'en') {
+        return `<div class="msg-wrap customer">
+          <div class="msg-role">${esc(labelOf(c))} · ${esc(lLbl)} · ${esc(t)}</div>
+          <div class="msg-bubble">
+            <div>${esc(enTr)}</div>
+            <div class="msg-sub-orig">${esc(lLbl)}: ${esc(orig)}</div>
+          </div>
+        </div>`;
+      }
       return `<div class="msg-wrap customer">
         <div class="msg-role">${esc(labelOf(c))} · ${esc(t)}</div>
-        <div class="msg-bubble">${esc(m.message_text || '')}</div>
+        <div class="msg-bubble">${esc(orig)}</div>
       </div>`;
     }
     if (m.sender === 'staff' || m.status === 'copied' || m.status === 'sent') {
-      const lbl = m.status === 'copied' ? 'Copied ✓' : 'Sent';
+      const lLbl = m.metadata?.language_label || '';
+      const isBilingual = Boolean(m.metadata?.english_text && lLbl);
+      const lbl = m.status === 'copied'
+        ? (isBilingual ? `Copied ${esc(lLbl)} ✓` : 'Copied ✓')
+        : 'Sent';
+      const subHtml = m.metadata?.english_text
+        ? `<div class="msg-sub-orig">English: ${esc(m.metadata.english_text)}</div>`
+        : '';
       return `<div class="msg-wrap staff">
         <div class="msg-role">${lbl} · ${esc(t)}</div>
-        <div class="msg-bubble">${esc(m.message_text || '')}</div>
+        <div class="msg-bubble">
+          <div>${esc(m.message_text || '')}</div>
+          ${subHtml}
+        </div>
       </div>`;
     }
     if (m.sender === 'operator_ai') {
@@ -631,7 +736,10 @@ async function openWorkspace(cid) {
   $('copyReplyBtn').className = 'btn primary lg primary-flex';
 
   state.activeMessages = await getMessagesForCustomer(cid);
-  $('draftInput').value = c.latest_draft_text || '';
+  const dm = latestDraftMetaOf(c);
+  $('draftInput').value = dm.text || c.latest_draft_text || '';
+  $('engDraftInput').value = dm.english || c.latest_draft_english || '';
+  syncBilingualComposer(c);
   renderWorkspaceHeader(c);
   renderTimeline(c);
   $('chatView').classList.remove('hidden');
@@ -695,8 +803,18 @@ async function sendAiChat({ prompt = '', preset = '' } = {}) {
     if (out.updatedDraft) {
       $('draftInput').value = out.updatedDraft;
       c.latest_draft_text = out.updatedDraft;
+      if (out.englishDraft) {
+        $('engDraftInput').value = out.englishDraft;
+        c.latest_draft_english = out.englishDraft;
+      }
+      if (out.targetLanguage && out.targetLanguage !== 'en') {
+        c.preferred_language = out.targetLanguage;
+        c.preferred_language_label = out.languageLabel || 'Spanish';
+      }
       if (c.needs_reply) c.triage_status = 'draft_ready';
       await putOne('clients', c);
+      syncBilingualComposer(c);
+      renderWorkspaceHeader(c);
       renderActiveTab();
     }
     if (out.savedRule) {
@@ -724,7 +842,7 @@ async function generateDraftActive() {
   if (!c) return;
   if (!state.online) { toast('Connect to draft a reply'); return; }
   const lastCustomer = [...state.activeMessages].reverse().find((m) => m.sender === 'customer');
-  const incoming = lastCustomer?.message_text || c.last_message_text || '';
+  const incoming = cleanDisplayText(lastCustomer?.message_text || c.last_message_text || '');
   if (!incoming) {
     setComposerMode('ai');
     return sendAiChat({ preset: 'opener' });
@@ -740,10 +858,18 @@ async function generateDraftActive() {
     if (out.draftText) {
       $('draftInput').value = out.draftText;
       c.latest_draft_text = out.draftText;
+      if (out.englishText && out.targetLanguage && out.targetLanguage !== 'en') {
+        $('engDraftInput').value = out.englishText;
+        c.latest_draft_english = out.englishText;
+        c.preferred_language = out.targetLanguage;
+        c.preferred_language_label = out.languageLabel || 'Spanish';
+      }
       if (c.needs_reply) c.triage_status = 'draft_ready';
       await putOne('clients', c);
+      syncBilingualComposer(c);
+      renderWorkspaceHeader(c);
       renderActiveTab();
-      toast('Draft ready');
+      toast(out.targetLanguage && out.targetLanguage !== 'en' ? ('English + ' + (out.languageLabel || 'Spanish') + ' ready') : 'Draft ready');
     }
   } catch (err) {
     toast(err.message || 'Could not draft');
@@ -886,10 +1012,12 @@ function bindEvents() {
     const c = state.clients.find((x) => x.id === state.activeId);
     const txt = $('draftInput').value.trim();
     if (!txt) { toast('Tap Draft first'); return; }
+    const lang = c ? clientLangOf(c) : null;
+    const engTxt = lang ? $('engDraftInput').value.trim() : '';
     await copyText(txt);
-    $('copyReplyBtn').textContent = 'Copied ✓';
+    $('copyReplyBtn').textContent = lang ? ('Copied ' + lang.label + ' ✓') : 'Copied ✓';
     $('copyReplyBtn').className = 'btn ok lg primary-flex';
-    toast('Reply copied');
+    toast(lang ? (lang.label + ' reply copied') : 'Reply copied');
     setTimeout(() => {
       if ($('copyReplyBtn')) {
         $('copyReplyBtn').textContent = 'Copy';
@@ -897,8 +1025,13 @@ function bindEvents() {
       }
     }, 2000);
 
-    // Log copied reply cleanly in timeline
+    // Log copied reply (+ English meaning for non-English threads) cleanly in timeline
     if (c) {
+      const meta = lang ? {
+        english_text: engTxt || null,
+        target_language: lang.code,
+        language_label: lang.label,
+      } : {};
       const localMsg = {
         id: 'tmp_copy_' + Date.now(),
         customer_id: c.id,
@@ -906,21 +1039,59 @@ function bindEvents() {
         status: 'copied',
         channel: 'google_voice',
         message_text: txt,
+        metadata: meta,
         created_at: new Date().toISOString(),
       };
       state.activeMessages.push(localMsg);
       c.last_sent_at = localMsg.created_at;
       await putOne('clients', c);
       renderTimeline(c);
+      const payload = { text: txt, ...meta };
       if (state.online) {
-        apiFetch(`/api/assistant/customers/${encodeURIComponent(c.id)}/log-copied`, { method: 'POST', body: JSON.stringify({ text: txt }) }).catch(async () => {
-          const it = await enqueueOutbox('log_copied', { customerId: c.id, text: txt });
+        apiFetch(`/api/assistant/customers/${encodeURIComponent(c.id)}/log-copied`, { method: 'POST', body: JSON.stringify(payload) }).catch(async () => {
+          const it = await enqueueOutbox('log_copied', { customerId: c.id, ...payload });
           state.outbox.push(it);
         });
       } else {
-        const it = await enqueueOutbox('log_copied', { customerId: c.id, text: txt });
+        const it = await enqueueOutbox('log_copied', { customerId: c.id, ...payload });
         state.outbox.push(it);
       }
+    }
+  });
+  // Translate edited English box -> client language (Spanish, etc.)
+  $('translateBtn').addEventListener('click', async () => {
+    const c = state.clients.find((x) => x.id === state.activeId);
+    if (!c) return;
+    if (!state.online) { toast('Connect to translate'); return; }
+    const eng = $('engDraftInput').value.trim();
+    if (!eng) { toast('Write your English reply first'); return; }
+    const lang = clientLangOf(c) || { code: 'es', label: 'Spanish' };
+    const btn = $('translateBtn');
+    btn.disabled = true;
+    btn.textContent = '...';
+    try {
+      const out = await apiFetch('/api/assistant/translate', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId: c.id,
+          englishText: eng,
+          targetLanguageCode: lang.code,
+          targetLanguageLabel: lang.label,
+          saveDraft: true,
+        }),
+      });
+      if (out.translatedText) {
+        $('draftInput').value = out.translatedText;
+        c.latest_draft_text = out.translatedText;
+        c.latest_draft_english = eng;
+        await putOne('clients', c);
+        toast(lang.label + ' updated — tap Copy');
+      }
+    } catch (err) {
+      toast(err.message || 'Translate failed');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'To ' + lang.label;
     }
   });
   $('draftReplyBtn').addEventListener('click', generateDraftActive);
@@ -944,7 +1115,7 @@ function bindEvents() {
   });
   $('pasteSubmitBtn').addEventListener('click', async () => {
     if (!state.online) { toast('Connect to save & draft'); return; }
-    const text = $('pasteText').value.trim();
+    const text = cleanDisplayText($('pasteText').value);
     if (!text) { toast('Paste a message first'); return; }
     const btn = $('pasteSubmitBtn');
     btn.disabled = true;
