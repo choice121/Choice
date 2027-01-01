@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { handleCors, jsonOk, jsonErr } from '../_shared/cors.ts';
 import { sendEmail } from '../_shared/send-email.ts';
+import { syncCustomerLifecycle } from '../_shared/customer-sync.ts';
 import {
   applicationConfirmationHtml,
   adminNotificationHtml,
@@ -736,6 +737,7 @@ Deno.serve(async (req: Request) => {
 
   // Optional per-client share overrides: resolve server-side from active, unrevoked, unexpired share token
   let shareOverrides: ClientOverridesSnapshot = {};
+  let matchedShareId: string | null = null;
   const rawShareToken = fv(fields['_share_token'] || fields['share_token']);
   if (rawShareToken && SHARE_TOKEN_RE.test(rawShareToken)) {
     try {
@@ -749,6 +751,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (shareData?.id) {
+        matchedShareId = String(shareData.id);
         const { data: linkRow } = await supabase
           .from('property_share_properties')
           .select('client_overrides')
@@ -1804,6 +1807,24 @@ Deno.serve(async (req: Request) => {
   }
 
   const portalUploadToken = await createPortalUploadToken(appId, email);
+
+  await syncCustomerLifecycle(supabase, {
+    appId,
+    propertyId: propId,
+    shareId: matchedShareId,
+    shareToken: rawShareToken || null,
+    email,
+    phone,
+    fullName: `${firstName} ${lastName}`.trim(),
+    curationStage: 'applied',
+    appStatus: 'pending',
+    feeStatus: pendingInsert.payment_status as string,
+    creditBalance: appliedCreditId ? 0 : undefined,
+    lastEmailType: 'application_confirmation',
+    nextAction: pendingInsert.payment_status === 'paid'
+      ? 'Review submitted application & verify documents'
+      : 'Follow up on application fee confirmation & screening readiness',
+  });
 
   return jsonOk({
     success: true,
