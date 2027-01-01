@@ -348,11 +348,11 @@ export async function hydrateAndVerifyPropertiesBatch(
                 lng,
                 apiKey: geoapifyKey,
                 includeReverseGeocode: true,
-                timeoutMs: 4000,
+                timeoutMs: 10500,
               })
             : Promise.resolve(null),
           !hasSchoolDistrict
-            ? fetchLevel2CensusSchoolDistrict({ lat, lng, timeoutMs: 4000 })
+            ? fetchLevel2CensusSchoolDistrict({ lat, lng, timeoutMs: 6000 })
             : Promise.resolve(null),
         ];
 
@@ -630,7 +630,7 @@ export function composeAlignedFallbackDescription(params: {
   // 10 distinct non-template opening hooks so no two properties share first 3 words
   const hookIdx = params.index % 10;
   const interiorBits = [
-    f.flooring.length ? `${f.flooring.slice(0, 2).join(' and ').toLowerCase()} flooring` : null,
+    f.flooring.length ? (() => { const ft = f.flooring.slice(0, 2).join(' and ').toLowerCase(); return /floor|tile|carpet|wood|vinyl|plank|laminate/i.test(ft) ? ft : `${ft} flooring`; })() : null,
     f.appliances.length ? `kitchen appliances including ${f.appliances.slice(0, 3).join(', ').toLowerCase()}` : null,
     f.amenities.length ? f.amenities.slice(0, 3).join(', ').toLowerCase() : null,
   ].filter(Boolean);
@@ -821,13 +821,13 @@ export async function generateSituationAwareDescriptions(
       const gRes = await generateDescriptionWithGeminiPool(adminClient, {
         prompt: promptLines,
         temperature: 0.35,
-        maxOutputTokens: 450,
+        maxOutputTokens: 650,
       });
       lastQuotaStatus = gRes.quotaStatus;
       if (gRes.alertSent) anyAlertSent = true;
 
       if (gRes.ok && gRes.text) {
-        let candidate = stripForbiddenEndingSentencesAndAppendCta(gRes.text, assignedCta);
+        let candidate = scrubManualDescriptionLeaksOnly(stripForbiddenEndingSentencesAndAppendCta(gRes.text.replace(/[*#_`]+/g, ' '), assignedCta)) || stripForbiddenEndingSentencesAndAppendCta(gRes.text, assignedCta);
         let check = validateManualDescription({
           description: candidate,
           originalDescription: rawOriginal,
@@ -851,12 +851,12 @@ export async function generateSituationAwareDescriptions(
           const gRepair = await generateDescriptionWithGeminiPool(adminClient, {
             prompt: repairPrompt,
             temperature: 0.25,
-            maxOutputTokens: 450,
+            maxOutputTokens: 650,
           });
           lastQuotaStatus = gRepair.quotaStatus;
           if (gRepair.alertSent) anyAlertSent = true;
           if (gRepair.ok && gRepair.text) {
-            candidate = stripForbiddenEndingSentencesAndAppendCta(gRepair.text, assignedCta);
+            candidate = scrubManualDescriptionLeaksOnly(stripForbiddenEndingSentencesAndAppendCta(gRepair.text.replace(/[*#_`]+/g, ' '), assignedCta)) || stripForbiddenEndingSentencesAndAppendCta(gRepair.text, assignedCta);
             check = validateManualDescription({
               description: candidate,
               originalDescription: rawOriginal,

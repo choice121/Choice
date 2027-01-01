@@ -273,7 +273,7 @@ export async function fetchLevel2GeoapifyInsights(params: {
   }
 
   const doFetch = params.fetchImpl || fetch;
-  const timeoutMs = Math.min(Math.max(params.timeoutMs ?? 4000, 500), 10_000);
+  const timeoutMs = Math.min(Math.max(params.timeoutMs ?? 8000, 500), 12_000);
 
   const placesUrl = new URL('https://api.geoapify.com/v2/places');
   placesUrl.searchParams.set('apiKey', key);
