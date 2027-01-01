@@ -22,7 +22,7 @@ import {
   ingestExternalInquiry,
   verifyAssistantAccess,
 } from '../../_lib/assistant-core.js';
-import { onRequestPost as handleQuickDraftPost } from './quick-draft.js';
+
 
 export async function onRequest(context) {
   const { request, env } = context;
@@ -140,9 +140,7 @@ export async function onRequest(context) {
     }
 
     // 11. POST /api/assistant/mobile-quick
-    if (pathname === '/api/assistant/mobile-quick' && method === 'POST') {
-      return handleQuickDraftPost(context);
-    }
+    
 
     // 12. POST /api/assistant/generate-reply
     if (pathname === '/api/assistant/generate-reply' && method === 'POST') {
