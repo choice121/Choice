@@ -2096,8 +2096,9 @@ Deno.serve(async (req) => {
         catalogMatches++;
       }
 
-      const shouldAutoTopUpNow = runNow && catalogMatches < 4;
-      if (catalogMatches >= 4 || runNow) {
+      const forceScrape = body.force_scrape === true;
+      const shouldAutoTopUpNow = forceScrape || (runNow && catalogMatches < targetQty);
+      if (catalogMatches >= 4 || runNow || forceScrape) {
         const out = await executeMatchAndFill({
           city: city!,
           state,

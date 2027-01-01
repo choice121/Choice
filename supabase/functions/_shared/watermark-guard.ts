@@ -484,7 +484,7 @@ export async function screenPropertyWatermarks(
     temperature: 0.05,
     maxOutputTokens: 700,
     responseMimeType: 'application/json',
-    preferredModel: 'gemini-2.5-flash',
+    preferredModel: 'gemini-3.5-flash-lite',
     timeoutMs: 18000,
     minLength: 10,
   });

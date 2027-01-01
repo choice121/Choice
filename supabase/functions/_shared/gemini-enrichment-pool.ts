@@ -108,7 +108,8 @@ export interface GeminiPoolHealthSummary {
 }
 
 const DEFAULT_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
-const FALLBACK_MODEL = 'gemini-2.5-flash';
+const FALLBACK_MODEL = 'gemini-2.5-flash-lite';
+const EXTRA_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-flash'];
 
 export function getDailySoftCap(): number {
   const raw = Number(Deno.env.get('GEMINI_ENRICHMENT_DAILY_CAP') || '');
@@ -534,7 +535,7 @@ export async function generateTextWithGeminiPool(
   let anyAlertSent = false;
 
   for (const key of usableKeys) {
-    const modelsToTry = primaryModel === FALLBACK_MODEL ? [primaryModel] : [primaryModel, FALLBACK_MODEL];
+    const modelsToTry = Array.from(new Set([primaryModel, FALLBACK_MODEL, ...EXTRA_FALLBACK_MODELS].filter(Boolean)));
     for (let mIdx = 0; mIdx < modelsToTry.length; mIdx++) {
       const model = modelsToTry[mIdx];
       try {
@@ -623,8 +624,13 @@ export async function generateTextWithGeminiPool(
         }
 
         const errBody = await res.text().catch(() => '');
-        if (res.status === 404 && mIdx === 0 && modelsToTry.length > 1) {
+        if (res.status === 404 && mIdx < modelsToTry.length - 1) {
           continue;
+        }
+        if (res.status === 404) {
+          lastError = `HTTP 404: Gemini model not found (${model})`;
+          lastStatus = 'model_unavailable';
+          break;
         }
 
         const classified = classifyGeminiFailure(res.status, errBody);
