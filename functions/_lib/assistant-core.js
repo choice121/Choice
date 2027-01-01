@@ -1,3 +1,5 @@
+import { sendWebPushNotification } from './web-push.js';
+
 // Shared Supabase-backed Customer Memory & AI Inquiry Assistant core for Cloudflare Pages Functions
 
 const DEFAULT_SUPABASE_URL = 'https://tlfmwetmhthpyrytrcfo.supabase.co';
@@ -938,7 +940,7 @@ function normalizePhoneE164(raw) {
   return null;
 }
 
-async function tryGeminiPolish(env, { draftText, customer, incomingMessage, operatorNotes, policies }) {
+async function tryGeminiPolish(env, { draftText, customer, incomingMessage, operatorNotes, policies, learnedRules = [] }) {
   const apiKey = String(env?.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
   const sysPrompt = [
@@ -949,6 +951,7 @@ async function tryGeminiPolish(env, { draftText, customer, incomingMessage, oper
     'Never invent addresses, payment handles, phone numbers, or prices not provided in the draft.',
     'Return ONLY the single polished reply message under 480 characters.',
     policies?.holding_policy ? `Holding policy: ${policies.holding_policy}` : '',
+    Array.isArray(learnedRules) && learnedRules.length > 0 ? `Operator-taught permanent AI rules (MUST obey): ${learnedRules.map((r) => r.rule_text).join(' | ')}` : '',
   ].filter(Boolean).join(' ');
 
   const userPrompt = [
@@ -983,7 +986,7 @@ export async function generateReply(env, { customerId, incomingMessage, operator
   if (!customerId) throw new Error('customerId is required');
   const customer = await getCustomer(env, customerId);
   if (!customer) throw new Error(`Customer not found for id: ${customerId}`);
-  const policies = await getPolicies(env);
+  const [policies, learnedRules] = await Promise.all([getPolicies(env), listLearnedRules(env)]);
   const preferenceUpdates = extractPreferenceUpdates(incomingMessage);
   const result = generateDomainFallbackResponse({
     customer,
@@ -1005,6 +1008,7 @@ export async function generateReply(env, { customerId, incomingMessage, operator
     incomingMessage,
     operatorNotes: cleanNote,
     policies,
+    learnedRules,
   });
   if (geminiPolished) {
     primaryDraft = cleanText(geminiPolished);
@@ -1116,7 +1120,16 @@ export async function ingestExternalInquiry(env, payload = {}) {
     metadata: { external_message_id: extMsgId, subject: payload.subject || null },
   });
 
-  const replyDraft = await generateReply(env, { customerId: customer.id, incomingMessage: rawBodyText });
+  const [replyDraft] = await Promise.all([
+    generateReply(env, { customerId: customer.id, incomingMessage: rawBodyText }),
+    dispatchCopilotWebPush(env, {
+      title: `New ${channel.toUpperCase()} from ${customer.full_name || customer.alias || (phoneLast4 ? 'Client *' + phoneLast4 : 'Prospect')}`,
+      body: rawBodyText.slice(0, 140),
+      url: `/copilot/?tab=chats&customer=${encodeURIComponent(customer.id)}`,
+      tag: `inbound-${customer.id}`,
+      customerId: customer.id,
+    }).catch(() => {}),
+  ]);
   return {
     ok: true,
     deduplicated: false,
@@ -1169,7 +1182,7 @@ export async function verifyAssistantAccess(request, env, allowInboundSecret = f
       });
       const roles = rRes.ok ? await rRes.json().catch(() => []) : [];
       if (Array.isArray(roles) && roles.length > 0) {
-        return { ok: true, actor: user.email || user.id };
+        return { ok: true, actor: user.email || user.id, userId: user.id };
       }
       return { ok: false, status: 403, error: 'admin_required' };
     }
@@ -1184,4 +1197,314 @@ export async function verifyAssistantAccess(request, env, allowInboundSecret = f
   }
 
   return { ok: false, status: 401, error: 'invalid_session' };
+}
+
+
+// ============================================================================
+// Mobile Copilot — Learned AI Rules, AI Coach, Voice Notes, Delta Sync & Web Push
+// ============================================================================
+
+export async function listLearnedRules(env) {
+  try {
+    const res = await sbFetch(
+      env,
+      '/rest/v1/assistant_rule_feedback?active=eq.true&order=created_at.desc&limit=50',
+    );
+    if (res.ok) {
+      const rows = await res.json().catch(() => []);
+      return Array.isArray(rows) ? rows : [];
+    }
+  } catch (_) {}
+  return [];
+}
+
+export async function saveLearnedRule(env, { rule_text, category = 'general', example_before = null, example_after = null, created_by = 'operator' }) {
+  const clean = String(rule_text || '').trim();
+  if (!clean) throw new Error('rule_text is required');
+  const res = await sbFetch(env, '/rest/v1/assistant_rule_feedback', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({
+      rule_text: clean,
+      category: String(category || 'general').trim().slice(0, 40),
+      example_before: example_before ? String(example_before).slice(0, 600) : null,
+      example_after: example_after ? String(example_after).slice(0, 600) : null,
+      active: true,
+      created_by: String(created_by || 'operator').slice(0, 80),
+      updated_at: new Date().toISOString(),
+    }),
+  });
+  const rows = res.ok ? await res.json().catch(() => []) : [];
+  if (!res.ok) throw new Error('Failed to save learned rule');
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
+export async function deleteLearnedRule(env, ruleId) {
+  if (!ruleId) throw new Error('rule_id is required');
+  const res = await sbFetch(env, '/rest/v1/assistant_rule_feedback?id=eq.' + encodeURIComponent(ruleId), {
+    method: 'PATCH',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ active: false, updated_at: new Date().toISOString() }),
+  });
+  return res.ok;
+}
+
+const PRESET_INSTRUCTIONS = {
+  warmer: 'Make this reply warmer, calmer, and more encouraging while staying concise and clear.',
+  shorter: 'Condense this reply under 240 characters while keeping every key detail crisp and polite.',
+  eviction_friendly: 'Reassure the applicant calmly that we focus on practical, second-chance rental options and individualized review without making approval guarantees.',
+  payment_reassure: 'Calmly clarify that there is no fixed public payment account, we send transaction-specific payment details tied to their Application ID directly, and they receive an official PDF receipt with QR verification immediately.',
+  push_apply: 'Encourage them cleanly to submit their application through the property page on choice-properties-site.pages.dev (noting the $50 per-adult fee with 30-day credit protection if not approved).',
+  push_curated: 'Invite them warmly to review their curated home options and reply with their top 1 or 2 favorites so we can coordinate the next step.',
+};
+
+export async function coachDraft(env, {
+  customerId,
+  currentDraft = '',
+  instruction = '',
+  preset = '',
+  saveRule = false,
+  ruleCategory = 'tone',
+  actor = 'operator',
+}) {
+  if (!customerId) throw new Error('customerId is required');
+  const [customer, policies, learnedRules] = await Promise.all([
+    getCustomer(env, customerId),
+    getPolicies(env),
+    listLearnedRules(env),
+  ]);
+  if (!customer) throw new Error('Customer not found');
+
+  const presetInstr = preset ? (PRESET_INSTRUCTIONS[preset] || '') : '';
+  const customInstr = String(instruction || '').trim();
+  const combinedInstruction = [presetInstr, customInstr].filter(Boolean).join(' ');
+  if (!combinedInstruction) {
+    throw new Error('instruction or preset is required');
+  }
+
+  let savedRule = null;
+  if (saveRule && customInstr) {
+    savedRule = await saveLearnedRule(env, {
+      rule_text: customInstr,
+      category: ruleCategory || 'general',
+      example_before: currentDraft || null,
+      created_by: actor,
+    });
+  }
+
+  const recentMsgs = Array.isArray(customer.messages) ? customer.messages.slice(-6) : [];
+  const lastCustomerMsg = [...recentMsgs].reverse().find((m) => m.sender === 'customer')?.message_text || '';
+  const baseDraft = String(currentDraft || '').trim() || (
+    await generateReply(env, { customerId, incomingMessage: lastCustomerMsg || 'Checking in', operatorNotes: combinedInstruction })
+  ).draftText;
+
+  const activeRulesList = savedRule ? [savedRule, ...learnedRules] : learnedRules;
+  const apiKey = String(env?.GEMINI_API_KEY || '').trim();
+  let finalDraft = baseDraft;
+  let modelUsed = 'deterministic-coach-fallback';
+
+  if (apiKey) {
+    const sysPrompt = [
+      'You are the Choice Properties Leasing Copilot AI editor.',
+      'Rewrite the coordinator reply strictly following the OPERATOR_TWIST_INSTRUCTION and all LEARNED_RULES.',
+      'Rules: plain text only (zero markdown/asterisks/bullets), under 480 characters, calm and helpful.',
+      'Never mention AI, bots, Zillow, Section 8/vouchers, credit score cutoffs, 3x income rules, or security deposit dollar amounts.',
+      'If payments are mentioned, state there is no fixed public payment account, coordinator shares per-transaction details tied to Application ID, and official PDF receipts with QR verification are issued.',
+      activeRulesList.length > 0 ? 'LEARNED_RULES: ' + activeRulesList.map((r) => '- ' + r.rule_text).join(' ') : '',
+    ].filter(Boolean).join(' ');
+
+    const userPrompt = [
+      'CLIENT MEMORY: ' + JSON.stringify({
+        name: customer.full_name || customer.alias,
+        city: customer.target_city,
+        beds: customer.target_beds,
+        budget: customer.max_budget,
+        client_cue: customer.client_cue,
+        credit_concerns: customer.credit_concerns,
+        eviction_history: customer.eviction_history,
+        linked_app_id: customer.linked_app_id,
+      }),
+      recentMsgs.length ? 'RECENT CHAT:\n' + recentMsgs.map((m) => m.sender + ': ' + m.message_text).join('\n') : '',
+      'CURRENT DRAFT: ' + baseDraft,
+      'OPERATOR_TWIST_INSTRUCTION: ' + combinedInstruction,
+      'Return ONLY the updated plain-text message ready to paste into Google Voice.',
+    ].filter(Boolean).join('\n\n');
+
+    try {
+      const gRes = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(apiKey),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: sysPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: { temperature: 0.35, maxOutputTokens: 260 },
+          }),
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+      if (gRes.ok) {
+        const gJson = await gRes.json().catch(() => null);
+        const rawOut = gJson?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (typeof rawOut === 'string' && rawOut.trim()) {
+          finalDraft = scrubClientCopy(rawOut.trim()).replace(/\s{2,}/g, ' ').trim();
+          modelUsed = 'gemini-3.5-flash-lite';
+        }
+      }
+    } catch (_) {}
+  }
+
+  return {
+    ok: true,
+    customerId,
+    draftText: finalDraft,
+    modelUsed,
+    savedRule,
+    rulesAppliedCount: activeRulesList.length,
+  };
+}
+
+export async function extractAndSaveVoiceNote(env, { customerId, noteText, author = 'Operator (iPhone)' }) {
+  if (!customerId) throw new Error('customerId is required');
+  const cleanNote = String(noteText || '').trim();
+  if (!cleanNote) throw new Error('note_text is required');
+
+  const note = await addNote(env, customerId, { note_text: cleanNote, author });
+  const extracted = extractPreferenceUpdates(cleanNote);
+  if (/eviction|broken lease|2nd chance|second chance/i.test(cleanNote)) {
+    extracted.client_cue = 'eviction_friendly';
+  } else if (/voucher|section 8|budget|tight/i.test(cleanNote)) {
+    extracted.client_cue = 'simpler_upkeep';
+  } else if (/low deposit|move[- ]in cost|low upfront/i.test(cleanNote)) {
+    extracted.client_cue = 'low_upfront';
+  } else if (/credit/i.test(cleanNote)) {
+    extracted.client_cue = extracted.client_cue || 'credit_building';
+  }
+
+  let updatedCustomer = null;
+  if (Object.keys(extracted).length > 0) {
+    updatedCustomer = await updateCustomer(env, customerId, extracted);
+  }
+  return { ok: true, note, detectedUpdates: extracted, customer: updatedCustomer };
+}
+
+export async function getMobileCopilotSync(env, { since = null, limit = 150 } = {}) {
+  const [snapRes, curRes, rules, policies, msgRes] = await Promise.all([
+    sbFetch(env, '/rest/v1/rpc/copilot_priority_snapshot', {
+      method: 'POST',
+      body: JSON.stringify({ p_limit: Math.min(Math.max(Number(limit) || 150, 10), 250) }),
+    }),
+    sbFetch(
+      env,
+      '/rest/v1/client_curation_queue?order=updated_at.desc&limit=45',
+    ),
+    listLearnedRules(env),
+    getPolicies(env),
+    since
+      ? sbFetch(env, '/rest/v1/customer_conversations?created_at=gt.' + encodeURIComponent(since) + '&order=created_at.asc&limit=150')
+      : sbFetch(env, '/rest/v1/customer_conversations?order=created_at.desc&limit=120'),
+  ]);
+
+  const clientsRaw = snapRes.ok ? await snapRes.json().catch(() => []) : [];
+  const clients = Array.isArray(clientsRaw) ? clientsRaw : [];
+  const curationsRaw = curRes.ok ? await curRes.json().catch(() => []) : [];
+  const curations = Array.isArray(curationsRaw) ? curationsRaw : [];
+  const recentMessagesRaw = msgRes.ok ? await msgRes.json().catch(() => []) : [];
+  const recentMessages = Array.isArray(recentMessagesRaw) ? recentMessagesRaw : [];
+
+  const counts = {
+    total_clients: clients.length,
+    needs_reply: clients.filter((c) => c.workflow_stage === 'needs_reply').length,
+    curation_ready: curations.filter((c) => c.status === 'pending_approval').length,
+    scraping: curations.filter((c) => c.status === 'scraping').length,
+    paid_review: clients.filter((c) => c.workflow_stage === 'paid_review').length,
+    app_unpaid: clients.filter((c) => c.workflow_stage === 'app_unpaid').length,
+    follow_up: clients.filter((c) => c.workflow_stage === 'follow_up').length,
+  };
+
+  return {
+    ok: true,
+    server_time: new Date().toISOString(),
+    delta: Boolean(since),
+    vapid_public_key: String(env?.VAPID_PUBLIC_KEY || '').trim() || null,
+    counts,
+    clients,
+    curations,
+    rules,
+    policies,
+    recent_messages: recentMessages,
+  };
+}
+
+export async function subscribeCopilotPush(env, { userId = null, subscription, deviceLabel = 'iPhone Copilot' }) {
+  const endpoint = String(subscription?.endpoint || '').trim();
+  const p256dh = String(subscription?.keys?.p256dh || '').trim();
+  const auth = String(subscription?.keys?.auth || '').trim();
+  if (!endpoint || !p256dh || !auth) {
+    throw new Error('Valid push subscription endpoint and keys (p256dh, auth) are required');
+  }
+  const nowIso = new Date().toISOString();
+  const res = await sbFetch(env, '/rest/v1/copilot_push_subscriptions?on_conflict=endpoint', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+    body: JSON.stringify({
+      user_id: userId,
+      endpoint,
+      p256dh,
+      auth,
+      device_label: String(deviceLabel || 'iPhone Copilot').slice(0, 80),
+      enabled: true,
+      last_error: null,
+      updated_at: nowIso,
+    }),
+  });
+  const rows = res.ok ? await res.json().catch(() => []) : [];
+  if (!res.ok) throw new Error('Failed to store push subscription');
+  return Array.isArray(rows) && rows[0] ? rows[0] : { endpoint };
+}
+
+export async function dispatchCopilotWebPush(env, { title, body, url = '/copilot/', tag = 'choice-copilot', customerId = null }) {
+  if (!String(env?.VAPID_PUBLIC_KEY || '').trim() || !String(env?.VAPID_PRIVATE_KEY || '').trim()) {
+    return { ok: false, skipped: true, reason: 'vapid_not_configured', sent: 0 };
+  }
+  const subRes = await sbFetch(env, '/rest/v1/copilot_push_subscriptions?enabled=eq.true&select=*');
+  if (!subRes.ok) return { ok: false, sent: 0 };
+  const subs = await subRes.json().catch(() => []);
+  if (!Array.isArray(subs) || subs.length === 0) return { ok: true, sent: 0, reason: 'no_subscribers' };
+
+  let sent = 0;
+  let disabled = 0;
+  const nowIso = new Date().toISOString();
+  for (const sub of subs) {
+    try {
+      const r = await sendWebPushNotification(env, sub, {
+        title: title || 'Choice Copilot',
+        body: body || 'New pending update ready for your review.',
+        url,
+        tag,
+        customerId,
+        timestamp: Date.now(),
+      });
+      if (r.ok) {
+        sent++;
+        await sbFetch(env, '/rest/v1/copilot_push_subscriptions?id=eq.' + encodeURIComponent(sub.id), {
+          method: 'PATCH',
+          body: JSON.stringify({ last_pushed_at: nowIso, last_error: null, updated_at: nowIso }),
+        }).catch(() => {});
+      } else if (r.gone) {
+        disabled++;
+        await sbFetch(env, '/rest/v1/copilot_push_subscriptions?id=eq.' + encodeURIComponent(sub.id), {
+          method: 'PATCH',
+          body: JSON.stringify({ enabled: false, last_error: 'HTTP ' + r.status + ' gone', updated_at: nowIso }),
+        }).catch(() => {});
+      } else if (!r.skipped) {
+        await sbFetch(env, '/rest/v1/copilot_push_subscriptions?id=eq.' + encodeURIComponent(sub.id), {
+          method: 'PATCH',
+          body: JSON.stringify({ last_error: String(r.error || r.status || 'push_failed').slice(0, 200), updated_at: nowIso }),
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }
+  return { ok: true, sent, disabled, total: subs.length };
 }

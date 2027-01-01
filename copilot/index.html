@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="/js/cp-error-reporter.js?v=1798786712964"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#090d16">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Choice">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Choice Copilot</title>
+  <link rel="manifest" href="/copilot/manifest.json">
+  <link rel="apple-touch-icon" sizes="180x180" href="/copilot/icons/icon-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/copilot/icons/icon-192.png">
+  <link rel="stylesheet" href="/copilot/css/copilot.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Status Bar -->
+    <header class="topbar">
+      <div class="brand-row">
+        <span class="brand-dot" id="connDot"></span>
+        <span class="brand-title">Choice Copilot</span>
+        <span class="sync-pill" id="syncPill">Ready</span>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="rulesBtn" title="AI Taught Rules" aria-label="AI Rules">🧠</button>
+        <button class="icon-btn" id="settingsBtn" title="Alerts & PIN Lock" aria-label="Settings">🔔</button>
+        <button class="icon-btn hidden" id="quickLockBtn" title="Lock Copilot" aria-label="Lock">🔒</button>
+      </div>
+    </header>
+
+    <!-- Search -->
+    <div class="search-wrap">
+      <input type="search" id="searchInput" class="search-input" placeholder="Search name, phone *last4, city, App ID...">
+    </div>
+
+    <!-- Stage Filter Chips (shown cleanly on Clients/Curations tabs) -->
+    <div class="chip-row hidden" id="stageChips">
+      <button class="chip active" data-stage="all">All</button>
+      <button class="chip" data-stage="needs_reply">Needs Reply</button>
+      <button class="chip" data-stage="curation_ready">Batch Ready</button>
+      <button class="chip" data-stage="paid_review">Paid Review</button>
+      <button class="chip" data-stage="app_unpaid">Unpaid App</button>
+      <button class="chip" data-stage="follow_up">Follow-Up</button>
+    </div>
+
+    <!-- Main Scroll Area -->
+    <main class="tab-content" id="mainFeed"></main>
+
+    <!-- WhatsApp-Speed Bottom Nav -->
+    <nav class="bottom-nav" aria-label="Main Tabs">
+      <button class="nav-tab active" data-tab="action">
+        <span class="nav-ico">⚡</span>
+        <span>Action</span>
+        <span class="nav-badge hidden" id="badgeAction">0</span>
+      </button>
+      <button class="nav-tab" data-tab="chats">
+        <span class="nav-ico">💬</span>
+        <span>Chats</span>
+        <span class="nav-badge hidden" id="badgeChats">0</span>
+      </button>
+      <button class="nav-tab" data-tab="clients">
+        <span class="nav-ico">👥</span>
+        <span>Clients</span>
+      </button>
+      <button class="nav-tab" data-tab="curations">
+        <span class="nav-ico">🏠</span>
+        <span>Curations</span>
+        <span class="nav-badge hidden" id="badgeCurations">0</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Slide-in Thread & AI Coach Screen -->
+  <section class="overlay-page" id="threadView" aria-hidden="true">
+    <div class="thread-header">
+      <button class="back-btn" id="threadBackBtn">‹ Back</button>
+      <div style="flex:1;min-width:0">
+        <div id="threadName" style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Client</div>
+        <div id="threadSub" style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Syncing memory...</div>
+      </div>
+      <button class="btn sm" id="threadClientBtn">Memory</button>
+    </div>
+
+    <div class="memory-strip">
+      <button class="memory-toggle" id="memToggleBtn">
+        <span id="memSummaryLine">Memory & Situation</span>
+        <span>▾</span>
+      </button>
+      <div class="memory-body hidden" id="memDetailsBody"></div>
+    </div>
+
+    <div class="messages-scroll" id="messagesScroll"></div>
+
+    <div class="composer-dock">
+      <div class="twist-chips" id="twistChips">
+        <button class="twist-chip" data-preset="warmer">✨ Warmer</button>
+        <button class="twist-chip" data-preset="shorter">⚡ Shorter</button>
+        <button class="twist-chip" data-preset="eviction_friendly">🤝 2nd Chance</button>
+        <button class="twist-chip" data-preset="payment_reassure">🛡️ Payment Reassure</button>
+        <button class="twist-chip" data-preset="push_apply">📝 Nudge Apply</button>
+        <button class="twist-chip" data-preset="push_curated">🏠 Push Options</button>
+      </div>
+
+      <div class="twist-row">
+        <input type="text" id="twistInput" class="twist-input" placeholder="Tell AI how to twist or improve...">
+        <button class="btn sm primary" id="twistGoBtn">Twist</button>
+      </div>
+      <label class="rule-check">
+        <input type="checkbox" id="saveRuleCheck">
+        <span>Remember this as a permanent AI rule across future chats</span>
+      </label>
+
+      <textarea id="draftTextarea" class="draft-box" placeholder="AI draft or custom reply appears here..."></textarea>
+
+      <div class="btn-row" style="margin-top:0">
+        <button class="btn green" style="flex:1" id="copyGvBtn">📋 Copy for GV</button>
+        <button class="btn primary" id="markSentBtn">✓ Log Sent</button>
+        <a class="btn" id="openGvLink" href="googlevoice://" target="_blank" rel="noopener">GV App</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Slide-in Client Memory & Voice Note Screen -->
+  <section class="overlay-page" id="clientDetailView" aria-hidden="true">
+    <div class="thread-header">
+      <button class="back-btn" id="clientBackBtn">‹ Back</button>
+      <div style="flex:1;min-width:0">
+        <div id="cdName" style="font-weight:700;font-size:15px">Client Profile</div>
+        <div id="cdStage" style="font-size:11px;color:#94a3b8">Stage</div>
+      </div>
+      <button class="btn sm primary" id="cdOpenChatBtn">Open Chat</button>
+    </div>
+    <div class="tab-content" id="cdBody"></div>
+  </section>
+
+  <!-- Auth Sign-In Modal (Shown only when no Supabase session exists) -->
+  <div class="modal-backdrop hidden" id="authModal">
+    <div class="modal-card">
+      <div style="font-size:19px;font-weight:800">Choice Pocket Copilot</div>
+      <div style="font-size:13px;color:#94a3b8">Sign in once with your Admin account to sync live chats, clients, and curated batches to this iPhone.</div>
+      <input type="email" id="loginEmail" class="field" placeholder="Admin email" autocomplete="email">
+      <input type="password" id="loginPassword" class="field" placeholder="Password" autocomplete="current-password">
+      <div id="loginError" style="font-size:12px;color:#fca5a5" class="hidden"></div>
+      <button class="btn primary" id="loginSubmitBtn" style="height:44px">Sign In & Sync</button>
+    </div>
+  </div>
+
+  <!-- 4-Digit Quick PIN Lock Screen -->
+  <div class="modal-backdrop hidden" id="pinModal">
+    <div class="modal-card" style="text-align:center">
+      <div style="font-size:18px;font-weight:800">Copilot Locked</div>
+      <div style="font-size:12px;color:#94a3b8" id="pinSubLabel">Enter your 4-digit PIN</div>
+      <div class="pin-dots" id="pinDots">
+        <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
+      </div>
+      <div class="keypad" id="pinKeypad">
+        <button class="key-btn" data-k="1">1</button><button class="key-btn" data-k="2">2</button><button class="key-btn" data-k="3">3</button>
+        <button class="key-btn" data-k="4">4</button><button class="key-btn" data-k="5">5</button><button class="key-btn" data-k="6">6</button>
+        <button class="key-btn" data-k="7">7</button><button class="key-btn" data-k="8">8</button><button class="key-btn" data-k="9">9</button>
+        <button class="key-btn" data-k="clear" style="font-size:13px">Clear</button><button class="key-btn" data-k="0">0</button><button class="key-btn" data-k="del" style="font-size:15px">⌫</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rules & Settings Modals -->
+  <div class="modal-backdrop hidden" id="rulesModal">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="font-size:17px">🧠 Permanent AI Coaching Rules</strong>
+        <button class="btn sm" id="closeRulesBtn">Done</button>
+      </div>
+      <div style="font-size:12px;color:#94a3b8">Every rule added here is automatically obeyed across future replies and AI twists.</div>
+      <div class="twist-row">
+        <input type="text" id="newRuleInput" class="twist-input" placeholder="e.g. Never quote deposit dollar amounts">
+        <button class="btn sm primary" id="addRuleBtn">Add</button>
+      </div>
+      <div id="rulesList" style="display:flex;flex-direction:column;gap:8px;max-height:46dvh;overflow-y:auto"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="font-size:17px">🔔 iPhone Alerts & Lock</strong>
+        <button class="btn sm" id="closeSettingsBtn">Done</button>
+      </div>
+      <div id="iosInstallHint" style="font-size:12px;background:#1e293b;padding:10px;border-radius:10px;color:#cbd5e1">
+        <strong>iPhone App Mode ($0):</strong> In Safari tap <strong>Share → Add to Home Screen</strong> to remove browser bars, cache offline, and unlock iOS lock-screen push notifications.
+      </div>
+      <button class="btn primary" id="enablePushBtn">Enable Lock-Screen Push Alerts</button>
+      <button class="btn" id="testPushBtn">Send Test Notification to This iPhone</button>
+      <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;display:flex;flex-direction:column;gap:8px">
+        <strong style="font-size:14px">Quick Privacy PIN Lock</strong>
+        <div class="twist-row">
+          <input type="tel" maxlength="4" id="setPinInput" class="twist-input" placeholder="Set 4-digit PIN">
+          <button class="btn sm primary" id="savePinBtn">Save PIN</button>
+          <button class="btn sm" id="clearPinBtn">Disable</button>
+        </div>
+      </div>
+      <button class="btn" id="forceResyncBtn">Force Full Sync Now</button>
+      <button class="btn" id="signOutBtn" style="color:#fca5a5">Sign Out</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toastEl"></div>
+
+  <script defer src="/config.js"></script>
+  <script defer src="/js/supabase.min.js?v=1798786712964"></script>
+  <script type="module" src="/copilot/js/copilot.js"></script>
+</body>
+</html>

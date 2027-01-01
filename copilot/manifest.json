@@ -1,0 +1,31 @@
+{
+  "id": "/copilot/",
+  "name": "Choice Copilot",
+  "short_name": "Choice",
+  "description": "Choice Properties mobile Pocket Copilot for live chats, AI coaching, client priority stages, and curated batches.",
+  "start_url": "/copilot/",
+  "scope": "/copilot/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "icons": [
+    {
+      "src": "/copilot/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/copilot/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/copilot/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -21,6 +21,14 @@ import {
   generateReply,
   ingestExternalInquiry,
   verifyAssistantAccess,
+  getMobileCopilotSync,
+  coachDraft,
+  listLearnedRules,
+  saveLearnedRule,
+  deleteLearnedRule,
+  extractAndSaveVoiceNote,
+  subscribeCopilotPush,
+  dispatchCopilotWebPush,
 } from '../../_lib/assistant-core.js';
 
 
@@ -345,6 +353,110 @@ export async function onRequest(context) {
         errors_count: finData?.errors || 0,
         purged_at: finData?.purged_at || new Date().toISOString(),
       });
+    }
+
+
+    // 21. GET /api/assistant/sync (Mobile Pocket Copilot Delta Sync)
+    if (pathname === '/api/assistant/sync' && method === 'GET') {
+      const since = urlObj.searchParams.get('since') || null;
+      const limit = Number(urlObj.searchParams.get('limit') || 150);
+      const syncData = await getMobileCopilotSync(env, { since, limit });
+      return jsonResponse(syncData);
+    }
+
+    // 22. POST /api/assistant/coach (AI Draft Twist + Persistent Rule Coaching)
+    if (pathname === '/api/assistant/coach' && method === 'POST') {
+      const body = await readBody(request);
+      const customerId = body.customerId || body.customer_id;
+      if (!customerId) return jsonResponse({ ok: false, error: 'customerId is required' }, 400);
+      const res = await coachDraft(env, {
+        customerId,
+        currentDraft: body.currentDraft || body.current_draft || '',
+        instruction: body.instruction || '',
+        preset: body.preset || '',
+        saveRule: body.saveRule === true || body.save_rule === true,
+        ruleCategory: body.ruleCategory || body.rule_category || 'tone',
+        actor: authCheck.actor || 'operator',
+      });
+      return jsonResponse(res);
+    }
+
+    // 23. GET/POST/DELETE /api/assistant/rules (Permanent Learned AI Rules)
+    if (pathname === '/api/assistant/rules' && method === 'GET') {
+      const rules = await listLearnedRules(env);
+      return jsonResponse({ ok: true, rules });
+    }
+    if (pathname === '/api/assistant/rules' && method === 'POST') {
+      const body = await readBody(request);
+      const rule = await saveLearnedRule(env, {
+        rule_text: body.rule_text || body.rule || '',
+        category: body.category || 'general',
+        example_before: body.example_before || null,
+        example_after: body.example_after || null,
+        created_by: authCheck.actor || 'operator',
+      });
+      return jsonResponse({ ok: true, rule }, 201);
+    }
+    const delRuleMatch = pathname.match(/^\/api\/assistant\/rules\/([^/]+)$/);
+    if (delRuleMatch && method === 'DELETE') {
+      await deleteLearnedRule(env, decodeURIComponent(delRuleMatch[1]));
+      return jsonResponse({ ok: true });
+    }
+
+    // 24. POST /api/assistant/voice-note (Save Internal Note + Auto-Extract Client Preferences)
+    if (pathname === '/api/assistant/voice-note' && method === 'POST') {
+      const body = await readBody(request);
+      const customerId = body.customerId || body.customer_id;
+      const noteText = body.noteText || body.note_text || body.text;
+      if (!customerId || !noteText) return jsonResponse({ ok: false, error: 'customerId and noteText are required' }, 400);
+      const out = await extractAndSaveVoiceNote(env, {
+        customerId,
+        noteText,
+        author: authCheck.actor || 'Operator (iPhone)',
+      });
+      return jsonResponse(out, 201);
+    }
+
+    // 25. Web Push (iPhone Home-Screen Lock-Screen Alerts, $0 Cost)
+    if (pathname === '/api/assistant/vapid-public-key' && method === 'GET') {
+      return jsonResponse({ ok: true, publicKey: String(env?.VAPID_PUBLIC_KEY || '').trim() || null });
+    }
+    if (pathname === '/api/assistant/push/subscribe' && method === 'POST') {
+      const body = await readBody(request);
+      const sub = await subscribeCopilotPush(env, {
+        userId: authCheck.userId || null,
+        subscription: body.subscription || body,
+        deviceLabel: body.deviceLabel || body.device_label || 'iPhone Copilot',
+      });
+      return jsonResponse({ ok: true, subscription: sub }, 201);
+    }
+    if (pathname === '/api/assistant/push/test' && method === 'POST') {
+      const body = await readBody(request);
+      const result = await dispatchCopilotWebPush(env, {
+        title: body.title || 'Choice Copilot Live',
+        body: body.body || 'Lock-screen alerts are active for incoming chats and curated batches.',
+        url: '/copilot/?tab=action',
+        tag: 'copilot-test',
+      });
+      return jsonResponse(result);
+    }
+
+    // 26. POST /api/assistant/curation-action (Unified Proxy to client-curation Edge Function)
+    if (pathname === '/api/assistant/curation-action' && method === 'POST') {
+      const body = await readBody(request);
+      const { url, serviceKey } = getSupabaseConfig(env);
+      if (!url || !serviceKey) return jsonResponse({ ok: false, error: 'supabase_unconfigured' }, 503);
+      const curRes = await fetch(`${url}/functions/v1/client-curation`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+        body: JSON.stringify(body),
+      });
+      const curData = await curRes.json().catch(() => ({ ok: false, error: 'invalid_curation_response' }));
+      return jsonResponse(curData, curRes.ok ? 200 : curRes.status);
     }
 
     return jsonResponse({ ok: false, error: 'Endpoint not found' }, 404);

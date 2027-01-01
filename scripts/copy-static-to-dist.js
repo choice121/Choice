@@ -39,6 +39,7 @@ function copyRecursive(src, dest) {
 // 1. Copy directories
 const dirsToCopy = [
   'admin',
+  'copilot',
   'apply',
   'landlord',
   'tenant',
@@ -138,7 +139,7 @@ function stampHtmlAssets(dir) {
     if (!entry.name.endsWith('.html')) continue;
     const raw = fs.readFileSync(full, 'utf8');
     const updated = raw.replace(
-      /((?:src|href)=["'])(\/(?:(?:apply|admin|tenant|landlord|auth)\/)?(?:js|css)\/[^"'?#]+\.(?:js|css))(?:\?[^"'#]*)?(["'])/gi,
+      /((?:src|href)=["'])(\/(?:(?:apply|admin|copilot|tenant|landlord|auth)\/)?(?:js|css)\/[^"'?#]+\.(?:js|css))(?:\?[^"'#]*)?(["'])/gi,
       (_m, prefix, assetPath, quote) => {
         if (assetPath === '/config.js' || assetPath === '/apply/config.js') {
           return `${prefix}${assetPath}${quote}`;
