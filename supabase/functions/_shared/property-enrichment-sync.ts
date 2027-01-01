@@ -627,8 +627,11 @@ export function composeAlignedFallbackDescription(params: {
     : `${f.city}, ${f.state}`;
   const addr = f.address || `${f.city} residence`;
 
-  // 10 distinct non-template opening hooks so no two properties share first 3 words
-  const hookIdx = params.index % 10;
+  // 16 distinct non-template opening hooks incorporating property address hash + index for extreme diversity
+  const addrStr = String(params.row.address || params.row.id || params.index);
+  let hashVal = 0;
+  for (let cI = 0; cI < addrStr.length; cI++) { hashVal = (hashVal * 31 + addrStr.charCodeAt(cI)) % 1000; }
+  const hookIdx = (params.index + hashVal) % 16;
   const interiorBits = [
     f.flooring.length ? (() => { const ft = f.flooring.slice(0, 2).join(' and ').toLowerCase(); return /floor|tile|carpet|wood|vinyl|plank|laminate/i.test(ft) ? ft : `${ft} flooring`; })() : null,
     f.appliances.length ? `kitchen appliances including ${f.appliances.slice(0, 3).join(', ').toLowerCase()}` : null,
@@ -788,7 +791,8 @@ export async function generateSituationAwareDescriptions(
         : { credit_policy: 'flexible_score' };
 
     const promptLines = [
-      'Write an original, natural, Fair-Housing-compliant rental listing description in plain text (zero markdown headings, zero asterisks, zero emojis).',
+      'Write an original, highly unique, Fair-Housing-compliant rental listing description in plain text (zero markdown headings, zero asterisks, zero emojis).',
+      'CRITICAL DIVERSITY REQUIREMENT: You are writing descriptions for multiple properties in the same city. Every description must sound completely distinct, focusing specifically on this property\'s unique address name, exact bedroom/bathroom count, specific square footage, unique interior features, and distinct neighborhood positioning so no two properties look or read similarly.',
       `WRITING VOICE PERSONA (${persona.id}): Structure = ${persona.format}. Style = ${persona.voice}. Second-chance placement = ${persona.sc_placement}.`,
       `WORD COUNT TARGET: Between ${wordBand.min} and ${wordBand.max} words total.`,
       situationGuidance,
