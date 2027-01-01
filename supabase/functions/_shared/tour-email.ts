@@ -336,16 +336,16 @@ export const STAGE_META: Record<TourStage, StageCopy> = {
     accent: '#065f46',
     accentSoft: '#ecfdf5',
     border: '#6ee7b7',
-    badgeEn: '★ EXCLUSIVE HOLD — RESERVED FOR YOU',
-    badgeEs: '★ RESERVA EXCLUSIVA — APARTADA PARA USTED',
-    labelEn: 'VIP · Holding Verified',
-    labelEs: 'VIP · Reserva Verificada',
-    inviteTitleEn: 'Your Exclusive Reserved-Home Walkthrough',
-    inviteTitleEs: 'Su Recorrido Exclusivo de Vivienda Reservada',
-    inviteIntroEn: (addr) => `Your reservation payment for <strong>${addr}</strong> is <strong>verified</strong> and the property is held exclusively for your household. Select your preferred walkthrough time below — your details are already prefilled.`,
-    inviteIntroEs: (addr) => `Su pago de reserva para <strong>${addr}</strong> está <strong>verificado</strong> y la propiedad está reservada exclusivamente para su hogar. Elija su horario preferido a continuación — sus datos ya están precargados.`,
-    confirmTitleEn: 'VIP Reserved-Home Tour Pass Confirmed',
-    confirmTitleEs: 'Pase VIP de Recorrido Confirmado',
+    badgeEn: 'Reserved Home · Walkthrough Ready',
+    badgeEs: 'Vivienda Reservada · Recorrido Listo',
+    labelEn: 'Reserved · Verified',
+    labelEs: 'Reservada · Verificada',
+    inviteTitleEn: 'Schedule Your Reserved-Home Walkthrough',
+    inviteTitleEs: 'Programe su Recorrido de Vivienda Reservada',
+    inviteIntroEn: (addr) => `Your reservation for <strong>${addr}</strong> is <strong>verified</strong> and the property is held for your household. Select your preferred walkthrough window below to lock in your time — your household details are prefilled.`,
+    inviteIntroEs: (addr) => `Su reserva para <strong>${addr}</strong> está <strong>verificada</strong> y la propiedad está apartada para su hogar. Seleccione su horario preferido para apartar su visita — sus datos ya están precargados.`,
+    confirmTitleEn: 'Reserved-Home Walkthrough Confirmed',
+    confirmTitleEs: 'Recorrido de Vivienda Reservada Confirmado',
     nextStepEn: 'After your walkthrough, our team will finalize and send your Residential Lease Agreement for electronic signature. 100% of your verified reservation payment is credited toward your move-in balance.',
     nextStepEs: 'Después de su recorrido, nuestro equipo enviará su Contrato de Arrendamiento para firma electrónica. El 100% de su pago de reserva verificado se acredita a su saldo de mudanza.',
     isVip: true,
@@ -372,7 +372,7 @@ export const STAGE_META: Record<TourStage, StageCopy> = {
 
 export const STATUS_LABELS: Record<TourStatus, { en: string; es: string }> = {
   invite_sent: { en: 'Invitation Sent', es: 'Invitación Enviada' },
-  pending_confirmation: { en: 'Awaiting Admin Confirmation', es: 'Esperando Confirmación' },
+  pending_confirmation: { en: 'Finalizing Your Tour Pass', es: 'Finalizando su Pase' },
   confirmed: { en: 'Confirmed', es: 'Confirmado' },
   rescheduled: { en: 'Rescheduled', es: 'Reprogramado' },
   completed: { en: 'Completed', es: 'Completado' },
@@ -607,7 +607,7 @@ function renderVipSummaryBlock(ctx: TourEmailContext): string {
 
   return `
   <div class="box-vip">
-    <div class="label" style="color:#065f46">${lang === 'es' ? '★ Resumen de su Reserva Exclusiva' : '★ Exclusive Reservation Summary'}</div>
+    <div class="label" style="color:#065f46">${lang === 'es' ? 'Resumen de su Reserva Confirmada' : 'Confirmed Reservation Summary'}</div>
     <table class="kv">
       ${v.receipt_number ? `<tr><td>${lang === 'es' ? 'Recibo Oficial' : 'Official Receipt'}</td><td style="font-family:monospace;font-weight:700">${escapeHtml(v.receipt_number)}</td></tr>` : ''}
       ${v.reservation_amount != null ? `<tr><td>${lang === 'es' ? 'Pago de Reserva Verificado' : 'Verified Reservation Payment'}</td><td style="font-weight:700;color:#065f46">${formatMoney(v.reservation_amount)}</td></tr>` : ''}
@@ -691,8 +691,8 @@ export function tourInviteEmail(ctx: TourEmailContext): { subject: string; html:
   const heading = lang === 'es' ? meta.inviteTitleEs : meta.inviteTitleEn;
 
   const subject = lang === 'es'
-    ? (meta.isVip ? `★ Invitación VIP de Recorrido — ${ctx.property_address}` : `Invitación a Recorrido — ${ctx.property_address}`)
-    : (meta.isVip ? `★ Exclusive Reserved-Home Tour Invitation — ${ctx.property_address}` : `Property Tour Invitation — ${ctx.property_address}`);
+    ? (meta.isVip ? `Recorrido de Vivienda Reservada — ${ctx.property_address}` : `Invitación a Recorrido — ${ctx.property_address}`)
+    : (meta.isVip ? `Reserved-Home Walkthrough Invitation — ${ctx.property_address}` : `Property Tour Invitation — ${ctx.property_address}`);
 
   const html = renderShell(ctx, {
     pageTitle: subject,
@@ -731,20 +731,20 @@ export function tourRequestReceivedEmail(ctx: TourEmailContext): { subject: stri
   const when = escapeHtml(formatTourDateTime(ctx.scheduled_at, tz, lang));
 
   const subject = lang === 'es'
-    ? `Solicitud de Recorrido Recibida — ${ctx.property_address}`
-    : `Tour Time Request Received — ${ctx.property_address}`;
+    ? `Horario de Recorrido Registrado — ${ctx.property_address}`
+    : `Tour Time Selected — ${ctx.property_address}`;
 
   const html = renderShell(ctx, {
     pageTitle: subject,
-    heading: lang === 'es' ? 'Solicitud de Horario Recibida' : 'Tour Time Request Received',
-    statusText: lang === 'es' ? '⧗ Pendiente de Confirmación Final' : '⧗ Pending Final Admin Confirmation',
-    statusBg: '#fffbeb',
-    statusColor: '#b45309',
+    heading: lang === 'es' ? 'Horario de Recorrido Registrado' : 'Tour Time Selected — Finalizing Your Pass',
+    statusText: lang === 'es' ? '✓ Horario Seleccionado — Preparando Pase' : '✓ Time Locked In — Preparing Confirmation Pass',
+    statusBg: '#eff6ff',
+    statusColor: '#1d4ed8',
     bodyHtml: `
       <p class="greeting">${lang === 'es' ? `Hola ${name},` : `Hello ${name},`}</p>
       <p class="lead">${lang === 'es'
-        ? `Recibimos su preferencia de horario para recorrer <strong>${addr}</strong>. Nuestro equipo revisará y enviará su confirmación oficial junto con la invitación de calendario en breve.`
-        : `We received your requested tour time for <strong>${addr}</strong>. Our team will review and send your official confirmation pass and calendar invite shortly.`}</p>
+        ? `Su horario seleccionado para recorrer <strong>${addr}</strong> quedó registrado en nuestro sistema de programación. Su pase oficial y su invitación de calendario se enviarán en breve.`
+        : `Your selected walkthrough time for <strong>${addr}</strong> has been locked into our scheduling system. Your official tour pass, arrival details, and calendar invite will arrive shortly.`}</p>
       <div class="box">
         <div class="label">${lang === 'es' ? 'Resumen de su Solicitud' : 'Requested Tour Details'}</div>
         <table class="kv">
@@ -808,8 +808,8 @@ export function tourConfirmedEmail(ctx: TourEmailContext): { subject: string; ht
   const heading = lang === 'es' ? meta.confirmTitleEs : meta.confirmTitleEn;
 
   const subject = lang === 'es'
-    ? (meta.isVip ? `★ Pase VIP Confirmado — ${ctx.property_address}` : `Recorrido Confirmado — ${ctx.property_address}`)
-    : (meta.isVip ? `★ VIP Tour Pass Confirmed — ${ctx.property_address}` : `Tour Confirmed — ${ctx.property_address}`);
+    ? (meta.isVip ? `Pase de Recorrido Confirmado — ${ctx.property_address}` : `Recorrido Confirmado — ${ctx.property_address}`)
+    : (meta.isVip ? `Reserved-Home Tour Pass Confirmed — ${ctx.property_address}` : `Tour Confirmed — ${ctx.property_address}`);
 
   const html = renderShell(ctx, {
     pageTitle: subject,
@@ -1008,8 +1008,8 @@ export function buildTourSmsTemplates(ctx: TourEmailContext): { en: string; es: 
   if (ctx.status === 'invite_sent' && link) {
     if (ctx.stage === 'approved_holding_verified') {
       return {
-        en: `Hi ${first}! Your reservation for ${addr} is verified and the home is exclusively held for you. Choose your VIP tour time here (expires soon): ${link}`,
-        es: `¡Hola ${first}! Su reserva para ${addr} está verificada y la vivienda está apartada exclusivamente para usted. Elija su horario VIP aquí: ${link}`,
+        en: `Hi ${first}! Your reservation for ${addr} is verified and the home is held for your household. Choose your walkthrough time here: ${link}`,
+        es: `¡Hola ${first}! Su reserva para ${addr} está verificada y la vivienda está apartada para usted. Elija su horario de recorrido aquí: ${link}`,
       };
     }
     return {
@@ -1021,8 +1021,8 @@ export function buildTourSmsTemplates(ctx: TourEmailContext): { en: string; es: 
   if (ctx.status === 'confirmed' || ctx.status === 'rescheduled') {
     if (ctx.stage === 'approved_holding_verified') {
       return {
-        en: `Hi ${first}, your VIP reserved-home tour for ${addr} is confirmed for ${when}. Pass: ${ctx.tour_code}. Please bring valid photo ID.${link ? ` Details: ${link}` : ''}`,
-        es: `Hola ${first}, su recorrido VIP para ${addr} está confirmado para el ${whenEs}. Pase: ${ctx.tour_code}. Traiga identificación oficial vigente.${link ? ` Detalles: ${link}` : ''}`,
+        en: `Hi ${first}, your reserved-home walkthrough for ${addr} is confirmed for ${when}. Pass: ${ctx.tour_code}. Please bring valid photo ID.${link ? ` Details: ${link}` : ''}`,
+        es: `Hola ${first}, su recorrido de vivienda reservada para ${addr} está confirmado para el ${whenEs}. Pase: ${ctx.tour_code}. Traiga identificación oficial vigente.${link ? ` Detalles: ${link}` : ''}`,
       };
     }
     return {
