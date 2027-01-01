@@ -33,8 +33,8 @@ function cleanGoogleVoiceBody_(rawText) {
     'YOUR ACCOUNT',
     'To respond to this text message',
     'To reply to this SMS',
-    'Google Voice',
-    'help.google.com'
+    'help.google.com/voice',
+    'Google LLC'
   ];
   for (var i = 0; i < stopMarkers.length; i++) {
     var idx = text.indexOf(stopMarkers[i]);

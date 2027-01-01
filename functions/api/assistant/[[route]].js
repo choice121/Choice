@@ -139,17 +139,14 @@ export async function onRequest(context) {
       return jsonResponse({ ok: true, deleted });
     }
 
-    // 11. POST /api/assistant/mobile-quick
-    
-
     // 12. POST /api/assistant/generate-reply
     if (pathname === '/api/assistant/generate-reply' && method === 'POST') {
       const body = await readBody(request);
-      const { customerId, incomingMessage } = body;
+      const { customerId, incomingMessage, operatorNotes } = body;
       if (!customerId || !incomingMessage) {
         return jsonResponse({ ok: false, error: 'customerId and incomingMessage are required' }, 400);
       }
-      const replyResult = await generateReply(env, { customerId, incomingMessage });
+      const replyResult = await generateReply(env, { customerId, incomingMessage, operatorNotes: typeof operatorNotes === 'string' ? operatorNotes : '' });
       return jsonResponse({ ok: true, ...replyResult });
     }
 
@@ -187,9 +184,10 @@ export async function onRequest(context) {
     // 16. GET /api/assistant/active-properties
     if (pathname === '/api/assistant/active-properties' && method === 'GET') {
       const city = urlObj.searchParams.get('city') || '';
+      const vis = urlObj.searchParams.get('visibility') === 'active' ? 'status=eq.active' : 'status=in.(active,private_placement)';
       const { url, serviceKey, anonKey } = getSupabaseConfig(env);
       const readKey = serviceKey || anonKey;
-      let queryUrl = `${url}/rest/v1/properties?status=eq.active&select=id,title,address,city,state,zip,monthly_rent,bedrooms,bathrooms,property_type,status&order=updated_at.desc&limit=30`;
+      let queryUrl = `${url}/rest/v1/properties?${vis}&source_status=neq.off_market&select=id,title,address,city,state,zip,monthly_rent,bedrooms,bathrooms,property_type,status,availability_state&order=updated_at.desc&limit=40`;
       if (city) {
         queryUrl += `&city=ilike.*${encodeURIComponent(city)}*`;
       }

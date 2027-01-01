@@ -419,7 +419,6 @@ Deno.serve(async (req: Request) => {
         curationStage: 'holding_paid',
         holdingStatus: 'verified',
         holdingAmount: Number(amount) || undefined,
-        creditBalance: 0,
         nextAction: 'Schedule walkthrough & prepare Lease Agreement',
       });
       return jsonOk({

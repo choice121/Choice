@@ -237,7 +237,7 @@ async function probeZillowUrlAvailability(url: string): Promise<{ status: 'FOR_R
     if (/"homeStatus"\s*:\s*"(?:FOR_RENT)"/i.test(snippet) || />\s*For rent\s*</i.test(snippet)) {
       return { status: 'FOR_RENT', httpStatus, reason: 'confirmed_for_rent' };
     }
-    if (/"homeStatus"\s*:\s*"(?:RECENTLY_RENTED|OFF_MARKET|FOR_SALE|PENDING|SOLD)"/i.test(snippet) || /Off market|No longer available/i.test(snippet)) {
+    if (/"homeStatus"\s*:\s*"(?:RECENTLY_RENTED|OFF_MARKET|FOR_SALE|PENDING|SOLD)"/i.test(snippet) || /<span[^>]*>\s*(?:Off market|Sold|Pending)\s*<\/span>/i.test(snippet)) {
       return { status: 'off_market', httpStatus, reason: 'confirmed_off_market' };
     }
     return { status: 'needs_review', httpStatus, reason: 'inconclusive_html' };
@@ -729,7 +729,8 @@ Deno.serve(async (req) => {
       }
 
       const selectedIds = finalCandidates.map((c) => String(c.id));
-      const shareAlias = `${city.toUpperCase().replace(/[^A-Z0-9]+/g, '-')}-${minBeds}BR-${targetMinRent}-${targetMaxRent}-${new Date().toISOString().slice(0, 10)}`.slice(0, 80);
+      const shareSuffix = crypto.randomUUID().slice(0, 4).toUpperCase();
+      const shareAlias = `${city.toUpperCase().replace(/[^A-Z0-9]+/g, '-')}-${minBeds}BR-${targetMinRent}-${targetMaxRent}-${new Date().toISOString().slice(0, 10)}-${shareSuffix}`.slice(0, 80);
 
       const shareRes = await fetch(`${supabaseUrl}/functions/v1/property-share`, {
         method: 'POST',
@@ -829,7 +830,7 @@ Deno.serve(async (req) => {
 
     // ── 4. LIST QUEUES (Pending Replies, Curations, Future Move-Ins, Catalog Health) ──
     if (action === 'list_queues') {
-      const [custRes, curRes, propHealthRes] = await Promise.all([
+      const [custRes, curRes, healthRpcRes] = await Promise.all([
         adminClient
           .from('customer_profiles')
           .select('id, alias, full_name, phone_last4, contact_info, target_city, target_beds, target_baths, max_budget, move_in_date, target_move_in_date, move_in_window, curation_stage, client_cue, source_channel, interested_property_ids, next_action, last_activity_at, linked_app_id, linked_property_id, application_status, application_fee_status, holding_status, holding_amount, credit_balance, tour_status, tour_code, tour_scheduled_at, last_email_type, last_email_at')
@@ -841,16 +842,13 @@ Deno.serve(async (req) => {
           .in('status', ['pending_approval', 'pending_strategy', 'scraping', 'scheduled_future'])
           .order('created_at', { ascending: false })
           .limit(50),
-        adminClient
-          .from('properties')
-          .select('id, source_status, last_verified_at')
-          .in('status', ['active', 'private_placement'])
-          .limit(5000),
+        adminClient.rpc('curation_catalog_health'),
       ]);
-
       const customers = Array.isArray(custRes.data) ? custRes.data : [];
       const curations = Array.isArray(curRes.data) ? curRes.data : [];
-      const props = Array.isArray(propHealthRes.data) ? propHealthRes.data : [];
+      const catalogHealth = healthRpcRes?.data && typeof healthRpcRes.data === 'object'
+        ? healthRpcRes.data
+        : { total_catalog: 0, active_public: 0, private_placement: 0, fresh_verified_48h: 0, retired_off_market: 0, with_zillow_ref: 0, stale_count: 0 };
 
       const pendingReplies = customers.filter((c) =>
         ['new_lead', 'csr_pending_reply', 'qualified_ready'].includes(String(c.curation_stage || 'new_lead')),
@@ -868,17 +866,6 @@ Deno.serve(async (req) => {
         Boolean(c.tour_status)
       );
 
-      let fresh48h = 0;
-      let offMarket = 0;
-      const nowMs = Date.now();
-      for (const p of props) {
-        if (p.source_status === 'off_market') offMarket++;
-        const lv = p.last_verified_at ? Date.parse(String(p.last_verified_at)) : NaN;
-        if (Number.isFinite(lv) && nowMs - lv <= FRESHNESS_HOURS * 3600 * 1000 && p.source_status !== 'off_market') {
-          fresh48h++;
-        }
-      }
-
       return jsonResp({
         ok: true,
         pending_replies: pendingReplies,
@@ -886,12 +873,7 @@ Deno.serve(async (req) => {
         future_move_ins: futureMoveIns,
         favorites_followups: favoritesFollowups,
         follow_ups: followUps,
-        catalog_health: {
-          total_catalog: props.length,
-          fresh_verified_48h: fresh48h,
-          retired_off_market: offMarket,
-          stale_count: Math.max(0, props.length - fresh48h - offMarket),
-        },
+        catalog_health: catalogHealth,
       }, 200, origin);
     }
 
@@ -945,32 +927,9 @@ Deno.serve(async (req) => {
     // ── 6. WARM MARKET AUDIT ─────────────────────────────────────────────────
     if (action === 'warm_market_audit') {
       const markets = ['Oklahoma City', 'Tulsa', 'Dallas', 'Charlotte', 'Columbus', 'San Antonio'];
-      const { data: rows, error: mErr } = await adminClient
-        .from('properties')
-        .select('id, city, state, bedrooms, monthly_rent, source_status, last_verified_at, neighborhood, year_built, lot_size_sqft')
-        .in('status', ['active', 'private_placement'])
-        .in('city', markets)
-        .limit(3500);
+      const { data: summary, error: mErr } = await adminClient.rpc('curation_warm_market_audit', { p_markets: markets });
       if (mErr) return jsonResp({ ok: false, error: mErr.message }, 500, origin);
-
-      const summary: Record<string, { total: number; active_candidate: number; fresh_48h: number; off_market: number; missing_specs: number }> = {};
-      for (const m of markets) summary[m] = { total: 0, active_candidate: 0, fresh_48h: 0, off_market: 0, missing_specs: 0 };
-
-      for (const r of (rows || []) as Array<Record<string, unknown>>) {
-        const c = String(r.city || '');
-        const bucket = summary[c];
-        if (!bucket) continue;
-        bucket.total++;
-        if (r.source_status === 'off_market') {
-          bucket.off_market++;
-        } else {
-          bucket.active_candidate++;
-          if (isFreshWithinHours(r, FRESHNESS_HOURS)) bucket.fresh_48h++;
-        }
-        if (!r.year_built || !r.lot_size_sqft || !r.neighborhood) bucket.missing_specs++;
-      }
-
-      return jsonResp({ ok: true, markets: summary }, 200, origin);
+      return jsonResp({ ok: true, markets: summary || {} }, 200, origin);
     }
 
     return jsonResp({ ok: false, error: 'invalid_action', action }, 400, origin);

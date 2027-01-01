@@ -25,9 +25,11 @@ function cleanStr(v: unknown): string | null {
   return typeof v === 'string' && v.trim() ? v.trim() : null;
 }
 
-function extractLast4(phone: unknown): string | null {
+function normalizePhoneE164(phone: unknown): string | null {
   const digits = String(phone || '').replace(/\D/g, '');
-  return digits.length >= 4 ? digits.slice(-4) : null;
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
+  return null;
 }
 
 export async function syncCustomerLifecycle(
@@ -39,13 +41,13 @@ export async function syncCustomerLifecycle(
     const appId = cleanStr(event.appId);
     const shareId = cleanStr(event.shareId);
     const shareToken = cleanStr(event.shareToken);
-    const email = cleanStr(event.email)?.toLowerCase() || null;
-    const last4 = extractLast4(event.phone);
+    const emailLower = cleanStr(event.email)?.toLowerCase() || null;
+    const phoneE164 = normalizePhoneE164(event.phone);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let cust: Record<string, any> | null = null;
 
-    // 1. Match via existing linked_app_id
+    // 1. Match via existing linked_app_id (exact)
     if (appId) {
       const { data } = await supabase
         .from('customer_profiles')
@@ -56,7 +58,7 @@ export async function syncCustomerLifecycle(
       if (data) cust = data;
     }
 
-    // 2. Match via shareId or shareToken in client_curation_queue
+    // 2. Match via shareId or shareToken in client_curation_queue (exact)
     if (!cust && (shareId || shareToken)) {
       const q = supabase
         .from('client_curation_queue')
@@ -76,29 +78,28 @@ export async function syncCustomerLifecycle(
       }
     }
 
-    // 3. Match via email in contact_info
-    if (!cust && email) {
-      const { data } = await supabase
+    // 3. Match via exact lowercase email (never substring LIKE or unescaped wildcards)
+    if (!cust && emailLower) {
+      const { data: exactRow } = await supabase
         .from('customer_profiles')
         .select('*')
-        .ilike('contact_info', `%${email}%`)
+        .eq('email_lower', emailLower)
         .order('last_activity_at', { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (data) cust = data;
+      if (exactRow) cust = exactRow;
     }
 
-    // 4. Match via phone_last4 (only if unique recent match)
-    if (!cust && last4) {
-      const { data: rows } = await supabase
+    // 4. Match via exact E.164 phone number (never unsafe phone_last4 collision matching)
+    if (!cust && phoneE164) {
+      const { data: phoneRow } = await supabase
         .from('customer_profiles')
         .select('*')
-        .eq('phone_last4', last4)
+        .eq('phone_e164', phoneE164)
         .order('last_activity_at', { ascending: false })
-        .limit(2);
-      if (Array.isArray(rows) && rows.length === 1) {
-        cust = rows[0];
-      }
+        .limit(1)
+        .maybeSingle();
+      if (phoneRow) cust = phoneRow;
     }
 
     if (!cust?.id) {
@@ -113,6 +114,8 @@ export async function syncCustomerLifecycle(
 
     if (appId) patch.linked_app_id = appId;
     if (cleanStr(event.propertyId)) patch.linked_property_id = cleanStr(event.propertyId);
+    if (emailLower && !cust.email_lower) patch.email_lower = emailLower;
+    if (phoneE164 && !cust.phone_e164) patch.phone_e164 = phoneE164;
     if (cleanStr(event.fullName) && (!cust.full_name || String(cust.full_name).trim() === '')) {
       patch.full_name = cleanStr(event.fullName);
     }
@@ -134,18 +137,6 @@ export async function syncCustomerLifecycle(
       patch.last_email_at = nowIso;
     }
     if (cleanStr(event.nextAction)) patch.next_action = cleanStr(event.nextAction);
-
-    // Sync existing JSONB `data` mirror cleanly if `data` object exists
-    if (cust.data && typeof cust.data === 'object') {
-      const nextData = { ...(cust.data as Record<string, unknown>) };
-      if (patch.application_status) nextData.application_status = patch.application_status;
-      if (patch.application_fee_status) nextData.application_fee_status = patch.application_fee_status;
-      if (patch.holding_status) nextData.holding_status = patch.holding_status;
-      if (patch.tour_status) nextData.tour_status = patch.tour_status;
-      if (patch.linked_app_id) nextData.linked_app_id = patch.linked_app_id;
-      nextData.updated_at = nowIso;
-      patch.data = nextData;
-    }
 
     const { error } = await supabase
       .from('customer_profiles')

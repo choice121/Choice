@@ -4102,7 +4102,7 @@ class RentalApplication {
                 browseListings: 'Explorar Propiedades Disponibles',
                 newApplication: 'Enviar Nueva Solicitud',
                 reapplicationPolicyTitle: 'Protección de Reaplicación',
-                reapplicationPolicyText: 'Si su solicitud no es aprobada tras el pago (o se retira antes de iniciar la revisión), recibe <strong>2 créditos reutilizables de solicitud</strong> vigentes durante 30 días (máx. 2 activos). Las solicitudes aprobadas concluyen la evaluación y no conservan créditos gratuitos si no continúa o si otro solicitante asegura la vivienda primero. <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Crédito</a>',
+                reapplicationPolicyText: 'Si su solicitud no es aprobada tras el pago (o se retira antes de iniciar la revisión), recibe <strong>2 créditos reutilizables de solicitud</strong> vigentes durante 30 días (máx. 2 activos). Las solicitudes aprobadas concluyen la evaluación y no conservan créditos gratuitos si no continúa o si otro solicitante asegura la vivienda primero. <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Crédito</a> · <a href="/holding-deposit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Depósito de Reserva (reembolso en 24 h)</a>',
                 step1YouSubmit: '1. Ingrese Sus Datos',
                 step1Desc: 'Complete sus datos del hogar, residencia y empleo.',
                 step2PaymentArranged: '2. Elija Preferencias',

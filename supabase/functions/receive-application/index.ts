@@ -1819,7 +1819,7 @@ Deno.serve(async (req: Request) => {
     curationStage: 'applied',
     appStatus: 'pending',
     feeStatus: pendingInsert.payment_status as string,
-    creditBalance: appliedCreditId ? 0 : undefined,
+    creditBalance: appliedCreditId ? remainingCreditsAfter : undefined,
     lastEmailType: 'application_confirmation',
     nextAction: pendingInsert.payment_status === 'paid'
       ? 'Review submitted application & verify documents'

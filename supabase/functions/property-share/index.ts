@@ -606,6 +606,7 @@ Deno.serve(async (req) => {
         .from('property_shares')
         .update({
           client_favorites: validFavorites,
+          client_note: note || null,
           favorites_updated_at: nowIso,
         })
         .eq('id', shareData.id);

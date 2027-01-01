@@ -12,7 +12,7 @@ export const DEFAULT_POLICIES = {
   security_deposit_rule: 'Equal to 1x monthly rent in DB; never quote in initial descriptions',
   pet_policy: 'Pet friendly (dogs and cats welcome)',
   viewing_policy: 'Applications are reviewed prior to scheduling tours.',
-  holding_policy: 'Applicable holding fees credit toward first month rent upon approved application',
+  holding_policy: '100% credited toward move-in costs upon lease execution, and 100% refundable within 24 hours prior to lease signing or if the home fails walkthrough match.',
 };
 
 const PROFILE_COLUMNS = new Set([
@@ -51,6 +51,17 @@ const PROFILE_COLUMNS = new Set([
   'client_cue',
   'source_channel',
   'external_thread_key',
+  'phone_e164',
+  'email_lower',
+  'linked_app_id',
+  'linked_property_id',
+  'holding_amount',
+  'credit_balance',
+  'tour_status',
+  'tour_code',
+  'tour_scheduled_at',
+  'last_email_type',
+  'last_email_at',
   'created_at',
   'updated_at',
   'last_activity_at',
@@ -60,7 +71,7 @@ export function corsHeaders(methods = 'GET, POST, PUT, PATCH, DELETE, OPTIONS') 
   return {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': methods,
-    'access-control-allow-headers': 'content-type, authorization',
+    'access-control-allow-headers': 'content-type, authorization, x-inbound-secret, x-import-secret',
   };
 }
 
@@ -77,7 +88,7 @@ export function jsonResponse(data, status = 200) {
 
 export function getSupabaseConfig(env = {}) {
   const url = String(env?.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/$/, '');
-  const serviceKey = String(env?.SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRsZm13ZXRtaHRocHlyeXRyY2ZvIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3NTE4MzAyNCwiZXhwIjoyMDkwNzU5MDI0fQ.oO9N8LslPcDjQrzZWiUoTkOlDBqUVHBiVhRSGLC-EPE').trim();
+  const serviceKey = String(env?.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   const anonKey = String(env?.SUPABASE_ANON_KEY || '').trim();
   return { url, serviceKey, anonKey };
 }
@@ -911,7 +922,64 @@ export function generateDomainFallbackResponse({ customer, incomingMessage, poli
   };
 }
 
-export async function generateReply(env, { customerId, incomingMessage }) {
+function constantTimeEqual(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  if (!sa || sa.length !== sb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sa.length; i++) diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  return diff === 0;
+}
+
+function normalizePhoneE164(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 10) return '+1' + digits;
+  if (digits.length === 11 && digits.startsWith('1')) return '+' + digits;
+  return null;
+}
+
+async function tryGeminiPolish(env, { draftText, customer, incomingMessage, operatorNotes, policies }) {
+  const apiKey = String(env?.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  const sysPrompt = [
+    'You are a calm, transparent, professional leasing coordinator for Choice Properties (portal: https://choice-properties-site.pages.dev).',
+    'All payments (Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, Card/Bank) are verified manually using the applicant App ID as the memo code, followed by an official PDF receipt with a QR verification link.',
+    'Holding deposits are 100% credited to move-in costs upon lease execution and 100% refundable within 24 hours prior to lease signing.',
+    'Never mention AI, bots, scams, Zillow, internal policies, or high-pressure urgency.',
+    'Never invent addresses, payment handles, phone numbers, or prices not provided in the draft.',
+    'Return ONLY the single polished reply message under 480 characters.',
+    policies?.holding_policy ? `Holding policy: ${policies.holding_policy}` : '',
+  ].filter(Boolean).join(' ');
+
+  const userPrompt = [
+    `Client message: ${incomingMessage}`,
+    operatorNotes ? `Operator guidance (MUST honor): ${operatorNotes}` : '',
+    `Base draft to polish: ${draftText}`,
+    customer?.target_city ? `Target city: ${customer.target_city}` : '',
+    customer?.max_budget ? `Max budget: ${customer.max_budget}` : '',
+  ].filter(Boolean).join('\n');
+
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig: { temperature: 0.3, maxOutputTokens: 220 },
+      }),
+      signal: AbortSignal.timeout(6500),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    const out = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    return typeof out === 'string' && out.trim() ? out.trim() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function generateReply(env, { customerId, incomingMessage, operatorNotes = '' }) {
   if (!customerId) throw new Error('customerId is required');
   const customer = await getCustomer(env, customerId);
   if (!customer) throw new Error(`Customer not found for id: ${customerId}`);
@@ -924,21 +992,35 @@ export async function generateReply(env, { customerId, incomingMessage }) {
     detectedUpdates: preferenceUpdates,
   });
 
-  const cleanText = (txt) => {
-    let out = scrubClientCopy(txt);
-    if (customer.phone_last4) {
-      out = out.replace(new RegExp(`\\b${customer.phone_last4}\\b`, 'g'), '');
-    }
-    return out;
-  };
+  const cleanText = (txt) => scrubClientCopy(String(txt || '')).replace(/\s{2,}/g, ' ').trim();
+  const cleanNote = String(operatorNotes || '').trim();
+  let primaryDraft = cleanText(result.primary);
+  if (cleanNote) {
+    primaryDraft = cleanText(`${primaryDraft} ${cleanNote}`);
+  }
+  let modelUsed = 'csr-template-engine (2027-01-01)';
+  const geminiPolished = await tryGeminiPolish(env, {
+    draftText: primaryDraft,
+    customer,
+    incomingMessage,
+    operatorNotes: cleanNote,
+    policies,
+  });
+  if (geminiPolished) {
+    primaryDraft = cleanText(geminiPolished);
+    modelUsed = 'gemini-2.5-flash';
+  }
 
   return {
     success: true,
     customerId: customer.id,
-    draftText: cleanText(result.primary),
+    draftText: primaryDraft,
     stage: result.stage,
-    options: result.options.map((o) => ({ ...o, text: cleanText(o.text) })),
-    modelUsed: 'zero-key-csr-engine (2026-12-31.v2)',
+    options: result.options.map((o, idx) => ({
+      ...o,
+      text: idx === 0 ? primaryDraft : cleanText(o.text),
+    })),
+    modelUsed,
     detectedUpdates: preferenceUpdates,
     hasDetectedUpdates: Object.keys(preferenceUpdates).length > 0,
   };
@@ -968,7 +1050,9 @@ export async function ingestExternalInquiry(env, payload = {}) {
     }
   }
 
-  const threadKey = phoneLast4 ? `gv:${phoneLast4}` : (fromEmail ? `em:${fromEmail.toLowerCase()}` : null);
+  const phoneE164 = normalizePhoneE164(phone);
+  const emailLower = fromEmail ? fromEmail.toLowerCase() : null;
+  const threadKey = phoneE164 ? `gv:${phoneE164}` : (emailLower ? `em:${emailLower}` : null);
   let customer = null;
   if (threadKey) {
     const tkRes = await sbFetch(env, `/rest/v1/customer_profiles?external_thread_key=eq.${encodeURIComponent(threadKey)}&select=*&limit=1`);
@@ -989,6 +1073,8 @@ export async function ingestExternalInquiry(env, payload = {}) {
       full_name: fromName || null,
       phone_last4: phoneLast4 || null,
       contact_info: phone || fromEmail || null,
+      phone_e164: phoneE164,
+      email_lower: emailLower,
       source_channel: channel,
       external_thread_key: threadKey,
       curation_stage: nextStage,
@@ -999,6 +1085,8 @@ export async function ingestExternalInquiry(env, payload = {}) {
       ...extracted,
       curation_stage: nextStage,
       ...(phone || fromEmail ? { contact_info: phone || fromEmail } : {}),
+      ...(phoneE164 ? { phone_e164: phoneE164 } : {}),
+      ...(emailLower ? { email_lower: emailLower } : {}),
     });
   }
 
@@ -1054,7 +1142,7 @@ export async function verifyAssistantAccess(request, env, allowInboundSecret = f
       request.headers.get('x-import-secret') ||
       ''
     ).trim();
-    if (relaySecret && hdrSecret && relaySecret === hdrSecret) {
+    if (relaySecret && hdrSecret && constantTimeEqual(relaySecret, hdrSecret)) {
       return { ok: true, actor: 'inbound_relay' };
     }
   }
@@ -1062,7 +1150,7 @@ export async function verifyAssistantAccess(request, env, allowInboundSecret = f
   if (!token) {
     return { ok: false, status: 401, error: 'admin_auth_required' };
   }
-  if (serviceKey && token === serviceKey) {
+  if (serviceKey && constantTimeEqual(token, serviceKey)) {
     return { ok: true, actor: 'service_role' };
   }
   if (!url || !serviceKey) {

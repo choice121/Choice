@@ -805,8 +805,8 @@ Deno.serve(async (req: Request) => {
         holdingAmount: (type === 'holding_fee_received' || type === 'holding_fee_request')
           ? Number(body.fee_amount ?? app.holding_fee_amount ?? 0) || undefined
           : undefined,
-        creditBalance: type === 'denied'
-          ? Number(creditNotice?.remaining ?? 2)
+        creditBalance: type === 'denied' && creditNotice?.remaining !== undefined
+          ? Number(creditNotice.remaining)
           : (type === 'approved' ? 0 : undefined),
         lastEmailType: type,
         nextAction: nextActionMap[type] || `Last email sent: ${type}`,

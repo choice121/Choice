@@ -736,15 +736,15 @@ export function tourRequestReceivedEmail(ctx: TourEmailContext): { subject: stri
 
   const html = renderShell(ctx, {
     pageTitle: subject,
-    heading: lang === 'es' ? 'Horario de Recorrido Registrado' : 'Tour Time Selected — Finalizing Your Pass',
-    statusText: lang === 'es' ? '✓ Horario Seleccionado — Preparando Pase' : '✓ Time Locked In — Preparing Confirmation Pass',
+    heading: lang === 'es' ? 'Solicitud de Horario Recibida' : 'Tour Time Requested — Pending Confirmation',
+    statusText: lang === 'es' ? '⧗ Pendiente de Confirmación Final' : '⧗ Pending Final Confirmation',
     statusBg: '#eff6ff',
     statusColor: '#1d4ed8',
     bodyHtml: `
       <p class="greeting">${lang === 'es' ? `Hola ${name},` : `Hello ${name},`}</p>
       <p class="lead">${lang === 'es'
-        ? `Su horario seleccionado para recorrer <strong>${addr}</strong> quedó registrado en nuestro sistema de programación. Su pase oficial y su invitación de calendario se enviarán en breve.`
-        : `Your selected walkthrough time for <strong>${addr}</strong> has been locked into our scheduling system. Your official tour pass, arrival details, and calendar invite will arrive shortly.`}</p>
+        ? `Recibimos su horario preferido para recorrer <strong>${addr}</strong>. Aún está pendiente de confirmación final — confirmaremos la disponibilidad y enviaremos su pase oficial e invitación de calendario en breve.`
+        : `We received your preferred walkthrough time for <strong>${addr}</strong>. It is not yet finalized — we will confirm availability and email your official tour pass, arrival instructions, and calendar invite shortly.`}</p>
       <div class="box">
         <div class="label">${lang === 'es' ? 'Resumen de su Solicitud' : 'Requested Tour Details'}</div>
         <table class="kv">

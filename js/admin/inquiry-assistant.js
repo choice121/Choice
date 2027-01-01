@@ -12,7 +12,7 @@
   let detectedUpdates = null;
   let activeProperties = [];
   let activeQueueTab = 'pending_replies';
-  let cachedQueues = { pending_replies: [], pending_curations: [], future_move_ins: [], favorites_followups: [], catalog_health: null };
+  let cachedQueues = { pending_replies: [], pending_curations: [], future_move_ins: [], favorites_followups: [], follow_ups: [], catalog_health: null };
 
   async function getAuthHeaders(extra = {}) {
     const headers = { ...extra };
@@ -209,7 +209,7 @@
 
   async function loadRecentCustomers() {
     try {
-      const res = await fetch('/api/assistant/customers');
+      const res = await apiFetch('/api/assistant/customers');
       const data = await res.json();
       if (data.ok && data.customers) {
         renderRecentList(data.customers);
@@ -249,7 +249,7 @@
 
   async function loadActiveProperties() {
     try {
-      const res = await fetch('/api/assistant/active-properties');
+      const res = await apiFetch('/api/assistant/active-properties');
       const data = await res.json();
       if (data.ok && data.properties) {
         activeProperties = data.properties;
@@ -270,7 +270,7 @@
     collisionAlert.classList.remove('active');
 
     try {
-      const res = await fetch('/api/assistant/customers/lookup', {
+      const res = await apiFetch('/api/assistant/customers/lookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: clean })
@@ -342,7 +342,7 @@
         if (mergeOk) {
           const primaryId = matches[0].id;
           const secondaryId = matches[1].id;
-          const res = await fetch('/api/assistant/customers/link', {
+          const res = await apiFetch('/api/assistant/customers/link', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ primaryId, secondaryId })
@@ -650,7 +650,7 @@
       });
 
       // 2. Generate AI response
-      const res = await fetch('/api/assistant/generate-reply', {
+      const res = await apiFetch('/api/assistant/generate-reply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -835,7 +835,7 @@
           body: JSON.stringify(payload)
         });
       } else {
-        res = await fetch('/api/assistant/customers', {
+        res = await apiFetch('/api/assistant/customers', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
@@ -855,7 +855,7 @@
   // Policies Modal
   async function openPoliciesModal() {
     try {
-      const res = await fetch('/api/assistant/policies');
+      const res = await apiFetch('/api/assistant/policies');
       const data = await res.json();
       if (data.ok && data.policies) {
         document.getElementById('pol-fee').value = data.policies.application_fee || 50;
@@ -883,7 +883,7 @@
     };
 
     try {
-      const res = await fetch('/api/assistant/policies', {
+      const res = await apiFetch('/api/assistant/policies', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ policies: payload })
@@ -901,7 +901,7 @@
   // Backup & Restore
   async function handleExportDownload() {
     try {
-      const res = await fetch('/api/assistant/export');
+      const res = await apiFetch('/api/assistant/export');
       const data = await res.json();
       if (data.ok && data.export) {
         const str = JSON.stringify(data.export, null, 2);
@@ -926,7 +926,7 @@
     reader.onload = async (e) => {
       try {
         const jsonContent = JSON.parse(e.target.result);
-        const res = await fetch('/api/assistant/import', {
+        const res = await apiFetch('/api/assistant/import', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ backup: jsonContent })
@@ -983,6 +983,7 @@
         pending_curations: data.pending_curations || [],
         future_move_ins: data.future_move_ins || [],
         favorites_followups: data.favorites_followups || [],
+        follow_ups: data.follow_ups || [],
         catalog_health: data.catalog_health || null,
       };
       const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
@@ -990,10 +991,11 @@
       setTxt('qcount-curations', cachedQueues.pending_curations.length);
       setTxt('qcount-future', cachedQueues.future_move_ins.length);
       setTxt('qcount-favorites', cachedQueues.favorites_followups.length);
+      setTxt('qcount-followups', cachedQueues.follow_ups.length);
       const hp = document.getElementById('catalog-health-pill');
       if (hp && cachedQueues.catalog_health) {
         const h = cachedQueues.catalog_health;
-        hp.textContent = `Catalog: ${h.total_catalog} total • ${h.fresh_verified_48h} verified (48h) • ${h.retired_off_market} off-market retired`;
+        hp.textContent = `Catalog: ${h.total_catalog} total (${h.active_public ?? 0} public, ${h.private_placement ?? 0} private) • ${h.fresh_verified_48h} verified (48h) • ${h.with_zillow_ref ?? 0} Zillow refs`;
       }
       renderActiveQueue();
     } catch (e) {

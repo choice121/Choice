@@ -271,8 +271,8 @@ function renderHoldingRefundTable(locale: EmailLocale): string {
   </table>
   <p style="font-size:12px;color:#526579;margin-top:8px;line-height:1.55;">
     ${es
-      ? 'Notifíquenos por escrito en cualquier momento antes de firmar su contrato si decide no continuar y procesaremos el reembolso del 100% de su depósito de reserva con su comprobante oficial.'
-      : 'Notify Choice Properties in writing at any time before signing your lease if you decide not to proceed, and we will issue a prompt 100% refund along with an official refund receipt.'}
+      ? 'Notifíquenos por escrito en cualquier momento antes de firmar su contrato si decide no continuar y procesaremos el <strong>reembolso del 100% dentro de las 24 horas siguientes</strong> junto con su comprobante oficial.'
+      : 'Notify Choice Properties in writing at any time before signing your lease if you decide not to proceed, and we will issue a <strong>100% full refund within 24 hours</strong> along with an official refund receipt and verification link.'}
   </p>`;
 }
 
@@ -615,10 +615,10 @@ export function statusUpdateHtml(
       </div>
       ${safeReason ? `<div class="callout green"><p>${safeReason}</p></div>` : ''}
       <div class="callout amber">
-        <h4>${es ? 'Siguiente Paso y Términos de Créditos' : 'Important Next Steps &amp; Credit Terms'}</h4>
+        <h4>${es ? 'Siguientes Pasos Tranquilos y Garantía de Reembolso' : 'Your Next Steps &amp; 24-Hour Refund Protection'}</h4>
         <p>${es
-          ? 'La aprobación confirma su elegibilidad, pero <strong>la propiedad permanece disponible</strong> hasta completar los siguientes pasos y la reserva escrita o firma de contrato. Importante: debido a que su evaluación fue completada y aprobada, <strong>las solicitudes aprobadas no conservan ni generan créditos gratuitos de reaplicación</strong>. Si no continúa con este inmueble o si otro solicitante calificado lo asegura primero, aplicar a otra vivienda requerirá una nueva tarifa estándar de solicitud ($50 por adulto).'
-          : 'Approval confirms your eligibility, though the <strong>home remains active until final next steps are completed</strong>. Please reply promptly or review your Applicant Portal to proceed before another qualified applicant secures the property. <strong>Credit Terms:</strong> Because your screening review completed successfully, <strong>approved applications do not receive or carry 30-day reapplication credits</strong> — if you choose not to proceed or the home is leased to another applicant, applying for another home requires a new standard application fee ($50 per adult).'}</p>
+          ? 'Felicitaciones — su solicitud fue aprobada. Cuando esté listo, revise sus opciones en su Portal del Residente: puede (1) solicitar una <strong>reserva por escrito</strong> para apartar la vivienda mientras coordina su recorrido (100% acreditada a mudanza y <strong>100% reembolsable dentro de 24 horas</strong> antes de firmar contrato), o (2) escribirnos con cualquier pregunta antes de continuar. <br><span style="font-size:12px;color:#526579;">Nota de política: los créditos de reaplicación de 30 días aplican solo a solicitudes no aprobadas; una solicitud aprobada concluye la evaluación de esta vivienda.</span>'
+          : 'Congratulations — your application passed review. Whenever you are ready, open your Applicant Portal to choose your next step: (1) review a <strong>written reservation agreement</strong> to take the home off active marketing while coordinating your walkthrough (100% credited to move-in and <strong>100% refundable within 24 hours</strong> prior to lease signing), or (2) message our team with any questions first. <br><span style="font-size:12px;color:#526579;">Policy note: the 30-day reapplication credits apply only to applications that are not approved; approved applications complete screening for this home.</span>'}</p>
       </div>
       <div class="cta-wrap"><a class="cta-btn" href="${portal}">${es ? 'Ir a Mi Portal' : 'Open Applicant Portal'}</a></div>
       ${renderClosing(loc)}`;
@@ -897,8 +897,8 @@ export function holdingFeeRequestHtml(
     <div class="callout amber">
       <h4>${es ? 'Como Completar Su Pago de Reserva' : 'Completing Your Holding Deposit'}</h4>
       <p>${es
-        ? 'Un coordinador de arrendamiento de Choice Properties se pondrá en contacto con usted mediante su canal preferido para finalizar el pago de forma privada. La propiedad permanece abierta a otros solicitantes aprobados hasta que se confirme el depósito.'
-        : 'A Choice Properties leasing coordinator will follow up with you privately via your preferred contact method to finalize payment. The property remains available to other approved applicants until payment is confirmed.'}</p>
+        ? 'Un coordinador de Choice Properties confirmará sus instrucciones oficiales de pago por su canal preferido. <strong>Cómo verificar su pago:</strong> use siempre su ID de solicitud (<strong>${escapeHtml(appId)}</strong>) como concepto/memo, nunca enviamos solicitudes de tarjetas de regalo ni criptomonedas, y recibirá un recibo PDF oficial con enlace de verificación QR al confirmarse. Su depósito es <strong>100% reembolsable dentro de 24 horas</strong> en cualquier momento antes de firmar su contrato.'
+        : 'A Choice Properties leasing coordinator will send official payment instructions through your preferred verified contact channel. <strong>Payment Safeguards:</strong> always include your Application ID (<strong>${escapeHtml(appId)}</strong>) as the payment memo. We never request gift cards, crypto, or unverified third-party handles, and we issue an official PDF receipt with a QR verification link as soon as your payment is confirmed. Your holding deposit is <strong>100% refundable within 24 hours</strong> anytime prior to lease signing.'}</p>
     </div>
 
     ${message ? `<div class="callout"><p>${escapeHtml(message)}</p></div>` : ''}
@@ -1009,8 +1009,8 @@ export function holdingFeeReceivedHtml(
     <div class="callout blue">
       <h4>${es ? 'Recordatorio de Protección y Plazo' : 'Protection &amp; Timeline Summary'}</h4>
       <p>${es
-        ? 'Su depósito de reserva es <strong>100% reembolsable en cualquier momento antes de firmar el contrato</strong>, incluso si decide no continuar con la propiedad. Por favor espere la confirmación de <strong>Contrato Totalmente Ejecutado</strong> antes de cancelar su vivienda actual o contratar mudanza.'
-        : 'Under our Holding Deposit Policy, your holding deposit is <strong>100% fully refundable at any time prior to lease signing</strong>, even if you decide not to proceed. Please wait until you receive confirmation of a <strong>Fully Executed Lease</strong> before giving notice at your current home or scheduling movers.'}</p>
+        ? 'Su depósito de reserva es <strong>100% reembolsable dentro de 24 horas en cualquier momento antes de firmar el contrato</strong>, incluso si decide no continuar con la propiedad. Por favor espere la confirmación de <strong>Contrato Totalmente Ejecutado</strong> antes de cancelar su vivienda actual o contratar mudanza.'
+        : 'Under our Holding Deposit Policy, your holding deposit is <strong>100% fully refundable within 24 hours at any time prior to lease signing</strong>, even if you decide not to proceed. Please wait until you receive confirmation of a <strong>Fully Executed Lease</strong> before giving notice at your current home or scheduling movers.'}</p>
     </div>
     <div class="cta-wrap">
       ${receiptUrl
@@ -1642,7 +1642,7 @@ export function clientWithdrawalHtml(opts: {
     unpaid: 'Your application has been cancelled at no charge. Any existing application credits remain unaffected.',
     paid_pre_review: 'Because you withdrew after payment but before active screening began, your fee converts automatically into 2 reusable application credits under our Application Credit Policy.',
     paid_in_review: 'Because active screening review had already started, credits are not automatically issued for this withdrawal. Please reply if you have extenuating circumstances.',
-    holding_stage: 'Because you withdrew prior to signing the lease, any holding deposit paid is 100% fully refundable under our Holding Deposit Policy.',
+    holding_stage: 'Because you withdrew prior to signing the lease, any holding deposit paid is 100% fully refundable within 24 hours under our Holding Deposit Policy.',
   };
   const body = `
     <p class="greeting">${es ? `Estimado/a ${escapeHtml(opts.firstName)},` : `Dear ${escapeHtml(opts.firstName)},`}</p>
