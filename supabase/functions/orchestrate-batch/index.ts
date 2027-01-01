@@ -108,10 +108,13 @@ async function invokeEdgeFunction(params: {
   leaseToken?: string | null;
   timeoutMs?: number;
 }): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
+  const bearerToken = params.authHeader.replace(/^Bearer\s+/i, '').trim();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Authorization: params.authHeader,
-    apikey: params.apikey,
+    ...(params.apikey && !params.apikey.startsWith('sb_publishable_') && !bearerToken.startsWith('eyJ')
+      ? { apikey: params.apikey }
+      : {}),
   };
   if (params.workerId) headers['x-worker-id'] = params.workerId;
   if (params.leaseToken) headers['x-lease-token'] = params.leaseToken;
