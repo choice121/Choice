@@ -2847,7 +2847,7 @@ export async function getKeyPoolOverview(env) {
       remaining_usd_approx: apifyRemainingUsd,
       keys: apifyKeys,
     },
-    gemini: geminiRes?.ai_pool || { total_keys: 0, usable_keys: 0, keys: [] },
+    gemini: geminiRes?.ai_pool ? { ...geminiRes.ai_pool, total_keys: geminiRes.ai_pool.configured_key_count ?? geminiRes.ai_pool.total_keys ?? (geminiRes.ai_pool.keys?.length || 0), usable_keys: geminiRes.ai_pool.usable_count ?? geminiRes.ai_pool.usable_keys ?? geminiRes.ai_pool.active_count ?? 0 } : { total_keys: 0, usable_keys: 0, keys: [] },
     settings,
   };
 }

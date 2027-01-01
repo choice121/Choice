@@ -756,8 +756,10 @@ function renderPoolsCard() {
     } else {
       const g = ov.gemini || {};
       const gKeys = Array.isArray(g.keys) ? g.keys : [];
+      const usableG = g.usable_count ?? g.usable_keys ?? g.active_count ?? 0;
+      const totalG = g.configured_key_count ?? g.total_keys ?? gKeys.length;
       const reqs = gKeys.reduce((acc, k) => acc + Number(k.daily_requests || 0), 0);
-      $('geminiPoolSummary').textContent = `${g.usable_keys || 0}/${g.total_keys || gKeys.length} active · ${reqs} today`;
+      $('geminiPoolSummary').textContent = `${usableG}/${totalG} active · ${reqs} today`;
     }
   }
   const kList = $('poolsKeyList');
@@ -779,11 +781,11 @@ function renderPoolsCard() {
     </div>`);
   }
   for (const k of (ov.gemini?.keys || [])) {
-    const ok = k.status === 'active' || k.status === 'warning_80pct';
+    const ok = Boolean(k.usable_now) || k.status === 'healthy' || k.status === 'active' || k.status === 'warning_80pct';
     const capTxt = `${Number(k.daily_requests || 0)}/${Number(k.daily_soft_cap || 900)}`;
     rows.push(`<div class="pool-key-row">
       <div>
-        <div><strong>Gemini</strong> · ${esc(k.label || k.token_suffix || 'Key')}</div>
+        <div><strong>Gemini</strong> · ${esc(k.key_label || k.label || k.token_suffix || 'Key')}</div>
         <div class="helper-text tnum">${esc(k.token_suffix || '')} · ${esc(capTxt)} <span class="pool-badge ${ok ? 'ok' : 'warn'}">${esc(k.status || '')}</span></div>
       </div>
       <div class="pool-actions">

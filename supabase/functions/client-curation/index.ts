@@ -560,6 +560,18 @@ function parseBudgetRangeFromMax(
   return { minRent: Math.min(derivedMin, clampedMax), maxRent: clampedMax };
 }
 
+function toIsoDateOrNull(val: unknown): string | null {
+  const s = safeStr(val);
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  // Require explicit month+day or full date; do not coerce vague words like "next week" into invalid DATE
+  if (!/\d/.test(s)) return null;
+  const ms = Date.parse(s);
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+}
+
 function inferMoveInWindow(moveInStr: string | null, existingWindow: string | null): string | null {
   if (existingWindow && ['immediate_14d', '15_30_days', '30_45_days', '45_60_days', '60_plus_days'].includes(existingWindow)) {
     return existingWindow;
@@ -1253,7 +1265,7 @@ Deno.serve(async (req) => {
           target_baths: minBaths,
           property_types: propTypes,
           client_cue: clientCue,
-          target_move_in_date: targetMoveInDate || null,
+          target_move_in_date: toIsoDateOrNull(targetMoveInDate),
           move_in_window: moveInWindow || null,
           scrape_min_rent: scrapeMinRent,
           scrape_max_rent: scrapeMaxRent,
@@ -1407,7 +1419,7 @@ Deno.serve(async (req) => {
         target_baths: minBaths,
         property_types: propTypes,
         client_cue: clientCue,
-        target_move_in_date: targetMoveInDate || null,
+        target_move_in_date: toIsoDateOrNull(targetMoveInDate),
         move_in_window: moveInWindow || null,
         scrape_min_rent: scrapeMinRent,
         scrape_max_rent: scrapeMaxRent,
@@ -2021,7 +2033,7 @@ Deno.serve(async (req) => {
           target_baths: minBaths,
           property_types: propTypes,
           client_cue: clientCue,
-          target_move_in_date: moveInLabel || null,
+          target_move_in_date: toIsoDateOrNull(moveInLabel),
           move_in_window: moveInWindow || null,
           scrape_min_rent: scrapeMinRent,
           scrape_max_rent: scrapeMaxRent,
