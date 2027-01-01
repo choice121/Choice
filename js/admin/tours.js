@@ -6,7 +6,7 @@
     applied_fee_pending: 'Applied · Fee Pending',
     under_review: 'Under Review',
     approved_holding_pending: 'Approved · Hold Pending',
-    approved_holding_verified: '★ VIP · Holding Verified',
+    approved_holding_verified: 'Reserved · Holding Verified',
     lease_move_in: 'Lease / Move-In',
   };
 
@@ -127,9 +127,9 @@
         <div style="font-size:.86rem;font-weight:700;color:#6ee7b7">${esc(title)} · ${esc(payload.tour?.tour_code || '')}</div>
         <div style="font-size:.76rem;color:var(--muted);margin-top:3px">${esc(emailMsg)}</div>
         ${link ? `
-          <div style="margin-top:10px;font-size:.72rem;font-weight:700;color:var(--muted)">PRIVATE LINK (SHOWN ONCE — COPY NOW)</div>
+          <div style="margin-top:10px;font-size:.72rem;font-weight:700;color:var(--muted)">SCHEDULING LINK (SHOWN ONCE — COPY NOW)</div>
           <div class="link-out">${esc(link)}</div>
-          <button type="button" class="btn-act primary" data-copy="${esc(link)}">Copy Private Link</button>
+          <button type="button" class="btn-act primary" data-copy="${esc(link)}">Copy Scheduling Link</button>
         ` : ''}
         <div class="sms-tabs">
           <button type="button" class="sms-tab active" data-sms-lang="en">SMS (EN)</button>
@@ -144,7 +144,7 @@
 
     container.querySelectorAll('[data-copy]').forEach((b) => {
       b.addEventListener('click', async () => {
-        try { await navigator.clipboard.writeText(b.dataset.copy); toast('Private link copied!', 'success'); }
+        try { await navigator.clipboard.writeText(b.dataset.copy); toast('Scheduling link copied!', 'success'); }
         catch { toast('Could not copy automatically.', 'warn'); }
       });
     });
@@ -222,9 +222,9 @@
       renderResultBox(
         document.getElementById('create-result'),
         res.data,
-        _createMode === 'direct' ? 'Tour Scheduled & Confirmed' : 'Private Invite Created',
+        _createMode === 'direct' ? 'Tour Scheduled & Confirmed' : 'Tour Link Created',
       );
-      toast(_createMode === 'direct' ? 'Tour scheduled!' : 'Private invite created!', 'success');
+      toast(_createMode === 'direct' ? 'Tour scheduled!' : 'Tour scheduling link created!', 'success');
       await loadTours();
     } finally {
       btn.disabled = false;
@@ -240,14 +240,14 @@
       <div class="tour-stat pending"><div class="tour-stat-v">${stats.pending_confirmation || 0}</div><div class="tour-stat-k">Awaiting Confirm</div></div>
       <div class="tour-stat"><div class="tour-stat-v">${stats.confirmed || 0}</div><div class="tour-stat-k">Confirmed</div></div>
       <div class="tour-stat"><div class="tour-stat-v">${stats.completed || 0}</div><div class="tour-stat-k">Completed</div></div>
-      <div class="tour-stat vip"><div class="tour-stat-v">${stats.vip || 0}</div><div class="tour-stat-k">VIP Hold Tours</div></div>`;
+      <div class="tour-stat vip"><div class="tour-stat-v">${stats.vip || 0}</div><div class="tour-stat-k">Reserved Hold Tours</div></div>`;
   }
 
   function renderList() {
     const el = document.getElementById('tours-list');
     if (!el) return;
     if (!_tours.length) {
-      el.innerHTML = `<div class="empty-state">No tours match this filter. Click <strong>+ New Tour / Prospect Invite</strong> to schedule a tour or send a private link at any stage.</div>`;
+      el.innerHTML = `<div class="empty-state">No tours match this filter. Click <strong>+ New Tour / Prospect Invite</strong> to schedule a tour or send a scheduling link at any stage.</div>`;
       return;
     }
     el.innerHTML = _tours.map((t) => {
@@ -276,7 +276,7 @@
           <div class="tour-actions">
             ${t.status === 'pending_confirmation' ? `<button type="button" class="btn-act primary" data-act="confirm" data-id="${esc(t.id)}">Confirm Time</button>` : ''}
             <button type="button" class="btn-act info" data-act="detail" data-id="${esc(t.id)}">Manage / ID Check / Events</button>
-            <button type="button" class="btn-act" data-act="resend" data-id="${esc(t.id)}">New Private Link / Resend</button>
+            <button type="button" class="btn-act" data-act="resend" data-id="${esc(t.id)}">New Link / Resend</button>
             ${t.scheduled_at && ['confirmed', 'rescheduled'].includes(t.status) ? `<button type="button" class="btn-act" data-act="remind" data-id="${esc(t.id)}">Send Reminder</button>` : ''}
             ${t.scheduled_at ? `<button type="button" class="btn-act" data-act="ics" data-id="${esc(t.id)}">Download .ics</button>` : ''}
             ${['confirmed', 'rescheduled'].includes(t.status) ? `<button type="button" class="btn-act primary" data-act="complete" data-id="${esc(t.id)}">Mark Completed</button>` : ''}
@@ -398,7 +398,7 @@
       const r = await window.CP.Tours.resendInvite({ tour_id: id, expires_in_hours: 48, send_email: true });
       if (!r.ok) return toast(r.error || 'Resend failed', 'error');
       const body = document.getElementById('detail-modal-body');
-      body.innerHTML = `<div class="modal-head"><h2>Fresh Private Invite Link</h2><button type="button" class="btn-act" id="btn-close-r">Close</button></div><div id="r-out"></div>`;
+      body.innerHTML = `<div class="modal-head"><h2>Fresh Tour Scheduling Link</h2><button type="button" class="btn-act" id="btn-close-r">Close</button></div><div id="r-out"></div>`;
       body.querySelector('#btn-close-r').addEventListener('click', () => document.getElementById('detail-modal').classList.remove('open'));
       renderResultBox(body.querySelector('#r-out'), r.data, 'Invite Link Rotated & Ready');
       document.getElementById('detail-modal').classList.add('open');
