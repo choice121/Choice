@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { handleCors, jsonOk, jsonErr } from '../_shared/cors.ts';
 import { sendEmail } from '../_shared/send-email.ts';
+import { syncCustomerLifecycle } from '../_shared/customer-sync.ts';
 import {
   statusUpdateHtml,
   applicationIncompleteHtml,
@@ -764,6 +765,53 @@ Deno.serve(async (req: Request) => {
     if (failures.length) return jsonErr(502, `Email send failed: ${failures.join('; ')}`);
 
     await logAdminAction(app_id, `send_email_${type}`, actor);
+
+    {
+      const stageMap: Record<string, string> = {
+        approved: 'approved',
+        conditionally_approved: 'approved',
+        denied: 'denied',
+        waitlisted: 'applied',
+        application_incomplete: 'applied',
+        holding_fee_request: 'holding_requested',
+        holding_fee_reminder: 'holding_requested',
+        holding_fee_received: 'holding_paid',
+        property_reserved: 'holding_paid',
+        lease_sent: 'lease_stage',
+        lease_signed: 'lease_stage',
+        lease_executed: 'lease_stage',
+        move_in_confirmation: 'lease_stage',
+      };
+      const nextActionMap: Record<string, string> = {
+        approved: 'Coordinate next steps / tour or reservation while property remains active',
+        conditionally_approved: 'Follow up on conditional approval items',
+        denied: 'Follow up with alternate curated homes (2 credits issued for 30 days)',
+        holding_fee_request: 'Await reservation payment confirmation',
+        holding_fee_received: 'Schedule reserved-home walkthrough & prepare lease packet',
+        lease_sent: 'Follow up on e-signature completion',
+        lease_executed: 'Coordinate move-in orientation & key handover',
+      };
+      await syncCustomerLifecycle(supabase, {
+        appId: app_id,
+        propertyId: app.property_id || null,
+        email: app.email || null,
+        phone: app.phone || null,
+        curationStage: stageMap[type] || undefined,
+        appStatus: String(app.status || ''),
+        feeStatus: String(app.payment_status || ''),
+        holdingStatus: type === 'holding_fee_received' || type === 'property_reserved'
+          ? 'verified'
+          : (type === 'holding_fee_request' || type === 'holding_fee_reminder' ? 'requested' : undefined),
+        holdingAmount: (type === 'holding_fee_received' || type === 'holding_fee_request')
+          ? Number(body.fee_amount ?? app.holding_fee_amount ?? 0) || undefined
+          : undefined,
+        creditBalance: type === 'denied'
+          ? Number(creditNotice?.remaining ?? 2)
+          : (type === 'approved' ? 0 : undefined),
+        lastEmailType: type,
+        nextAction: nextActionMap[type] || `Last email sent: ${type}`,
+      });
+    }
 
     if (type === 'approved' || type === 'denied' || type === 'waitlisted') {
       try {
