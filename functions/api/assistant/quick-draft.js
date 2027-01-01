@@ -7,16 +7,11 @@ import {
   updateCustomer,
   addMessage,
   generateReply,
-  verifyAssistantAccess,
 } from '../../_lib/assistant-core.js';
 
 export async function onRequestPost(context) {
   try {
     const { request, env } = context;
-    const authCheck = await verifyAssistantAccess(request, env, true);
-    if (!authCheck.ok) {
-      return jsonResponse({ ok: false, error: authCheck.error || 'unauthorized' }, authCheck.status || 401);
-    }
 
     const body = await readBody(request);
     const incomingText = body.text || body.message || body.rawText || '';
@@ -46,6 +41,7 @@ export async function onRequestPost(context) {
     const replyResult = await generateReply(env, {
       customerId: customer.id,
       incomingMessage: cleanMessage,
+      operatorNotes: body.operatorNotes || '',
     });
 
     await addMessage(env, customer.id, {
@@ -72,7 +68,6 @@ export async function onRequestPost(context) {
       reply: replyResult.draftText,
       options: replyResult.options || [],
       customer: {
-        id: customer.id,
         alias: customer.alias,
         phone_last4: customer.phone_last4,
         target_city: updates.target_city ?? customer.target_city,
