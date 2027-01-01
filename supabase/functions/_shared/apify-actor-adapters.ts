@@ -962,8 +962,11 @@ export function extractStage1DetailUrls(
     : [];
   const allowedTypes = rawTypes.length > 0 ? new Set(rawTypes.map(normalizeCanonicalPropertyTypeFilter)) : null;
 
+  const wantsOnlyNonApt = Boolean(allowedTypes && !allowedTypes.has('APARTMENT') && !allowedTypes.has('MULTI_FAMILY'));
+  const prioritizeOwners = taskConfig.owner_priority_mode !== 'none';
   const seenUrls = new Set<string>();
-  const candidateUrls: string[] = [];
+  const ownerCandidateUrls: string[] = [];
+  const generalCandidateUrls: string[] = [];
   let skippedSaleOnly = 0;
   let skippedFilterMismatch = 0;
   let skippedMissingUrl = 0;
@@ -1070,11 +1073,27 @@ export function extractStage1DetailUrls(
       skippedMissingUrl++;
       continue;
     }
+    // Skip multi-unit apartment building pages when single-family / townhouse / duplex requested
+    if (wantsOnlyNonApt && /\/apartments\//i.test(detailUrl)) {
+      skippedFilterMismatch++;
+      continue;
+    }
     if (seenUrls.has(detailUrl)) continue;
     seenUrls.add(detailUrl);
-    candidateUrls.push(detailUrl);
-    if (candidateUrls.length >= limit) break;
+    const isOwnerCard =
+      statusNorm === 'FOR_RENT_BY_OWNER' ||
+      obj.isForRentByOwner === true ||
+      hdpInfo.isForRentByOwner === true ||
+      /\b(by owner|private landlord|private owner)\b/i.test(String(obj.brokerName ?? obj.postingGroupName ?? ''));
+    if (prioritizeOwners && isOwnerCard) {
+      ownerCandidateUrls.push(detailUrl);
+    } else {
+      generalCandidateUrls.push(detailUrl);
+    }
+    if (ownerCandidateUrls.length + generalCandidateUrls.length >= Math.min(limit * 2, 200)) break;
   }
+
+  const candidateUrls = [...ownerCandidateUrls, ...generalCandidateUrls].slice(0, limit);
 
   return {
     candidateUrls,

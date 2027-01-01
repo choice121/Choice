@@ -133,6 +133,7 @@
       loadRecentCustomers(),
       loadActiveProperties(),
       loadQueues(),
+      loadQualityScorecard(),
     ]);
   }
 
@@ -200,7 +201,46 @@
         renderActiveQueue();
       });
     });
-    document.getElementById('btn-refresh-queues')?.addEventListener('click', loadQueues);
+    document.getElementById('btn-refresh-queues')?.addEventListener('click', () => { loadQueues(); loadQualityScorecard(); });
+    document.getElementById('btn-run-delta-refresh')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btn-run-delta-refresh');
+      if (btn) { btn.disabled = true; btn.textContent = 'Refreshing…'; }
+      try {
+        const res = await curationFetch('warm_market_delta_refresh', { limit: 10 });
+        notify(`Checked ${res.checked || 0}: ${res.available_count || 0} available, ${res.retired_count || 0} off-market, ${res.price_changed_count || 0} rent changes.`, 'success');
+        await Promise.all([loadQueues(), loadQualityScorecard()]);
+      } catch (err) {
+        notify('Delta refresh failed: ' + err.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Refresh 10 Stale Homes'; }
+      }
+    });
+    document.getElementById('btn-run-stage1-enrich')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btn-run-stage1-enrich');
+      if (btn) { btn.disabled = true; btn.textContent = 'Enriching…'; }
+      try {
+        const cfg = window.CONFIG || {};
+        const sbUrl = (cfg.SUPABASE_URL || '').replace(/\/+$/, '');
+        if (!sbUrl) throw new Error('Supabase configuration unavailable');
+        const headers = await getAuthHeaders({
+          'Content-Type': 'application/json',
+          ...(cfg.SUPABASE_ANON_KEY ? { apikey: cfg.SUPABASE_ANON_KEY } : {}),
+        });
+        const r = await fetch(sbUrl + '/functions/v1/enrich-description', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ action: 'enrich_batch_structured', limit: 150 }),
+        });
+        const j = await r.json();
+        if (!r.ok || !j.ok) throw new Error(j.error || 'enrich_failed');
+        notify(`Enriched ${j.updated_count || 0} homes (${j.owner_priority_count || 0} owner/landlord).`, 'success');
+        await loadQualityScorecard();
+      } catch (err) {
+        notify('Stage-1 enrich failed: ' + err.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Run Stage-1 Enrich'; }
+      }
+    });
 
     // Pre-Scrape Match & Two-Range Builder buttons
     document.getElementById('btn-preview-strategy')?.addEventListener('click', handlePreviewStrategy);
@@ -974,6 +1014,27 @@
     });
   }
 
+  async function loadQualityScorecard() {
+    const el = document.getElementById('quality-scorecard-stats');
+    if (!el) return;
+    try {
+      const data = await curationFetch('quality_scorecard');
+      const s = data.scorecard?.summary || {};
+      const sc = data.scorecard || {};
+      const pool = data.apify_pool || {};
+      const poolAlert = pool.low_pool_alert ? ' <span class="pill pill-warn" style="font-size:0.65rem">Low Keys</span>' : '';
+      el.innerHTML =
+        `Owners: <strong>${s.total_owner_priority_count ?? 0}</strong> (${sc.owner_priority_pct ?? 0}%) &bull; ` +
+        `Avg Enrich: <strong>${s.avg_enrichment_score ?? 0}/100</strong> &bull; ` +
+        `Slug URLs: <strong>${s.full_slug_url_count ?? 0}</strong> &bull; ` +
+        `Fresh (48h): <strong>${s.fresh_verified_48h ?? 0}</strong> &bull; ` +
+        `Loc Intel: <strong>${s.has_location_intel_count ?? 0}</strong> &bull; ` +
+        `Apify: <strong>${pool.usable_keys ?? 0} keys</strong> (~$${pool.remaining_usd_approx ?? 0})${poolAlert}`;
+    } catch (e) {
+      el.textContent = 'Quality Scorecard unavailable (' + e.message + ')';
+    }
+  }
+
   async function loadQueues() {
     const body = document.getElementById('queues-panel-body');
     try {
@@ -1023,6 +1084,11 @@
             ${q.verified_available_count || 0} verified homes &bull; Scrape $${q.scrape_min_rent || 0}&ndash;$${q.scrape_max_rent || 0} &rarr; Publish $${q.publish_min_rent || 0}&ndash;$${q.publish_max_rent || 0}
             ${q.batch_id ? ` &bull; Batch #${escapeHtml(q.batch_id)}` : ''}
           </div>
+          ${Array.isArray(q.candidate_scores) && q.candidate_scores.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px">${q.candidate_scores.slice(0, 4).map(cs => {
+            const tierLbl = cs.owner_tier === 'explicit_owner_landlord' ? 'Owner' : cs.owner_tier === 'likely_private_landlord' ? 'Private' : cs.owner_tier === 'management_company' ? 'PM' : cs.owner_tier === 'agent_or_broker' ? 'Agent' : 'Unver';
+            const cls = (cs.owner_tier === 'explicit_owner_landlord' || cs.owner_tier === 'likely_private_landlord') ? 'pill-success' : 'pill-muted';
+            return `<span class="pill ${cls}" style="font-size:0.64rem" title="${escapeHtml((cs.fit_reasons || []).join(' • '))}">${escapeHtml(cs.address || 'Home')}: ${cs.fit_score ?? 0}/100 &bull; ${tierLbl}</span>`;
+          }).join('')}</div>` : ''}
           ${q.share_url ? `<a href="${escapeHtml(q.share_url)}" target="_blank" rel="noopener" style="font-size:0.76rem;color:#60a5fa;word-break:break-all">${escapeHtml(q.share_url)}</a>` : ''}
           <textarea class="as-search-input q-msg-edit" data-qid="${escapeHtml(q.id)}" rows="3" style="font-size:0.78rem;padding:8px">${escapeHtml(q.draft_client_message || '')}</textarea>
           <div style="display:flex;gap:6px;flex-wrap:wrap">

@@ -815,6 +815,30 @@ Deno.serve(async (req) => {
       }, pubRes.status >= 400 ? pubRes.status : 422, origin);
     }
 
+    // ── Phase E2: Zero-Cost Stage-1 Structured Enrichment & Owner Scoring ───
+    let stage1Enrichment: Record<string, unknown> | null = null;
+    if (Array.isArray(pubRes.data.property_ids) && pubRes.data.property_ids.length > 0) {
+      try {
+        const enrRes = await invokeEdgeFunction({
+          supabaseUrl,
+          authHeader: auth.authHeader,
+          apikey: anonKey,
+          fnName: 'enrich-description',
+          workerId,
+          leaseToken,
+          body: {
+            action: 'enrich_batch_structured',
+            property_ids: pubRes.data.property_ids,
+          },
+          timeoutMs: 15_000,
+        });
+        stage1Enrichment = enrRes.data || null;
+      } catch {
+        stage1Enrichment = { ok: false, error: 'stage1_enrichment_skipped' };
+      }
+      stages.enrichment_stage1 = stage1Enrichment;
+    }
+
     // ── Phase F: Safe Disposable Folder Cleanup & 24h Recovery Archive ──────
     const verification = pubRes.data.verification as Record<string, unknown> | null;
     const isVerified = !shouldVerify || Boolean(verification?.verified === true);

@@ -10,6 +10,11 @@
 // ============================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import {
+  classifyOwnerTier,
+  extractStructuredFacts,
+  computeEnrichmentScore,
+} from '../_shared/listing-intelligence.ts';
 import { buildCorsHeaders, corsResponse } from '../_shared/cors.ts';
 import {
   enrichPropertyDescription,
@@ -416,6 +421,166 @@ Deno.serve(async (req) => {
         total: (rows || []).length,
         counts,
         recent_audits: audits || [],
+      }, 200, origin);
+    }
+
+    // ── 4. Zero-Cost Stage-1 Structured Enrichment & Owner Classification ──
+    if (action === 'enrich_batch_structured') {
+      const ids = Array.isArray(body.property_ids) ? body.property_ids.map((x) => String(x)).slice(0, 200) : [];
+      const limit = Math.min(Math.max(Number(body.limit) || 100, 1), 200);
+      let q = adminClient
+        .from('properties')
+        .select('id, address, city, state, zip, county, neighborhood, property_type, square_footage, year_built, lot_size_sqft, lat, lng, bad_geocode_flag, source_url, source_status, source_commercial_facts, location_details, description, original_description, original_data, source_raw_payload, poster_category, is_owner_landlord, poster_company_name')
+        .neq('status', 'archived');
+      if (ids.length > 0) q = q.in('id', ids);
+      else q = q.order('enrichment_score', { ascending: true, nullsFirst: true }).limit(limit);
+
+      const { data: props, error: pErr } = await q;
+      if (pErr) return jsonResp({ ok: false, error: pErr.message }, 500, origin);
+      const rows = (props || []) as Array<Record<string, unknown>>;
+      const nowIso = new Date().toISOString();
+      let updatedCount = 0;
+      let ownerCount = 0;
+
+      for (const row of rows) {
+        const owner = classifyOwnerTier(row);
+        const facts = extractStructuredFacts(row);
+        const mergedFacts = {
+          ...(row.source_commercial_facts && typeof row.source_commercial_facts === 'object' ? (row.source_commercial_facts as Record<string, unknown>) : {}),
+          ...facts.commercial_facts,
+        };
+        const enrichedRow = {
+          ...row,
+          year_built: facts.year_built ?? row.year_built,
+          lot_size_sqft: facts.lot_size_sqft ?? row.lot_size_sqft,
+          bad_geocode_flag: facts.bad_geocode_flag,
+          source_commercial_facts: mergedFacts,
+        };
+        const { score } = computeEnrichmentScore(enrichedRow);
+        if (owner.is_owner_landlord) ownerCount++;
+        const { error: uErr } = await adminClient.from('properties').update({
+          poster_category: owner.poster_category,
+          is_owner_landlord: owner.is_owner_landlord,
+          owner_confidence_score: owner.owner_confidence_score,
+          poster_company_name: owner.poster_company_name,
+          year_built: facts.year_built ?? row.year_built,
+          lot_size_sqft: facts.lot_size_sqft ?? row.lot_size_sqft,
+          bad_geocode_flag: facts.bad_geocode_flag,
+          source_commercial_facts: mergedFacts,
+          enrichment_score: score,
+          enrichment_updated_at: nowIso,
+        }).eq('id', row.id);
+        if (!uErr) updatedCount++;
+      }
+
+      return jsonResp({
+        ok: true,
+        processed: rows.length,
+        updated_count: updatedCount,
+        owner_priority_count: ownerCount,
+      }, 200, origin);
+    }
+
+    // ── 5. Fact-Grounded Gemini Description Rewrite (gemini-3.5-flash-lite) ──
+    if (action === 'enrich_with_gemini') {
+      const propertyId = typeof body.property_id === 'string' ? body.property_id.trim() : '';
+      const dryRun = body.dry_run === true;
+      if (!propertyId) return jsonResp({ ok: false, error: 'property_id_required' }, 400, origin);
+
+      const { data: prop, error: pErr } = await adminClient
+        .from('properties')
+        .select('id, address, city, state, zip, neighborhood, county, property_type, bedrooms, bathrooms, square_footage, year_built, lot_size_sqft, monthly_rent, description, original_description, source_commercial_facts, location_details')
+        .eq('id', propertyId)
+        .maybeSingle();
+      if (pErr) return jsonResp({ ok: false, error: pErr.message }, 500, origin);
+      if (!prop) return jsonResp({ ok: false, error: 'property_not_found' }, 404, origin);
+
+      const factsObj = {
+        address: prop.address,
+        city: prop.city,
+        state: prop.state,
+        neighborhood: prop.neighborhood || null,
+        property_type: prop.property_type,
+        bedrooms: prop.bedrooms,
+        bathrooms: prop.bathrooms,
+        square_footage: prop.square_footage || null,
+        year_built: prop.year_built || null,
+        lot_size_sqft: prop.lot_size_sqft || null,
+        monthly_rent: prop.monthly_rent,
+        commercial_facts: prop.source_commercial_facts || {},
+      };
+      const originalText = String(prop.original_description || prop.description || '').trim();
+      const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
+      let modelUsed = 'deterministic_fact_composer';
+      let rewritten = '';
+
+      if (geminiKey) {
+        const prompt = [
+          'Rewrite this rental listing description into a polished, trustworthy, Fair-Housing-compliant 2-short-paragraph summary (75-130 words).',
+          'STRICT RULES:',
+          '- ONLY mention facts explicitly present in VERIFIED_FACTS or ORIGINAL_DESCRIPTION.',
+          '- Do NOT invent amenities, appliances, school ratings, distances, or fees.',
+          '- Do NOT mention Zillow, private placement, third-party links, landlord phone numbers, emails, or external URLs.',
+          '- Plain text only (no markdown headings or bullet spam).',
+          `VERIFIED_FACTS: ${JSON.stringify(factsObj)}`,
+          `ORIGINAL_DESCRIPTION: ${originalText.slice(0, 1800)}`,
+        ].join('\n');
+
+        try {
+          const gRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: { temperature: 0.25, maxOutputTokens: 280 },
+              }),
+              signal: AbortSignal.timeout(12000),
+            },
+          );
+          if (gRes.ok) {
+            const gj = await gRes.json();
+            const candidate = gj?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (typeof candidate === 'string' && candidate.trim().length >= 40) {
+              rewritten = candidate.trim()
+                .replace(/https?:\/\/\S+/gi, '')
+                .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '')
+                .replace(/\b\d{3}[-.)\s]?\d{3}[-.\s]?\d{4}\b/g, '')
+                .trim();
+              modelUsed = 'gemini-3.5-flash-lite';
+            }
+          } else {
+            await gRes.body?.cancel();
+          }
+        } catch {
+          // Graceful deterministic fallback below
+        }
+      }
+
+      if (!rewritten) {
+        const specs = [
+          `${prop.bedrooms} bed, ${prop.bathrooms} bath`,
+          prop.square_footage ? `${Number(prop.square_footage).toLocaleString()} sq ft` : null,
+          prop.year_built ? `built in ${prop.year_built}` : null,
+        ].filter(Boolean).join(' • ');
+        const area = prop.neighborhood ? `${prop.neighborhood} in ${prop.city}, ${prop.state}` : `${prop.city}, ${prop.state}`;
+        rewritten = `Welcome to ${prop.address}, a ${specs} rental home located in ${area}. Available at $${Number(prop.monthly_rent || 0).toLocaleString()}/month, this residence offers verified listing details and a clear application experience. Reach out to review current availability and next steps.`;
+      }
+
+      if (!dryRun) {
+        await adminClient.from('properties').update({
+          description: rewritten,
+          enrichment_updated_at: new Date().toISOString(),
+        }).eq('id', prop.id);
+      }
+
+      return jsonResp({
+        ok: true,
+        property_id: prop.id,
+        dry_run: dryRun,
+        model_used: modelUsed,
+        description: rewritten,
       }, 200, origin);
     }
 

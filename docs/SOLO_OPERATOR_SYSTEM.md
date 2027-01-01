@@ -65,3 +65,17 @@ Choice Properties handles **Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, an
 ## 6. Legacy Edge Functions & Landlord Records Audit Note
 - The 7 Supabase-only functions (`imagekit-upload`, `imagekit-delete`, `imagekit-watermark`, `proxy-image`, `record-esign-consent`, `send-magic-link`, `store-credentials`) are **actively referenced in production frontend/backend code** and were intentionally **kept live** (do not delete them).
 - `public.landlords` still contains **6 rows with `user_id IS NOT NULL`**; existing landlord RLS policies on `public.properties` were intentionally preserved to avoid breaking historical ownership references.
+
+---
+
+## 7. Owner Priority, Client-Fit Scoring & 3-Stage Enrichment (Phases 1–4)
+- **Strict `city + state` Matching:** `client-curation` enforces `city + state` (inferring default states for core markets like Dallas -> `TX`) so same-name cities in other states never mix.
+- **Canonical Full-Slug Zillow URLs & Zero Duplicates:** Migration `20270101000004` upgraded all `1,213` legacy bare URLs to full address-slug URLs (`1,783` slug URLs total), archived `84` duplicate `source_zpid` rows, and added a unique partial index.
+- **4-Tier Owner/Landlord Priority (`_shared/listing-intelligence.ts`):** Classifies listings as `explicit_owner_landlord`, `likely_private_landlord`, `unverified`, `agent_or_broker`, or `management_company`. Hard client criteria always filter **first**; owner/landlord tier only ranks inside passing matches.
+- **Stage-1 Skip Multi-Unit Apartments:** When non-apartment types (`SINGLE_FAMILY`, `TOWNHOUSE`, `DUPLEX`) are requested, `extractStage1DetailUrls()` skips `/apartments/.../` building pages and orders owner-posted cards first.
+- **Client-Fit Scoring (`0–100`):** Stored as `candidate_scores` on `client_curation_queue` and displayed as badges in Admin → Inquiry Assistant (Owner Priority `25`, Verification Freshness `20`, Enrichment `15`, Budget Fit `15`, Location `15`, Flexibility Cues `10`).
+- **3-Stage Enrichment:**
+  1. Zero-cost structured fact extractor (`enrich-description` `enrich_batch_structured`) runs automatically after publish in `orchestrate-batch` and on demand in Admin.
+  2. Off-market & price-drift tracking handles `home_status: "other"` sale-level prices (`>= $50k` or `>= 10x` prior rent) and tracks `previous_rent` / `price_changed_at`.
+  3. Fact-grounded description rewriting (`enrich-description` `enrich_with_gemini`) uses **Gemini 3.5 Flash Lite** via Supabase `GEMINI_API_KEY` secret (with deterministic fallback).
+- **Admin Quality Scorecard & Delta Refresh:** `quality_scorecard`, `warm_market_delta_refresh` (cost-capped Apify refresh, max 20/call), and `find_address_duplicates` are live in `client-curation` and wired into Admin → Inquiry Assistant.

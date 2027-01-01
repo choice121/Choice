@@ -594,6 +594,13 @@
           </button>
         </div>
       </div>
+      <div id="quality-scorecard-bar" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 14px;border-bottom:1px solid var(--border);background:rgba(15,23,42,0.35);font-size:0.76rem;color:var(--muted)">
+        <span id="quality-scorecard-stats">Quality Scorecard: Loading…</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" id="btn-run-delta-refresh" class="as-btn as-btn-sm">Refresh 10 Stale Homes</button>
+          <button type="button" id="btn-run-stage1-enrich" class="as-btn as-btn-sm">Run Stage-1 Enrich</button>
+        </div>
+      </div>
       <div id="queues-panel-body" class="as-qpanel">
         <div style="font-size:0.82rem;color:var(--muted)">Loading queues…</div>
       </div>
