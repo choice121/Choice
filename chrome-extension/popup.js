@@ -216,7 +216,7 @@
         autoUnheartAfterSave: true,
         mobileLiteMode: IS_MOBILE_UI,
         bgTabFallback: false,
-        companionWorker: !IS_MOBILE_UI
+        companionWorker: false
       };
       let s = Object.assign({}, DEFAULT_SETTINGS);
       if (chrome.storage && chrome.storage.local) {
@@ -240,7 +240,7 @@
       if (unheartToggle) unheartToggle.checked = s.autoUnheartAfterSave !== false;
       if (liteToggle) liteToggle.checked = typeof s.mobileLiteMode === 'boolean' ? s.mobileLiteMode : IS_MOBILE_UI;
       if (bgTabToggle) bgTabToggle.checked = Boolean(s.bgTabFallback);
-      if (companionToggle) companionToggle.checked = typeof s.companionWorker === 'boolean' ? s.companionWorker : !IS_MOBILE_UI;
+      if (companionToggle) companionToggle.checked = s.companionWorker === true;
 
       const save = async () => {
         const nextSettings = {
@@ -251,7 +251,7 @@
           autoUnheartAfterSave: unheartToggle ? unheartToggle.checked : true,
           mobileLiteMode: liteToggle ? liteToggle.checked : IS_MOBILE_UI,
           bgTabFallback: bgTabToggle ? bgTabToggle.checked : false,
-          companionWorker: companionToggle ? companionToggle.checked : !IS_MOBILE_UI
+          companionWorker: companionToggle ? companionToggle.checked : false
         };
         try {
           if (chrome.runtime && chrome.runtime.sendMessage) {

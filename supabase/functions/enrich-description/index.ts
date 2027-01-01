@@ -688,7 +688,7 @@ Deno.serve(async (req) => {
       const gen = await generateSituationAwareDescriptions(adminClient, [prop], {
         clientCue,
         isCuratedShare,
-        skipGemini: body.skip_gemini === true,
+        skipGemini: body.use_gemini === true ? body.skip_gemini === true : true,
       });
       const item = gen.items[0];
       if (!item) return jsonResp({ ok: false, error: 'description_generation_failed' }, 500, origin);
@@ -739,7 +739,7 @@ Deno.serve(async (req) => {
       const gen = await generateSituationAwareDescriptions(adminClient, hyd.properties, {
         clientCue,
         isCuratedShare,
-        skipGemini: body.skip_gemini === true,
+        skipGemini: body.use_gemini === true ? body.skip_gemini === true : true,
       });
 
       if (persistToBase) {

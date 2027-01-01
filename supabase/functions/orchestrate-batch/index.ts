@@ -825,7 +825,7 @@ Deno.serve(async (req) => {
     let stage1Enrichment: Record<string, unknown> | null = null;
     if (Array.isArray(pubRes.data.property_ids) && pubRes.data.property_ids.length > 0) {
       try {
-        const useAiDesc = body.enrich_descriptions_ai === true || taskConfig.enrich_descriptions_ai === true;
+        const useAiDesc = false;
         const enrRes = await invokeEdgeFunction({
           supabaseUrl,
           authHeader: auth.authHeader,

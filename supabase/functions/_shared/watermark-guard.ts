@@ -209,9 +209,9 @@ export async function isWatermarkGuardEnabled(adminClient: SupabaseClient): Prom
       .select('watermark_guard_enabled')
       .eq('id', 'default')
       .maybeSingle();
-    return data?.watermark_guard_enabled !== false;
+    return data?.watermark_guard_enabled === true;
   } catch {
-    return true;
+    return false;
   }
 }
 

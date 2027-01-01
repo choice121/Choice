@@ -55,7 +55,7 @@ const DEFAULT_SETTINGS = {
   autoUnheartAfterSave: true,
   mobileLiteMode: IS_MOBILE,
   bgTabFallback: false,
-  companionWorker: !IS_MOBILE,
+  companionWorker: false,
 };
 
 // Serialize chrome.storage.local read-modify-write sequences

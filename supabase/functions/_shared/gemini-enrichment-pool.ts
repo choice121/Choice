@@ -109,7 +109,7 @@ export interface GeminiPoolHealthSummary {
 
 const DEFAULT_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const FALLBACK_MODEL = 'gemini-2.5-flash-lite';
-const EXTRA_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-flash'];
+const EXTRA_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
 
 export function getDailySoftCap(): number {
   const raw = Number(Deno.env.get('GEMINI_ENRICHMENT_DAILY_CAP') || '');

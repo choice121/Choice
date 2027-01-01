@@ -1690,7 +1690,7 @@ Deno.serve(async (req) => {
         moveInWindow: safeStr(body.move_in_window),
         targetMoveInDate: safeStr(body.target_move_in_date),
         ownerPriorityMode: safeStr(body.owner_priority_mode) || 'owner_first',
-        skipGemini: body.skip_gemini === true,
+        skipGemini: body.use_gemini === true ? body.skip_gemini === true : true,
         existingCurationId: safeStr(body.existing_curation_id),
         maxWaitSeconds: safeInt(body.max_wait_seconds) ?? 55,
         skipNotify: body.skip_notify === true,
@@ -2128,7 +2128,7 @@ Deno.serve(async (req) => {
           moveInWindow,
           targetMoveInDate: moveInLabel,
           ownerPriorityMode: 'owner_first',
-          skipGemini: body.skip_gemini === true,
+          skipGemini: body.use_gemini === true ? body.skip_gemini === true : true,
           maxWaitSeconds: 45,
           skipNotify,
         });
