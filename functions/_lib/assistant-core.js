@@ -11,7 +11,7 @@ export const DEFAULT_POLICIES = {
   reapplication_count: 2,
   security_deposit_rule: 'Equal to 1x monthly rent in DB; never quote in initial descriptions',
   pet_policy: 'Pet friendly (dogs and cats welcome)',
-  viewing_policy: 'Application reviewed prior to private tour scheduling',
+  viewing_policy: 'Applications are reviewed prior to scheduling tours.',
   holding_policy: 'Applicable holding fees credit toward first month rent upon approved application',
 };
 
@@ -45,6 +45,12 @@ const PROFILE_COLUMNS = new Set([
   'eviction_history',
   'income_notes',
   'additional_notes',
+  'target_move_in_date',
+  'move_in_window',
+  'curation_stage',
+  'client_cue',
+  'source_channel',
+  'external_thread_key',
   'created_at',
   'updated_at',
   'last_activity_at',
@@ -661,9 +667,7 @@ export function extractPreferenceUpdates(message) {
   const kBudgetMatch = text.match(/(?:budget|pay|afford|max|up to|around|under)?\s*\$?([1-9](?:\.\d)?)\s*k\b/i);
   if (kBudgetMatch) {
     const valK = Math.round(parseFloat(kBudgetMatch[1]) * 1000);
-    if (valK >= 500 && valK <= 15000) {
-      updates.max_budget = valK;
-    }
+    if (valK >= 500 && valK <= 15000) updates.max_budget = valK;
   } else {
     const budgetMatch = text.match(/(?:budget|pay|afford|max|up to|around|under)?\s*\$?([1-9]\d{2,3})(?:\s*[-–to]+\s*\$?([1-9]\d{2,3}))?\s*(?:monthly|\/mo|a month)?/i);
     if (budgetMatch) {
@@ -681,18 +685,27 @@ export function extractPreferenceUpdates(message) {
   const bathMatch = text.match(/\b([1-4](?:\.[50])?)\s*(?:bath|bathroom|ba|baths)\b/i);
   if (bathMatch) updates.target_baths = parseFloat(bathMatch[1]);
 
+  if (/\b(?:house|single[-\s]?family|home)\b/i.test(text)) updates.property_type = 'SINGLE_FAMILY';
+  else if (/\btownhouse|townhome\b/i.test(text)) updates.property_type = 'TOWNHOUSE';
+  else if (/\bduplex\b/i.test(text)) updates.property_type = 'DUPLEX';
+  else if (/\bapartment|apt\b/i.test(text)) updates.property_type = 'APARTMENT';
+
   const cities = [
     'Oklahoma City', 'Yukon', 'Mustang', 'Tulsa', 'Broken Arrow', 'Edmond', 'Norman',
     'Charlotte', 'Matthews', 'Monroe', 'Huntersville', 'Concord', 'Gastonia',
     'Dallas', 'Fort Worth', 'Arlington', 'Plano', 'Frisco', 'Irving', 'Garland', 'McKinney',
     'Atlanta', 'Marietta', 'Decatur', 'Tampa', 'Orlando', 'Phoenix', 'Scottsdale', 'Denver',
     'Columbus', 'Albuquerque', 'Kansas City', 'St. Louis', 'Austin', 'San Antonio', 'Houston',
+    'Memphis', 'Birmingham', 'Cleveland', 'Little Rock',
   ];
   for (const c of cities) {
     if (text.includes(c.toLowerCase())) {
       updates.target_city = c;
       break;
     }
+  }
+  if (!updates.target_city && /\bokc\b/i.test(text)) {
+    updates.target_city = 'Oklahoma City';
   }
 
   if (text.includes('dog') || text.includes('cat') || text.includes('pet') || text.includes('puppy') || text.includes('esa')) {
@@ -705,149 +718,324 @@ export function extractPreferenceUpdates(message) {
   if (text.includes('cosign') || text.includes('co-sign') || text.includes('guarantor')) {
     updates.has_cosigner = true;
   }
+
   if (text.includes('list my') || text.includes('i own') || text.includes('landlord') || text.includes('manage my')) {
     updates.is_property_owner = true;
   }
 
-  const moveInMatch = text.match(/(?:move in|moving|need by|ready by)\s+(?:in\s+)?([a-z]+(?:\s+\d{1,2})?|\d{1,2}\/\d{1,2}|asap|immediately|next month|next week)/i);
-  if (moveInMatch) {
-    updates.move_in_date = moveInMatch[1].trim();
+  // Move-in timeline + structured move_in_window
+  const moveInMatch = text.match(/(?:move in|moving|need by|ready by|looking for)\s+(?:in\s+|around\s+)?([a-z0-9/\s]{3,28}?)(?:\.|,|!|\?|$)/i);
+  if (moveInMatch && moveInMatch[1]) {
+    const phrase = moveInMatch[1].trim();
+    if (/\b(?:asap|immediately|now|this week|next week|right away)\b/i.test(phrase)) {
+      updates.move_in_date = phrase;
+      updates.move_in_window = 'immediate';
+    } else if (/\b(?:2\s*months|two\s*months|60\s*days|couple\s*months|90\s*days|3\s*months)\b/i.test(phrase)) {
+      updates.move_in_date = phrase;
+      updates.move_in_window = /90|3\s*months/i.test(phrase) ? '60_plus_days' : '45_60_days';
+    } else if (/\b(?:next\s*month|30\s*days|1\s*month|one\s*month)\b/i.test(phrase)) {
+      updates.move_in_date = phrase;
+      updates.move_in_window = '30_days';
+    } else if (/\b(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}\/\d{1,2})\b/i.test(phrase)) {
+      updates.move_in_date = phrase;
+    }
+  }
+  if (!updates.move_in_window) {
+    if (/\b(?:asap|immediately|right away|this week|next week)\b/i.test(text)) {
+      updates.move_in_window = 'immediate';
+      if (!updates.move_in_date) updates.move_in_date = 'ASAP';
+    } else if (/\b(?:in\s+2\s*months|two\s*months|60\s*days|couple\s+of\s+months)\b/i.test(text)) {
+      updates.move_in_window = '45_60_days';
+      if (!updates.move_in_date) updates.move_in_date = 'In ~2 months';
+    } else if (/\b(?:next\s*month|in\s+30\s*days)\b/i.test(text)) {
+      updates.move_in_window = '30_days';
+      if (!updates.move_in_date) updates.move_in_date = 'Next month';
+    }
   }
 
-  if (text.includes('credit') && (text.includes('bad') || text.includes('low') || text.includes('rough') || text.includes('score') || text.includes('poor') || text.includes('5') || text.includes('6'))) {
-    updates.credit_concerns = message.trim();
+  if (text.includes('credit') && (text.includes('bad') || text.includes('low') || text.includes('rough') || text.includes('score') || text.includes('poor'))) {
+    updates.credit_concerns = message.trim().slice(0, 400);
   }
-  if (text.includes('eviction') || text.includes('evicted') || text.includes('broken lease') || text.includes('judgment')) {
-    updates.eviction_history = message.trim();
+  if (/\b(?:eviction|evicted|broken lease|judgment|second chance)\b/i.test(text)) {
+    updates.eviction_history = message.trim().slice(0, 400);
+    updates.client_cue = 'eviction_friendly';
+  } else if (/\b(?:low deposit|low upfront|move-in special|affordable move in)\b/i.test(text)) {
+    updates.client_cue = 'low_upfront';
   }
 
   return updates;
 }
 
-export function generateDomainFallbackResponse({ customer, incomingMessage, policies }) {
+function scrubClientCopy(text) {
+  let out = String(text || '');
+  out = out.replace(/\bprivate\s+(tour|tours|walkthrough|walkthroughs|showing|showings)\b/gi, (_, w) => w.toLowerCase());
+  out = out.replace(/\bprivate\s+placement\b/gi, 'curated list');
+  out = out.replace(/no payment due while applying[^.]*\.?/gi, '');
+  out = out.replace(/\$(?:0|35|40|45|55|60|65|75|100)\s*(?:application fee|app fee)/gi, '$50 application fee');
+  out = out.replace(/(?:free|waived)\s*application/gi, '$50 application fee');
+  return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function buildMissingCriteriaList(customer, merged = {}) {
+  const city = merged.target_city || customer.target_city;
+  const beds = merged.target_beds || customer.target_beds;
+  const budget = merged.max_budget || customer.max_budget;
+  const moveIn = merged.move_in_date || customer.move_in_date || merged.move_in_window || customer.move_in_window;
+  const missing = [];
+  if (!city) missing.push('preferred city or area');
+  if (!beds) missing.push('bedrooms needed');
+  if (!budget) missing.push('comfortable monthly budget');
+  if (!moveIn) missing.push('target move-in timeframe');
+  return { missing, city, beds, budget, moveIn };
+}
+
+export function generateDomainFallbackResponse({ customer, incomingMessage, policies, detectedUpdates = {} }) {
   const msgLower = (incomingMessage || '').toLowerCase();
   const name = customer.alias || customer.full_name || '';
-  const greeting = name ? `Hi ${name},` : 'Hello!';
+  const first = name ? String(name).trim().split(/\s+/)[0] : '';
+  const greeting = first ? `Hi ${first},` : 'Hi there,';
   const isOngoing = Array.isArray(customer.messages) && customer.messages.length > 0;
-  const opener = isOngoing ? '' : `${greeting}\n\n`;
+  const opener = isOngoing ? '' : `${greeting} `;
+  const { missing, city, beds, budget, moveIn } = buildMissingCriteriaList(customer, detectedUpdates);
+  const missingStr = missing.length === 0 ? '' : (missing.length === 1 ? missing[0] : missing.slice(0, -1).join(', ') + ' and ' + missing[missing.length - 1]);
 
-  if (msgLower.includes('credit') || msgLower.includes('eviction') || msgLower.includes('evicted') || msgLower.includes('broken lease') || msgLower.includes('bankruptcy') || msgLower.includes('score') || msgLower.includes('qualify') || msgLower.includes('disqualif') || msgLower.includes('prevent me')) {
-    let response = `${opener}We work with applicants who have different credit and rental backgrounds, and we review applications based on the applicable property requirements and the overall information provided.\n\nOnce you submit your application with complete, accurate, and truthful information, our team will review how it fits the property's requirements. If additional information, documentation, or clarification is needed during the review, we will reach out directly to guide you through what is needed.\n\nThere is no additional fee for our assistance with the application process. Your main responsibility is providing accurate and complete information, and we'll assist you throughout the review process and keep you updated.`;
-    if (customer.application_status === 'not_started' || !customer.application_status) {
-      response += `\n\nWhen you are ready, you can submit your rental application online at Choice Properties.`;
-    }
-    return response.trim();
+  // 1. Eviction / Broken Lease / Credit Background (Consultative CSR first, zero judgment)
+  if (/eviction|evicted|broken lease|bankruptcy|credit|score|qualify|disqualif|second chance/i.test(msgLower)) {
+    const qFollow = missingStr
+      ? `To make sure we only pull homes that fit your situation, could you share your ${missingStr}?`
+      : `Since we have your target ${beds ? beds + '-bedroom ' : ''}preferences in ${city || 'your area'} around $${Number(budget || 1400).toLocaleString()}/month, I'll review matching options that fit your background and send a curated list once verified.`;
+
+    const primary = `${opener}thank you for being upfront about your rental history—I appreciate you sharing that. We work with applicants across different credit and rental backgrounds and look at each file as a whole rather than writing anyone off automatically. ${qFollow}`.trim();
+    const warm = `${opener}I appreciate you reaching out and letting me know what you're navigating. Having a past eviction or credit bump doesn't automatically stop us from helping you find a good fit—we skip listings with strict restrictions and focus on homes open to reviewing the full picture. ${qFollow}`.trim();
+    const concise = `${opener}thanks for sharing that context. We can focus strictly on homes without restrictive eviction/credit exclusions and review your application holistically. ${missingStr ? 'Please confirm your ' + missingStr + ' so I can put the right list together.' : 'Let me verify current openings for your criteria and follow right up.'}`.trim();
+
+    return {
+      primary: scrubClientCopy(primary),
+      stage: missing.length ? 'stage_1_qualify' : 'stage_2_ready_to_curate',
+      options: [
+        { id: 'recommended', label: 'Consultative CSR (Recommended)', text: scrubClientCopy(primary) },
+        { id: 'warm', label: 'Warm & Reassuring', text: scrubClientCopy(warm) },
+        { id: 'concise', label: 'Short & Direct', text: scrubClientCopy(concise) },
+      ],
+    };
   }
 
-  if (msgLower.includes('denied') || msgLower.includes("if i don't get approved") || msgLower.includes('reapply') || msgLower.includes('second chance') || msgLower.includes('another house')) {
-    return `${opener}If an initial application is not approved for a specific property, our policy allows you to apply for up to two additional properties within seven days without paying an additional application fee.\n\nOur team will help you review available options in the area that best align with your qualifications and move-in timeframe.`.trim();
+  // 2. Tour / Viewing Inquiry (Soft transition: Apply -> Quick Review -> Tour Scheduled, NO "private tour")
+  if (/\b(?:tour|view|see the house|look inside|showing|walkthrough|walk through)\b/i.test(msgLower)) {
+    const qFollow = missingStr
+      ? `Also, if you'd like me to check other strong matches at the same time, share your ${missingStr}.`
+      : `Once your application is in, our team reviews it promptly and reaches out right away to lock in your tour time.`;
+
+    const primary = `${opener}happy to help arrange a tour! To keep showings organized for each home, we review a quick rental application first and schedule tours immediately after review. ${qFollow}`.trim();
+    const warm = `${opener}thank you for reaching out! We'd love to get a tour set up for you. Our process starts with a quick online application so our team can review readiness first, and then we coordinate your tour time right afterward. ${missingStr ? 'Could you also confirm your ' + missingStr + '?' : 'Let me know which home stood out most and I can point you straight to the next step.'}`.trim();
+    const concise = `${opener}we schedule all home tours directly following application review so every showing runs smoothly. Once you submit your application on a property, we follow up promptly with tour times.`.trim();
+
+    return {
+      primary: scrubClientCopy(primary),
+      stage: 'stage_1_qualify',
+      options: [
+        { id: 'recommended', label: 'Soft Tour Transition (Recommended)', text: scrubClientCopy(primary) },
+        { id: 'warm', label: 'Warm Step-by-Step', text: scrubClientCopy(warm) },
+        { id: 'concise', label: 'Short & Clear', text: scrubClientCopy(concise) },
+      ],
+    };
   }
 
-  if (msgLower.includes('fee') || msgLower.includes('cost to apply') || msgLower.includes('application fee') || msgLower.includes('how much is it to apply')) {
+  // 3. Future Move-In Timeline (Next month / 2+ months out)
+  const isFutureMove = /45_60_days|60_plus_days|30_days/.test(String(detectedUpdates.move_in_window || customer.move_in_window || '')) || /next month|2 months|two months|60 days|few months/i.test(msgLower);
+  if (isFutureMove) {
+    const labelTime = moveIn || 'your target move-in window';
+    const primary = `${opener}thanks for planning ahead for ${labelTime}! Most rental homes become lockable within 2–4 weeks of move-in, so today's inventory will turn over before then—but I can save your exact preferences now and either send a quick preview list so you can compare neighborhoods, or reach back out with freshly verified openings about 30 days before your move. ${missingStr ? 'To save your file accurately, could you confirm your ' + missingStr + '?' : 'Would you like a planning preview now, or should I line up fresh matches as we get closer?'}`.trim();
+    const warm = `${opener}it's great that you're getting a head start for ${labelTime}. Because rentals lease fairly quickly, we handle future move-ins in two steps: locking in your ideal area and budget today, then verifying live openings right when landlords open leases for your dates. ${missingStr ? 'Share your ' + missingStr + ' and I will set that up for you.' : 'Let me know if you want to look at sample pricing now!'}`.trim();
+    const concise = `${opener}noted for ${labelTime}! Rentals usually open 2–4 weeks before move-in, so I've logged your preferences and can send either a quick area/price preview now or fresh active homes right when your window opens.`.trim();
+
+    return {
+      primary: scrubClientCopy(primary),
+      stage: 'stage_future_movein',
+      options: [
+        { id: 'recommended', label: 'Future Move-In Plan (Recommended)', text: scrubClientCopy(primary) },
+        { id: 'warm', label: 'Consultative Planning', text: scrubClientCopy(warm) },
+        { id: 'concise', label: 'Short Confirmation', text: scrubClientCopy(concise) },
+      ],
+    };
+  }
+
+  // 4. Fee / Deposit Questions
+  if (/\b(?:fee|cost to apply|application fee|deposit|security deposit|move-in cost)\b/i.test(msgLower)) {
     const fee = policies.application_fee || 50;
-    return `${opener}The application fee is strictly $${fee} per adult applicant. This covers the comprehensive review and administrative intake for the property.\n\nOnce submitted, our team typically reviews completed applications within 24 to 48 hours.`.trim();
+    const primary = `${opener}the application fee is $${fee} per adult applicant, and standard security deposits are typically equal to one month's rent (with select homes offering reduced move-in options). ${missingStr ? 'Before sending homes, could you share your ' + missingStr + ' so I send only strong fits?' : 'Let me know if you are ready for me to pull verified matches for ' + (city || 'your area') + '.'}`.trim();
+    const concise = `${opener}our application fee is $${fee} per adult applicant, and our team reviews completed files promptly. ${missingStr ? 'Share your ' + missingStr + ' whenever ready.' : ''}`.trim();
+    return {
+      primary: scrubClientCopy(primary),
+      stage: missing.length ? 'stage_1_qualify' : 'stage_2_ready_to_curate',
+      options: [
+        { id: 'recommended', label: 'Clear Policy Reply (Recommended)', text: scrubClientCopy(primary) },
+        { id: 'concise', label: 'Short & Direct', text: scrubClientCopy(concise) },
+      ],
+    };
   }
 
-  if (msgLower.includes('deposit') || msgLower.includes('security deposit') || msgLower.includes('move-in cost')) {
-    return `${opener}Upon application approval, the standard security deposit is equal to one month's rent. Any applicable holding deposit placed to reserve the home is credited directly toward your first month's rent.`.trim();
+  // 5. General Stage-1 Qualification vs Ready-to-Curate Transition
+  if (missing.length > 0) {
+    const ackParts = [];
+    if (city) ackParts.push(`${city}`);
+    if (beds) ackParts.push(`${beds}-bedroom`);
+    if (budget) ackParts.push(`around $${Number(budget).toLocaleString()}/month`);
+    const ackText = ackParts.length ? `I'd be glad to help you look for a ${ackParts.join(', ')} home. ` : '';
+
+    const primary = `${opener}thank you for reaching out to Choice Properties! ${ackText}Before I pull active listings, could you share your ${missingStr} (and let me know if there are any must-haves or background details I should keep in mind)? That way every option I send actually fits your situation.`.trim();
+    const warm = `${opener}happy to help with your home search! ${ackText}To make sure I only send homes that are truly available and aligned with your needs, could you confirm your ${missingStr}?`.trim();
+    const concise = `${opener}thanks for messaging! Please share your ${missingStr} so I can verify live openings and send the right options.`.trim();
+
+    return {
+      primary: scrubClientCopy(primary),
+      stage: 'stage_1_qualify',
+      options: [
+        { id: 'recommended', label: 'Stage 1 CSR Qualification (Recommended)', text: scrubClientCopy(primary) },
+        { id: 'warm', label: 'Warm Concierge Check', text: scrubClientCopy(warm) },
+        { id: 'concise', label: 'Short & Fast', text: scrubClientCopy(concise) },
+      ],
+    };
   }
 
-  if (msgLower.includes('tour') || msgLower.includes('view') || msgLower.includes('see the house') || msgLower.includes('look inside') || msgLower.includes('showing')) {
-    return `${opener}In accordance with our property management guidelines, applications are submitted and reviewed prior to scheduling private walkthroughs.\n\nOnce your application is reviewed and approved, our leasing coordinator will reach out directly to schedule a convenient viewing time with you.`.trim();
-  }
+  const readyPrimary = `${opener}thank you for confirming everything! I have your search noted for a ${beds}-bedroom home in ${city} around $${Number(budget).toLocaleString()}/month (${moveIn}). Let me verify which matching homes are currently available and check any requirements—I will send over a curated link shortly.`.trim();
+  const readyConcise = `${opener}got it—I have your ${beds}-bedroom search in ${city} ($${Number(budget).toLocaleString()}/mo, ${moveIn}) logged. Verifying live availability now and sending your options next.`.trim();
 
-  if (msgLower.includes('status') || msgLower.includes('update on my application') || msgLower.includes('did you get my') || msgLower.includes('hear back') || msgLower.includes('any news')) {
-    const status = customer.application_status || 'not_confirmed';
-    if (status === 'in_review') {
-      return `${opener}Your application is currently with our underwriting team for review. Standard application reviews typically take between 24 and 48 hours. We will notify you immediately once the review is complete or if any additional verification is needed.`.trim();
-    }
-    if (status === 'submitted') {
-      return `${opener}We have received your application submission and it is queued for review. Our standard review timeframe is 24 to 48 hours. We'll keep you updated as soon as the team begins processing your file.`.trim();
-    }
-    if (status === 'fee_pending') {
-      return `${opener}We see that your application file has been initiated, and we are currently awaiting the standard $50 application fee to proceed with underwriting review. Once received, review typically takes 24 to 48 hours.`.trim();
-    }
-    if (status === 'approved') {
-      return `${opener}Congratulations! Your application has been approved. Our team is preparing your reservation and viewing details, and we will be in touch shortly with the next steps.`.trim();
-    }
-    return `${opener}We are currently checking the status of your application. Reviews typically take 24 to 48 hours once all information and the $50 application fee are received. We will update you directly as soon as our coordinator confirms the record.`.trim();
-  }
-
-  if (msgLower.includes('cosign') || msgLower.includes('co-sign') || msgLower.includes('guarantor')) {
-    return `${opener}Yes, co-signers and guarantors are welcome to apply alongside you to help strengthen your application!\n\nYour co-signer simply submits a standard application with the standard $50 application fee so our underwriting team can review their information alongside yours.`.trim();
-  }
-
-  if (msgLower.includes('list my') || msgLower.includes('i own') || msgLower.includes('landlord') || msgLower.includes('marketing partnership') || msgLower.includes('manage my') || msgLower.includes('partner with')) {
-    return `${opener}Choice Properties partners directly with independent owners, landlords, and property management firms across our markets to market residential rentals, conduct applicant intake, and assist with placements.\n\nCould you share the location (city/state) and target rent of your property? We'll have our property onboarding team connect with you with partnership details.`.trim();
-  }
-
-  if (msgLower.includes('who are you') || msgLower.includes('what is choice properties') || msgLower.includes('legit') || msgLower.includes('scam') || msgLower.includes('are you a real') || msgLower.includes('about your company')) {
-    return `${opener}Choice Properties is a residential rental marketplace and housing placement coordinator. We work alongside property owners, investors, and management companies across multiple markets to help renters find verified homes and streamline the application process.\n\nAll applications are processed securely with our standard $50 application fee and standard 24 to 48 hour review. Let us know how we can assist with your housing search!`.trim();
-  }
-
-  if (msgLower.includes('follow up') || msgLower.includes('check in') || msgLower.includes('touch base') || msgLower.includes('any update')) {
-    if (customer.target_city) {
-      return `${opener}Just touching base to see if you had any questions on the rental process or if you're still looking for a home in ${customer.target_city}. Let us know how we can help!`.trim();
-    }
-    return `${opener}Just checking in to see how your housing search is going and if you had any questions on our application process. Feel free to reach out anytime!`.trim();
-  }
-
-  if (/^(?:hi|hello|hey|good\s+morning|good\s+afternoon|good\s+evening)[\s!.]*$/i.test(msgLower.trim())) {
-    return `${opener}Hello! How can we help you today with your housing search or rental questions?`.trim();
-  }
-
-  if (msgLower.includes('tiktok') || msgLower.includes('screenshot') || msgLower.includes('link') || msgLower.includes('is this available') || msgLower.includes('is it still available') || msgLower.includes('still for rent')) {
-    let response = `${opener}Thank you for checking in. That specific property has already been reserved and is no longer available.`;
-    if (customer.target_city && customer.target_beds) {
-      response += ` We do have other verified rental homes in ${customer.target_city} matching your ${customer.target_beds}-bedroom preference. We would be happy to share available options with you.`;
-    } else if (customer.target_city) {
-      response += ` We have several active homes in ${customer.target_city}. Could you share how many bedrooms you are looking for so we can send the best matches?`;
-    } else {
-      response += ` We'd love to help you find an available home. Could you let us know which city or area you are looking in, as well as your ideal bedroom count and move-in date?`;
-    }
-    return response.trim();
-  }
-
-  const missing = [];
-  if (!customer.target_city) missing.push('preferred city or area');
-  if (!customer.target_beds) missing.push('number of bedrooms needed');
-  if (!customer.max_budget) missing.push('approximate monthly budget');
-  if (!customer.move_in_date) missing.push('target move-in timeframe');
-
-  if (missing.length === 0) {
-    let response = `${opener}Thank you for the update. We have noted your preferences for a ${customer.target_beds || ''}-bedroom home in ${customer.target_city || 'the area'} with a budget of up to $${customer.max_budget ? customer.max_budget.toLocaleString() : '1,800'}/month.`;
-    if (customer.credit_concerns || customer.eviction_history) {
-      response += ` As mentioned, our team reviews applications holistically based on the complete file.`;
-    }
-    response += ` We are preparing currently available options for your review and will follow up shortly.`;
-    return response.trim();
-  }
-
-  const missingText = missing.length === 1 ? missing[0] : missing.slice(0, -1).join(', ') + ' and ' + missing[missing.length - 1];
-  return `${opener}Thank you for reaching out to Choice Properties! To help us find available homes that match what you're looking for, could you share your ${missingText}?`.trim();
+  return {
+    primary: scrubClientCopy(readyPrimary),
+    stage: 'stage_2_ready_to_curate',
+    options: [
+      { id: 'recommended', label: 'Ready to Curate Bridge (Recommended)', text: scrubClientCopy(readyPrimary) },
+      { id: 'concise', label: 'Short Status Update', text: scrubClientCopy(readyConcise) },
+    ],
+  };
 }
 
 export async function generateReply(env, { customerId, incomingMessage }) {
   if (!customerId) throw new Error('customerId is required');
   const customer = await getCustomer(env, customerId);
   if (!customer) throw new Error(`Customer not found for id: ${customerId}`);
-
   const policies = await getPolicies(env);
   const preferenceUpdates = extractPreferenceUpdates(incomingMessage);
-  let generatedText = generateDomainFallbackResponse({ customer, incomingMessage, policies });
+  const result = generateDomainFallbackResponse({
+    customer,
+    incomingMessage,
+    policies,
+    detectedUpdates: preferenceUpdates,
+  });
 
-  if (customer.phone_last4) {
-    generatedText = generatedText.replace(new RegExp(`\\b${customer.phone_last4}\\b`, 'g'), '');
-  }
-  generatedText = generatedText.replace(/\$(?:0|35|40|45|55|60|65|75|100)\s*(?:application fee|app fee)/gi, '$50 application fee');
-  generatedText = generatedText.replace(/(?:free|waived)\s*application/gi, '$50 application fee');
+  const cleanText = (txt) => {
+    let out = scrubClientCopy(txt);
+    if (customer.phone_last4) {
+      out = out.replace(new RegExp(`\\b${customer.phone_last4}\\b`, 'g'), '');
+    }
+    return out;
+  };
 
   return {
     success: true,
     customerId: customer.id,
-    draftText: generatedText,
-    modelUsed: 'domain-rules-engine (policy-verified)',
+    draftText: cleanText(result.primary),
+    stage: result.stage,
+    options: result.options.map((o) => ({ ...o, text: cleanText(o.text) })),
+    modelUsed: 'zero-key-csr-engine (2026-12-31.v2)',
     detectedUpdates: preferenceUpdates,
     hasDetectedUpdates: Object.keys(preferenceUpdates).length > 0,
+  };
+}
+
+export async function ingestExternalInquiry(env, payload = {}) {
+  const rawBodyText = String(payload.body_text || payload.message || payload.text || '').trim();
+  if (!rawBodyText) throw new Error('body_text is required');
+  const extMsgId = payload.external_message_id ? String(payload.external_message_id).trim().slice(0, 180) : null;
+  const channel = String(payload.channel || 'google_voice').trim().slice(0, 40);
+  const fromName = payload.from_name ? String(payload.from_name).trim().slice(0, 120) : null;
+  const fromEmail = payload.from_email ? String(payload.from_email).trim().slice(0, 160) : null;
+  const phone = payload.phone ? String(payload.phone).replace(/[^0-9+()\-\s]/g, '').trim().slice(0, 40) : null;
+  const digits = String(phone || '').replace(/\D/g, '');
+  const phoneLast4 = payload.phone_last4
+    ? String(payload.phone_last4).replace(/\D/g, '').slice(-4)
+    : (digits.length >= 4 ? digits.slice(-4) : null);
+
+  // Deduplicate external message if external_message_id already ingested
+  if (extMsgId) {
+    const dupRes = await sbFetch(env, `/rest/v1/inquiries?external_message_id=eq.${encodeURIComponent(extMsgId)}&select=id,customer_id&limit=1`);
+    if (dupRes.ok) {
+      const dupRows = await dupRes.json().catch(() => []);
+      if (Array.isArray(dupRows) && dupRows.length > 0) {
+        return { ok: true, deduplicated: true, inquiry_id: dupRows[0].id, customer_id: dupRows[0].customer_id };
+      }
+    }
+  }
+
+  const threadKey = phoneLast4 ? `gv:${phoneLast4}` : (fromEmail ? `em:${fromEmail.toLowerCase()}` : null);
+  let customer = null;
+  if (threadKey) {
+    const tkRes = await sbFetch(env, `/rest/v1/customer_profiles?external_thread_key=eq.${encodeURIComponent(threadKey)}&select=*&limit=1`);
+    if (tkRes.ok) {
+      const tkRows = await tkRes.json().catch(() => []);
+      if (Array.isArray(tkRows) && tkRows.length > 0) customer = normalizeCustomerRow(tkRows[0]);
+    }
+  }
+
+  const extracted = extractPreferenceUpdates(rawBodyText);
+  const nextStage = extracted.move_in_window && ['45_60_days', '60_plus_days'].includes(extracted.move_in_window)
+    ? 'future_followup'
+    : 'csr_pending_reply';
+
+  if (!customer) {
+    customer = await createCustomer(env, {
+      alias: fromName || (phoneLast4 ? `GV Lead #${phoneLast4}` : 'Inbound Lead'),
+      full_name: fromName || null,
+      phone_last4: phoneLast4 || null,
+      contact_info: phone || fromEmail || null,
+      source_channel: channel,
+      external_thread_key: threadKey,
+      curation_stage: nextStage,
+      ...extracted,
+    });
+  } else {
+    customer = await updateCustomer(env, customer.id, {
+      ...extracted,
+      curation_stage: nextStage,
+      ...(phone || fromEmail ? { contact_info: phone || fromEmail } : {}),
+    });
+  }
+
+  // Insert into public.inquiries
+  const inqRes = await sbFetch(env, '/rest/v1/inquiries', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({
+      tenant_name: fromName || customer.alias || 'Inbound Prospect',
+      tenant_email: fromEmail || null,
+      tenant_phone: phone || null,
+      message: rawBodyText.slice(0, 1500),
+      source_channel: channel,
+      external_message_id: extMsgId,
+      customer_id: customer.id,
+      read: false,
+    }),
+  });
+  const inqRows = inqRes.ok ? await inqRes.json().catch(() => []) : [];
+  const inquiryId = Array.isArray(inqRows) && inqRows[0]?.id ? inqRows[0].id : null;
+
+  await addMessage(env, customer.id, {
+    sender: 'customer',
+    message_text: rawBodyText,
+    channel,
+    status: 'received',
+    metadata: { external_message_id: extMsgId, subject: payload.subject || null },
+  });
+
+  const replyDraft = await generateReply(env, { customerId: customer.id, incomingMessage: rawBodyText });
+  return {
+    ok: true,
+    deduplicated: false,
+    customer_id: customer.id,
+    inquiry_id: inquiryId,
+    curation_stage: nextStage,
+    detectedUpdates: extracted,
+    draftReply: replyDraft,
   };
 }

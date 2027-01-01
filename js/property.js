@@ -2780,7 +2780,7 @@ function syncAdminContextLinks(p) {
       backToResults.style.display = '';
       if (sep && sep.classList.contains('breadcrumb-separator')) sep.style.display = '';
       backToResults.href = '/listings.html?status=private_placement';
-      backToResults.innerHTML = '<i class="fas fa-arrow-left" style="font-size:10px;margin-right:4px"></i> Private Placement';
+      backToResults.innerHTML = '<i class="fas fa-arrow-left" style="font-size:10px;margin-right:4px"></i> Back to Your List';
     } else if (_isAdminViewer && fromStatus && fromStatus !== 'active') {
       backToResults.style.display = '';
       if (sep && sep.classList.contains('breadcrumb-separator')) sep.style.display = '';

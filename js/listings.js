@@ -43,6 +43,7 @@ let isLoading      = false;
 let mapInstance    = null;
 let mapMarkers     = [];
 let savedIds       = loadSavedIds();
+let shareFavoritesSet = new Set();
 // Phase C: cache the rows from the most-recent fetch so the
 // click-anywhere-on-card handler can build the canonical slug URL
 // without a second API call.
@@ -1727,13 +1728,17 @@ async function fetchAndRender(opts = {}) {
       window.CP.Net.cacheSet(cacheKey, result.data);
     }
 
-    const { rows, total, total_pages } = result.data;
+    const { rows, total, total_pages, client_favorites } = result.data;
     totalCount = total;
     totalPages = total_pages;
     pageProperties = rows || [];
 
     if (typeof window !== 'undefined') {
       window.__CP_ACTIVE_SHARE_TOKEN__ = activeShareToken || '';
+    }
+    if (activeShareToken && Array.isArray(client_favorites)) {
+      shareFavoritesSet = new Set(client_favorites.map(x => String(x).toLowerCase()));
+      client_favorites.forEach(fid => savedIds.add(String(fid)));
     }
     if (activeShareToken && Array.isArray(rows)) {
       try {
@@ -1894,9 +1899,13 @@ function renderProperties(props) {
 
   grid.innerHTML = props.map((p, idx) => buildCard(p, idx < 2)).join('');
 
-  // Mark saved state only — click events handled by delegated listeners (P1-A)
+  // Mark saved cards (local + synced curated favorites)
   grid.querySelectorAll('.property-card-save').forEach(btn => {
-    if (savedIds.has(btn.dataset.id)) { btn.classList.add('saved'); btn.innerHTML = '<i class="fas fa-heart"></i>'; }
+    const pid = String(btn.dataset.id || '');
+    if (savedIds.has(pid) || shareFavoritesSet.has(pid.toLowerCase())) {
+      btn.classList.add('saved');
+      btn.innerHTML = '<i class="fas fa-heart"></i>';
+    }
   });
 
   // Admin mode: overlay status badges and edit buttons on each card
@@ -2292,6 +2301,9 @@ function renderCuratedSummaryBar(props) {
     const minB = Math.min(...beds), maxB = Math.max(...beds);
     chips.push(`<span class="cp-curated-chip"><i class="fas fa-bed"></i> ${minB === 0 ? 'Studio' : minB}${maxB > minB ? '–' + maxB : ''} Beds</span>`);
   }
+  const favCount = props.filter(p => savedIds.has(String(p.id)) || shareFavoritesSet.has(String(p.id).toLowerCase())).length;
+  chips.push(`<span class="cp-curated-chip" id="curatedFavChip" style="border-color:rgba(239,68,68,.35)"><i class="fas fa-heart" style="color:#ef4444"></i> ${favCount} Favorite${favCount === 1 ? '' : 's'}</span>`);
+  chips.push(`<span class="cp-curated-chip"><i class="fas fa-route" style="color:#006aff"></i> 1. Save Favorites &rarr; 2. Apply &rarr; 3. Tour</span>`);
   meta.innerHTML = chips.join('');
   bar.classList.add('visible');
 }
@@ -2526,27 +2538,59 @@ function renderError(errorMsg = 'Failed to load listings') {
 
 async function toggleSave(id, btn) {
   btn.disabled = true;
+  const normId = String(id || '').trim();
+  let isNowSaved = false;
   try {
-    const { saved } = await window.CP.SavedProperties.toggle(id);
-    if (saved) {
-      savedIds.add(id);
+    if (activeShareToken) {
+      const wasSaved = savedIds.has(normId) || shareFavoritesSet.has(normId.toLowerCase());
+      isNowSaved = !wasSaved;
+      if (isNowSaved) {
+        savedIds.add(normId);
+        shareFavoritesSet.add(normId.toLowerCase());
+        btn.classList.add('saved');
+        btn.innerHTML = '<i class="fas fa-heart"></i>';
+      } else {
+        savedIds.delete(normId);
+        shareFavoritesSet.delete(normId.toLowerCase());
+        btn.classList.remove('saved');
+        btn.innerHTML = '<i class="far fa-heart"></i>';
+      }
+      localStorage.setItem('cp_saved', JSON.stringify([...savedIds]));
+      const visibleShareFavIds = pageProperties
+        .filter(p => shareFavoritesSet.has(String(p.id).toLowerCase()) || savedIds.has(String(p.id)))
+        .map(p => String(p.id));
+      await window.CP.Properties.saveShareFavorites(activeShareToken, visibleShareFavIds);
+      renderCuratedSummaryBar(pageProperties);
+      if (isNowSaved) showToast('Saved to your favorites!', 'success');
+    } else {
+      const { saved } = await window.CP.SavedProperties.toggle(normId);
+      isNowSaved = !!saved;
+      if (saved) {
+        savedIds.add(normId);
+        btn.classList.add('saved');
+        btn.innerHTML = '<i class="fas fa-heart"></i>';
+        showToast('Property saved!', 'success');
+      } else {
+        savedIds.delete(normId);
+        btn.classList.remove('saved');
+        btn.innerHTML = '<i class="far fa-heart"></i>';
+      }
+    }
+  } catch(_) {
+    if (savedIds.has(normId)) {
+      savedIds.delete(normId);
+      shareFavoritesSet.delete(normId.toLowerCase());
+      btn.classList.remove('saved');
+      btn.innerHTML = '<i class="far fa-heart"></i>';
+    } else {
+      savedIds.add(normId);
+      shareFavoritesSet.add(normId.toLowerCase());
       btn.classList.add('saved');
       btn.innerHTML = '<i class="fas fa-heart"></i>';
       showToast('Property saved!', 'success');
-    } else {
-      savedIds.delete(id);
-      btn.classList.remove('saved');
-      btn.innerHTML = '<i class="far fa-heart"></i>';
-    }
-  } catch(_) {
-    // Fallback: localStorage only
-    if (savedIds.has(id)) {
-      savedIds.delete(id); btn.classList.remove('saved'); btn.innerHTML = '<i class="far fa-heart"></i>';
-    } else {
-      savedIds.add(id); btn.classList.add('saved'); btn.innerHTML = '<i class="fas fa-heart"></i>';
-      showToast('Property saved!', 'success');
     }
     localStorage.setItem('cp_saved', JSON.stringify([...savedIds]));
+    if (activeShareToken) renderCuratedSummaryBar(pageProperties);
   } finally {
     btn.disabled = false;
   }

@@ -8,8 +8,46 @@
   // State
   let currentCustomer = null;
   let activeDraft = null;
+  let activeOptions = [];
   let detectedUpdates = null;
   let activeProperties = [];
+  let activeQueueTab = 'pending_replies';
+  let cachedQueues = { pending_replies: [], pending_curations: [], future_move_ins: [], favorites_followups: [], catalog_health: null };
+
+  async function getAuthHeaders(extra = {}) {
+    const headers = { ...extra };
+    try {
+      const token = await window.CP?.Auth?.getAccessToken?.();
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+    } catch (_) {}
+    return headers;
+  }
+
+  async function apiFetch(url, options = {}) {
+    const headers = await getAuthHeaders(options.headers || {});
+    return fetch(url, { ...options, headers });
+  }
+
+  async function curationFetch(action, payload = {}) {
+    const cfg = window.CONFIG || {};
+    const sbUrl = (cfg.SUPABASE_URL || '').replace(/\/+$/, '');
+    const anonKey = cfg.SUPABASE_ANON_KEY || '';
+    if (!sbUrl) throw new Error('Supabase configuration unavailable');
+    const headers = await getAuthHeaders({
+      'Content-Type': 'application/json',
+      ...(anonKey ? { apikey: anonKey } : {}),
+    });
+    const res = await fetch(sbUrl + '/functions/v1/client-curation', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action, ...payload }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || 'Request failed (' + res.status + ')');
+    }
+    return data;
+  }
 
   function notify(msg, type) {
     if (window.AdminShell && typeof window.AdminShell.toast === 'function') {
@@ -89,8 +127,13 @@
 
   async function init() {
     setupEventListeners();
-    await loadRecentCustomers();
-    await loadActiveProperties();
+    // Wait briefly for CP session hydration if just navigated
+    try { await window.CP?.Auth?.getAccessToken?.(); } catch (_) {}
+    await Promise.all([
+      loadRecentCustomers(),
+      loadActiveProperties(),
+      loadQueues(),
+    ]);
   }
 
   function setupEventListeners() {
@@ -140,6 +183,28 @@
 
     // Form Customer Submit
     formCust.addEventListener('submit', handleSaveCustomerForm);
+
+    // CSP-safe modal close buttons
+    document.querySelectorAll('[data-close-modal]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-close-modal');
+        if (id) document.getElementById(id)?.classList.remove('active');
+      });
+    });
+
+    // Queue tabs + refresh
+    document.querySelectorAll('[data-qtab]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        activeQueueTab = tab.getAttribute('data-qtab') || 'pending_replies';
+        document.querySelectorAll('[data-qtab]').forEach(t => t.classList.toggle('active', t === tab));
+        renderActiveQueue();
+      });
+    });
+    document.getElementById('btn-refresh-queues')?.addEventListener('click', loadQueues);
+
+    // Pre-Scrape Match & Two-Range Builder buttons
+    document.getElementById('btn-preview-strategy')?.addEventListener('click', handlePreviewStrategy);
+    document.getElementById('btn-build-curation')?.addEventListener('click', handleBuildCuration);
   }
 
   async function loadRecentCustomers() {
@@ -295,7 +360,7 @@
 
   async function loadCustomerById(id) {
     try {
-      const res = await fetch(`/api/assistant/customers/${id}`);
+      const res = await apiFetch(`/api/assistant/customers/${id}`);
       const data = await res.json();
       if (data.ok && data.customer) {
         renderCustomerProfile(data.customer);
@@ -368,6 +433,42 @@
     // Conversation feed
     renderMessagesFeed(cust.messages || []);
 
+    // Auto-fill Match & Pricing Builder from customer profile
+    const mbCity = document.getElementById('mb-city');
+    const mbState = document.getElementById('mb-state');
+    const mbBeds = document.getElementById('mb-beds');
+    const mbBaths = document.getElementById('mb-baths');
+    const mbPubMax = document.getElementById('mb-pub-max');
+    const mbPubMin = document.getElementById('mb-pub-min');
+    const mbScrapeMin = document.getElementById('mb-scrape-min');
+    const mbScrapeMax = document.getElementById('mb-scrape-max');
+    const mbCue = document.getElementById('mb-cue');
+    const mbMoveWin = document.getElementById('mb-movein-window');
+    const mbMoveDate = document.getElementById('mb-movein-date');
+    if (mbCity && cust.target_city) {
+      const parts = String(cust.target_city).split(',');
+      mbCity.value = parts[0].trim();
+      if (mbState && parts[1]) mbState.value = parts[1].trim().slice(0, 2).toUpperCase();
+    }
+    if (mbBeds && cust.target_beds) mbBeds.value = cust.target_beds;
+    if (mbBaths && cust.target_baths) mbBaths.value = cust.target_baths;
+    if (cust.max_budget) {
+      const maxB = Number(cust.max_budget);
+      const minB = Math.max(500, maxB - 250);
+      if (mbPubMax) mbPubMax.value = maxB;
+      if (mbPubMin) mbPubMin.value = minB;
+      if (mbScrapeMin) mbScrapeMin.value = minB;
+      if (mbScrapeMax) mbScrapeMax.value = maxB + 200;
+    }
+    if (mbCue) {
+      if (cust.client_cue) mbCue.value = cust.client_cue;
+      else if (cust.eviction_history) mbCue.value = 'eviction_friendly';
+      else if (cust.credit_concerns) mbCue.value = 'credit_building';
+      else mbCue.value = 'standard';
+    }
+    if (mbMoveWin && cust.move_in_window) mbMoveWin.value = cust.move_in_window;
+    if (mbMoveDate) mbMoveDate.value = cust.target_move_in_date || cust.move_in_date || '';
+
     // Filter properties dropdown by customer city if set
     if (cust.target_city) {
       const cityFiltered = activeProperties.filter(p => (p.city || '').toLowerCase().includes(cust.target_city.toLowerCase()));
@@ -439,7 +540,7 @@
     chatContainer.querySelectorAll('.btn-approve-feed-draft').forEach(b => {
       b.addEventListener('click', async () => {
         const id = b.getAttribute('data-id');
-        await fetch(`/api/assistant/customers/${currentCustomer.id}/messages/${id}`, {
+        await apiFetch(`/api/assistant/customers/${currentCustomer.id}/messages/${id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: 'sent' })
@@ -457,7 +558,7 @@
     if (!noteText) return;
 
     try {
-      const res = await fetch(`/api/assistant/customers/${currentCustomer.id}/notes`, {
+      const res = await apiFetch(`/api/assistant/customers/${currentCustomer.id}/notes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ note_text: noteText, author: 'Staff' })
@@ -475,7 +576,7 @@
   async function handleDeleteNote(noteId) {
     if (!currentCustomer) return;
     try {
-      await fetch(`/api/assistant/customers/${currentCustomer.id}/notes/${noteId}`, {
+      await apiFetch(`/api/assistant/customers/${currentCustomer.id}/notes/${noteId}`, {
         method: 'DELETE'
       });
       loadCustomerById(currentCustomer.id);
@@ -504,7 +605,7 @@
     if (!text || !text.trim()) return;
 
     try {
-      await fetch(`/api/assistant/customers/${currentCustomer.id}/messages`, {
+      await apiFetch(`/api/assistant/customers/${currentCustomer.id}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -537,7 +638,7 @@
 
     try {
       // 1. Log incoming message if not already logged
-      await fetch(`/api/assistant/customers/${currentCustomer.id}/messages`, {
+      await apiFetch(`/api/assistant/customers/${currentCustomer.id}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -563,12 +664,20 @@
       if (!data.ok) throw new Error(data.error || 'Generation failed');
 
       activeDraft = data.draftText;
+      activeOptions = Array.isArray(data.options) && data.options.length ? data.options : [{ label: 'Option 1: Balanced', text: data.draftText }];
       detectedUpdates = data.detectedUpdates || {};
-
-      modelTag.textContent = data.modelUsed || 'Gemini 3.8 Flash';
+      modelTag.textContent = data.modelUsed || 'Zero-Key CSR Engine';
+      const stagePill = document.getElementById('reply-stage-pill');
+      const stageLabel = document.getElementById('reply-stage-label');
+      if (stagePill && stageLabel && data.stage) {
+        stageLabel.textContent = 'Stage: ' + String(data.stage).replace(/_/g, ' ').toUpperCase();
+        stagePill.style.display = 'block';
+      }
+      renderReplyOptions();
       draftText.textContent = activeDraft;
       draftCount.textContent = `${activeDraft.length} chars`;
       draftSlot.classList.add('active');
+      loadQueues();
 
       if (data.hasDetectedUpdates) {
         detectedBanner.style.display = 'inline-flex';
@@ -605,7 +714,7 @@
     if (!text) return;
 
     try {
-      await fetch(`/api/assistant/customers/${currentCustomer.id}/messages`, {
+      await apiFetch(`/api/assistant/customers/${currentCustomer.id}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -631,7 +740,7 @@
     if (!text) return;
 
     try {
-      await fetch(`/api/assistant/customers/${currentCustomer.id}/messages`, {
+      await apiFetch(`/api/assistant/customers/${currentCustomer.id}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -652,7 +761,7 @@
   async function handleApplyDetectedUpdates() {
     if (!currentCustomer || !detectedUpdates) return;
     try {
-      await fetch(`/api/assistant/customers/${currentCustomer.id}`, {
+      await apiFetch(`/api/assistant/customers/${currentCustomer.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(detectedUpdates)
@@ -720,7 +829,7 @@
     try {
       let res;
       if (id) {
-        res = await fetch(`/api/assistant/customers/${id}`, {
+        res = await apiFetch(`/api/assistant/customers/${id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
@@ -835,6 +944,244 @@
       }
     };
     reader.readAsText(file);
+  }
+
+  function renderReplyOptions() {
+    const grid = document.getElementById('reply-options-grid');
+    if (!grid) return;
+    if (!activeOptions || activeOptions.length === 0) {
+      grid.style.display = 'none';
+      grid.innerHTML = '';
+      return;
+    }
+    grid.style.display = 'grid';
+    grid.innerHTML = activeOptions.map((opt, idx) => `
+      <button type="button" class="as-opt-btn${idx === 0 ? ' active' : ''}" data-opt-idx="${idx}">
+        <div style="font-weight:700;color:#60a5fa;margin-bottom:4px">${escapeHtml(opt.label || ('Option ' + (idx + 1)))}</div>
+        <div style="color:#cbd5e1;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(opt.text)}</div>
+      </button>
+    `).join('');
+    grid.querySelectorAll('.as-opt-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-opt-idx'));
+        const picked = activeOptions[idx];
+        if (!picked) return;
+        grid.querySelectorAll('.as-opt-btn').forEach(b => b.classList.toggle('active', b === btn));
+        activeDraft = picked.text;
+        draftText.textContent = activeDraft;
+        draftCount.textContent = `${activeDraft.length} chars`;
+      });
+    });
+  }
+
+  async function loadQueues() {
+    const body = document.getElementById('queues-panel-body');
+    try {
+      const data = await curationFetch('list_queues');
+      cachedQueues = {
+        pending_replies: data.pending_replies || [],
+        pending_curations: data.pending_curations || [],
+        future_move_ins: data.future_move_ins || [],
+        favorites_followups: data.favorites_followups || [],
+        catalog_health: data.catalog_health || null,
+      };
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+      setTxt('qcount-replies', cachedQueues.pending_replies.length);
+      setTxt('qcount-curations', cachedQueues.pending_curations.length);
+      setTxt('qcount-future', cachedQueues.future_move_ins.length);
+      setTxt('qcount-favorites', cachedQueues.favorites_followups.length);
+      const hp = document.getElementById('catalog-health-pill');
+      if (hp && cachedQueues.catalog_health) {
+        const h = cachedQueues.catalog_health;
+        hp.textContent = `Catalog: ${h.total_catalog} total • ${h.fresh_verified_48h} verified (48h) • ${h.retired_off_market} off-market retired`;
+      }
+      renderActiveQueue();
+    } catch (e) {
+      if (body) body.innerHTML = `<div style="font-size:0.82rem;color:var(--muted)">Sign in as Admin to load approval queues (${escapeHtml(e.message)}).</div>`;
+    }
+  }
+
+  function renderActiveQueue() {
+    const body = document.getElementById('queues-panel-body');
+    if (!body) return;
+
+    if (activeQueueTab === 'pending_curations') {
+      const list = cachedQueues.pending_curations || [];
+      if (!list.length) {
+        body.innerHTML = '<div style="font-size:0.82rem;color:var(--muted)">No staged curated lists waiting for approval. Use the Match &amp; Pricing Builder below to build one.</div>';
+        return;
+      }
+      body.innerHTML = list.map(q => `
+        <div class="as-qcard" data-qid="${escapeHtml(q.id)}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <strong style="font-size:0.88rem">${escapeHtml(q.target_city || 'Market')}${q.target_state ? ', ' + escapeHtml(q.target_state) : ''}</strong>
+            <span class="pill pill-info" style="font-size:0.68rem">${escapeHtml(q.status)}</span>
+          </div>
+          <div style="font-size:0.78rem;color:var(--muted)">
+            ${q.verified_available_count || 0} verified homes &bull; Scrape $${q.scrape_min_rent || 0}&ndash;$${q.scrape_max_rent || 0} &rarr; Publish $${q.publish_min_rent || 0}&ndash;$${q.publish_max_rent || 0}
+          </div>
+          ${q.share_url ? `<a href="${escapeHtml(q.share_url)}" target="_blank" rel="noopener" style="font-size:0.76rem;color:#60a5fa;word-break:break-all">${escapeHtml(q.share_url)}</a>` : ''}
+          <textarea class="as-search-input q-msg-edit" data-qid="${escapeHtml(q.id)}" rows="3" style="font-size:0.78rem;padding:8px">${escapeHtml(q.draft_client_message || '')}</textarea>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="as-btn as-btn-sm as-btn-brand btn-q-approve" data-qid="${escapeHtml(q.id)}">Approve &amp; Copy Message</button>
+            <button type="button" class="as-btn as-btn-sm btn-q-dismiss" data-qid="${escapeHtml(q.id)}">Dismiss</button>
+          </div>
+        </div>
+      `).join('');
+
+      body.querySelectorAll('.btn-q-approve').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const qid = btn.getAttribute('data-qid');
+          const ta = body.querySelector(`.q-msg-edit[data-qid="${qid}"]`);
+          const msg = ta ? ta.value.trim() : '';
+          btn.disabled = true;
+          try {
+            await curationFetch('approve_curation', { curation_id: qid, draft_client_message: msg });
+            if (msg) await navigator.clipboard.writeText(msg).catch(() => {});
+            notify('Approved & copied message for Google Voice!', 'success');
+            await loadQueues();
+            if (currentCustomer) await loadCustomerById(currentCustomer.id);
+          } catch (err) {
+            notify('Approve failed: ' + err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+      body.querySelectorAll('.btn-q-dismiss').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const qid = btn.getAttribute('data-qid');
+          btn.disabled = true;
+          try {
+            await curationFetch('dismiss_curation', { curation_id: qid });
+            await loadQueues();
+          } catch (err) {
+            notify('Dismiss failed: ' + err.message, 'error');
+            btn.disabled = false;
+          }
+        });
+      });
+      return;
+    }
+
+    const list = cachedQueues[activeQueueTab] || [];
+    if (!list.length) {
+      body.innerHTML = '<div style="font-size:0.82rem;color:var(--muted)">Nothing queued in this view right now.</div>';
+      return;
+    }
+    body.innerHTML = list.slice(0, 12).map(c => {
+      const name = c.alias || c.full_name || 'Customer';
+      const idStr = c.phone_last4 ? '#' + c.phone_last4 : 'Lead';
+      const favCount = Array.isArray(c.interested_property_ids) ? c.interested_property_ids.length : 0;
+      const moveNote = c.target_move_in_date || c.move_in_date || c.move_in_window || '';
+      return `
+        <div class="as-qcard">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <strong style="font-size:0.88rem">${escapeHtml(name)} <span class="as-id-badge">${escapeHtml(idStr)}</span></strong>
+            <span class="pill pill-muted" style="font-size:0.68rem">${escapeHtml(c.source_channel || 'google_voice')}</span>
+          </div>
+          <div style="font-size:0.78rem;color:var(--muted)">
+            ${escapeHtml(c.target_city || 'City TBD')} &bull; ${c.target_beds || '?'}bd ${c.max_budget ? '&bull; $' + Number(c.max_budget).toLocaleString() : ''}
+            ${moveNote ? '&bull; Move: ' + escapeHtml(moveNote) : ''}
+            ${favCount ? ' &bull; ♥ ' + favCount + ' Favorites' : ''}
+          </div>
+          <div style="font-size:0.76rem;color:#93c5fd">${escapeHtml(c.next_action || c.curation_stage || '')}</div>
+          <div>
+            <button type="button" class="as-btn as-btn-sm as-btn-brand btn-q-open-cust" data-id="${escapeHtml(c.id)}">Open Customer</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    body.querySelectorAll('.btn-q-open-cust').forEach(btn => {
+      btn.addEventListener('click', () => loadCustomerById(btn.getAttribute('data-id')));
+    });
+  }
+
+  function readBuilderPayload() {
+    return {
+      customer_id: currentCustomer ? currentCustomer.id : undefined,
+      client_name: currentCustomer ? (currentCustomer.alias || currentCustomer.full_name || '') : undefined,
+      city: (document.getElementById('mb-city')?.value || '').trim(),
+      state: (document.getElementById('mb-state')?.value || '').trim().toUpperCase(),
+      min_beds: Number(document.getElementById('mb-beds')?.value || 3),
+      min_baths: Number(document.getElementById('mb-baths')?.value || 1),
+      client_cue: document.getElementById('mb-cue')?.value || 'standard',
+      move_in_window: document.getElementById('mb-movein-window')?.value || 'immediate',
+      target_move_in_date: (document.getElementById('mb-movein-date')?.value || '').trim(),
+      scrape_min_rent: Number(document.getElementById('mb-scrape-min')?.value || 1000),
+      scrape_max_rent: Number(document.getElementById('mb-scrape-max')?.value || 1500),
+      publish_min_rent: Number(document.getElementById('mb-pub-min')?.value || 1000),
+      publish_max_rent: Number(document.getElementById('mb-pub-max')?.value || 1500),
+      target_min_rent: Number(document.getElementById('mb-pub-min')?.value || 1000),
+      target_max_rent: Number(document.getElementById('mb-pub-max')?.value || 1500),
+      target_count: Number(document.getElementById('mb-qty')?.value || 12),
+      include_adjacent: !!document.getElementById('mb-adjacent')?.checked,
+      auto_top_up: !!document.getElementById('mb-autoscape')?.checked,
+    };
+  }
+
+  async function handlePreviewStrategy() {
+    const payload = readBuilderPayload();
+    if (!payload.city) return notify('Enter a target city first.', 'error');
+    const box = document.getElementById('mb-preview-box');
+    const btn = document.getElementById('btn-preview-strategy');
+    if (btn) btn.disabled = true;
+    try {
+      const data = await curationFetch('preview_strategy', payload);
+      const inv = data.inventory_summary || {};
+      const pp = data.pricing_preview || {};
+      const samples = (pp.sample_adjustments || []).map(s =>
+        `<li>${escapeHtml(s.address)} — Original <strong>$${s.original_rent}</strong> &rarr; Published <strong>$${s.adjusted_rent}</strong></li>`
+      ).join('');
+      if (box) {
+        box.classList.add('active');
+        box.innerHTML = `
+          <div style="font-weight:700;margin-bottom:6px;color:#86efac">Strategy Recommendation: ${escapeHtml(String(data.recommended_strategy || '').replace(/_/g, ' ').toUpperCase())}</div>
+          <div style="margin-bottom:8px;line-height:1.5">
+            Target-tier matches: <strong>${inv.exact_city_at_target || 0}</strong> &bull;
+            Scrape-tier matches ($${pp.scrape_range?.min}&ndash;$${pp.scrape_range?.max}): <strong>${inv.exact_city_at_scrape_range || 0}</strong> &bull;
+            Verified fresh (48h): <strong>${inv.fresh_verified_48h_at_scrape || 0}</strong> &bull;
+            Needs live check: <strong>${inv.stale_needs_availability_check || 0}</strong> &bull;
+            Adjacent matches: <strong>${inv.adjacent_cities_available || 0}</strong> &bull;
+            Post-scrape &ldquo;no evictions&rdquo; excluded: <strong>${inv.excluded_eviction_conflicts || 0}</strong> &bull;
+            Apify top-up gap: <strong>${inv.apify_top_up_gap || 0}</strong>
+          </div>
+          ${samples ? `<div style="font-weight:700;font-size:0.76rem;color:var(--muted);margin-bottom:4px">Sample Two-Range Price Preview (Scrape &rarr; Publish):</div><ul style="margin:0 0 0 18px;padding:0">${samples}</ul>` : ''}
+        `;
+      }
+    } catch (err) {
+      notify('Preview failed: ' + err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function handleBuildCuration() {
+    const payload = readBuilderPayload();
+    if (!payload.city) return notify('Enter a target city first.', 'error');
+    const btn = document.getElementById('btn-build-curation');
+    const box = document.getElementById('mb-preview-box');
+    if (btn) { btn.disabled = true; btn.textContent = 'Checking Availability & Staging…'; }
+    try {
+      const data = await curationFetch('match_and_fill', payload);
+      if (box) {
+        box.classList.add('active');
+        box.innerHTML = `
+          <div style="font-weight:700;color:#86efac;margin-bottom:4px">Staged ${data.count || 0} Verified Homes into Pending Curations</div>
+          <div style="font-size:0.8rem;color:var(--muted)">
+            Off-market retired: ${data.retired_off_market_count || 0} &bull; Post-scrape eviction conflicts excluded: ${data.excluded_eviction_conflicts || 0}
+          </div>
+          ${data.share_url ? `<div style="margin-top:6px"><a href="${escapeHtml(data.share_url)}" target="_blank" rel="noopener" style="color:#60a5fa">${escapeHtml(data.share_url)}</a></div>` : ''}
+        `;
+      }
+      activeQueueTab = 'pending_curations';
+      document.querySelectorAll('[data-qtab]').forEach(t => t.classList.toggle('active', t.getAttribute('data-qtab') === 'pending_curations'));
+      await loadQueues();
+      notify('Curated list staged in Pending Curations for your approval!', 'success');
+    } catch (err) {
+      notify('Build curation failed: ' + err.message, 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Build & Stage Curated List'; }
+    }
   }
 
   function escapeHtml(str) {

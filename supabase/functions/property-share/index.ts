@@ -252,7 +252,7 @@ Deno.serve(async (req) => {
 
       const { data: shareData, error: shareError } = await supabase
         .from('property_shares')
-        .select('id, expires_at, revoked_at, view_count')
+        .select('id, expires_at, revoked_at, view_count, client_favorites')
         .eq('token_hash', tokenHash)
         .is('revoked_at', null)
         .maybeSingle();
@@ -329,7 +329,7 @@ Deno.serve(async (req) => {
         );
       });
 
-      return jsonResp({ properties: enriched }, 200, origin);
+      return jsonResp({ properties: enriched, client_favorites: Array.isArray((shareData as Record<string, unknown>).client_favorites) ? (shareData as Record<string, unknown>).client_favorites : [] }, 200, origin);
     }
 
     if (action === 'resolve_property' || action === 'resolve_single') {
@@ -569,6 +569,74 @@ Deno.serve(async (req) => {
       }
 
       return jsonResp({ ok: true, ...updatedRow }, 200, origin);
+    }
+
+    if (action === 'save_favorites') {
+      const token = normalizeShareToken(body.token);
+      if (!token) {
+        return jsonResp({ error: 'Missing token' }, 400, origin);
+      }
+      const tokenHash = await sha256Hex(token);
+      const { data: shareData, error: shareError } = await supabase
+        .from('property_shares')
+        .select('id, expires_at, revoked_at')
+        .eq('token_hash', tokenHash)
+        .is('revoked_at', null)
+        .maybeSingle();
+      if (shareError) {
+        return jsonResp({ error: 'share_lookup_failed' }, 500, origin);
+      }
+      if (!shareData) {
+        return jsonResp({ error: 'share_not_found' }, 404, origin);
+      }
+      if (new Date(shareData.expires_at) < new Date()) {
+        return jsonResp({ error: 'share_expired' }, 410, origin);
+      }
+      const rawFavs = Array.isArray(body.property_ids) ? body.property_ids : [];
+      const cleanReqIds = Array.from(new Set(rawFavs.map((x) => String(x || '').trim()).filter(Boolean))).slice(0, 25);
+      const { data: linkedRows } = await supabase
+        .from('property_share_properties')
+        .select('property_id')
+        .eq('share_id', shareData.id);
+      const allowedSet = new Set((linkedRows || []).map((r: { property_id?: string | null }) => String(r.property_id || '')));
+      const validFavorites = cleanReqIds.filter((id) => allowedSet.has(id));
+      const note = typeof body.client_note === 'string' ? body.client_note.trim().slice(0, 500) : '';
+      const nowIso = new Date().toISOString();
+      const { error: updErr } = await supabase
+        .from('property_shares')
+        .update({
+          client_favorites: validFavorites,
+          favorites_updated_at: nowIso,
+        })
+        .eq('id', shareData.id);
+      if (updErr) {
+        return jsonResp({ error: updErr.message }, 500, origin);
+      }
+      // Best-effort sync back to customer_profiles.interested_property_ids if linked via client_curation_queue
+      try {
+        const { data: qRows } = await supabase
+          .from('client_curation_queue')
+          .select('customer_id')
+          .eq('share_id', shareData.id)
+          .limit(1);
+        const cid = Array.isArray(qRows) && qRows[0]?.customer_id ? String(qRows[0].customer_id) : null;
+        if (cid) {
+          const profPatch: Record<string, unknown> = {
+            interested_property_ids: validFavorites,
+            last_activity_at: nowIso,
+            updated_at: nowIso,
+          };
+          if (validFavorites.length > 0) {
+            profPatch.next_action = note
+              ? `Client favorited ${validFavorites.length} home(s): ${note}`
+              : `Client favorited ${validFavorites.length} home(s) — ready for tour/application check-in`;
+          }
+          await supabase.from('customer_profiles').update(profPatch).eq('id', cid);
+        }
+      } catch {
+        // Non-fatal best-effort sync
+      }
+      return jsonResp({ ok: true, favorites: validFavorites, updated_at: nowIso }, 200, origin);
     }
 
     if (action === 'revoke') {

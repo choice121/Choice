@@ -18,6 +18,9 @@ verify_jwt = false
 [functions.cleanup-expired-drafts]
 verify_jwt = false
 
+[functions.client-curation]
+verify_jwt = false
+
 [functions.confirm-co-applicant-screening]
 verify_jwt = false
 
@@ -73,6 +76,9 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.import-from-url]
+verify_jwt = false
+
+[functions.import-pipeline-photos]
 verify_jwt = false
 
 [functions.issue-payment-receipt]

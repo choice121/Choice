@@ -717,7 +717,14 @@ const Properties = {
     const forceRefresh = !!opts.forceRefresh;
     const cached = !forceRefresh ? _shareResolveCache.get(token) : null;
     if (cached && (Date.now() - cached.ts) < _SHARE_CACHE_TTL_MS) {
-      return { ok: true, data: { properties: cached.rows.map(r => ({ ...r })) }, error: null };
+      return {
+        ok: true,
+        data: {
+          properties: cached.rows.map(r => ({ ...r })),
+          client_favorites: Array.isArray(cached.client_favorites) ? cached.client_favorites.slice() : [],
+        },
+        error: null,
+      };
     }
     try {
       let inflight = !forceRefresh ? _shareResolveInflight.get(token) : null;
@@ -734,13 +741,42 @@ const Properties = {
         return { ok: false, data: null, error: res?.error || 'Unable to load shared properties.' };
       }
       const resolvedRows = Array.isArray(res.data?.properties) ? res.data.properties.slice() : [];
-      _shareResolveCache.set(token, { ts: Date.now(), rows: resolvedRows });
-      return { ok: true, data: { properties: resolvedRows.map(r => ({ ...r })) }, error: null };
+      const resolvedFavs = Array.isArray(res.data?.client_favorites) ? res.data.client_favorites.slice() : [];
+      _shareResolveCache.set(token, { ts: Date.now(), rows: resolvedRows, client_favorites: resolvedFavs });
+      return {
+        ok: true,
+        data: {
+          properties: resolvedRows.map(r => ({ ...r })),
+          client_favorites: resolvedFavs.slice(),
+        },
+        error: null,
+      };
     } catch (err) {
       return { ok: false, data: null, error: err?.message || String(err) };
     }
   },
 
+  async saveShareFavorites(rawToken, favoriteIds = [], customerName = '') {
+    const token = String(rawToken || '').trim().replace(/\/+$/, '');
+    if (!token) return { ok: false, data: null, error: 'Missing share token.' };
+    const cleanIds = Array.isArray(favoriteIds)
+      ? [...new Set(favoriteIds.map(x => String(x || '').trim()).filter(Boolean))].slice(0, 25)
+      : [];
+    try {
+      const payload = { action: 'save_favorites', token, favorite_ids: cleanIds };
+      if (customerName && String(customerName).trim()) payload.customer_name = String(customerName).trim().slice(0, 120);
+      const res = await _invokePropertySharePublic(payload);
+      if (!res?.ok) return { ok: false, data: null, error: res?.error || 'Could not save favorites.' };
+      const savedFavs = Array.isArray(res.data?.client_favorites) ? res.data.client_favorites.slice() : cleanIds;
+      const existing = _shareResolveCache.get(token);
+      if (existing) {
+        _shareResolveCache.set(token, { ...existing, client_favorites: savedFavs });
+      }
+      return { ok: true, data: { client_favorites: savedFavs }, error: null };
+    } catch (err) {
+      return { ok: false, data: null, error: err?.message || String(err) };
+    }
+  },
   async resolveSharedProperty(propertyId, rawToken = '') {
     const cleanId = String(propertyId || '').trim().toLowerCase();
     if (!cleanId) return { ok: false, data: null, error: 'Missing property ID.' };
@@ -768,10 +804,12 @@ const Properties = {
 
     if (filters.share_token || (filters.target_ids && Array.isArray(filters.target_ids) && filters.target_ids.length > 0)) {
       let rows = [];
+      let shareFavorites = [];
       if (filters.share_token) {
         const res = await Properties.resolveShare(filters.share_token, { forceRefresh: !!filters.force_refresh });
         if (!res.ok) return { ok: false, data: null, error: res.error };
         rows = Array.isArray(res.data?.properties) ? res.data.properties.slice() : [];
+        shareFavorites = Array.isArray(res.data?.client_favorites) ? res.data.client_favorites.slice() : [];
       } else {
         // Legacy ID-only links can resolve public listings, never private ones.
         try {
@@ -947,6 +985,7 @@ const Properties = {
           page: safePage,
           per_page: PAGE_SIZE,
           total_pages: totalPages,
+          client_favorites: shareFavorites,
         },
       };
     }

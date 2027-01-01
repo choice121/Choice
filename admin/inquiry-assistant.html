@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="/css/cp-design.css?v=1798662649117">
   <script defer src="/config.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js" integrity="sha384-YieCqqg9gQufX7+5HcFvCEg/n3KUEdl8/Jb+A6J0npf1mB740VayvwKjTrtCeUoy" crossorigin="anonymous"></script>
-  <script defer src="/js/cp-api.js?v=1798662649117" type="module"></script>
+  <script defer src="/js/cp-api.js?v=20261231_solo1" type="module"></script>
   <script defer src="/js/cp-chrome.js?v=1798662649117"></script>
   <script defer src="/js/cp-shell.js?v=1798662649117"></script>
   <style>
@@ -426,6 +426,114 @@
       font-family: inherit;
       font-size: 0.9rem;
     }
+    .as-queues-shell {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--as-radius);
+      padding: 14px 18px;
+      margin-bottom: 20px;
+    }
+    .as-queue-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .as-tab-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .as-qtab {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: inherit;
+    }
+    .as-qtab.active {
+      background: var(--brand);
+      color: #fff;
+      border-color: var(--brand);
+    }
+    .as-qcount {
+      background: rgba(255,255,255,0.14);
+      padding: 1px 7px;
+      border-radius: 99px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+    .as-qpanel {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 10px;
+    }
+    .as-qcard {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .as-opt-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 820px) {
+      .as-opt-grid { grid-template-columns: 1fr; }
+    }
+    .as-opt-btn {
+      text-align: left;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      cursor: pointer;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.78rem;
+      line-height: 1.4;
+    }
+    .as-opt-btn.active {
+      border-color: var(--brand);
+      background: var(--brand-glow);
+    }
+    .as-builder-card {
+      background: var(--surface);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      border-radius: var(--as-radius);
+      padding: 18px;
+    }
+    .as-builder-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .as-builder-preview {
+      background: #090e1a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-top: 12px;
+      font-size: 0.84rem;
+      color: #e2e8f0;
+      display: none;
+    }
+    .as-builder-preview.active { display: block; }
   </style>
 </head>
 <body data-page-title="Inquiry Assistant" data-page-sub="AI Customer Memory & Response Engine">
@@ -468,6 +576,27 @@
         <div id="collision-actions" style="display:flex;gap:8px"></div>
       </div>
     </div>
+
+    <!-- Solo-Operator Approval Queues & Catalog Health -->
+    <section class="as-queues-shell" aria-label="Approval Queues">
+      <div class="as-queue-tabs">
+        <div class="as-tab-row" role="tablist">
+          <button type="button" class="as-qtab active" data-qtab="pending_replies">Pending Replies <span class="as-qcount" id="qcount-replies">0</span></button>
+          <button type="button" class="as-qtab" data-qtab="pending_curations">Pending Curations <span class="as-qcount" id="qcount-curations">0</span></button>
+          <button type="button" class="as-qtab" data-qtab="future_move_ins">Future Move-Ins <span class="as-qcount" id="qcount-future">0</span></button>
+          <button type="button" class="as-qtab" data-qtab="favorites_followups">Client Favorites <span class="as-qcount" id="qcount-favorites">0</span></button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span id="catalog-health-pill" class="pill pill-muted" style="font-size:0.75rem">Catalog: Checking…</span>
+          <button type="button" id="btn-refresh-queues" class="as-btn as-btn-sm">
+            <svg class="i i-sm"><use href="#i-refresh"/></svg> Refresh Queues
+          </button>
+        </div>
+      </div>
+      <div id="queues-panel-body" class="as-qpanel">
+        <div style="font-size:0.82rem;color:var(--muted)">Loading queues…</div>
+      </div>
+    </section>
 
     <!-- Main Workspace Grid -->
     <div class="as-main-grid">
@@ -572,11 +701,11 @@
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
             <div>
               <span style="font-size:0.95rem;font-weight:700;color:var(--text);display:flex;align-items:center;gap:6px">
-                <svg class="i i-sm" style="color:var(--brand)"><use href="#i-spark"/></svg> AI Response Generator
+                <svg class="i i-sm" style="color:var(--brand)"><use href="#i-spark"/></svg> CSR Response Co-Pilot
               </span>
-              <span style="font-size:0.75rem;color:var(--muted)">Drafts copy-ready replies adhering strictly to Choice Properties rules</span>
+              <span style="font-size:0.75rem;color:var(--muted)">Zero-API-Key Customer Service Engine &bull; 3 human-toned reply options per inquiry</span>
             </div>
-            <span id="ai-model-tag" class="pill pill-info" style="font-size:0.7rem">Gemini 3.8 Flash</span>
+            <span id="ai-model-tag" class="pill pill-info" style="font-size:0.7rem">Zero-Key CSR Engine</span>
           </div>
 
           <!-- Prompt Shortcut Chips -->
@@ -593,7 +722,7 @@
             <label style="display: block; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; color: var(--muted); margin-bottom: 4px;">
               💬 Live Operator Guidance & Custom Instructions (Optional)
             </label>
-            <input type="text" id="operator-notes-input" class="as-search-input" placeholder="Tell the AI how to respond on the fly (e.g. 'Offer a private showing this Thursday at 2 PM')..." style="font-size: 0.85rem; width: 100%; box-sizing: border-box;">
+            <input type="text" id="operator-notes-input" class="as-search-input" placeholder="Optional custom note (e.g. 'Confirm Thursday tour availability after application review')..." style="font-size: 0.85rem; width: 100%; box-sizing: border-box;">
           </div>
 
           <textarea id="incoming-message-input" class="as-prompt-textarea" placeholder="Paste incoming customer message here (SMS, web message, or TikTok inquiry)..."></textarea>
@@ -620,11 +749,14 @@
               <button id="btn-apply-detected" class="as-btn as-btn-sm as-btn-brand" style="margin-left:8px;padding:2px 8px;font-size:0.72rem">Apply to Profile</button>
             </div>
 
+            <div id="reply-stage-pill" style="display:none;margin-bottom:10px">
+              <span class="pill pill-info" id="reply-stage-label" style="font-size:0.72rem"></span>
+            </div>
+            <div id="reply-options-grid" class="as-opt-grid" style="display:none"></div>
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;color:var(--muted)">Copy-Ready Response (Review Before Sending)</span>
+              <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;color:var(--muted)">Selected Reply Option (Edit Before Copying for Google Voice)</span>
               <span id="draft-char-count" style="font-size:0.72rem;color:var(--muted-2)"></span>
             </div>
-
             <div id="draft-response-text" class="as-draft-text" contenteditable="true"></div>
 
             <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
@@ -640,6 +772,60 @@
               <span id="copy-status" style="font-size:0.8rem;color:#22c55e;font-weight:600"></span>
             </div>
           </div>
+        </div>
+
+        <!-- Pre-Scrape Strategy & Two-Range Client Match Builder -->
+        <div class="as-builder-card" id="match-builder-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+            <div>
+              <span style="font-size:0.95rem;font-weight:700;color:var(--text);display:flex;align-items:center;gap:6px">
+                🎯 Pre-Scrape Match &amp; Two-Range Pricing Builder
+              </span>
+              <span style="font-size:0.75rem;color:var(--muted)">Check catalog availability, exclude &ldquo;no evictions&rdquo; listings post-scrape, preview price adjustments, and stage ready links.</span>
+            </div>
+          </div>
+          <div class="as-builder-grid">
+            <div class="as-form-row" style="margin:0"><label>City</label><input type="text" id="mb-city" placeholder="Oklahoma City"></div>
+            <div class="as-form-row" style="margin:0"><label>State</label><input type="text" id="mb-state" maxlength="2" placeholder="OK"></div>
+            <div class="as-form-row" style="margin:0"><label>Min Beds</label><input type="number" id="mb-beds" min="0" max="8" value="3"></div>
+            <div class="as-form-row" style="margin:0"><label>Min Baths</label><input type="number" id="mb-baths" min="1" step="0.5" value="1"></div>
+            <div class="as-form-row" style="margin:0">
+              <label>Situation Cue</label>
+              <select id="mb-cue">
+                <option value="standard">Standard</option>
+                <option value="eviction_friendly">Eviction Flexible (Excludes &ldquo;no evictions&rdquo;)</option>
+                <option value="credit_building">Credit Flexible</option>
+                <option value="low_upfront">Low Move-In Special</option>
+                <option value="budget_conscious">Budget Focused</option>
+              </select>
+            </div>
+            <div class="as-form-row" style="margin:0">
+              <label>Move-In Window</label>
+              <select id="mb-movein-window">
+                <option value="immediate">Immediate / ASAP</option>
+                <option value="15_30_days">2&ndash;4 Weeks</option>
+                <option value="45_60_days">45&ndash;60 Days (Preview Track)</option>
+                <option value="60_plus_days">60+ Days (Waitlist Refresh)</option>
+              </select>
+            </div>
+            <div class="as-form-row" style="margin:0"><label>Scrape Min ($)</label><input type="number" id="mb-scrape-min" step="50" value="1300"></div>
+            <div class="as-form-row" style="margin:0"><label>Scrape Max ($)</label><input type="number" id="mb-scrape-max" step="50" value="1500"></div>
+            <div class="as-form-row" style="margin:0"><label>Publish Min ($)</label><input type="number" id="mb-pub-min" step="50" value="1100"></div>
+            <div class="as-form-row" style="margin:0"><label>Publish Max ($)</label><input type="number" id="mb-pub-max" step="50" value="1300"></div>
+            <div class="as-form-row" style="margin:0"><label>Target Listings</label><input type="number" id="mb-qty" min="3" max="20" value="12"></div>
+            <div class="as-form-row" style="margin:0"><label>Move-In Date Note</label><input type="text" id="mb-movein-date" placeholder="e.g. Feb 15"></div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+            <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:0.8rem;color:var(--muted)">
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="mb-adjacent" checked> Include Adjacent Cities</label>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="mb-autoscape"> Auto Top-Up via Apify if short</label>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" id="btn-preview-strategy" class="as-btn">Preview Strategy &amp; Pricing</button>
+              <button type="button" id="btn-build-curation" class="as-btn as-btn-brand">Build &amp; Stage Curated List</button>
+            </div>
+          </div>
+          <div id="mb-preview-box" class="as-builder-preview"></div>
         </div>
 
         <!-- Conversation History Feed -->
@@ -762,7 +948,7 @@
           </div>
 
           <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px">
-            <button type="button" class="as-btn" onclick="document.getElementById('modal-customer').classList.remove('active')">Cancel</button>
+            <button type="button" class="as-btn" data-close-modal="modal-customer">Cancel</button>
             <button type="submit" class="as-btn as-btn-brand">Save Customer Profile</button>
           </div>
         </form>
@@ -802,7 +988,7 @@
             <input type="text" id="pol-pets" required>
           </div>
           <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px">
-            <button type="button" class="as-btn" onclick="document.getElementById('modal-policies').classList.remove('active')">Close</button>
+            <button type="button" class="as-btn" data-close-modal="modal-policies">Close</button>
             <button type="submit" class="as-btn as-btn-brand">Save Policies</button>
           </div>
         </form>
@@ -835,7 +1021,7 @@
         </div>
 
         <div style="display:flex;justify-content:flex-end;margin-top:20px">
-          <button type="button" class="as-btn" onclick="document.getElementById('modal-backup').classList.remove('active')">Close</button>
+          <button type="button" class="as-btn" data-close-modal="modal-backup">Close</button>
         </div>
       </div>
     </div>
@@ -843,6 +1029,6 @@
   </main>
 </div>
 
-<script defer src="/js/admin/inquiry-assistant.js?v=1798662649117"></script>
+<script defer src="/js/admin/inquiry-assistant.js?v=20261231_solo1"></script>
 </body>
 </html>
