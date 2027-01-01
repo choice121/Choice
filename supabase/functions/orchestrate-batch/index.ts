@@ -646,7 +646,7 @@ Deno.serve(async (req) => {
         check_photo_reachability: checkPhotoReachability,
         allow_non_owner_listing: taskConfig.owner_only !== true,
       },
-      timeoutMs: 45_000,
+      timeoutMs: 95_000,
     });
     stages.validating = valRes.data;
     if (!valRes.ok) {

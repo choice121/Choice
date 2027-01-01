@@ -16,6 +16,11 @@ import {
   validatePipelineProperty,
   type ValidationReport,
 } from '../_shared/property-validation.ts';
+import {
+  isWatermarkGuardEnabled,
+  loadWatermarkBlocklist,
+  screenPropertyWatermarks,
+} from '../_shared/watermark-guard.ts';
 import { verifyBatchWorkerLease } from '../_shared/worker-lease.ts';
 
 function jsonResp(data: unknown, status: number, origin: string | null) {
@@ -86,6 +91,92 @@ async function verifyAdminOrService(
   }
 
   return { ok: false, status: 401, error: 'invalid_session', actor: 'anonymous', isHumanAdmin: false };
+}
+
+
+async function runWatermarkGuardForRow(
+  adminClient: ReturnType<typeof createClient>,
+  item: Record<string, unknown>,
+  report: ValidationReport,
+  opts: {
+    guardEnabled: boolean;
+    dryRun: boolean;
+    minCleanPhotos: number;
+    strictMode: 'strip_or_reject' | 'reject_any';
+    blocklist: Awaited<ReturnType<typeof loadWatermarkBlocklist>>;
+  },
+) {
+  if (!opts.guardEnabled || report.status !== 'passed') {
+    return { checked: false, verdict: 'skipped', brand: null as string | null, removedCount: 0 };
+  }
+  const wm = await screenPropertyWatermarks(adminClient, item, {
+    blocklist: opts.blocklist,
+    minCleanPhotos: opts.minCleanPhotos,
+    strictMode: opts.strictMode,
+  });
+  const nowIso = new Date().toISOString();
+  if (wm.verdict === 'reject_watermarked') {
+    report.status = 'needs_review';
+    report.needs_review = true;
+    report.primary_reason = wm.reason || 'watermarked_or_branded_image_detected';
+    if (!report.reasons.includes('watermarked_or_branded_image_detected')) {
+      report.reasons.push('watermarked_or_branded_image_detected');
+    }
+    report.media_check.flagged_watermarked_urls = wm.removed_urls;
+    report.media_check.vision_scan_status = 'flagged';
+    if (!opts.dryRun && typeof item.id === 'string') {
+      await adminClient
+        .schema('pipeline')
+        .from('pipeline_properties')
+        .update({
+          watermark_status: 'watermarked',
+          watermark_brand: wm.brand,
+          watermark_checked_at: nowIso,
+          watermark_removed_urls: wm.removed_urls,
+          photo_annotations: wm.findings,
+        })
+        .eq('id', item.id);
+    }
+    return { checked: true, verdict: 'reject_watermarked', brand: wm.brand, removedCount: wm.removed_urls.length };
+  }
+  if (wm.verdict === 'cleaned_slides') {
+    report.media_check.flagged_watermarked_urls = wm.removed_urls;
+    report.media_check.usable_count = wm.cleaned_urls.length;
+    report.media_check.vision_scan_status = 'cleaned';
+    if (!opts.dryRun && typeof item.id === 'string') {
+      await adminClient
+        .schema('pipeline')
+        .from('pipeline_properties')
+        .update({
+          original_image_urls: JSON.stringify(wm.cleaned_urls),
+          watermark_status: 'cleaned_slides',
+          watermark_brand: wm.brand,
+          watermark_checked_at: nowIso,
+          watermark_removed_urls: wm.removed_urls,
+          photo_annotations: wm.findings,
+        })
+        .eq('id', item.id);
+    }
+    return { checked: true, verdict: 'cleaned_slides', brand: wm.brand, removedCount: wm.removed_urls.length };
+  }
+  if (wm.verdict === 'clean') {
+    report.media_check.vision_scan_status = 'verified_clean';
+    if (!opts.dryRun && typeof item.id === 'string') {
+      await adminClient
+        .schema('pipeline')
+        .from('pipeline_properties')
+        .update({
+          watermark_status: 'clean',
+          watermark_brand: null,
+          watermark_checked_at: nowIso,
+          watermark_removed_urls: [],
+          photo_annotations: wm.findings,
+        })
+        .eq('id', item.id);
+    }
+    return { checked: true, verdict: 'clean', brand: null, removedCount: 0 };
+  }
+  return { checked: true, verdict: wm.verdict, brand: wm.brand, removedCount: 0 };
 }
 
 async function loadEffectivePolicy(
@@ -235,6 +326,15 @@ Deno.serve(async (req) => {
         verifyLocationAndSchools: resolveVerifyLocation(policy.rulesMap),
         geoapifyApiKey,
       });
+      const guardEnabledSingle = body.skip_watermark_guard === true ? false : await isWatermarkGuardEnabled(adminClient);
+      const blocklistSingle = guardEnabledSingle ? await loadWatermarkBlocklist(adminClient) : [];
+      await runWatermarkGuardForRow(adminClient, row as Record<string, unknown>, report, {
+        guardEnabled: guardEnabledSingle,
+        dryRun: body.dry_run === true,
+        minCleanPhotos: Number(policy.rulesMap?.min_usable_photos) || 4,
+        strictMode: 'strip_or_reject',
+        blocklist: blocklistSingle,
+      });
 
       if (body.dry_run !== true) {
         const { data: recRes, error: recErr } = await adminClient.rpc('pipeline_record_validation_result', {
@@ -320,6 +420,21 @@ Deno.serve(async (req) => {
       let totalConflictsCount = 0;
       let propertiesWithConflictsCount = 0;
       let independentlyVerifiedLocationCount = 0;
+      let watermarkRejectedCount = 0;
+      let watermarkCleanedSlidesCount = 0;
+      let watermarkCleanCount = 0;
+
+      const guardEnabled = body.skip_watermark_guard === true ? false : await isWatermarkGuardEnabled(adminClient);
+      const blocklist = guardEnabled ? await loadWatermarkBlocklist(adminClient) : [];
+      let strictMode: 'strip_or_reject' | 'reject_any' = 'strip_or_reject';
+      if (guardEnabled) {
+        const { data: stRow } = await adminClient
+          .from('copilot_reminder_state')
+          .select('watermark_strict_mode')
+          .eq('id', 'default')
+          .maybeSingle();
+        if (stRow?.watermark_strict_mode === 'reject_any') strictMode = 'reject_any';
+      }
 
       // Process in small sequential batches of 4 to avoid burst overload
       const verifyLoc = resolveVerifyLocation(policy.rulesMap);
@@ -337,6 +452,16 @@ Deno.serve(async (req) => {
               verifyLocationAndSchools: verifyLoc,
               geoapifyApiKey,
             });
+            const wmOutcome = await runWatermarkGuardForRow(adminClient, item, report, {
+              guardEnabled,
+              dryRun,
+              minCleanPhotos: Number(policy.rulesMap?.min_usable_photos) || 4,
+              strictMode,
+              blocklist,
+            });
+            if (wmOutcome.verdict === 'reject_watermarked') watermarkRejectedCount++;
+            else if (wmOutcome.verdict === 'cleaned_slides') watermarkCleanedSlidesCount++;
+            else if (wmOutcome.verdict === 'clean') watermarkCleanCount++;
 
             if (!dryRun && typeof item.id === 'string') {
               await adminClient.rpc('pipeline_record_validation_result', {
@@ -394,6 +519,13 @@ Deno.serve(async (req) => {
           independently_verified_locations: independentlyVerifiedLocationCount,
           properties_with_conflicts: propertiesWithConflictsCount,
           total_conflicts: totalConflictsCount,
+        },
+        watermark_guard: {
+          enabled: guardEnabled,
+          clean_count: watermarkCleanCount,
+          cleaned_slides_count: watermarkCleanedSlidesCount,
+          rejected_watermarked_count: watermarkRejectedCount,
+          blocked_brands_count: blocklist.length,
         },
         results,
       }, 200, origin);

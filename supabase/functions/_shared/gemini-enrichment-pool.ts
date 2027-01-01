@@ -59,6 +59,11 @@ export interface GeminiKeyCandidate {
   usableNow: boolean;
 }
 
+export type GeminiContentPart = {
+  text?: string;
+  inlineData?: { mimeType: string; data: string };
+};
+
 export interface GeminiCallResult {
   ok: boolean;
   text: string | null;
@@ -446,7 +451,7 @@ async function sendGeminiQuotaAdminAlert(params: {
 export async function generateTextWithGeminiPool(
   adminClient: SupabaseClient,
   params: {
-    contents: Array<{ role?: string; parts: Array<{ text: string }> }>;
+    contents: Array<{ role?: string; parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> }>;
     systemInstruction?: string | null;
     responseMimeType?: string | null;
     temperature?: number;

@@ -37,6 +37,11 @@ import {
   generateSituationAwareDescriptions,
   hydrateAndVerifyPropertiesBatch,
 } from '../_shared/property-enrichment-sync.ts';
+import {
+  isWatermarkGuardEnabled,
+  loadWatermarkBlocklist,
+  screenPropertyWatermarks,
+} from '../_shared/watermark-guard.ts';
 
 const FRESHNESS_HOURS = 48;
 
@@ -515,8 +520,9 @@ function buildCuratedClientMessage(opts: {
   isFuturePreview?: boolean;
   moveInLabel?: string | null;
 }): string {
-  const first = opts.clientName ? String(opts.clientName).trim().split(/\s+/)[0] : '';
-  const greeting = first ? `Hi ${first},` : 'Hi there,';
+  const rawFirst = opts.clientName ? String(opts.clientName).trim().split(/\s+/)[0] : '';
+  const isPlaceholder = !rawFirst || /^(?:gv|caller|new)$/i.test(rawFirst) || /^#?\d+$/.test(rawFirst);
+  const greeting = isPlaceholder ? 'Hi there,' : `Hi ${rawFirst},`;
   const areaLine = opts.includesAdjacent
     ? `in the ${opts.city} area and nearby communities`
     : `in ${opts.city}`;
@@ -612,6 +618,94 @@ async function notifyCopilotCurationReady(serviceKey: string): Promise<void> {
   }
 }
 
+
+async function screenCatalogCandidatesWatermarks(
+  adminClient: ReturnType<typeof createClient>,
+  candidates: Array<Record<string, unknown>>,
+): Promise<{
+  rejectedIds: Set<string>;
+  rejectedCount: number;
+  cleanedCount: number;
+  checkedCount: number;
+}> {
+  const rejectedIds = new Set<string>();
+  let rejectedCount = 0;
+  let cleanedCount = 0;
+  let checkedCount = 0;
+  const guardEnabled = await isWatermarkGuardEnabled(adminClient);
+  if (!guardEnabled || candidates.length === 0) {
+    return { rejectedIds, rejectedCount, cleanedCount, checkedCount };
+  }
+  const unchecked = candidates.filter(
+    (c) => c.id && (!c.watermark_status || c.watermark_status === 'unchecked'),
+  ).slice(0, 16);
+  if (unchecked.length === 0) {
+    return { rejectedIds, rejectedCount, cleanedCount, checkedCount };
+  }
+  const blocklist = await loadWatermarkBlocklist(adminClient);
+  const propIds = unchecked.map((c) => String(c.id));
+  const { data: photoRows } = await adminClient
+    .from('property_photos')
+    .select('id, property_id, url, display_order')
+    .in('property_id', propIds)
+    .neq('watermark_status', 'watermarked')
+    .order('display_order', { ascending: true });
+  const photosByProp = new Map<string, Array<{ id: string; url: string }>>();
+  for (const pr of (photoRows || []) as Array<Record<string, unknown>>) {
+    const pid = String(pr.property_id || '');
+    const url = String(pr.url || '').trim();
+    if (!pid || !url) continue;
+    if (!photosByProp.has(pid)) photosByProp.set(pid, []);
+    photosByProp.get(pid)!.push({ id: String(pr.id), url });
+  }
+  const nowIso = new Date().toISOString();
+  for (let i = 0; i < unchecked.length; i += 4) {
+    const chunk = unchecked.slice(i, i + 4);
+    await Promise.all(
+      chunk.map(async (cand) => {
+        const pid = String(cand.id);
+        const photos = photosByProp.get(pid) || [];
+        if (photos.length === 0) return;
+        checkedCount++;
+        const wm = await screenPropertyWatermarks(adminClient, cand, {
+          imageUrls: photos.map((x) => x.url),
+          blocklist,
+          minCleanPhotos: Math.min(4, photos.length),
+        });
+        if (wm.verdict === 'reject_watermarked') {
+          rejectedIds.add(pid);
+          rejectedCount++;
+          await adminClient.from('properties').update({
+            watermark_status: 'watermarked',
+            watermark_brand: wm.brand,
+            watermark_checked_at: nowIso,
+            watermark_removed_urls: wm.removed_urls,
+          }).eq('id', pid);
+        } else if (wm.verdict === 'cleaned_slides') {
+          cleanedCount++;
+          const badSet = new Set(wm.removed_urls);
+          const badIds = photos.filter((x) => badSet.has(x.url)).map((x) => x.id);
+          if (badIds.length > 0) {
+            await adminClient.from('property_photos').update({ watermark_status: 'watermarked' }).in('id', badIds);
+          }
+          await adminClient.from('properties').update({
+            watermark_status: 'cleaned_slides',
+            watermark_brand: wm.brand,
+            watermark_checked_at: nowIso,
+            watermark_removed_urls: wm.removed_urls,
+          }).eq('id', pid);
+        } else if (wm.verdict === 'clean') {
+          await adminClient.from('properties').update({
+            watermark_status: 'clean',
+            watermark_checked_at: nowIso,
+          }).eq('id', pid);
+        }
+      }),
+    );
+  }
+  return { rejectedIds, rejectedCount, cleanedCount, checkedCount };
+}
+
 async function queryCandidates(
   adminClient: ReturnType<typeof createClient>,
   params: {
@@ -623,13 +717,14 @@ async function queryCandidates(
     includeAdjacent?: boolean;
   },
 ): Promise<{ exactRows: Array<Record<string, unknown>>; adjacentRows: Array<Record<string, unknown>> }> {
-  const selectCols = 'id, address, city, state, zip, county, neighborhood, lat, lng, batch_id, status, property_type, bedrooms, bathrooms, square_footage, year_built, lot_size_sqft, monthly_rent, previous_rent, price_changed_at, admin_fee, hoa_fee, minimum_lease_months, available_date, source_status, source_zpid, source_url, availability_state, availability_checked_at, last_verified_at, source_last_updated_at, source_commercial_facts, poster_category, owner_confidence_score, is_owner_landlord, poster_company_name, enrichment_score, bad_geocode_flag, original_description, description, original_data, source_raw_payload, location_details, created_at';
+  const selectCols = 'id, address, city, state, zip, county, neighborhood, lat, lng, batch_id, status, property_type, bedrooms, bathrooms, square_footage, year_built, lot_size_sqft, monthly_rent, previous_rent, price_changed_at, admin_fee, hoa_fee, minimum_lease_months, available_date, source_status, source_zpid, source_url, availability_state, availability_checked_at, last_verified_at, source_last_updated_at, source_commercial_facts, poster_category, owner_confidence_score, is_owner_landlord, poster_company_name, enrichment_score, bad_geocode_flag, original_description, description, original_data, source_raw_payload, location_details, created_at, watermark_status, watermark_brand';
 
   let q = adminClient
     .from('properties')
     .select(selectCols)
     .in('status', ['active', 'private_placement'])
     .or('source_status.is.null,source_status.neq.off_market')
+    .neq('watermark_status', 'watermarked')
     .ilike('city', params.city)
     .gte('bedrooms', params.minBeds)
     .gte('bathrooms', params.minBaths)
@@ -651,6 +746,7 @@ async function queryCandidates(
         .select(selectCols)
         .in('status', ['active', 'private_placement'])
         .or('source_status.is.null,source_status.neq.off_market')
+        .neq('watermark_status', 'watermarked')
         .in('city', adjCities)
         .gte('bedrooms', params.minBeds)
         .gte('bathrooms', params.minBaths)
@@ -1092,9 +1188,19 @@ Deno.serve(async (req) => {
       eligiblePool.push(...scoredPool);
 
       let retiredCount = 0;
+      let watermarkRejectedCount = 0;
       const finalCandidates: Array<Record<string, unknown> & { orig_rent: number; is_adjacent: boolean }> = [];
       const nowIso = new Date().toISOString();
-      const verifySlice = eligiblePool.slice(0, Math.min(targetQty + 4, 24));
+      const preVerifySlice = eligiblePool.slice(0, Math.min(targetQty + 8, 24));
+      const catWm = await screenCatalogCandidatesWatermarks(adminClient, preVerifySlice);
+      watermarkRejectedCount += catWm.rejectedCount;
+      for (const rId of catWm.rejectedIds) {
+        const badRow = preVerifySlice.find((x) => String(x.id) === rId);
+        if (badRow) {
+          excludedConflicts.push({ id: rId, address: String(badRow.address || ''), reason: 'watermarked_photos' });
+        }
+      }
+      const verifySlice = preVerifySlice.filter((cand) => !catWm.rejectedIds.has(String(cand.id)));
       const staleVerifyItems = verifyStale
         ? verifySlice
             .filter((cand) => !isFreshWithinHours(cand, FRESHNESS_HOURS))
@@ -1224,10 +1330,11 @@ Deno.serve(async (req) => {
       if (topUpResult?.ok && topUpResult?.batch_id && Number(topUpResult?.published_count || 0) > 0) {
         const { data: freshBatchRows } = await adminClient
           .from('properties')
-          .select('id, address, city, state, zip, county, neighborhood, lat, lng, batch_id, status, property_type, bedrooms, bathrooms, square_footage, year_built, lot_size_sqft, monthly_rent, previous_rent, price_changed_at, admin_fee, hoa_fee, minimum_lease_months, available_date, source_status, source_zpid, source_url, availability_state, availability_checked_at, last_verified_at, source_last_updated_at, source_commercial_facts, poster_category, owner_confidence_score, is_owner_landlord, poster_company_name, enrichment_score, bad_geocode_flag, original_description, description, original_data, source_raw_payload, location_details, created_at')
+          .select('id, address, city, state, zip, county, neighborhood, lat, lng, batch_id, status, property_type, bedrooms, bathrooms, square_footage, year_built, lot_size_sqft, monthly_rent, previous_rent, price_changed_at, admin_fee, hoa_fee, minimum_lease_months, available_date, source_status, source_zpid, source_url, availability_state, availability_checked_at, last_verified_at, source_last_updated_at, source_commercial_facts, poster_category, owner_confidence_score, is_owner_landlord, poster_company_name, enrichment_score, bad_geocode_flag, original_description, description, original_data, source_raw_payload, location_details, created_at, watermark_status, watermark_brand')
           .eq('batch_id', String(topUpResult.batch_id))
           .in('status', ['active', 'private_placement'])
           .or('source_status.is.null,source_status.neq.off_market')
+          .neq('watermark_status', 'watermarked')
           .limit(25);
         for (const fr of (freshBatchRows || []) as Array<Record<string, unknown>>) {
           if (finalCandidates.length >= targetQty) break;
@@ -1473,6 +1580,10 @@ Deno.serve(async (req) => {
           market_bucket: marketBucket,
           top_up_result: topUpResult,
           missing_slots: missingSlots,
+          watermark_guard: {
+            rejected_catalog_watermarked: watermarkRejectedCount,
+            cleaned_catalog_slides: catWm.cleanedCount,
+          },
           enrichment_sync: {
             hydrated_count: hydration.hydrated_count,
             features_enriched_count: hydration.features_enriched_count,
@@ -1689,10 +1800,11 @@ Deno.serve(async (req) => {
 
       const { data: batchProps } = await adminClient
         .from('properties')
-        .select('id, address, monthly_rent, admin_fee, hoa_fee, minimum_lease_months, original_description, description, source_commercial_facts, original_data, source_raw_payload, status, source_status')
+        .select('id, address, monthly_rent, admin_fee, hoa_fee, minimum_lease_months, original_description, description, source_commercial_facts, original_data, source_raw_payload, status, source_status, watermark_status, watermark_brand')
         .eq('batch_id', batchId)
         .in('status', ['active', 'private_placement'])
         .or('source_status.is.null,source_status.neq.off_market')
+        .neq('watermark_status', 'watermarked')
         .limit(40);
 
       const freshRows = (batchProps || []) as Array<Record<string, unknown>>;

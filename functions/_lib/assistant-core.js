@@ -969,16 +969,16 @@ export function extractPreferenceUpdates(message) {
     }
   }
 
-  const bedMatch = text.match(/\b([1-6])\s*(?:bed|bedroom|br|beds)\b/i);
+  const bedMatch = text.match(/\b([1-6])\s*(?:bed|bedroom|br|beds|habitaci[oó]n(?:es)?|rec[aá]mara(?:s)?|cuarto(?:s)?|dormitorio(?:s)?)\b/i);
   if (bedMatch) updates.target_beds = parseInt(bedMatch[1], 10);
 
-  const bathMatch = text.match(/\b([1-4](?:\.[50])?)\s*(?:bath|bathroom|ba|baths)\b/i);
+  const bathMatch = text.match(/\b([1-4](?:\.[50])?)\s*(?:bath|bathroom|ba|baths|ba[nñ]o(?:s)?)\b/i);
   if (bathMatch) updates.target_baths = parseFloat(bathMatch[1]);
 
-  if (/\b(?:house|single[-\s]?family|home)\b/i.test(text)) updates.property_type = 'SINGLE_FAMILY';
-  else if (/\btownhouse|townhome\b/i.test(text)) updates.property_type = 'TOWNHOUSE';
-  else if (/\bduplex\b/i.test(text)) updates.property_type = 'DUPLEX';
-  else if (/\bapartment|apt\b/i.test(text)) updates.property_type = 'APARTMENT';
+  if (/\b(?:apartamento|depto|departamento|apartment|apt)\b/i.test(text)) updates.property_type = 'APARTMENT';
+  else if (/\b(?:casa\s+adosada|townhouse|townhome)\b/i.test(text)) updates.property_type = 'TOWNHOUSE';
+  else if (/\b(?:d[uú]plex|duplex)\b/i.test(text)) updates.property_type = 'DUPLEX';
+  else if (/\b(?:house|single[-\s]?family|home|casa)\b/i.test(text)) updates.property_type = 'SINGLE_FAMILY';
 
   const cities = [
     'Oklahoma City', 'Yukon', 'Mustang', 'Tulsa', 'Broken Arrow', 'Edmond', 'Norman',
@@ -1037,9 +1037,12 @@ export function extractPreferenceUpdates(message) {
     } else if (/\b(?:in\s+2\s*months|two\s*months|60\s*days|couple\s+of\s+months)\b/i.test(text)) {
       updates.move_in_window = '45_60_days';
       if (!updates.move_in_date) updates.move_in_date = 'In ~2 months';
-    } else if (/\b(?:next\s*month|in\s+30\s*days)\b/i.test(text)) {
+    } else if (/\b(?:next\s*month|in\s+30\s*days|este\s+mes|pr[oó]ximo\s+mes|en\s+30\s*d[ií]as)\b/i.test(text)) {
       updates.move_in_window = '30_days';
       if (!updates.move_in_date) updates.move_in_date = 'Next month';
+    } else if (/\b(?:pronto|cuanto\s+antes|lo\s+antes\s+posible|de\s+inmediato|inmediato|esta\s+semana|pr[oó]xima\s+semana)\b/i.test(text)) {
+      updates.move_in_window = 'immediate';
+      if (!updates.move_in_date) updates.move_in_date = 'Pronto (ASAP)';
     }
   }
 
@@ -2160,6 +2163,8 @@ const DEFAULT_REMINDER_SETTINGS = {
   auto_scrape_target_count: 10,
   auto_scrape_cooldown_hours: 24,
   auto_scrape_daily_usd_cap: 5.0,
+  watermark_guard_enabled: true,
+  watermark_strict_mode: 'strip_or_reject',
   last_sent_at: null,
   last_signature: null,
   last_summary: null,
@@ -2222,6 +2227,10 @@ export async function updateReminderSettings(env, patch = {}) {
   if (patch.auto_scrape_daily_usd_cap !== undefined) {
     const cap = Number(patch.auto_scrape_daily_usd_cap);
     if (Number.isFinite(cap)) safe.auto_scrape_daily_usd_cap = Math.min(100, Math.max(0.5, Number(cap.toFixed(2))));
+  }
+  if (typeof patch.watermark_guard_enabled === 'boolean') safe.watermark_guard_enabled = patch.watermark_guard_enabled;
+  if (patch.watermark_strict_mode === 'strip_or_reject' || patch.watermark_strict_mode === 'reject_any') {
+    safe.watermark_strict_mode = patch.watermark_strict_mode;
   }
 
   const res = await sbFetch(env, '/rest/v1/copilot_reminder_state?id=eq.default', {
@@ -2815,7 +2824,7 @@ export async function getKeyPoolOverview(env) {
     apikey: serviceKey,
     Authorization: `Bearer ${serviceKey}`,
   };
-  const [apifyRes, geminiRes, settings] = await Promise.all([
+  const [apifyRes, geminiRes, settings, blocklistRows, cleanPropsRes, wmPropsRes] = await Promise.all([
     fetch(`${url}/functions/v1/apify-scrape-worker`, {
       method: 'POST',
       headers,
@@ -2829,7 +2838,26 @@ export async function getKeyPoolOverview(env) {
       signal: AbortSignal.timeout(12000),
     }).then((r) => r.json().catch(() => null)).catch(() => null),
     getReminderSettings(env).catch(() => ({ ...DEFAULT_REMINDER_SETTINGS })),
+    fetch(`${url}/rest/v1/watermark_brand_blocklist?select=id&blocked=eq.true`, {
+      headers: { ...headers, 'Accept-Profile': 'pipeline', Prefer: 'count=exact' },
+      signal: AbortSignal.timeout(6000),
+    }).catch(() => null),
+    fetch(`${url}/rest/v1/properties?select=id&watermark_status=in.(clean,cleaned_slides)`, {
+      headers: { ...headers, Prefer: 'count=exact' },
+      signal: AbortSignal.timeout(6000),
+    }).catch(() => null),
+    fetch(`${url}/rest/v1/properties?select=id&watermark_status=eq.watermarked`, {
+      headers: { ...headers, Prefer: 'count=exact' },
+      signal: AbortSignal.timeout(6000),
+    }).catch(() => null),
   ]);
+  const parseCount = (r) => {
+    try {
+      const cr = r?.headers?.get?.('content-range') || '';
+      const m = cr.match(/\/(\d+)/);
+      return m ? Number(m[1]) : 0;
+    } catch { return 0; }
+  };
 
   const apifyKeys = Array.isArray(apifyRes?.keys) ? apifyRes.keys : [];
   const apifyRemainingUsd = Number(
@@ -2848,6 +2876,11 @@ export async function getKeyPoolOverview(env) {
       keys: apifyKeys,
     },
     gemini: geminiRes?.ai_pool ? { ...geminiRes.ai_pool, total_keys: geminiRes.ai_pool.configured_key_count ?? geminiRes.ai_pool.total_keys ?? (geminiRes.ai_pool.keys?.length || 0), usable_keys: geminiRes.ai_pool.usable_count ?? geminiRes.ai_pool.usable_keys ?? geminiRes.ai_pool.active_count ?? 0 } : { total_keys: 0, usable_keys: 0, keys: [] },
+    watermark: {
+      blocked_brands: parseCount(blocklistRows),
+      clean_homes: parseCount(cleanPropsRes),
+      blocked_homes: parseCount(wmPropsRes),
+    },
     settings,
   };
 }

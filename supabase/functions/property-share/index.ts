@@ -196,6 +196,7 @@ async function fetchAllPhotosForPropertyIds(
           .from('property_photos')
           .select(CLIENT_SAFE_PHOTO_SELECT)
           .in('property_id', chunkIds)
+          .neq('watermark_status', 'watermarked')
           .order('property_id', { ascending: true })
           .order('display_order', { ascending: true })
           .order('id', { ascending: true })

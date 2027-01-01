@@ -742,6 +742,13 @@ function renderPoolsCard() {
     $('autoScrapeTarget').value = String(st.auto_scrape_target_count || 10);
     $('autoScrapeStatus').textContent = st.auto_scrape_enabled === false ? 'Paused' : 'Active';
   }
+  if ($('watermarkGuardEnabled')) {
+    $('watermarkGuardEnabled').checked = st?.watermark_guard_enabled !== false;
+  }
+  if ($('watermarkGuardStats') && ov?.watermark) {
+    const wm = ov.watermark;
+    $('watermarkGuardStats').textContent = `Blocklist: ${wm.blocked_brands ?? 0} brands · ${wm.clean_homes ?? 0} clean · ${wm.blocked_homes ?? 0} blocked`;
+  }
   if ($('apifyPoolSummary')) {
     if (!ov) {
       $('apifyPoolSummary').textContent = state.online ? 'Tap Probe or + Keys to load' : 'Offline';
@@ -1636,6 +1643,7 @@ function bindEvents() {
         body: JSON.stringify({
           pool: 'settings',
           auto_scrape_enabled: $('autoScrapeEnabled').checked,
+          watermark_guard_enabled: $('watermarkGuardEnabled') ? $('watermarkGuardEnabled').checked : true,
           auto_scrape_cooldown_hours: Number($('autoScrapeCooldown').value || 24),
           auto_scrape_target_count: Number($('autoScrapeTarget').value || 10),
         }),

@@ -384,7 +384,7 @@ Deno.serve(async (req) => {
     ? await adminClient
         .schema('pipeline')
         .from('pipeline_properties')
-        .select('id, source, source_url, source_listing_id, address, is_dual_listed, rental_eligibility_status, monthly_rent, original_monthly_rent, security_deposit, deposit_policy, admin_fee, source_commercial_facts, pricing_status, pricing_method, last_priced_hash')
+        .select('id, source, source_url, source_listing_id, address, is_dual_listed, rental_eligibility_status, monthly_rent, original_monthly_rent, security_deposit, deposit_policy, admin_fee, source_commercial_facts, pricing_status, pricing_method, last_priced_hash, watermark_status, watermark_brand, watermark_checked_at, watermark_removed_urls')
         .in('id', candIds)
     : { data: [] };
   const extById = new Map<string, Record<string, unknown>>();
@@ -614,6 +614,21 @@ Deno.serve(async (req) => {
       const propId = String(pubRes.property_id);
       if (!publishedPropertyIds.includes(propId)) {
         publishedPropertyIds.push(propId);
+      }
+      if (ext && (ext.watermark_status || ext.watermark_brand || ext.watermark_checked_at)) {
+        try {
+          await adminClient
+            .from('properties')
+            .update({
+              watermark_status: ext.watermark_status || 'unchecked',
+              watermark_brand: ext.watermark_brand || null,
+              watermark_checked_at: ext.watermark_checked_at || null,
+              watermark_removed_urls: Array.isArray(ext.watermark_removed_urls) ? ext.watermark_removed_urls : [],
+            })
+            .eq('id', propId);
+        } catch {
+          // Non-fatal watermark metadata sync
+        }
       }
       results.push({
         pipeline_id: pipelineId,
