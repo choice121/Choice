@@ -1,5 +1,5 @@
 # Choice Properties — Standardized Client Communication Playbook (EN / ES)
-*(Manual payments verified with memo codes + official PDF receipts with QR verification + 24-hour holding deposit refunds on `https://choice-properties-site.pages.dev`.)*
+*(Per-transaction manual payment coordination — NO fixed public payment account — for both application fees and holding deposits, verified with App ID memo codes + official PDF receipts with QR verification + 24-hour holding deposit refunds on `https://choice-properties-site.pages.dev`.)*
 
 Every client message follows a calm 3-part rule: **(1) Exact status + Reference ID, (2) Next step + realistic timeframe, (3) Verified link to Portal / Receipt / Policy.**
 
@@ -13,8 +13,8 @@ Every client message follows a calm 3-part rule: **(1) Exact status + Reference 
 - **EN:** Hi [Name], here are [N] matching homes in [City]: [Share URL]. Tap the heart on your top 1–2 favorites and let me know which one you'd like to review or apply for.
 - **ES:** Hola [Name], aquí tiene [N] opciones en [City]: [Share URL]. Marque sus 1–2 favoritas con el corazón y avíseme por cuál desea avanzar.
 
-## 3. Application Received (Awaiting Manual Fee Verification)
-- **EN:** Got your application ([App ID]) for [Address]. Your payment instructions are in your portal and email — please include **[App ID]** as your payment memo so we can match it quickly: [Portal URL].
+## 3. Application Received (Per-Transaction Manual Fee Coordination)
+- **EN:** Got your application ([App ID]) for [Address]. Because we don't use a fixed public payment account, I'll share the current payment details directly for [App ID] right here once you confirm your preferred method. Include **[App ID]** as the memo and you'll get an official PDF receipt with QR verification right after confirmation. Track anytime: [Portal URL].
 - **ES:** Recibimos su solicitud ([App ID]) para [Address]. Sus instrucciones de pago están en su portal y correo — use **[App ID]** como concepto/memo para confirmarlo rápido: [Portal URL].
 
 ## 4. Gentle Fee Reminder (24h Unpaid)

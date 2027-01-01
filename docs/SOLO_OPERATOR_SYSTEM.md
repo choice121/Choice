@@ -15,7 +15,7 @@
 ## 2. Manual Payment & 24-Hour Holding Deposit Refund Standard
 Choice Properties handles **Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, and Card/Bank transfers** manually while maintaining institutional clarity and trust:
 1. **Reference / Memo Code:** Every payment uses the applicant's **Application ID** as the memo so transactions match cleanly without confusion.
-2. **Verified Channel Rule:** Official payment instructions are sent only via the official contact details published on `https://choice-properties-site.pages.dev` — never via random handles, gift cards, or crypto.
+2. **Per-Transaction Manual Coordination (No Fixed Public Account):** Choice Properties does **not** maintain a fixed public payment account or static handle list. For **both application fees and optional holding deposits**, current payment details are confirmed directly with the applicant for each transaction through the official contact details published on `https://choice-properties-site.pages.dev` (if unsure, applicants can always double-check inside their Resident Portal). We never request gift cards or crypto.
 3. **Official PDF Receipt + QR Verification:** Once payment is verified in Admin, the system issues a numbered PDF receipt with a QR verification link and records confirmation on the Resident Portal.
 4. **24-Hour Holding Deposit Refund Guarantee:**
    - Optional holding deposits are **100% credited toward move-in costs** upon full lease execution.
@@ -57,3 +57,9 @@ Choice Properties handles **Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, an
 - **CORS headers** on `/api/assistant/*` include `x-inbound-secret` and `x-import-secret`.
 - **`docs/`** is excluded from public web deploys via `.cfpagesignore`.
 - **Action Required by Owner:** Rotate previously exposed GitHub/Supabase/Cloudflare tokens and Supabase `service_role` key after deploying this commit. Also add `GAS_RELAY_SECRET` in Cloudflare Pages environment settings if using the optional Google Voice Apps Script relay.
+
+---
+
+## 6. Legacy Edge Functions & Landlord Records Audit Note
+- The 7 Supabase-only functions (`imagekit-upload`, `imagekit-delete`, `imagekit-watermark`, `proxy-image`, `record-esign-consent`, `send-magic-link`, `store-credentials`) are **actively referenced in production frontend/backend code** and were intentionally **kept live** (do not delete them).
+- `public.landlords` still contains **6 rows with `user_id IS NOT NULL`**; existing landlord RLS policies on `public.properties` were intentionally preserved to avoid breaking historical ownership references.
