@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { handleCors, jsonOk, jsonErr } from '../_shared/cors.ts';
 import { sendEmail } from '../_shared/send-email.ts';
+import { syncCustomerLifecycle } from '../_shared/customer-sync.ts';
 import { getDirectTenantPortalUrl, getSiteUrl } from '../_shared/config.ts';
 import {
   buildIcsCalendar,
@@ -481,6 +482,17 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    await syncCustomerLifecycle(supabase, {
+      appId: appId || null,
+      email: guestEmail || null,
+      phone: guestPhone || null,
+      tourStatus: isDirect ? 'confirmed' : 'invite_sent',
+      tourCode,
+      tourScheduledAt: isDirect ? String(created.scheduled_at || '') : null,
+      curationStage: isDirect ? 'tour_scheduled' : undefined,
+      nextAction: isDirect ? 'Prepare walkthrough check-in pass' : 'Guest selecting preferred tour slot',
+    });
+
     return jsonOk({
       success: true,
       tour: stripPrivateHash(created as Record<string, unknown>),
@@ -543,6 +555,18 @@ Deno.serve(async (req: Request) => {
     const emailResult = body.send_email !== false
       ? await sendTourEmailSafe(updated.guest_email, tourConfirmedEmail(emailCtx), { template: 'tour_confirmed', tour_id: tourId, tour_code: updated.tour_code })
       : { sent: false };
+
+    await syncCustomerLifecycle(supabase, {
+      appId: updated.app_id ? String(updated.app_id) : null,
+      email: updated.guest_email ? String(updated.guest_email) : null,
+      phone: updated.guest_phone ? String(updated.guest_phone) : null,
+      tourStatus: 'confirmed',
+      tourCode: String(updated.tour_code || ''),
+      tourScheduledAt: String(updated.scheduled_at || ''),
+      curationStage: 'tour_scheduled',
+      lastEmailType: 'tour_confirmed',
+      nextAction: 'Walkthrough confirmed — send reminder 24h before tour',
+    });
 
     return jsonOk({
       success: true,
