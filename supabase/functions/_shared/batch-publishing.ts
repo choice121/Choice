@@ -293,6 +293,9 @@ export function sanitizeLocationDetailsForClient(raw: unknown): Record<string, u
     'middle_or_junior_school_district',
     'high_school_district',
     'community_features',
+    'nearby_places_source',
+    'nearby_places_distance_note',
+    'nearby_places_fetched_at',
   ];
 
   for (const key of SAFE_STRING_OR_ARRAY_KEYS) {
@@ -359,6 +362,49 @@ export function sanitizeLocationDetailsForClient(raw: unknown): Record<string, u
     }
   }
 
+  if (Array.isArray(src.nearby_places)) {
+    const safePlaces = src.nearby_places
+      .slice(0, 40)
+      .map((pl) => {
+        if (!pl || typeof pl !== 'object' || Array.isArray(pl)) return null;
+        const rec = pl as Record<string, unknown>;
+        const name = cleanSafePrimitiveOrList(rec.name);
+        const category = cleanSafePrimitiveOrList(rec.category);
+        if (typeof name !== 'string' || !name || typeof category !== 'string' || !category) return null;
+        const item: Record<string, unknown> = { name, category };
+        const lat = Number(rec.lat);
+        const lng = Number(rec.lng);
+        if (Number.isFinite(lat) && lat >= -90 && lat <= 90 && Number.isFinite(lng) && lng >= -180 && lng <= 180) {
+          item.lat = lat;
+          item.lng = lng;
+        }
+        if (rec.distance_m != null && rec.distance_m !== '') {
+          const dm = Number(rec.distance_m);
+          if (Number.isFinite(dm) && dm >= 0 && dm <= 100000) item.distance_m = Math.round(dm);
+        }
+        if (rec.distance_miles != null && rec.distance_miles !== '') {
+          const dmi = Number(rec.distance_miles);
+          if (Number.isFinite(dmi) && dmi >= 0 && dmi <= 100) item.distance_miles = Math.round(dmi * 100) / 100;
+        }
+        if (rec.rating != null && rec.rating !== '') {
+          const rt = Number(rec.rating);
+          if (Number.isFinite(rt) && rt >= 0 && rt <= 5) item.rating = Math.round(rt * 10) / 10;
+        }
+        if (rec.user_ratings_total != null && rec.user_ratings_total !== '') {
+          const urt = Math.round(Number(rec.user_ratings_total));
+          if (Number.isInteger(urt) && urt >= 0 && urt <= 5000000) item.user_ratings_total = urt;
+        }
+        for (const sk of ['address', 'place_provider']) {
+          if (rec[sk] != null) {
+            const cleaned = cleanSafePrimitiveOrList(rec[sk]);
+            if (typeof cleaned === 'string' && cleaned) item[sk] = cleaned;
+          }
+        }
+        return item;
+      })
+      .filter((p) => p !== null);
+    if (safePlaces.length > 0) out.nearby_places = safePlaces;
+  }
   return Object.keys(out).length > 0 ? out : null;
 }
 
