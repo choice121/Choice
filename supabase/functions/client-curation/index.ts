@@ -832,7 +832,7 @@ Deno.serve(async (req) => {
       const [custRes, curRes, propHealthRes] = await Promise.all([
         adminClient
           .from('customer_profiles')
-          .select('id, alias, full_name, phone_last4, target_city, target_beds, target_baths, max_budget, move_in_date, target_move_in_date, move_in_window, curation_stage, client_cue, source_channel, interested_property_ids, next_action, last_activity_at')
+          .select('id, alias, full_name, phone_last4, contact_info, target_city, target_beds, target_baths, max_budget, move_in_date, target_move_in_date, move_in_window, curation_stage, client_cue, source_channel, interested_property_ids, next_action, last_activity_at, linked_app_id, linked_property_id, application_status, application_fee_status, holding_status, holding_amount, credit_balance, tour_status, tour_code, tour_scheduled_at, last_email_type, last_email_at')
           .order('last_activity_at', { ascending: false })
           .limit(100),
         adminClient
@@ -860,7 +860,12 @@ Deno.serve(async (req) => {
         String(c.curation_stage || '') === 'future_followup',
       );
       const favoritesFollowups = customers.filter((c) =>
-        Array.isArray(c.interested_property_ids) && c.interested_property_ids.length > 0 && c.curation_stage !== 'applied',
+        Array.isArray(c.interested_property_ids) && c.interested_property_ids.length > 0 && !['applied', 'approved', 'holding_requested', 'holding_paid', 'tour_scheduled', 'lease_stage'].includes(String(c.curation_stage || '')),
+      );
+      const followUps = customers.filter((c) =>
+        ['list_sent', 'applied', 'approved', 'denied', 'holding_requested', 'holding_paid', 'tour_scheduled', 'lease_stage'].includes(String(c.curation_stage || '')) ||
+        Boolean(c.linked_app_id) ||
+        Boolean(c.tour_status)
       );
 
       let fresh48h = 0;
@@ -880,6 +885,7 @@ Deno.serve(async (req) => {
         pending_curations: curations,
         future_move_ins: futureMoveIns,
         favorites_followups: favoritesFollowups,
+        follow_ups: followUps,
         catalog_health: {
           total_catalog: props.length,
           fresh_verified_48h: fresh48h,
