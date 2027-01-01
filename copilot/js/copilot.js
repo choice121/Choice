@@ -32,6 +32,7 @@ const state = {
   queueLimit: RENDER_PAGE,
   doneLimit: RENDER_PAGE,
   queueQuery: '',
+  queueWindow: (typeof localStorage !== 'undefined' && localStorage.getItem('gv_queue_window')) || '24h',
   doneQuery: '',
   activeId: null,
   activeMessages: [],
@@ -223,10 +224,7 @@ function updateStatusUi() {
 }
 
 function updateCounts() {
-  const n = state.clients.filter((c) => {
-    const s = statusOf(c);
-    return s === 'needs_reply' || s === 'draft_ready';
-  }).length;
+  const n = queueItemsForWindow().length;
   const b = $('badgeQueue');
   if (n > 0) { b.textContent = n > 99 ? '99+' : String(n); b.classList.remove('hidden'); }
   else b.classList.add('hidden');
@@ -478,7 +476,26 @@ function filterList(items, query) {
   );
 }
 
-function cardHtml(c) {
+function realTimeMs(c) {
+  const t = new Date(c?.last_message_at || c?.last_sent_at || c?.created_at || 0).getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+function queueItemsForWindow() {
+  const now = Date.now();
+  const maxAgeMs = state.queueWindow === '24h' ? 24 * 3600_000
+    : state.queueWindow === '48h' ? 48 * 3600_000
+    : Infinity;
+  return state.clients
+    .filter((c) => {
+      const st = statusOf(c);
+      if (st !== 'needs_reply' && st !== 'draft_ready') return false;
+      if (maxAgeMs === Infinity) return true;
+      const ms = realTimeMs(c);
+      return ms === 0 || (now - ms) <= maxAgeMs;
+    })
+    .sort((a, b) => realTimeMs(b) - realTimeMs(a));
+}
+function cardHtml(c, showQuickDone = false) {
   const st = statusOf(c);
   const stLabel = st === 'draft_ready' ? 'Reply ready' : st === 'needs_reply' ? 'Needs reply' : 'Done';
   const time = relTime(c.last_message_at || c.last_activity_at || c.updated_at);
@@ -488,8 +505,10 @@ function cardHtml(c) {
   const langChip = langCode ? `<span class="lang-chip">${esc(langCode)}</span>` : '';
   const summary = c.summary_line ? `<div class="card-summary">${esc(c.summary_line)}</div>` : '';
   const aiMeta = c.ai_chat_count > 0 ? `<span class="status-chip ai">AI · ${c.ai_chat_count}</span>` : '';
-  const copiedMeta = c.last_sent_at ? `<span class="meta-note">Copied ${esc(relTime(c.last_sent_at))}</span>` : '';
-  return `<button class="queue-card" type="button" data-open-id="${esc(c.id)}">
+  const copiedMeta = c.last_sent_at
+    ? `<span class="meta-note">${c.last_sent_status === 'sent' ? 'Replied' : 'Copied'} ${esc(relTime(c.last_sent_at))}</span>`
+    : '';
+  const openBtn = `<button class="queue-card" type="button" data-open-id="${esc(c.id)}">
     <span class="avatar ${st}">${esc(initialsOf(c))}</span>
     <span class="card-main">
       <span class="card-top">
@@ -505,25 +524,31 @@ function cardHtml(c) {
       </span>
     </span>
   </button>`;
+  if (!showQuickDone) return openBtn;
+  return `<div class="card-row-wrap">${openBtn}<button class="quick-done-btn" type="button" data-quick-done-id="${esc(c.id)}" aria-label="Mark replied" title="Mark replied">✓</button></div>`;
 }
 
 function renderQueue() {
-  const all = state.clients.filter((c) => {
-    const s = statusOf(c);
-    return s === 'needs_reply' || s === 'draft_ready';
+  const allUnreplied = state.clients.filter((c) => {
+    const st = statusOf(c);
+    return st === 'needs_reply' || st === 'draft_ready';
   });
-  const items = filterList(all, state.queueQuery);
+  const inWindow = queueItemsForWindow();
+  const items = filterList(inWindow, state.queueQuery);
+  document.querySelectorAll('.window-chip').forEach((b) => b.classList.toggle('active', b.dataset.window === state.queueWindow));
+  const hiddenCount = Math.max(0, allUnreplied.length - inWindow.length);
+  $('queueWindowNote').textContent = hiddenCount > 0 ? (hiddenCount + ' older hidden') : 'Latest first';
   const list = $('queueList');
   if (!items.length) {
     list.innerHTML = `<div class="empty-state">
-      <p class="empty-title">${state.queueQuery ? 'No matches' : 'Queue is clear'}</p>
-      <p class="empty-sub">${state.queueQuery ? 'Try a different name, city, or phone number.' : 'No waiting Google Voice inquiries right now. Tap + Paste anytime to add one.'}</p>
+      <p class="empty-title">${state.queueQuery ? 'No matches' : 'All caught up'}</p>
+      <p class="empty-sub">${state.queueQuery ? 'Try a different name, city, or phone number.' : (hiddenCount > 0 ? ('No unanswered texts in the last ' + state.queueWindow + '. Tap All to see ' + hiddenCount + ' older.') : 'No waiting Google Voice inquiries right now.')}</p>
       ${state.queueQuery ? '' : '<button class="btn primary sm" type="button" id="emptyPasteBtn">+ Paste Inquiry</button>'}
     </div>`;
     $('queueMoreWrap').classList.add('hidden');
     return;
   }
-  list.innerHTML = items.slice(0, state.queueLimit).map(cardHtml).join('');
+  list.innerHTML = items.slice(0, state.queueLimit).map((c) => cardHtml(c, true)).join('');
   $('queueMoreWrap').classList.toggle('hidden', items.length <= state.queueLimit);
 }
 
@@ -539,7 +564,8 @@ function renderDone() {
     $('doneMoreWrap').classList.add('hidden');
     return;
   }
-  list.innerHTML = items.slice(0, state.doneLimit).map(cardHtml).join('');
+  items.sort((a, b) => realTimeMs(b) - realTimeMs(a));
+  list.innerHTML = items.slice(0, state.doneLimit).map((c) => cardHtml(c, false)).join('');
   $('doneMoreWrap').classList.toggle('hidden', items.length <= state.doneLimit);
 }
 
@@ -913,8 +939,41 @@ function bindEvents() {
   $('queueMoreBtn').addEventListener('click', () => { state.queueLimit += RENDER_PAGE; renderQueue(); });
   $('doneMoreBtn').addEventListener('click', () => { state.doneLimit += RENDER_PAGE; renderDone(); });
 
-  $('queueList').addEventListener('click', (e) => {
+  $('queueWindowBar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-window]');
+    if (!b) return;
+    state.queueWindow = b.dataset.window;
+    try { localStorage.setItem('gv_queue_window', state.queueWindow); } catch {}
+    state.queueLimit = RENDER_PAGE;
+    updateCounts();
+    renderQueue();
+  });
+  $('queueList').addEventListener('click', async (e) => {
     if (e.target.closest('#emptyPasteBtn')) return openPasteSheet(null);
+    const qd = e.target.closest('[data-quick-done-id]');
+    if (qd) {
+      e.stopPropagation();
+      const cid = qd.dataset.quickDoneId;
+      const c = state.clients.find((x) => x.id === cid);
+      if (!c) return;
+      c.triage_status = 'done';
+      c.needs_reply = false;
+      c.last_message_status = 'dismissed';
+      await putOne('clients', c);
+      updateCounts();
+      renderQueue();
+      toast('Marked replied');
+      if (state.online) {
+        apiFetch(`/api/assistant/customers/${encodeURIComponent(cid)}/dismiss`, { method: 'POST', body: '{}' }).catch(async () => {
+          const it = await enqueueOutbox('dismiss', { customerId: cid });
+          state.outbox.push(it);
+        });
+      } else {
+        const it = await enqueueOutbox('dismiss', { customerId: cid });
+        state.outbox.push(it);
+      }
+      return;
+    }
     const row = e.target.closest('[data-open-id]');
     if (row) openWorkspace(row.dataset.openId);
   });
@@ -1015,9 +1074,9 @@ function bindEvents() {
     const lang = c ? clientLangOf(c) : null;
     const engTxt = lang ? $('engDraftInput').value.trim() : '';
     await copyText(txt);
-    $('copyReplyBtn').textContent = lang ? ('Copied ' + lang.label + ' ✓') : 'Copied ✓';
+    $('copyReplyBtn').textContent = lang ? ('Copied ' + lang.label + ' · Replied ✓') : 'Copied · Replied ✓';
     $('copyReplyBtn').className = 'btn ok lg primary-flex';
-    toast(lang ? (lang.label + ' reply copied') : 'Reply copied');
+    toast(lang ? (lang.label + ' copied & marked replied') : 'Copied & marked replied');
     setTimeout(() => {
       if ($('copyReplyBtn')) {
         $('copyReplyBtn').textContent = 'Copy';
@@ -1044,7 +1103,14 @@ function bindEvents() {
       };
       state.activeMessages.push(localMsg);
       c.last_sent_at = localMsg.created_at;
+      c.last_sent_status = 'copied';
+      c.last_direction = 'staff';
+      c.needs_reply = false;
+      c.triage_status = 'done';
       await putOne('clients', c);
+      updateCounts();
+      renderWorkspaceHeader(c);
+      renderActiveTab();
       renderTimeline(c);
       const payload = { text: txt, ...meta };
       if (state.online) {
@@ -1216,6 +1282,22 @@ function bindEvents() {
   $('pinToggleBtn').addEventListener('click', async () => {
     if (state.pinHash) { state.pinHash = null; await setMeta('pin_hash', null); updateAccountLabels(); toast('PIN removed'); }
     else openPinModal('set');
+  });
+  $('archiveOldBtn').addEventListener('click', async () => {
+    if (!state.online) { toast('Connect to archive old messages'); return; }
+    const btn = $('archiveOldBtn');
+    btn.disabled = true;
+    btn.textContent = '...';
+    try {
+      const out = await apiFetch('/api/assistant/archive-old', { method: 'POST', body: JSON.stringify({ hours: 24 }) });
+      await runSync(true);
+      toast('Archived ' + (out.archived_messages || 0) + ' old message(s)');
+    } catch (err) {
+      toast(err.message || 'Archive failed');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Archive';
+    }
   });
   $('forceResyncBtn').addEventListener('click', () => runSync(true));
   $('signOutBtn').addEventListener('click', async () => {

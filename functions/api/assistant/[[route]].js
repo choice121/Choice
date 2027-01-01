@@ -32,6 +32,7 @@ import {
   dispatchCopilotWebPush,
   dismissCustomerThread,
   reopenCustomerThread,
+  archiveOldMessages,
   getReminderSettings,
   updateReminderSettings,
   getReminderPendingCounts,
@@ -614,6 +615,13 @@ export async function onRequest(context) {
     if (dismissMatch && method === 'POST') {
       const cid = decodeURIComponent(dismissMatch[1]);
       const out = await dismissCustomerThread(env, cid);
+      return jsonResponse(out);
+    }
+
+    // 29b. POST /api/assistant/archive-old (Clear older unreplied backlog safely into Done)
+    if (pathname === '/api/assistant/archive-old' && method === 'POST') {
+      const body = await readBody(request);
+      const out = await archiveOldMessages(env, body.hours || 24);
       return jsonResponse(out);
     }
 

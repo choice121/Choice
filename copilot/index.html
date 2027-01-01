@@ -38,6 +38,12 @@
         <div class="search-bar">
           <input class="search-input" id="queueSearch" type="search" placeholder="Search caller, city, or message...">
         </div>
+        <div class="window-bar" id="queueWindowBar" role="tablist" aria-label="Freshness filter">
+          <button class="window-chip active" data-window="24h" type="button">Last 24h</button>
+          <button class="window-chip" data-window="48h" type="button">48h</button>
+          <button class="window-chip" data-window="all" type="button">All</button>
+          <span class="window-note" id="queueWindowNote">Latest first</span>
+        </div>
         <div class="queue-list" id="queueList"></div>
         <div class="more-wrap hidden" id="queueMoreWrap">
           <button class="btn sm" id="queueMoreBtn" type="button">Show more</button>
@@ -146,11 +152,19 @@
             </div>
             <div class="setting-row">
               <div>
+                <div class="setting-title">Clear Old Backlog</div>
+                <div class="setting-sub">Move unreplied texts older than 24h to Done</div>
+              </div>
+              <button class="btn sm" id="archiveOldBtn" type="button">Archive</button>
+            </div>
+            <div class="setting-row">
+              <div>
                 <div class="setting-title">Full Resync</div>
                 <div class="setting-sub" id="lastSyncLabel">Syncs only when open or pulled</div>
               </div>
               <button class="btn sm" id="forceResyncBtn" type="button">Resync</button>
             </div>
+            <p class="helper-text" style="padding-top:4px">Google Voice only emails incoming texts (and Gmail replies). Tapping Copy or the ✓ button on a card marks a thread Replied immediately — if they text again, it pops right back to the top.</p>
             <div class="setting-row">
               <div>
                 <div class="setting-title">Account</div>

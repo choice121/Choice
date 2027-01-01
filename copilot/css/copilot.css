@@ -818,3 +818,55 @@ button, input, textarea, select { font-family: inherit; font-size: inherit; colo
 }
 .eng-draft-box:focus { border-color: var(--accent); outline: none; }
 .btn.xs { min-height: 26px; padding: 0 9px; font-size: 12px; }
+
+/* Choice GV v7 — Fresh Queue Window + 1-Tap Replied Button */
+.window-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 10px;
+}
+.window-chip {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.window-chip.active {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--surface);
+}
+.window-note {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.card-row-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.card-row-wrap > .queue-card {
+  flex: 1;
+  min-width: 0;
+}
+.quick-done-btn {
+  flex: 0 0 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ok);
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.quick-done-btn:active { background: var(--ok-soft); }

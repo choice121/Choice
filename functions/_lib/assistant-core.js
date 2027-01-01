@@ -1330,6 +1330,49 @@ export async function ingestExternalInquiry(
     });
   }
 
+  const direction = String(payload.direction || 'inbound').trim().toLowerCase() === 'outbound' ? 'outbound' : 'inbound';
+  if (direction === 'outbound') {
+    const outMeta = {
+      external_message_id: extMsgId,
+      subject: payload.subject || null,
+      received_at: payload.received_at || null,
+      source: 'gv_email_reply',
+    };
+    const [inqRes, outRow] = await Promise.all([
+      sbFetch(env, '/rest/v1/inquiries', {
+        method: 'POST',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          tenant_name: fromName || customer.alias || 'Inbound Prospect',
+          tenant_email: fromEmail || (phoneLast4 ? `gv-${phoneLast4}@inbound.local` : 'inbound@voice.local'),
+          tenant_phone: phone || null,
+          message: ('[Replied] ' + rawBodyText).slice(0, 1500),
+          source_channel: channel,
+          external_message_id: extMsgId,
+          customer_id: customer.id,
+          read: true,
+        }),
+      }),
+      addMessage(env, customer.id, {
+        sender: 'staff',
+        message_text: rawBodyText,
+        channel,
+        status: 'sent',
+        metadata: outMeta,
+      }),
+    ]);
+    void inqRes;
+    return {
+      ok: true,
+      queued: false,
+      deduplicated: false,
+      direction: 'outbound',
+      customer_id: customer.id,
+      message_id: outRow?.id || null,
+      marked_replied: true,
+    };
+  }
+
   // Persist inquiry (dedup anchor) + incoming conversation row immediately
   const baseMsgMeta = {
     external_message_id: extMsgId,
@@ -1949,6 +1992,17 @@ export async function dismissCustomerThread(env, customerId) {
   return { ok: msgRes.ok };
 }
 
+export async function archiveOldMessages(env, hours = 24) {
+  const safeHours = Math.max(1, Math.min(Number(hours) || 24, 720));
+  const res = await sbFetch(env, '/rest/v1/rpc/copilot_archive_old_messages', {
+    method: 'POST',
+    body: JSON.stringify({ p_hours: safeHours }),
+  });
+  const data = res.ok ? await res.json().catch(() => null) : null;
+  if (!res.ok) throw new Error('Could not archive old messages');
+  return data || { ok: true, hours: safeHours, archived_messages: 0 };
+}
+
 export async function reopenCustomerThread(env, customerId) {
   if (!customerId) throw new Error('customerId is required');
   const nowIso = new Date().toISOString();
@@ -2069,8 +2123,9 @@ export async function getReminderPendingCounts(env, settingsOverride = null) {
   const nudgeMs = Number(settings.nudge_after_minutes || 30) * 60_000;
 
   const clientById = new Map(clientArr.map((c) => [c.id, c]));
-  const draftReady = clientArr.filter((c) => c.triage_status === 'draft_ready');
-  const unrepliedOld = clientArr.filter((c) => {
+  const freshArr = clientArr.filter((c) => c.is_stale !== true);
+  const draftReady = freshArr.filter((c) => c.triage_status === 'draft_ready');
+  const unrepliedOld = freshArr.filter((c) => {
     if (!c.needs_reply) return false;
     const t = new Date(c.last_message_at || c.created_at || 0).getTime();
     return t > 0 && nowMs - t >= nudgeMs;
