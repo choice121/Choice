@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { handleCors, jsonOk, jsonErr } from '../_shared/cors.ts';
 import { sendEmail } from '../_shared/send-email.ts';
+import { syncCustomerLifecycle } from '../_shared/customer-sync.ts';
 import { holdingFeeReceivedHtml, adminReviewSummaryHtml } from '../_shared/email.ts';
 import { getAdminEmails, getDirectTenantPortalUrl, getSiteUrl } from '../_shared/config.ts';
 import { generateMagicLoginUrl } from '../_shared/magic-login.ts';
@@ -288,6 +289,15 @@ Deno.serve(async (req: Request) => {
       });
 
       const state = await loadState(appId);
+      await syncCustomerLifecycle(supabase, {
+        appId,
+        email: appRow?.email || null,
+        phone: appRow?.phone || null,
+        curationStage: 'holding_requested',
+        holdingStatus: 'requested',
+        holdingAmount: Number(amount) || undefined,
+        nextAction: 'Await reservation payment & verify receipt',
+      });
       return jsonOk({ success: true, ...state });
     }
 
@@ -402,6 +412,16 @@ Deno.serve(async (req: Request) => {
       });
 
       const state = await loadState(appId);
+      await syncCustomerLifecycle(supabase, {
+        appId,
+        email: updatedApp?.email || null,
+        phone: updatedApp?.phone || null,
+        curationStage: 'holding_paid',
+        holdingStatus: 'verified',
+        holdingAmount: Number(amount) || undefined,
+        creditBalance: 0,
+        nextAction: 'Schedule walkthrough & prepare Lease Agreement',
+      });
       return jsonOk({
         success: true,
         receipt,
@@ -431,6 +451,12 @@ Deno.serve(async (req: Request) => {
       });
 
       const state = await loadState(appId);
+      await syncCustomerLifecycle(supabase, {
+        appId,
+        curationStage: 'approved',
+        holdingStatus: refundStatus === 'refunded' ? 'refunded' : 'cancelled',
+        nextAction: 'Follow up after reservation release',
+      });
       return jsonOk({ success: true, ...state });
     }
 
