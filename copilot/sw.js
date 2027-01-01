@@ -1,5 +1,5 @@
-// Choice GV v7 — Offline-First Service Worker + Smart Identifying Alerts
-const CACHE_NAME = 'cp-copilot-v7';
+// Choice GV v8 — Offline-First Service Worker + Smart Identifying Alerts
+const CACHE_NAME = 'cp-copilot-v8';
 const APP_SHELL = [
   '/copilot/',
   '/copilot/index.html',

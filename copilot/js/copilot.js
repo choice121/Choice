@@ -39,6 +39,7 @@ const state = {
   wsFilter: 'all', // 'all' | 'messages' | 'ai'
   wsMode: 'reply', // 'reply' | 'ai'
   profileOpen: false,
+  targetExpanded: false,
   pasteTargetId: null,
   pinHash: null,
   pinMode: 'unlock',
@@ -81,6 +82,17 @@ function cleanDisplayText(v) {
     .replace(/<?https?:\/\/voice\.google\.com\/?\s*>?\s*/gi, '')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
+}
+function autoGrow(el, minH = 54, maxH = 175) {
+  if (!el) return;
+  el.style.height = 'auto';
+  const next = Math.max(minH, Math.min(el.scrollHeight, maxH));
+  el.style.height = next + 'px';
+}
+function msgRealTimeMs(m) {
+  const raw = m?.metadata?.received_at || m?.created_at || 0;
+  const t = new Date(raw).getTime();
+  return Number.isFinite(t) ? t : 0;
 }
 function clientLangOf(c) {
   const code = String(c?.preferred_language || '').trim().toLowerCase();
@@ -127,18 +139,26 @@ function syncBilingualComposer(c) {
   const lang = clientLangOf(c);
   const engWrap = $('engDraftWrap');
   const targetLbl = $('draftTargetLabel');
+  const draftEl = $('draftInput');
   if (lang) {
     engWrap.classList.remove('hidden');
     targetLbl.classList.remove('hidden');
     $('engDraftLabel').textContent = 'English (for you)';
-    $('draftTargetText').textContent = lang.label + ' — copied when you tap Copy';
+    $('draftTargetText').textContent = lang.label + ' · ready to copy';
     $('translateBtn').textContent = 'To ' + lang.label;
-    $('draftInput').placeholder = 'Tap Draft to write an English + ' + lang.label + ' reply...';
+    $('toggleTargetBtn').textContent = state.targetExpanded ? 'Hide' : 'Edit';
+    draftEl.classList.toggle('compact-preview', !state.targetExpanded);
+    draftEl.placeholder = 'Tap Draft to write an English + ' + lang.label + ' reply...';
+    autoGrow($('engDraftInput'), 58, 170);
+    if (state.targetExpanded) autoGrow(draftEl, 58, 160);
+    else draftEl.style.height = '44px';
   } else {
     engWrap.classList.add('hidden');
     targetLbl.classList.add('hidden');
+    draftEl.classList.remove('compact-preview');
     $('engDraftInput').value = '';
-    $('draftInput').placeholder = 'Tap Draft to write a reply for this client...';
+    draftEl.placeholder = 'Tap Draft to write a reply for this client...';
+    autoGrow(draftEl, 64, 175);
   }
 }
 function labelOf(c) {
@@ -151,9 +171,10 @@ function labelOf(c) {
 }
 
 function initialsOf(c) {
+  const lang = c?.preferred_language && c.preferred_language !== 'en' ? String(c.preferred_language).toUpperCase() : '';
+  if (lang) return lang;
   const lbl = labelOf(c);
-  const hashNum = lbl.match(/#(\d{2,4})/);
-  if (hashNum) return hashNum[1].slice(-2);
+  if (/^GV\s*#/i.test(lbl) || /^Caller\s*\(/i.test(lbl)) return 'GV';
   const words = lbl.replace(/[^A-Za-z\s]/g, '').trim().split(/\s+/).filter(Boolean);
   if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
@@ -509,7 +530,7 @@ function cardHtml(c, showQuickDone = false) {
     ? `<span class="meta-note">${c.last_sent_status === 'sent' ? 'Replied' : 'Copied'} ${esc(relTime(c.last_sent_at))}</span>`
     : '';
   const openBtn = `<button class="queue-card" type="button" data-open-id="${esc(c.id)}">
-    <span class="avatar ${st}">${esc(initialsOf(c))}</span>
+    <span class="avatar ${langCode ? 'lang' : st}">${esc(initialsOf(c))}</span>
     <span class="card-main">
       <span class="card-top">
         <span class="card-name">${esc(labelOf(c))}${langChip}</span>
@@ -639,13 +660,13 @@ function renderActiveTab() {
 function renderWorkspaceHeader(c) {
   const isDone = statusOf(c) === 'done';
   $('wsAvatar').textContent = initialsOf(c);
-  $('wsAvatar').className = `avatar sm ${statusOf(c)}`;
+  const wsLangObj = clientLangOf(c);
+  $('wsAvatar').className = `avatar sm ${wsLangObj ? 'lang' : statusOf(c)}`;
   $('wsName').textContent = labelOf(c);
   const wsLang = clientLangOf(c);
   const wsBaseSub = c.phone_e164 || (c.phone_last4 ? `Ends in ${c.phone_last4} · Google Voice` : 'Google Voice');
   $('wsSub').textContent = wsLang ? `${wsBaseSub} · ${wsLang.label}` : wsBaseSub;
   $('wsDoneBtn').textContent = isDone ? 'Reopen' : 'Done';
-  $('markDoneAfterBtn').textContent = isDone ? 'Reopen' : 'Done';
   $('wsSummaryLine').textContent = c.summary_line || 'Tap to add or edit client details';
   $('profileChevron').textContent = state.profileOpen ? 'Hide ▴' : 'Details ▾';
   $('profileEditor').classList.toggle('hidden', !state.profileOpen);
@@ -667,50 +688,32 @@ function renderWorkspaceHeader(c) {
 
 function renderTimeline(c) {
   const tl = $('wsTimeline');
-  const all = state.activeMessages.filter((m) => m.status !== 'draft');
+  const all = state.activeMessages
+    .filter((m) => m.status !== 'draft')
+    .sort((a, b) => msgRealTimeMs(a) - msgRealTimeMs(b));
   const visible = all.filter((m) => {
     const isAi = m.sender === 'operator_ai' || m.status === 'ai_reply';
     if (state.wsFilter === 'messages') return !isAi;
     if (state.wsFilter === 'ai') return isAi;
     return true;
   });
-
   if (!visible.length) {
     const sub = state.wsFilter === 'ai'
       ? 'Ask your AI anything about this client below — every prompt and answer saves right here.'
       : 'No messages logged yet. Paste a message, save a note, or draft a friendly opener right away.';
-    tl.innerHTML = `<div class="quickstart-card">
-      <p class="quickstart-title">${state.wsFilter === 'ai' ? 'Start talking to your AI' : 'Ready to get started'}</p>
-      <p class="quickstart-sub">${sub}</p>
-      <div class="qs-grid">
-        <button class="btn sm" type="button" data-qs="paste">Paste Message</button>
-        <button class="btn sm" type="button" data-qs="opener">Draft Opener</button>
-        <button class="btn sm" type="button" data-qs="move_in">Ask Move-In</button>
-        <button class="btn sm" type="button" data-qs="summarize">Summarize</button>
-      </div>
-    </div>`;
+    tl.innerHTML = `<div class="quickstart-card"><p class="quickstart-title">${state.wsFilter === 'ai' ? 'Start talking to your AI' : 'Ready to get started'}</p><p class="quickstart-sub">${sub}</p><div class="qs-grid"><button class="btn sm" type="button" data-qs="paste">Paste Message</button><button class="btn sm" type="button" data-qs="opener">Draft Opener</button><button class="btn sm" type="button" data-qs="move_in">Ask Move-In</button><button class="btn sm" type="button" data-qs="summarize">Summarize</button></div></div>`;
     return;
   }
-
   tl.innerHTML = visible.map((m) => {
-    const t = relTime(m.created_at);
+    const t = relTime(m.metadata?.received_at || m.created_at);
     if (m.sender === 'customer') {
       const orig = cleanDisplayText(m.message_text || '');
       const enTr = m.metadata?.english_translation ? cleanDisplayText(m.metadata.english_translation) : '';
       const lLbl = m.metadata?.language_label || 'Original';
       if (enTr && m.metadata?.detected_language && m.metadata.detected_language !== 'en') {
-        return `<div class="msg-wrap customer">
-          <div class="msg-role">${esc(labelOf(c))} · ${esc(lLbl)} · ${esc(t)}</div>
-          <div class="msg-bubble">
-            <div>${esc(enTr)}</div>
-            <div class="msg-sub-orig">${esc(lLbl)}: ${esc(orig)}</div>
-          </div>
-        </div>`;
+        return `<div class="msg-wrap customer"><div class="msg-role">${esc(labelOf(c))} · ${esc(lLbl)} · ${esc(t)}</div><div class="msg-bubble"><div class="msg-text">${esc(enTr)}</div><div class="msg-sub-orig">${esc(lLbl)}: ${esc(orig)}</div></div></div>`;
       }
-      return `<div class="msg-wrap customer">
-        <div class="msg-role">${esc(labelOf(c))} · ${esc(t)}</div>
-        <div class="msg-bubble">${esc(orig)}</div>
-      </div>`;
+      return `<div class="msg-wrap customer"><div class="msg-role">${esc(labelOf(c))} · ${esc(t)}</div><div class="msg-bubble"><div class="msg-text">${esc(orig)}</div></div></div>`;
     }
     if (m.sender === 'staff' || m.status === 'copied' || m.status === 'sent') {
       const lLbl = m.metadata?.language_label || '';
@@ -721,24 +724,12 @@ function renderTimeline(c) {
       const subHtml = m.metadata?.english_text
         ? `<div class="msg-sub-orig">English: ${esc(m.metadata.english_text)}</div>`
         : '';
-      return `<div class="msg-wrap staff">
-        <div class="msg-role">${lbl} · ${esc(t)}</div>
-        <div class="msg-bubble">
-          <div>${esc(m.message_text || '')}</div>
-          ${subHtml}
-        </div>
-      </div>`;
+      return `<div class="msg-wrap staff"><div class="msg-role">${lbl} · ${esc(t)}</div><div class="msg-bubble"><div class="msg-text">${esc(m.message_text || '')}</div>${subHtml}</div></div>`;
     }
     if (m.sender === 'operator_ai') {
-      return `<div class="msg-wrap ai operator_ai">
-        <div class="msg-role">You → AI · ${esc(t)}</div>
-        <div class="msg-bubble">${esc(m.message_text || '')}</div>
-      </div>`;
+      return `<div class="msg-wrap ai operator_ai"><div class="msg-role">You → AI · ${esc(t)}</div><div class="msg-bubble"><div class="msg-text">${esc(m.message_text || '')}</div></div></div>`;
     }
-    return `<div class="msg-wrap ai">
-      <div class="msg-role">AI Assistant · ${esc(t)}</div>
-      <div class="msg-bubble">${esc(m.message_text || '')}</div>
-    </div>`;
+    return `<div class="msg-wrap ai"><div class="msg-role">AI Assistant · ${esc(t)}</div><div class="msg-bubble"><div class="msg-text">${esc(m.message_text || '')}</div></div></div>`;
   }).join('');
   tl.scrollTop = tl.scrollHeight;
 }
@@ -756,6 +747,7 @@ async function openWorkspace(cid) {
   state.activeId = cid;
   state.wsFilter = 'all';
   state.profileOpen = false;
+  state.targetExpanded = false;
   document.querySelectorAll('.filter-chip').forEach((b) => b.classList.toggle('active', b.dataset.filter === 'all'));
   setComposerMode('reply');
   $('copyReplyBtn').textContent = 'Copy';
@@ -1000,7 +992,16 @@ function bindEvents() {
   // Workspace header & profile editor
   $('wsBackBtn').addEventListener('click', closeWorkspace);
   $('wsDoneBtn').addEventListener('click', toggleDoneActive);
-  $('markDoneAfterBtn').addEventListener('click', toggleDoneActive);
+  $('toggleTargetBtn').addEventListener('click', () => {
+    state.targetExpanded = !state.targetExpanded;
+    const c = state.clients.find((x) => x.id === state.activeId);
+    if (c) syncBilingualComposer(c);
+  });
+  $('engDraftInput').addEventListener('input', () => autoGrow($('engDraftInput'), 58, 170));
+  $('draftInput').addEventListener('input', () => {
+    const c = state.clients.find((x) => x.id === state.activeId);
+    if (!c || !clientLangOf(c) || state.targetExpanded) autoGrow($('draftInput'), 58, 175);
+  });
   $('profileToggleBtn').addEventListener('click', () => {
     state.profileOpen = !state.profileOpen;
     const c = state.clients.find((x) => x.id === state.activeId);
