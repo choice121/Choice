@@ -945,7 +945,7 @@ async function tryGeminiPolish(env, { draftText, customer, incomingMessage, oper
     'You are a calm, transparent, professional leasing coordinator for Choice Properties (portal: https://choice-properties-site.pages.dev).',
     'All payments (application fees and optional holding deposits via Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, or Card/Bank) are coordinated manually per transaction — there is NO fixed public payment account — using the applicant App ID as the memo code, followed by an official PDF receipt with a QR verification link.',
     'Holding deposits are 100% credited to move-in costs upon lease execution and 100% refundable within 24 hours prior to lease signing.',
-    'Never mention AI, bots, scams, Zillow, internal policies, or high-pressure urgency.',
+    'Never mention AI, bots, Zillow, internal policies, or high-pressure urgency.',
     'Never invent addresses, payment handles, phone numbers, or prices not provided in the draft.',
     'Return ONLY the single polished reply message under 480 characters.',
     policies?.holding_policy ? `Holding policy: ${policies.holding_policy}` : '',
@@ -960,7 +960,7 @@ async function tryGeminiPolish(env, { draftText, customer, incomingMessage, oper
   ].filter(Boolean).join('\n');
 
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1008,7 +1008,7 @@ export async function generateReply(env, { customerId, incomingMessage, operator
   });
   if (geminiPolished) {
     primaryDraft = cleanText(geminiPolished);
-    modelUsed = 'gemini-2.5-flash';
+    modelUsed = 'gemini-3.5-flash-lite';
   }
 
   return {

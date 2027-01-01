@@ -15,7 +15,7 @@
 ## 2. Manual Payment & 24-Hour Holding Deposit Refund Standard
 Choice Properties handles **Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, and Card/Bank transfers** manually while maintaining institutional clarity and trust:
 1. **Reference / Memo Code:** Every payment uses the applicant's **Application ID** as the memo so transactions match cleanly without confusion.
-2. **Per-Transaction Manual Coordination (No Fixed Public Account):** Choice Properties does **not** maintain a fixed public payment account or static handle list. For **both application fees and optional holding deposits**, current payment details are confirmed directly with the applicant for each transaction through the official contact details published on `https://choice-properties-site.pages.dev` (if unsure, applicants can always double-check inside their Resident Portal). We never request gift cards or crypto.
+2. **Per-Transaction Manual Coordination (No Fixed Public Account):** Choice Properties does **not** maintain a fixed public payment account or static handle list. For **both application fees and optional holding deposits**, current payment details are confirmed directly with the applicant for each transaction through the official contact details published on `https://choice-properties-site.pages.dev` (if unsure, applicants can always double-check inside their Resident Portal).
 3. **Official PDF Receipt + QR Verification:** Once payment is verified in Admin, the system issues a numbered PDF receipt with a QR verification link and records confirmation on the Resident Portal.
 4. **24-Hour Holding Deposit Refund Guarantee:**
    - Optional holding deposits are **100% credited toward move-in costs** upon full lease execution.
@@ -31,7 +31,7 @@ Choice Properties handles **Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, an
   - Queue tabs: `Pending Replies`, `Pending Curations`, `Future Move-Ins`, `Client Favorites`, and `Follow-Ups`.
 - **Assistant Backend:** `functions/api/assistant/[[route]].js` + `functions/_lib/assistant-core.js`.
   - **Zero hardcoded secrets:** `SUPABASE_SERVICE_ROLE_KEY` is read strictly from Cloudflare Pages environment variables.
-  - **Reply Engine:** Uses deterministic templates grounded in live policy rules, incorporates live `operatorNotes`, and optionally polishes replies with **Gemini 2.5 Flash** when `GEMINI_API_KEY` is configured (gracefully falling back to `csr-template-engine` on timeout/error).
+  - **Reply Engine:** Uses deterministic templates grounded in live policy rules, incorporates live `operatorNotes`, and optionally polishes replies with **Gemini 3.5 Flash Lite** when `GEMINI_API_KEY` is configured (gracefully falling back to `csr-template-engine` on timeout/error).
   - **Exact Identity Matching:** `customer-sync.ts` and `ingestExternalInquiry()` match strictly via `linked_app_id`, `share_id`, exact `email_lower`, or normalized E.164 `phone_e164` — never substring `LIKE` or colliding `phone_last4`.
   - **Active Properties Endpoint:** `GET /api/assistant/active-properties` now returns both `active` and `private_placement` non-off-market inventory (pass `?visibility=active` to restrict to public only).
 - **Google Voice Inbound Relay (Optional):** `docs/GAS-GOOGLE-VOICE-INBOUND.gs` posts to `POST /api/assistant/inbound` using header `x-inbound-secret`.
