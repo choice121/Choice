@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildCorsHeaders, handleCors, jsonOk, jsonErr } from '../_shared/cors.ts';
 import { sendEmail } from '../_shared/send-email.ts';
+import { syncCustomerLifecycle } from '../_shared/customer-sync.ts';
 import { getAdminEmails, getSiteUrl } from '../_shared/config.ts';
 import {
   buildIcsCalendar,
@@ -289,6 +290,19 @@ Deno.serve(async (req: Request) => {
     for (const adminEmail of getAdminEmails()) {
       await sendEmail({ to: adminEmail, subject: adminMsg.subject, html: adminMsg.html });
     }
+
+    await syncCustomerLifecycle(supabase, {
+      appId: updated.app_id ? String(updated.app_id) : null,
+      email: updated.guest_email ? String(updated.guest_email) : null,
+      phone: updated.guest_phone ? String(updated.guest_phone) : null,
+      tourStatus: String(updated.status || 'pending_confirmation'),
+      tourCode: String(updated.tour_code || ''),
+      tourScheduledAt: chosenStartIso,
+      curationStage: isAutoConfirm ? 'tour_scheduled' : undefined,
+      nextAction: isAutoConfirm
+        ? 'Tour confirmed — prepare walkthrough'
+        : 'Confirm guest selected tour time in Admin Tours Console',
+    });
 
     return jsonOk({
       success: true,
