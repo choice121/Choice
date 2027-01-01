@@ -549,7 +549,7 @@ Deno.serve(async (req) => {
   const res = await resolveAndPersistForProperty(
     admin,
     { id: property.id, lat: property.lat, lng: property.lng, city: property.city, state: property.state },
-    { publishEnrich: isPublishEnrich },
+    { publishEnrich: isApifyBatchEnrich },
   );
 
   if (!res.ok || !res.snapshot) {
