@@ -84,7 +84,7 @@
         <option value="applied_fee_pending">Applied (Fee Pending)</option>
         <option value="under_review">Under Review</option>
         <option value="approved_holding_pending">Approved (Hold Pending)</option>
-        <option value="approved_holding_verified">VIP · Holding Verified</option>
+        <option value="approved_holding_verified">Reserved · Verified Hold</option>
         <option value="lease_move_in">Lease / Move-In</option>
       </select>
       <select id="tour-status-filter" aria-label="Status filter">
@@ -112,12 +112,12 @@
 <div class="modal-backdrop" id="create-modal" role="dialog" aria-modal="true" aria-labelledby="create-modal-title">
   <div class="modal-box">
     <div class="modal-head">
-      <h2 id="create-modal-title">New Private Property Tour</h2>
+      <h2 id="create-modal-title">New Property Tour Coordination</h2>
       <button type="button" class="btn-act" id="btn-close-create">Close</button>
     </div>
 
     <div class="mode-tabs">
-      <button type="button" class="mode-tab active" data-mode="invite">Send Private Invite Link</button>
+      <button type="button" class="mode-tab active" data-mode="invite">Send Tour Scheduling Link</button>
       <button type="button" class="mode-tab" data-mode="direct">Schedule Directly Now</button>
     </div>
 
@@ -130,7 +130,7 @@
             <option value="applied_fee_pending">Applied · $50 Fee Pending</option>
             <option value="under_review">Under Review</option>
             <option value="approved_holding_pending">Approved · Hold Pending</option>
-            <option value="approved_holding_verified">★ VIP · Holding Verified</option>
+            <option value="approved_holding_verified">Reserved · Holding Verified</option>
             <option value="lease_move_in">Lease / Move-In Orientation</option>
           </select>
         </div>
@@ -199,7 +199,7 @@
         <div class="fg" id="invite-confirm-wrap">
           <label for="f-confirm-mode">Guest Submission Behavior</label>
           <select id="f-confirm-mode">
-            <option value="admin_confirm" selected>Require Admin Approval (Default)</option>
+            <option value="admin_confirm" selected>Manual Admin Confirm Behind the Scenes (Default)</option>
             <option value="auto_confirm">Instant Confirm on Offered Slot</option>
           </select>
         </div>
