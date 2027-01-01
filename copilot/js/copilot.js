@@ -25,6 +25,7 @@ const state = {
   clients: [],
   curations: [],
   rules: [],
+  reminders: null,
   outbox: [],
   vapidPublicKey: null,
   online: navigator.onLine,
@@ -275,6 +276,10 @@ async function runSync(full = false) {
       state.rules = data.rules;
       await putMany('rules', data.rules, true);
     }
+    if (data.reminder_settings) {
+      state.reminders = data.reminder_settings;
+      await setMeta('reminder_settings', data.reminder_settings);
+    }
     if (Array.isArray(data.recent_messages)) {
       await putMany('messages', data.recent_messages, !since);
     }
@@ -476,7 +481,26 @@ function renderRules() {
       </div>`;
     }).join('');
   }
+  renderReminderControls();
   updateAccountLabels();
+}
+
+function renderReminderControls() {
+  const s = state.reminders;
+  if (!s) return;
+  if ($('remEnabled')) $('remEnabled').checked = s.enabled !== false;
+  if ($('remNudgeMin')) $('remNudgeMin').value = String(s.nudge_after_minutes || 30);
+  if ($('remQuietEnabled')) $('remQuietEnabled').checked = s.quiet_hours_enabled !== false;
+  if ($('remQuietStart')) $('remQuietStart').value = String(s.quiet_start_hour ?? 22);
+  if ($('remQuietEnd')) $('remQuietEnd').value = String(s.quiet_end_hour ?? 8);
+  if ($('remNotifyDrafts')) $('remNotifyDrafts').checked = s.notify_drafts !== false;
+  if ($('remNotifyUnreplied')) $('remNotifyUnreplied').checked = s.notify_unreplied !== false;
+  if ($('remNotifyBatches')) $('remNotifyBatches').checked = s.notify_batches !== false;
+  if ($('remStatusNote')) {
+    $('remStatusNote').textContent = s.enabled === false
+      ? 'Paused'
+      : (s.last_sent_at ? 'Last ' + relTime(s.last_sent_at) + ' ago' : 'Active');
+  }
 }
 
 function updateAccountLabels() {
@@ -902,6 +926,52 @@ function bindEvents() {
       openPinModal('set');
     }
   });
+  $('remSaveBtn')?.addEventListener('click', async () => {
+    if (!state.online) { toast('Connect to save reminder settings'); return; }
+    const patch = {
+      enabled: $('remEnabled').checked,
+      nudge_after_minutes: Number($('remNudgeMin').value || 30),
+      quiet_hours_enabled: $('remQuietEnabled').checked,
+      quiet_start_hour: Number($('remQuietStart').value ?? 22),
+      quiet_end_hour: Number($('remQuietEnd').value ?? 8),
+      notify_drafts: $('remNotifyDrafts').checked,
+      notify_unreplied: $('remNotifyUnreplied').checked,
+      notify_batches: $('remNotifyBatches').checked,
+    };
+    const btn = $('remSaveBtn');
+    btn.disabled = true;
+    try {
+      const out = await apiFetch('/api/assistant/reminders', { method: 'PUT', body: JSON.stringify(patch) });
+      if (out.settings) {
+        state.reminders = out.settings;
+        await setMeta('reminder_settings', out.settings);
+        renderReminderControls();
+      }
+      toast('Reminder settings saved');
+    } catch (err) {
+      toast(err.message || 'Could not save');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('remPreviewBtn')?.addEventListener('click', async () => {
+    if (!state.online) { toast('Connect to send summary'); return; }
+    const btn = $('remPreviewBtn');
+    btn.disabled = true;
+    try {
+      const out = await apiFetch('/api/assistant/reminders/check', {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'manual', force: true }),
+      });
+      if (out.sent) toast('Summary alert sent');
+      else if (out.reason === 'nothing_pending') toast('Nothing pending right now');
+      else toast('Enable Lock-Screen Alerts below first');
+    } catch (err) {
+      toast(err.message || 'Could not send summary');
+    } finally {
+      btn.disabled = false;
+    }
+  });
   $('forceResyncBtn').addEventListener('click', () => runSync(true));
   $('signOutBtn').addEventListener('click', async () => {
     await setMeta('sb_session', null);
@@ -1007,13 +1077,14 @@ async function boot() {
   }
 
   await openCopilotDB();
-  const [clients, curations, rules, outbox, pinHash, lastSyncMs] = await Promise.all([
+  const [clients, curations, rules, outbox, pinHash, lastSyncMs, reminderCache] = await Promise.all([
     getAll('clients'),
     getAll('curations'),
     getAll('rules'),
     getAll('outbox'),
     getMeta('pin_hash', null),
     getMeta('last_sync_ms', 0),
+    getMeta('reminder_settings', null),
   ]);
   state.clients = clients;
   state.curations = curations;
@@ -1021,6 +1092,7 @@ async function boot() {
   state.outbox = outbox;
   state.pinHash = pinHash;
   state.lastSyncMs = Number(lastSyncMs) || 0;
+  state.reminders = reminderCache;
 
   if (pinHash) openPinModal('unlock');
   updateStatusUi();

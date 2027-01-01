@@ -32,6 +32,10 @@ import {
   dispatchCopilotWebPush,
   dismissCustomerThread,
   reopenCustomerThread,
+  getReminderSettings,
+  updateReminderSettings,
+  getReminderPendingCounts,
+  evaluateAndSendSmartReminder,
   resolveOrAutoCreate,
 } from '../../_lib/assistant-core.js';
 
@@ -47,7 +51,7 @@ export async function onRequest(context) {
   }
 
   const isQuickQuick = pathname === '/api/assistant/quick-draft' || pathname === '/api/assistant/mobile-quick';
-  const isInboundPost = pathname === '/api/assistant/inbound' && method === 'POST';
+  const isInboundPost = (pathname === '/api/assistant/inbound' || pathname === '/api/assistant/reminders/check') && method === 'POST';
   const authCheck = await verifyAssistantAccess(request, env, isInboundPost || isQuickQuick);
   if (!authCheck.ok && !isQuickQuick) {
     return jsonResponse({ ok: false, error: authCheck.error || 'unauthorized' }, authCheck.status || 401);

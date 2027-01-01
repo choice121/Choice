@@ -1129,35 +1129,22 @@ export async function ingestExternalInquiry(
   const inqRows = inqRes.ok ? await inqRes.json().catch(() => []) : [];
   const inquiryId = Array.isArray(inqRows) && inqRows[0]?.id ? inqRows[0].id : null;
 
-  const pushLabel = customer.full_name || customer.alias || (phoneLast4 ? 'Caller *' + phoneLast4 : 'Google Voice');
   const runEffects = async () => {
-    const draftTask = async () => {
-      const out = await generateReply(env, { customerId: customer.id, incomingMessage: rawBodyText }).catch(() => null);
-      if (out?.draftText) {
-        await addMessage(env, customer.id, {
-          sender: 'assistant',
-          message_text: out.draftText,
-          channel,
-          status: 'draft',
-          metadata: { modelUsed: out.modelUsed || 'gemini', source: 'auto_inbound' },
-        }).catch(() => {});
-      }
-      return out;
-    };
-    const tasks = [draftTask()];
-    if (!suppressPush) {
-      tasks.unshift(
-        dispatchCopilotWebPush(env, {
-          title: `New Google Voice: ${pushLabel}`,
-          body: rawBodyText.slice(0, 140),
-          url: `/copilot/?tab=queue&customer=${encodeURIComponent(customer.id)}`,
-          tag: `inbound-${customer.id}`,
-          customerId: customer.id,
-        }).catch(() => {}),
-      );
+    const out = await generateReply(env, { customerId: customer.id, incomingMessage: rawBodyText }).catch(() => null);
+    if (out?.draftText) {
+      await addMessage(env, customer.id, {
+        sender: 'assistant',
+        message_text: out.draftText,
+        channel,
+        status: 'draft',
+        metadata: { modelUsed: out.modelUsed || 'gemini', source: 'auto_inbound' },
+      }).catch(() => {});
     }
-    const results = await Promise.allSettled(tasks);
-    return suppressPush ? results[0]?.value : results[1]?.value;
+    // Calm smart reminder: wait until draft is saved, then send ONE grouped summary (respects quiet hours & cooldown)
+    if (!suppressPush) {
+      await evaluateAndSendSmartReminder(env, { reason: 'draft_ready' }).catch(() => {});
+    }
+    return out;
   };
 
   if (deferEffects && typeof waitUntil === 'function') {
@@ -1219,20 +1206,11 @@ export async function ingestExternalInquiryBatch(
   const deduplicated = results.filter((r) => r.ok && r.deduplicated).length;
   const failed = results.filter((r) => !r.ok).length;
 
-  // Coalesce burst notifications so 5+ texts in one minute send ONE crisp alert instead of buzzing repeatedly
+  // Calm smart summary reminder (respects quiet hours, cooldown, and deduplication)
   if (suppressIndividualPush && created.length > 0) {
-    const pushPromise = dispatchCopilotWebPush(env, {
-      title: created.length === 1
-        ? '1 new Google Voice inquiry'
-        : `${created.length} new Google Voice inquiries`,
-      body: created.length === 1
-        ? 'Tap to review and send your draft reply.'
-        : 'All queued in Choice GV with drafts ready.',
-      url: '/copilot/?tab=queue',
-      tag: 'gv-burst',
-    }).catch(() => {});
-    if (deferEffects && typeof waitUntil === 'function') waitUntil(pushPromise);
-    else await pushPromise;
+    const remPromise = evaluateAndSendSmartReminder(env, { reason: 'draft_ready' }).catch(() => {});
+    if (deferEffects && typeof waitUntil === 'function') waitUntil(remPromise);
+    else await remPromise;
   }
 
   return {
@@ -1523,7 +1501,7 @@ export async function getMobileCopilotSync(env, { since = null, limit = 80, sour
   if (cleanSource === 'all' && !skipExternalSync) {
     await sbFetch(env, '/rest/v1/rpc/copilot_sync_external_records', { method: 'POST', body: '{}' }).catch(() => {});
   }
-  const [snapRes, curRes, rules] = await Promise.all([
+  const [snapRes, curRes, rules, reminderSettings] = await Promise.all([
     sbFetch(env, '/rest/v1/rpc/copilot_priority_snapshot', {
       method: 'POST',
       body: JSON.stringify({
@@ -1536,6 +1514,7 @@ export async function getMobileCopilotSync(env, { since = null, limit = 80, sour
       '/rest/v1/client_curation_queue?select=id,customer_id,status,target_city,target_state,verified_available_count,share_url,updated_at&order=updated_at.desc&limit=20',
     ),
     listLearnedRules(env),
+    getReminderSettings(env).catch(() => null),
   ]);
   const clientsRaw = snapRes.ok ? await snapRes.json().catch(() => []) : [];
   const clients = Array.isArray(clientsRaw) ? clientsRaw : [];
@@ -1580,6 +1559,7 @@ export async function getMobileCopilotSync(env, { since = null, limit = 80, sour
     clients,
     curations,
     rules,
+    reminder_settings: reminderSettings,
     recent_messages: recentMessages,
   };
 }
@@ -1711,4 +1691,196 @@ export async function reopenCustomerThread(env, customerId) {
     { method: 'PATCH', body: JSON.stringify({ updated_at: nowIso }) },
   ).catch(() => {});
   return { ok: true, reopened: Boolean(latestId) };
+}
+
+const DEFAULT_REMINDER_SETTINGS = {
+  id: 'default',
+  enabled: true,
+  nudge_after_minutes: 30,
+  cooldown_minutes: 15,
+  quiet_hours_enabled: true,
+  quiet_start_hour: 22,
+  quiet_end_hour: 8,
+  timezone: 'America/Chicago',
+  notify_drafts: true,
+  notify_unreplied: true,
+  notify_batches: true,
+  last_sent_at: null,
+  last_signature: null,
+  last_summary: null,
+};
+
+function getHourInTimezone(date, timeZone) {
+  try {
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: timeZone || 'America/Chicago',
+      hour: 'numeric',
+      hour12: false,
+    });
+    const h = Number(fmt.format(date));
+    return Number.isFinite(h) ? (h % 24) : date.getUTCHours();
+  } catch {
+    return date.getUTCHours();
+  }
+}
+
+function isQuietHoursNow(settings, nowDate = new Date()) {
+  if (!settings?.quiet_hours_enabled) return false;
+  const start = Number(settings.quiet_start_hour ?? 22);
+  const end = Number(settings.quiet_end_hour ?? 8);
+  if (start === end) return false;
+  const hr = getHourInTimezone(nowDate, settings.timezone);
+  if (start > end) {
+    // Overnight window, e.g. 22:00 -> 08:00
+    return hr >= start || hr < end;
+  }
+  return hr >= start && hr < end;
+}
+
+export async function getReminderSettings(env) {
+  const res = await sbFetch(env, '/rest/v1/copilot_reminder_state?id=eq.default&limit=1');
+  if (!res.ok) return { ...DEFAULT_REMINDER_SETTINGS };
+  const rows = await res.json().catch(() => []);
+  return rows?.[0] ? { ...DEFAULT_REMINDER_SETTINGS, ...rows[0] } : { ...DEFAULT_REMINDER_SETTINGS };
+}
+
+export async function updateReminderSettings(env, patch = {}) {
+  const clamp = (v, min, max, fallback) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  };
+  const safe = { updated_at: new Date().toISOString() };
+  if (typeof patch.enabled === 'boolean') safe.enabled = patch.enabled;
+  if (patch.nudge_after_minutes !== undefined) safe.nudge_after_minutes = clamp(patch.nudge_after_minutes, 5, 1440, 30);
+  if (patch.cooldown_minutes !== undefined) safe.cooldown_minutes = clamp(patch.cooldown_minutes, 5, 240, 15);
+  if (typeof patch.quiet_hours_enabled === 'boolean') safe.quiet_hours_enabled = patch.quiet_hours_enabled;
+  if (patch.quiet_start_hour !== undefined) safe.quiet_start_hour = clamp(patch.quiet_start_hour, 0, 23, 22);
+  if (patch.quiet_end_hour !== undefined) safe.quiet_end_hour = clamp(patch.quiet_end_hour, 0, 23, 8);
+  if (typeof patch.timezone === 'string' && patch.timezone.trim()) safe.timezone = patch.timezone.trim().slice(0, 60);
+  if (typeof patch.notify_drafts === 'boolean') safe.notify_drafts = patch.notify_drafts;
+  if (typeof patch.notify_unreplied === 'boolean') safe.notify_unreplied = patch.notify_unreplied;
+  if (typeof patch.notify_batches === 'boolean') safe.notify_batches = patch.notify_batches;
+
+  const res = await sbFetch(env, '/rest/v1/copilot_reminder_state?id=eq.default', {
+    method: 'PATCH',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify(safe),
+  });
+  if (!res.ok) throw new Error('Could not save reminder settings');
+  const rows = await res.json().catch(() => []);
+  return rows?.[0] ? { ...DEFAULT_REMINDER_SETTINGS, ...rows[0] } : getReminderSettings(env);
+}
+
+export async function getReminderPendingCounts(env, settingsOverride = null) {
+  const settings = settingsOverride || (await getReminderSettings(env));
+  const [snapRes, batchRes] = await Promise.all([
+    sbFetch(env, '/rest/v1/rpc/copilot_priority_snapshot', {
+      method: 'POST',
+      body: JSON.stringify({ p_limit: 80, p_source: 'google_voice' }),
+    }),
+    sbFetch(env, '/rest/v1/client_curation_queue?select=id,updated_at&status=eq.pending_approval&order=updated_at.desc&limit=20'),
+  ]);
+  const clients = snapRes.ok ? await snapRes.json().catch(() => []) : [];
+  const batches = batchRes.ok ? await batchRes.json().catch(() => []) : [];
+  const nowMs = Date.now();
+  const nudgeMs = Number(settings.nudge_after_minutes || 30) * 60_000;
+
+  const draftReady = (Array.isArray(clients) ? clients : []).filter((c) => c.triage_status === 'draft_ready');
+  const unrepliedOld = (Array.isArray(clients) ? clients : []).filter((c) => {
+    if (!c.needs_reply) return false;
+    const t = new Date(c.last_message_at || c.created_at || 0).getTime();
+    return t > 0 && nowMs - t >= nudgeMs;
+  });
+  const batchesReady = Array.isArray(batches) ? batches : [];
+
+  return {
+    draft_ready_count: draftReady.length,
+    unreplied_old_count: unrepliedOld.length,
+    batches_ready_count: batchesReady.length,
+    signature: [
+      'd=' + draftReady.map((c) => c.latest_draft_id || c.id).sort().join(','),
+      'u=' + unrepliedOld.map((c) => c.id).sort().join(','),
+      'b=' + batchesReady.map((b) => b.id).sort().join(','),
+    ].join('|'),
+  };
+}
+
+export async function evaluateAndSendSmartReminder(env, { reason = 'scheduled', force = false } = {}) {
+  const settings = await getReminderSettings(env);
+  if (!settings.enabled && !force) {
+    return { ok: true, sent: false, reason: 'disabled' };
+  }
+
+  const now = new Date();
+  if (!force && isQuietHoursNow(settings, now)) {
+    return { ok: true, sent: false, reason: 'quiet_hours' };
+  }
+
+  const pending = await getReminderPendingCounts(env, settings);
+  const parts = [];
+  if (settings.notify_drafts && pending.draft_ready_count > 0) {
+    parts.push(
+      pending.draft_ready_count === 1
+        ? '1 reply drafted & ready to copy'
+        : pending.draft_ready_count + ' replies drafted & ready to copy',
+    );
+  }
+  if (settings.notify_unreplied && pending.unreplied_old_count > 0) {
+    parts.push(
+      pending.unreplied_old_count === 1
+        ? '1 inquiry waiting ' + settings.nudge_after_minutes + 'm+'
+        : pending.unreplied_old_count + ' inquiries waiting ' + settings.nudge_after_minutes + 'm+',
+    );
+  }
+  if (settings.notify_batches && pending.batches_ready_count > 0) {
+    parts.push(
+      pending.batches_ready_count === 1
+        ? '1 client property list ready'
+        : pending.batches_ready_count + ' client property lists ready',
+    );
+  }
+
+  if (parts.length === 0) {
+    return { ok: true, sent: false, reason: 'nothing_pending', pending };
+  }
+
+  const lastSentMs = settings.last_sent_at ? new Date(settings.last_sent_at).getTime() : 0;
+  const elapsedMin = lastSentMs ? (now.getTime() - lastSentMs) / 60_000 : Infinity;
+  const cooldownMin = Number(settings.cooldown_minutes || 15);
+  const renudgeMin = Math.max(Number(settings.nudge_after_minutes || 30), 30);
+
+  if (!force && elapsedMin < cooldownMin) {
+    return { ok: true, sent: false, reason: 'cooldown', pending };
+  }
+  // If nothing changed since the last alert, stay quiet until renudgeMin elapses
+  if (!force && settings.last_signature === pending.signature && elapsedMin < renudgeMin) {
+    return { ok: true, sent: false, reason: 'unchanged', pending };
+  }
+
+  const hasQueueWork = (settings.notify_drafts && pending.draft_ready_count > 0) || (settings.notify_unreplied && pending.unreplied_old_count > 0);
+  const title = hasQueueWork
+    ? (pending.draft_ready_count > 0 ? 'Choice GV: Replies Ready' : 'Choice GV: Follow-Up Needed')
+    : 'Choice GV: Property List Ready';
+  const body = parts.join(' · ');
+  const url = hasQueueWork ? '/copilot/?tab=queue' : '/copilot/?tab=rules';
+
+  const pushRes = await dispatchCopilotWebPush(env, {
+    title,
+    body,
+    url,
+    tag: 'choice-gv-reminder', // Single replaceable lock-screen card — never stacks duplicates!
+  });
+
+  await sbFetch(env, '/rest/v1/copilot_reminder_state?id=eq.default', {
+    method: 'PATCH',
+    body: JSON.stringify({
+      last_sent_at: now.toISOString(),
+      last_signature: pending.signature,
+      last_summary: body,
+      updated_at: now.toISOString(),
+    }),
+  }).catch(() => {});
+
+  return { ok: true, sent: Boolean(pushRes?.sent > 0), push: pushRes, title, body, url, reason, pending };
 }

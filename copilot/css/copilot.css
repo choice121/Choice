@@ -679,3 +679,27 @@ button, input, textarea {
   pointer-events: none;
 }
 .toast.show { opacity: 1; }
+
+.select-input {
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.rem-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 0 4px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.rem-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

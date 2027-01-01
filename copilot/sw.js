@@ -1,5 +1,5 @@
 // Choice GV — Lightweight Offline-First Service Worker + Native iOS Web Push
-const CACHE_NAME = 'cp-copilot-v3';
+const CACHE_NAME = 'cp-copilot-v4';
 const APP_SHELL = [
   '/copilot/',
   '/copilot/index.html',
@@ -70,7 +70,7 @@ self.addEventListener('push', (event) => {
     title: 'Google Voice Inquiry',
     body: 'New message ready for review.',
     url: '/copilot/?tab=queue',
-    tag: 'choice-gv',
+    tag: 'choice-gv-reminder',
   };
   try {
     if (event.data) {
@@ -88,7 +88,7 @@ self.addEventListener('push', (event) => {
       body: payload.body,
       icon: '/copilot/icons/icon-192.png',
       badge: '/copilot/icons/icon-192.png',
-      tag: payload.tag || 'choice-gv',
+      tag: payload.tag || 'choice-gv-reminder',
       renotify: true,
       data: { url: payload.url || '/copilot/' },
     }),

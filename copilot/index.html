@@ -103,6 +103,62 @@
             </div>
           </div>
 
+          <div class="section-card" id="remindersCard">
+            <div class="section-label">
+              <span>Smart Reminders</span>
+              <span id="remStatusNote">Grouped · No spam</span>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Action Reminders</div>
+                <div class="setting-sub">1 grouped alert instead of buzzing per message</div>
+              </div>
+              <input type="checkbox" id="remEnabled" checked>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Unreplied Nudge After</div>
+                <div class="setting-sub">Remind if still waiting in Queue</div>
+              </div>
+              <select class="select-input" id="remNudgeMin">
+                <option value="15">15 min</option>
+                <option value="30" selected>30 min</option>
+                <option value="60">1 hour</option>
+                <option value="120">2 hours</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Quiet Hours</div>
+                <div class="setting-sub">Pause overnight reminders</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px">
+                <select class="select-input" id="remQuietStart" aria-label="Quiet start">
+                  <option value="20">8 PM</option>
+                  <option value="21">9 PM</option>
+                  <option value="22" selected>10 PM</option>
+                  <option value="23">11 PM</option>
+                </select>
+                <select class="select-input" id="remQuietEnd" aria-label="Quiet end">
+                  <option value="6">6 AM</option>
+                  <option value="7">7 AM</option>
+                  <option value="8" selected>8 AM</option>
+                  <option value="9">9 AM</option>
+                </select>
+                <input type="checkbox" id="remQuietEnabled" checked>
+              </div>
+            </div>
+            <div class="rem-checks">
+              <label><input type="checkbox" id="remNotifyDrafts" checked> Drafts ready</label>
+              <label><input type="checkbox" id="remNotifyUnreplied" checked> Unreplied</label>
+              <label><input type="checkbox" id="remNotifyBatches" checked> Property lists</label>
+            </div>
+            <div class="btn-row">
+              <button class="btn sm dark" id="remSaveBtn" type="button">Save Settings</button>
+              <button class="btn sm" id="remPreviewBtn" type="button">Send Summary Now</button>
+            </div>
+          </div>
+
           <div class="section-card" id="batchesCard">
             <div class="section-label"><span>Curated Batches (Browser)</span></div>
             <div id="batchesList"></div>
