@@ -5,7 +5,9 @@
  *   1. Strictly READ-ONLY on Gmail (reads notification emails + adds local label).
  *   2. NEVER sends emails or texts, NEVER scrapes or automates Google Voice.
  *   3. LockService prevents overlapping ticks during bursts.
- *   4. Sends up to 25 unread messages in ONE fast batch POST (<200ms server reply).
+ *   4. Fires up to 20 unread messages IN PARALLEL via UrlFetchApp.fetchAll() so
+ *      every single message saves in <1s AND gets its own background Gemini draft
+ *      + push alert without hitting Cloudflare subrequest limits.
  *   5. Exits in <1 second when idle (safe for a 1-minute trigger: ~24 min/day vs 90 min limit).
  *
  * SETUP ON script.google.com (Google account receiving Google Voice emails):
@@ -19,7 +21,8 @@
  */
 
 var PROCESSED_LABEL_NAME = 'GV-Logged';
-var MAX_THREADS_PER_TICK = 25;
+var MAX_THREADS_PER_TICK = 20;
+var MAX_MESSAGES_PER_TICK = 20;
 
 function getOrCreateLabel_(name) {
   return GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
@@ -67,7 +70,7 @@ function parseSenderInfo_(subject, fromHeader) {
 
 function syncUnreadGoogleVoiceTexts() {
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(4000)) return; // Another tick is already running — skip cleanly
+  if (!lock.tryLock(4000)) return; // Skip cleanly if previous tick is still finishing
 
   try {
     var props = PropertiesService.getScriptProperties();
@@ -81,51 +84,66 @@ function syncUnreadGoogleVoiceTexts() {
     var threads = GmailApp.search(query, 0, MAX_THREADS_PER_TICK);
     if (!threads.length) return; // Fast exit (<1s) when idle
 
-    var messages = [];
-    var threadRefs = [];
+    var requests = [];
+    var reqThreadIdx = [];
+    var threadMsgTotals = [];
+    var threadMsgQueued = [];
+
     for (var t = 0; t < threads.length; t++) {
-      var thread = threads[t];
-      var msgs = thread.getMessages();
-      var addedForThread = false;
-      if (messages.length >= 30) break;
+      if (requests.length >= MAX_MESSAGES_PER_TICK) break;
+      var msgs = threads[t].getMessages();
+      threadMsgTotals[t] = msgs.length;
+      threadMsgQueued[t] = 0;
       for (var m = 0; m < msgs.length; m++) {
-        if (messages.length >= 30) break;
+        if (requests.length >= MAX_MESSAGES_PER_TICK) break;
         var msg = msgs[m];
         var body = cleanGoogleVoiceBody_(msg.getPlainBody());
-        if (!body) continue;
+        if (!body) { threadMsgTotals[t]--; continue; }
         var info = parseSenderInfo_(msg.getSubject() || '', msg.getFrom());
-        messages.push({
-          external_message_id: 'gv_gmail_' + msg.getId(),
-          channel: 'google_voice',
-          from_name: info.from_name,
-          phone: info.phone || undefined,
-          phone_last4: info.phone_last4 || undefined,
-          body_text: body,
-          received_at: msg.getDate().toISOString()
+        requests.push({
+          url: endpoint,
+          method: 'post',
+          contentType: 'application/json',
+          headers: { 'x-inbound-secret': secret },
+          payload: JSON.stringify({
+            external_message_id: 'gv_gmail_' + msg.getId(),
+            channel: 'google_voice',
+            from_name: info.from_name,
+            phone: info.phone || undefined,
+            phone_last4: info.phone_last4 || undefined,
+            body_text: body,
+            received_at: msg.getDate().toISOString()
+          }),
+          muteHttpExceptions: true
         });
-        addedForThread = true;
+        reqThreadIdx.push(t);
+        threadMsgQueued[t]++;
       }
-      // Only label thread if we captured its full message list (avoid skipping overflow on same thread)
-      if (addedForThread && messages.length <= 30 && m === msgs.length) threadRefs.push(thread);
     }
 
-    if (!messages.length) return;
+    if (!requests.length) return;
 
-    // Send ALL messages in a single fast batch POST (server responds <200ms, drafts/pushes async)
-    var res = UrlFetchApp.fetch(endpoint, {
-      method: 'post',
-      contentType: 'application/json',
-      headers: { 'x-inbound-secret': secret },
-      payload: JSON.stringify({ messages: messages }),
-      muteHttpExceptions: true
-    });
+    // Fire ALL requests in parallel (each gets its own Cloudflare worker execution + async Gemini draft!)
+    var responses = UrlFetchApp.fetchAll(requests);
+    var threadOkCount = [];
+    for (var r = 0; r < responses.length; r++) {
+      var ti = reqThreadIdx[r];
+      var code = responses[r].getResponseCode();
+      if (code >= 200 && code < 300) {
+        threadOkCount[ti] = (threadOkCount[ti] || 0) + 1;
+      } else {
+        Logger.log('Inbound HTTP ' + code + ': ' + responses[r].getContentText());
+      }
+    }
 
-    var code = res.getResponseCode();
-    if (code >= 200 && code < 300) {
-      var label = getOrCreateLabel_(PROCESSED_LABEL_NAME);
-      label.addToThreads(threadRefs);
-    } else {
-      Logger.log('Batch inbound HTTP ' + code + ': ' + res.getContentText());
+    var toLabel = [];
+    for (var k = 0; k < threads.length; k++) {
+      if (threadMsgTotals[k] > 0 && threadMsgQueued[k] === threadMsgTotals[k] && threadOkCount[k] === threadMsgTotals[k]) {
+        toLabel.push(threads[k]);
+      }
+    }
+    if (toLabel.length > 0) {
+      getOrCreateLabel_(PROCESSED_LABEL_NAME).addToThreads(toLabel);
     }
   } finally {
     lock.releaseLock();
