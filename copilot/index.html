@@ -64,6 +64,18 @@
       <!-- Rules Tab -->
       <section id="tabRules" class="hidden">
         <div class="rules-wrap">
+          <div class="section-card" id="takeoutCard">
+            <div class="section-label">
+              <span>Train AI from Past Chats</span>
+              <span id="takeoutBadge">Private</span>
+            </div>
+            <p class="helper-text" style="margin:0 0 10px">Upload your Google Takeout <strong>.zip</strong> (or .html files) to analyze all past Google Voice texts privately. Phone numbers, emails &amp; payment details are redacted on your device, and your Queue stays clean.</p>
+            <input id="takeoutFileInput" type="file" multiple accept=".zip,.html,.htm" hidden>
+            <button class="btn primary full" id="takeoutUploadBtn" type="button">Upload Takeout .zip or .html</button>
+            <p class="helper-text" id="takeoutStatus" style="margin-top:8px"></p>
+            <div id="takeoutResults" class="hidden" style="margin-top:10px"></div>
+          </div>
+
           <div class="section-card">
             <div class="section-label"><span>Saved AI Reply Rules</span></div>
             <div class="inline-row">

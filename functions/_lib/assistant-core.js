@@ -2525,3 +2525,96 @@ export async function chatWithCustomerAi(env, {
     aiMessage: aiRow,
   };
 }
+
+
+export async function getLatestTakeoutReport(env) {
+  const res = await sbFetch(
+    env,
+    '/rest/v1/copilot_takeout_reports?select=id,label,stats,ai_analysis,created_at&order=created_at.desc&limit=1',
+  );
+  if (!res.ok) return null;
+  const rows = await res.json().catch(() => []);
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
+export async function analyzeAndSaveTakeoutReport(env, {
+  label = 'Google Voice Takeout',
+  stats = {},
+  sample_pairs = [],
+  sample_threads = [],
+} = {}) {
+  const cleanLabel = String(label || 'Google Voice Takeout').trim().slice(0, 120);
+  const safeStats = stats && typeof stats === 'object' ? stats : {};
+  const safePairs = Array.isArray(sample_pairs) ? sample_pairs.slice(0, 80) : [];
+  const safeThreads = Array.isArray(sample_threads) ? sample_threads.slice(0, 20) : [];
+
+  let aiAnalysis = null;
+  const apiKey = String(env?.GEMINI_API_KEY || '').trim();
+  if (apiKey && (safePairs.length > 0 || safeThreads.length > 0)) {
+    try {
+      const sysPrompt = [
+        'You are analyzing anonymized historical Google Voice SMS conversations for Choice Properties (a residential leasing coordinator).',
+        'Your goal is to learn the owner real communication style, identify recurring renter scenarios & objections, spot drop-off leaks, and suggest concrete AI rules + app upgrades.',
+        'Return STRICT JSON ONLY with keys:',
+        '- "voiceProfile": string (2-3 crisp sentences describing the owner natural tone, length, and strengths)',
+        '- "topScenarios": array of up to 8 objects { "topic": string, "pattern": string, "bestReplyStyle": string }',
+        '- "proposedRules": array of up to 8 crisp single-sentence rules (strings) ready to save into the AI rule list',
+        '- "leakPoints": array of up to 5 crisp strings describing where leads stall or stop replying',
+        '- "appUpgrades": array of up to 5 crisp strings suggesting workflow/feature upgrades based on real patterns',
+        'Never invent metrics not present in the stats.',
+      ].join('\n');
+      const userPrompt = [
+        'STATS: ' + JSON.stringify(safeStats),
+        'SAMPLE Q&A PAIRS (client -> owner):\n' + safePairs.slice(0, 50).map((p, i) =>
+          `${i + 1}. [${p.topic || 'general'}/${p.lang || 'en'}] CLIENT: ${String(p.client || '').slice(0, 240)} || OWNER: ${String(p.owner || '').slice(0, 280)}`
+        ).join('\n'),
+      ].join('\n\n');
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: sysPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: {
+            temperature: 0.3,
+            maxOutputTokens: 1200,
+            responseMimeType: 'application/json',
+          },
+        }),
+        signal: AbortSignal.timeout(18000),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        aiAnalysis = JSON.parse(raw);
+      }
+    } catch (_) {
+      aiAnalysis = null;
+    }
+  }
+
+  const saveRes = await sbFetch(env, '/rest/v1/copilot_takeout_reports', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({
+      label: cleanLabel,
+      stats: safeStats,
+      sample_pairs: safePairs,
+      sample_threads: safeThreads,
+      ai_analysis: aiAnalysis,
+    }),
+  });
+  if (!saveRes.ok) {
+    const errTxt = await saveRes.text().catch(() => '');
+    throw new Error('Could not save Takeout report: ' + errTxt.slice(0, 160));
+  }
+  const saved = await saveRes.json().catch(() => []);
+  return {
+    ok: true,
+    report: Array.isArray(saved) && saved[0] ? saved[0] : {
+      label: cleanLabel,
+      stats: safeStats,
+      ai_analysis: aiAnalysis,
+    },
+  };
+}

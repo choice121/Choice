@@ -23,6 +23,8 @@ const state = {
   clients: [],
   curations: [],
   rules: [],
+  takeoutReport: null,
+  takeoutLoaded: false,
   reminders: null,
   outbox: [],
   vapidPublicKey: null,
@@ -634,8 +636,59 @@ function renderRules() {
       }).join('')
     : '<p class="helper-text">No curated property batches ready yet.</p>';
 
+  renderTakeoutReport();
   renderReminderControls();
   updateAccountLabels();
+  if (!state.takeoutLoaded && state.online && state.session) {
+    state.takeoutLoaded = true;
+    apiFetch('/api/assistant/takeout/latest').then((out) => {
+      if (out?.report) { state.takeoutReport = out.report; renderTakeoutReport(); }
+    }).catch(() => {});
+  }
+}
+
+function renderTakeoutReport() {
+  const wrap = $('takeoutResults');
+  const rep = state.takeoutReport;
+  if (!wrap) return;
+  if (!rep || !rep.stats || !rep.stats.totalThreads) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  const st = rep.stats;
+  const ai = rep.ai_analysis || {};
+  $('takeoutBadge').textContent = (st.totalThreads || 0) + ' chats';
+  const topTopics = Object.entries(st.topicCounts || {})
+    .filter(([k]) => k !== 'thanks_ack')
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([k, v]) => esc(k.replace('_', ' ')) + ' (' + v + ')')
+    .join(' · ');
+  const rulesHtml = Array.isArray(ai.proposedRules) && ai.proposedRules.length
+    ? '<div class="takeout-block"><div class="takeout-subhead">Suggested AI Rules</div>' +
+      ai.proposedRules.map((r) =>
+        '<div class="list-item"><span style="font-size:13px">' + esc(r) + '</span>' +
+        '<button class="btn xs" type="button" data-add-takeout-rule="' + esc(r) + '">Add</button></div>'
+      ).join('') + '</div>'
+    : '';
+  const voiceHtml = ai.voiceProfile
+    ? '<div class="takeout-block"><div class="takeout-subhead">Your Writing Style</div><div>' + esc(ai.voiceProfile) + '</div></div>'
+    : '';
+  const topicsHtml = topTopics
+    ? '<div class="takeout-block"><div class="takeout-subhead">Top Client Topics</div><div>' + topTopics + '</div></div>'
+    : '';
+  wrap.innerHTML =
+    '<div class="takeout-stats-grid">' +
+      '<div class="takeout-stat"><div class="takeout-num tnum">' + esc(st.totalThreads) + '</div><div class="takeout-lbl">Chats</div></div>' +
+      '<div class="takeout-stat"><div class="takeout-num tnum">' + esc(st.replyRatePct || 0) + '%</div><div class="takeout-lbl">Replied</div></div>' +
+      '<div class="takeout-stat"><div class="takeout-num tnum">' + esc(st.spanishThreads || 0) + '</div><div class="takeout-lbl">Spanish</div></div>' +
+    '</div>' +
+    '<div class="helper-text" style="margin:0">' + esc(st.earliestDate || '?') + ' → ' + esc(st.latestDate || '?') +
+      (st.medianReplyMinutes != null ? ' · Median reply ' + esc(st.medianReplyMinutes) + 'm' : '') +
+      (st.medianOwnerWords != null ? ' · ~' + esc(st.medianOwnerWords) + ' words/reply' : '') +
+    '</div>' +
+    voiceHtml + topicsHtml + rulesHtml;
+  wrap.classList.remove('hidden');
 }
 
 function updateAccountLabels() {
@@ -1220,6 +1273,53 @@ function bindEvents() {
   });
 
   // Rules & Smart Reminders
+  // Private Google Voice Takeout ZIP / HTML Importer
+  $('takeoutUploadBtn').addEventListener('click', () => {
+    if (!state.online) { toast('Connect to upload & analyze'); return; }
+    $('takeoutFileInput').click();
+  });
+  $('takeoutFileInput').addEventListener('change', async (e) => {
+    const files = e.target.files;
+    if (!files || !files.length) return;
+    const btn = $('takeoutUploadBtn');
+    const stEl = $('takeoutStatus');
+    btn.disabled = true;
+    btn.textContent = 'Reading locally…';
+    stEl.textContent = 'Starting private browser scan…';
+    try {
+      const { parseTakeoutFiles } = await import('/copilot/js/takeout.js');
+      const parsed = await parseTakeoutFiles(files, (msg) => { stEl.textContent = msg; });
+      stEl.textContent = 'Parsed ' + parsed.stats.totalThreads + ' chats (' + parsed.stats.totalMessages + ' messages). Saving insights…';
+      btn.textContent = 'Analyzing…';
+      const out = await apiFetch('/api/assistant/takeout/analyze', {
+        method: 'POST',
+        body: JSON.stringify(parsed),
+      });
+      if (out?.report) {
+        state.takeoutReport = out.report;
+        state.takeoutLoaded = true;
+        renderTakeoutReport();
+        stEl.textContent = 'Saved! Tell me "Done" in chat so we can review all patterns together.';
+        toast('Takeout analyzed & saved');
+      }
+    } catch (err) {
+      stEl.textContent = err.message || 'Could not read that file.';
+      toast(err.message || 'Upload failed');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Upload Takeout .zip or .html';
+      e.target.value = '';
+    }
+  });
+  $('takeoutResults').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-add-takeout-rule]');
+    if (!b) return;
+    const txt = b.dataset.addTakeoutRule;
+    b.disabled = true;
+    b.textContent = 'Added';
+    const out = await apiFetch('/api/assistant/rules', { method: 'POST', body: JSON.stringify({ rule_text: txt, category: 'tone' }) }).catch(() => null);
+    if (out?.rule) { state.rules.unshift(out.rule); await putOne('rules', out.rule); renderRules(); toast('Rule added'); }
+  });
   $('addRuleBtn').addEventListener('click', async () => {
     const txt = $('newRuleInput').value.trim();
     if (!txt) return;

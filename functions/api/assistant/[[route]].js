@@ -33,6 +33,8 @@ import {
   dismissCustomerThread,
   reopenCustomerThread,
   archiveOldMessages,
+  getLatestTakeoutReport,
+  analyzeAndSaveTakeoutReport,
   getReminderSettings,
   updateReminderSettings,
   getReminderPendingCounts,
@@ -707,6 +709,22 @@ export async function onRequest(context) {
         }).catch(() => {});
       }
       return jsonResponse(tr, tr.ok ? 200 : 502);
+    }
+
+    // 34. Private Google Voice Takeout AI Training & Pattern Insights
+    if (pathname === '/api/assistant/takeout/latest' && method === 'GET') {
+      const report = await getLatestTakeoutReport(env);
+      return jsonResponse({ ok: true, report });
+    }
+    if (pathname === '/api/assistant/takeout/analyze' && method === 'POST') {
+      const body = await readBody(request);
+      const out = await analyzeAndSaveTakeoutReport(env, {
+        label: body.label || 'Google Voice Takeout',
+        stats: body.stats || {},
+        sample_pairs: body.sample_pairs || [],
+        sample_threads: body.sample_threads || [],
+      });
+      return jsonResponse(out, 201);
     }
 
     return jsonResponse({ ok: false, error: 'Endpoint not found' }, 404);
