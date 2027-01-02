@@ -2278,6 +2278,7 @@ footer {
 }
 
 .step-item .step-label {
+    display: inline-block;
     font-size: 12px;
     font-weight: 600;
     text-transform: uppercase;
@@ -2352,6 +2353,9 @@ footer {
         width: 100%;
         justify-content: flex-start;
         gap: 12px;
+    }
+    .submission-progress .step-item .step-label {
+        display: inline-block;
     }
     .progress-bar-segments {
         margin-bottom: 24px;

@@ -3766,6 +3766,12 @@ class RentalApplication {
                 validating: 'Validating',
                 submitting: 'Submitting',
                 complete: 'Complete',
+                retry: 'Try Again',
+                retryIn: 'in',
+                retryAttempt: 'attempt',
+                retryingSoft: 'Still saving your application — please wait a moment…',
+                serverError: 'Something went wrong while saving your application. Please try again.',
+                networkExhausted: 'We could not confirm the connection. Please wait a moment and try again.',
                 submittingTitle: 'Submitting Application',
                 submissionMessage: 'Do not close this window. Processing may take a few moments.',
                 successTitle: 'Application Submitted',
@@ -4064,6 +4070,12 @@ class RentalApplication {
                 validating: 'Validando',
                 submitting: 'Enviando',
                 complete: 'Completo',
+                retry: 'Reintentar',
+                retryIn: 'en',
+                retryAttempt: 'intento',
+                retryingSoft: 'Aún guardando su solicitud — espere un momento…',
+                serverError: 'Hubo un problema al guardar su solicitud. Por favor, inténtelo de nuevo.',
+                networkExhausted: 'No pudimos confirmar la conexión. Espere un momento e inténtelo de nuevo.',
                 submittingTitle: 'Enviando su Solicitud',
                 submissionMessage: 'Por favor no cierre esta ventana. Puede tomar unos momentos...',
                 successTitle: 'Solicitud Enviada',
@@ -4470,12 +4482,11 @@ class RentalApplication {
         if (isTransient && this.retryCount < this.maxRetries) {
             const delay = Math.pow(2, this.retryCount) * 1000; // 2,4,8 seconds
             this.retryCount++;
-            
-            msgEl.textContent = `${errorMessage} – ${t.retry} ${t.retryIn} ${delay/1000}s (${t.retryAttempt} ${this.retryCount}/${this.maxRetries})`;
-            statusArea.classList.add('error');
+            msgEl.textContent = t.retryingSoft || 'Still saving your application — please wait a moment…';
+            statusArea.classList.remove('error');
             if (spinner) {
                 spinner.className = 'fas fa-spinner fa-pulse';
-                spinner.style.color = '#e74c3c';
+                spinner.style.color = '';
             }
 
             this.retryTimeout = setTimeout(() => {
@@ -4528,7 +4539,7 @@ class RentalApplication {
             retryBtn = document.createElement('button');
             retryBtn.id = 'submissionRetryBtn';
             retryBtn.className = 'btn-retry';
-            this._setIconText(retryBtn, 'fas fa-redo-alt', t.retry);
+            this._setIconText(retryBtn, 'fas fa-redo-alt', t.retry || 'Try Again');
             progressDiv.appendChild(retryBtn);
         }
         retryBtn.style.display = 'inline-flex';
