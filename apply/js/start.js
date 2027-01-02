@@ -294,11 +294,7 @@
       var feeAmt = Number.isFinite(feeNum) && feeNum >= 0 ? feeNum : 50;
       chips.push('$' + feeAmt + (isEs ? ' / adulto' : ' / adult fee'));
       var rentNum = Number(String(ctx.rent || '').replace(/[^0-9.]/g, '')) || 0;
-      var depRaw = String(ctx.deposit !== undefined && ctx.deposit !== null ? ctx.deposit : '').replace(/[^0-9.]/g, '');
-      var depNum = depRaw !== '' && Number.isFinite(Number(depRaw)) ? Number(depRaw) : rentNum;
       if (rentNum > 0) {
-        var estTotal = rentNum + depNum + (Number(ctx.adminFee) || 0) + (Number(ctx.cleaningFee) || 0) + (Number(ctx.keyDeposit) || 0) + (Number(ctx.lastMonth) || 0);
-        chips.push((isEs ? 'Mudanza est. ~$' : 'Est. move-in ~$') + estTotal.toLocaleString());
         var mult = Number(ctx.minIncomeMult);
         if (Number.isFinite(mult) && mult > 0) {
           chips.push((isEs ? 'Ingreso mín. ' : 'Income guide: ') + mult + '× ($' + Math.round(rentNum * mult).toLocaleString() + (isEs ? '/mes)' : '/mo)'));

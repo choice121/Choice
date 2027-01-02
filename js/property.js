@@ -852,20 +852,11 @@ function renderProperty(p) {
   const existingNbrLine = document.getElementById('detailNeighborhoodLine');
   if (existingNbrLine) existingNbrLine.remove();
 
-  // Dedicated structured Security Deposit & Move-In Special tags outside the description
-  const _hdrHasExplicitDep = p.security_deposit !== null && p.security_deposit !== undefined && p.security_deposit !== '' && Number.isFinite(Number(p.security_deposit)) && Number(p.security_deposit) >= 0;
-  const _hdrDepAmt = _hdrHasExplicitDep
-    ? Number(p.security_deposit)
-    : (p.monthly_rent != null && Number(p.monthly_rent) > 0 ? Number(p.monthly_rent) : null);
+  // Show Move-In Special offer tag when present (security deposit amount hidden from public property view)
   const _hdrSpecialLabel = p.move_in_special_config && typeof p.move_in_special_config === 'object'
     ? String(p.move_in_special_config.label || '').trim()
     : '';
   const offerTagsHtml = [];
-  if (_hdrDepAmt != null) {
-    offerTagsHtml.push(`<div class="prop-req-item" id="detailDepositTag"><i class="fas fa-shield-halved" aria-hidden="true"></i><span>Security Deposit: $${Number(_hdrDepAmt).toLocaleString()}</span></div>`);
-  } else {
-    offerTagsHtml.push(`<div class="prop-req-item" id="detailDepositTag"><i class="fas fa-shield-halved" aria-hidden="true"></i><span>Security Deposit: Confirmed in lease</span></div>`);
-  }
   if (_hdrSpecialLabel) {
     offerTagsHtml.push(`<div class="prop-special-inline" id="detailMoveInSpecialTag" style="margin-top:0"><i class="fas fa-tag" aria-hidden="true"></i><span>${esc(_hdrSpecialLabel)}</span></div>`);
   }
