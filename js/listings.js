@@ -2279,34 +2279,7 @@ document.getElementById('savedFilterBtn')?.addEventListener('click', () => {
 
 /* ─── Curated Summary Bar (no catalog counts) + Active Filter Chips ─── */
 
-function renderCuratedSummaryBar(props) {
-  const bar = document.getElementById('curatedSummaryBar');
-  const meta = document.getElementById('curatedSummaryMeta');
-  if (!bar || !meta) return;
-  if (!activeShareToken || !Array.isArray(props) || !props.length) {
-    bar.classList.remove('visible');
-    meta.innerHTML = '';
-    return;
-  }
-  const rents = props.map(p => Number(p.monthly_rent)).filter(n => Number.isFinite(n) && n > 0);
-  const beds  = props.map(p => Number(p.bedrooms)).filter(n => Number.isFinite(n));
-  const cities = [...new Set(props.map(p => [p.city, p.state].filter(Boolean).join(', ')).filter(Boolean))];
-  const chips = [];
-  if (cities.length) chips.push(`<span class="cp-curated-chip"><i class="fas fa-location-dot"></i> ${esc(cities.slice(0, 2).join(' & '))}</span>`);
-  if (rents.length) {
-    const minR = Math.min(...rents), maxR = Math.max(...rents);
-    chips.push(`<span class="cp-curated-chip"><i class="fas fa-tag"></i> $${minR.toLocaleString()}${maxR > minR ? ' – $' + maxR.toLocaleString() : ''}/mo</span>`);
-  }
-  if (beds.length) {
-    const minB = Math.min(...beds), maxB = Math.max(...beds);
-    chips.push(`<span class="cp-curated-chip"><i class="fas fa-bed"></i> ${minB === 0 ? 'Studio' : minB}${maxB > minB ? '–' + maxB : ''} Beds</span>`);
-  }
-  const favCount = props.filter(p => savedIds.has(String(p.id)) || shareFavoritesSet.has(String(p.id).toLowerCase())).length;
-  chips.push(`<span class="cp-curated-chip" id="curatedFavChip" style="border-color:rgba(239,68,68,.35)"><i class="fas fa-heart" style="color:#ef4444"></i> ${favCount} Favorite${favCount === 1 ? '' : 's'}</span>`);
-  chips.push(`<span class="cp-curated-chip"><i class="fas fa-route" style="color:#006aff"></i> 1. Save Favorites &rarr; 2. Apply &rarr; 3. Tour</span>`);
-  meta.innerHTML = chips.join('');
-  bar.classList.add('visible');
-}
+function renderCuratedSummaryBar() { /* removed curated summary chip bar */ }
 
 function renderActiveFilterChips() {
   const wrap = document.getElementById('activeFilterChips');
