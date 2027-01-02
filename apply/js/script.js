@@ -3986,13 +3986,13 @@ class RentalApplication {
                 criminalExplainLabel: 'Criminal History Explanation & Date',
                 preferencesNote: '',
                 paymentPrefsHeader: 'Application Fee Payment Preferences',
-                paymentPrefsIntro: 'Choice Properties supports Cash App, Venmo, PayPal, Apple Pay, Chime, and Debit / Credit Card so you can pay using the option that fits your banking preferences. Selecting a primary method and an optional backup helps avoid unnecessary delays if a card gateway or individual app experiences a temporary limit or interruption.',
-                paymentPrefsImportant: 'Standard fee: $50 per adult applicant. Payment is completed through your preferred method immediately after submitting.',
+                paymentPrefsIntro: 'Select your preferred payment method below (you may also add an optional backup).',
+                paymentPrefsImportant: 'Standard fee: $50 per adult applicant. After your application is submitted, our leasing team will follow up with payment instructions.',
                 paymentWhySummary: 'Why we support multiple payment options',
                 paymentWhy1Title: 'Built Around Your Preferences',
                 paymentWhy1Desc: 'Applicants manage their finances across different apps and banks. Supporting multiple options lets you choose what already works for you.',
                 paymentWhy2Title: 'Fewer Payment Interruptions',
-                paymentWhy2Desc: 'If a card gateway declines or an app hits a daily transfer limit, listing a backup option helps keep your application moving.',
+                paymentWhy2Desc: 'Adding an optional backup gives our team another convenient way to coordinate with you if needed.',
                 paymentWhy3Title: 'Instant Next Step on Submit',
                 paymentWhy3Desc: 'Immediately after submitting, you will receive payment instructions via your preferred method to finish cleanly.',
                 paymentPrimaryBadge: 'Required — 1st Choice',
@@ -4011,10 +4011,10 @@ class RentalApplication {
                 thirdPayLabel: 'Third Choice Payment Method (Optional)',
                 paymentDupWarn: 'You selected the same payment method more than once. Consider picking a different backup method in case one option is unavailable.',
                 paymentReminderTitle: 'Complete Payment Right After Submitting',
-                paymentReminderDesc: 'Payment will be completed through your preferred method immediately after submitting — you will receive instructions via your preferred method once your application is submitted.',
+                paymentReminderDesc: 'After your application is submitted, our leasing team will follow up with payment instructions via your preferred contact method.',
                 reviewHeader: 'Documents, Review & Submit',
                 feeTitle: 'Application Fee: $50.00',
-                feeDesc: 'Required before screening begins. Payment instructions follow immediately after you submit using your preferred method.',
+                feeDesc: 'Required before screening begins. Our leasing team will follow up with payment instructions after your application is submitted.',
                 reapplicationPolicyTextShort: 'If not approved after payment (or withdrawn before review begins), you receive 2 reusable application credits valid for 30 days (max 2 active). Approved applications complete screening for this home. See our Credit Policy for full terms.',
                 creditApplied: 'Application Credit Available',
                 creditAppliedText: 'You have active reusable application credit — your application fee can be waived.',
@@ -4284,13 +4284,13 @@ class RentalApplication {
                 criminalExplainLabel: 'Explicación de Antecedentes y Fecha',
                 preferencesNote: '',
                 paymentPrefsHeader: 'Preferencias de Pago de Tarifa',
-                paymentPrefsIntro: 'Choice Properties acepta Cash App, Venmo, PayPal, Apple Pay, Chime y Tarjeta de Débito / Crédito para que pueda pagar con el método que mejor se adapte a sus preferencias. Elegir un método principal y una opción de respaldo ayuda a evitar demoras si una pasarela de tarjeta o aplicación presenta límites o interrupciones temporales.',
-                paymentPrefsImportant: 'Tarifa estándar: $50 por solicitante adulto. El pago se completa por su método preferido inmediatamente después de enviar.',
+                paymentPrefsIntro: 'Seleccione su método de pago preferido abajo (también puede agregar una opción de respaldo).',
+                paymentPrefsImportant: 'Tarifa estándar: $50 por solicitante adulto. Después de enviar su solicitud, nuestro equipo de arrendamiento le enviará las instrucciones de pago.',
                 paymentWhySummary: 'Por qué ofrecemos múltiples opciones de pago',
                 paymentWhy1Title: 'Adaptado a Sus Preferencias',
                 paymentWhy1Desc: 'Cada persona maneja sus finanzas de forma distinta. Varias opciones le permiten usar el método más conveniente para usted.',
                 paymentWhy2Title: 'Menos Interrupciones de Pago',
-                paymentWhy2Desc: 'Si una pasarela de tarjeta o aplicación tiene un límite diario o falla temporal, una opción de respaldo evita retrasos.',
+                paymentWhy2Desc: 'Agregar una opción de respaldo le ofrece a nuestro equipo otra alternativa conveniente para coordinar con usted si es necesario.',
                 paymentWhy3Title: 'Siguiente Paso Inmediato',
                 paymentWhy3Desc: 'Inmediatamente después de enviar, recibirá las instrucciones de pago por su método preferido.',
                 paymentPrimaryBadge: 'Requerido — 1.ª Opción',
@@ -4309,10 +4309,10 @@ class RentalApplication {
                 thirdPayLabel: 'Tercer Método de Pago (Opcional)',
                 paymentDupWarn: 'Seleccionó el mismo método de pago más de una vez. Considere elegir un método de respaldo distinto.',
                 paymentReminderTitle: 'Complete el Pago Justo Después de Enviar',
-                paymentReminderDesc: 'El pago se completará por su método preferido inmediatamente después de enviar — recibirá las instrucciones por su método preferido una vez enviada su solicitud.',
+                paymentReminderDesc: 'Después de enviar su solicitud, nuestro equipo de arrendamiento le enviará las instrucciones de pago por su método de contacto preferido.',
                 reviewHeader: 'Documentos, Revisión y Envío',
                 feeTitle: 'Tarifa de Solicitud: $50.00',
-                feeDesc: 'Requerida antes de iniciar la verificación. Las instrucciones de pago siguen inmediatamente después de enviar por su método preferido.',
+                feeDesc: 'Requerida antes de iniciar la verificación. Nuestro equipo de arrendamiento le enviará las instrucciones de pago después de enviar su solicitud.',
                 reapplicationPolicyTextShort: 'Si no es aprobado tras el pago (o se retira antes de iniciar la revisión), recibe 2 créditos reutilizables de solicitud vigentes durante 30 días (máx. 2 activos). Las solicitudes aprobadas concluyen la evaluación de esta vivienda.',
                 creditApplied: 'Crédito de Solicitud Disponible',
                 creditAppliedText: 'Tiene créditos reutilizables de solicitud activos — puede exentar la tarifa de esta solicitud.',
@@ -6757,12 +6757,12 @@ class RentalApplication {
                     : 'Your reapplication credit is selected — no application fee will be charged for this submission.';
             } else if (feeSummary.additionalCount > 0) {
                 feeDesc.textContent = lang === 'es'
-                    ? 'Desglose del hogar antes de iniciar la verificación. Las instrucciones de pago siguen inmediatamente después de enviar.'
-                    : 'Household total before screening begins. Payment instructions follow immediately after you submit.';
+                    ? 'Desglose del hogar antes de iniciar la verificación. Nuestro equipo de arrendamiento le enviará las instrucciones de pago después de enviar.'
+                    : 'Household total before screening begins. Our leasing team will follow up with payment instructions after you submit.';
             } else {
                 feeDesc.textContent = lang === 'es'
-                    ? 'Requerida antes de iniciar la verificación. Las instrucciones de pago siguen inmediatamente después de enviar por su método preferido.'
-                    : 'Required before screening begins. Payment instructions follow immediately after you submit using your preferred method.';
+                    ? 'Requerida antes de iniciar la verificación. Nuestro equipo de arrendamiento le enviará las instrucciones de pago después de enviar su solicitud.'
+                    : 'Required before screening begins. Our leasing team will follow up with payment instructions after your application is submitted.';
             }
         }
 
