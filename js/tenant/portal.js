@@ -910,7 +910,7 @@ function renderPaymentStatus(app){
         ${breakdownHtml}
         <div class="portal-pay-box">
           <div class="portal-pay-box-title">Send Details to Complete Payment</div>
-          <p class="portal-pay-box-sub">Pick a messaging app below. Your Application ID, property, and payment preference open pre-filled — just hit Send to receive official payment instructions.</p>
+          <p class="portal-pay-box-sub">Choose a contact option below. Your Application ID opens pre-filled so our team can confirm your application and send your official receipt.</p>
           ${gateBannerHtml}
           <div class="portal-pay-actions">
             <a href="${smsHref}" class="portal-pay-card">

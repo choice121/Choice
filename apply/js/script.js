@@ -3753,7 +3753,7 @@ class RentalApplication {
                 tagline: 'Professional Property Management',
                 confidentialStamp: 'CONFIDENTIAL & SECURE',
                 trustIndicator: 'Your information is encrypted and protected',
-                timeEstimate: 'Estimated time: 15–20 minutes',
+                timeEstimate: 'Auto-saves as you go',
                 step1Label: 'Property & Applicant',
                 step2Label: 'Residency & Occupancy',
                 step3Label: 'Employment & Income',
@@ -3776,7 +3776,7 @@ class RentalApplication {
                 paymentRequiredTitle: freeApp ? 'No Application Fee Due' : 'Complete Your Next Step',
                 paymentRequiredDesc: freeApp
                     ? 'Your application fee is waived. Your application is moving directly into screening review.'
-                    : 'Your application has been saved. Use the buttons on your confirmation screen to send your details through your preferred messaging app and receive payment instructions.',
+                    : 'Your application has been saved. Our leasing coordinator will send your confirmation and payment instructions with an official numbered receipt.',
                 completePaymentTitle: freeApp ? 'Application Submitted' : 'Payment & Screening Review',
                 completePaymentDesc: freeApp
                     ? 'No fee payment is required. Screening reviews typically conclude within 24 to 48 hours.'
@@ -3804,7 +3804,7 @@ class RentalApplication {
                 browseListings: 'Browse Available Listings',
                 newApplication: 'Submit New Application',
                 reapplicationPolicyTitle: 'Reapplication Protection',
-                reapplicationPolicyText: 'If your application is not approved after payment (or withdrawn before review begins), you receive <strong>2 reusable application credits</strong> valid for 30 days (max 2 active). Approved applications complete screening and do not retain free credits if not completed or taken by another applicant. <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Credit Policy</a>',
+                reapplicationPolicyText: 'If your application is not approved after payment (or withdrawn before review begins), you receive <strong>2 reusable application credits</strong> valid for 30 days (max 2 active). Approved applications complete screening for this home. See our Credit Policy for full terms. <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Credit Policy</a>',
                 step1YouSubmit: '1. Enter Your Details',
                 step1Desc: 'Complete your household, residency, and employment details.',
                 step2PaymentArranged: '2. Select Preferences',
@@ -4015,7 +4015,7 @@ class RentalApplication {
                 reviewHeader: 'Documents, Review & Submit',
                 feeTitle: 'Application Fee: $50.00',
                 feeDesc: 'Required before screening begins. Payment instructions follow immediately after you submit using your preferred method.',
-                reapplicationPolicyTextShort: 'If not approved after payment (or withdrawn before review begins), you receive 2 reusable application credits valid for 30 days (max 2 active). Approved applications complete screening and do not retain free credits if you do not proceed or another applicant secures the home first.',
+                reapplicationPolicyTextShort: 'If not approved after payment (or withdrawn before review begins), you receive 2 reusable application credits valid for 30 days (max 2 active). Approved applications complete screening for this home. See our Credit Policy for full terms.',
                 creditApplied: 'Application Credit Available',
                 creditAppliedText: 'You have active reusable application credit — your application fee can be waived.',
                 applyCreditLabel: 'Apply 1 application credit to waive the fee for this submission',
@@ -4051,7 +4051,7 @@ class RentalApplication {
                 tagline: 'Soluciones Profesionales de Administración de Propiedades',
                 confidentialStamp: 'CONFIDENCIAL & SEGURO',
                 trustIndicator: 'Su información está encriptada y protegida',
-                timeEstimate: 'Tiempo estimado: 15-20 minutos',
+                timeEstimate: 'Guardado automático',
                 step1Label: 'Propiedad y Solicitante',
                 step2Label: 'Residencia y Ocupación',
                 step3Label: 'Empleo e Ingresos',
@@ -4074,7 +4074,7 @@ class RentalApplication {
                 paymentRequiredTitle: freeApp ? 'Sin Tarifa Pendiente' : 'Complete Su Siguiente Paso',
                 paymentRequiredDesc: freeApp
                     ? 'Su tarifa de solicitud ha sido exonerada. Su solicitud entra directamente a revisión.'
-                    : 'Su solicitud se ha guardado. Use los botones en la pantalla de confirmación para enviar sus datos por su app de mensajería preferida y recibir las instrucciones de pago.',
+                    : 'Su solicitud se ha guardado. Nuestro coordinador de arrendamiento le enviará su confirmación y las instrucciones de pago con recibo oficial numerado.',
                 completePaymentTitle: freeApp ? 'Solicitud Enviada' : 'Pago y Revisión de Solicitud',
                 completePaymentDesc: freeApp
                     ? 'No se requiere pago. La revisión suele completarse en 24 a 48 horas.'
@@ -4102,7 +4102,7 @@ class RentalApplication {
                 browseListings: 'Explorar Propiedades Disponibles',
                 newApplication: 'Enviar Nueva Solicitud',
                 reapplicationPolicyTitle: 'Protección de Reaplicación',
-                reapplicationPolicyText: 'Si su solicitud no es aprobada tras el pago (o se retira antes de iniciar la revisión), recibe <strong>2 créditos reutilizables de solicitud</strong> vigentes durante 30 días (máx. 2 activos). Las solicitudes aprobadas concluyen la evaluación y no conservan créditos gratuitos si no continúa o si otro solicitante asegura la vivienda primero. <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Crédito</a> · <a href="/holding-deposit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Depósito de Reserva (reembolso en 24 h)</a>',
+                reapplicationPolicyText: 'Si su solicitud no es aprobada tras el pago (o se retira antes de iniciar la revisión), recibe <strong>2 créditos reutilizables de solicitud</strong> vigentes durante 30 días (máx. 2 activos). Las solicitudes aprobadas concluyen la evaluación de esta vivienda. <a href="/application-credit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Crédito</a> · <a href="/holding-deposit-policy.html" target="_blank" rel="noopener" style="color:var(--primary);">Política de Depósito de Reserva</a>',
                 step1YouSubmit: '1. Ingrese Sus Datos',
                 step1Desc: 'Complete sus datos del hogar, residencia y empleo.',
                 step2PaymentArranged: '2. Elija Preferencias',
@@ -4313,7 +4313,7 @@ class RentalApplication {
                 reviewHeader: 'Documentos, Revisión y Envío',
                 feeTitle: 'Tarifa de Solicitud: $50.00',
                 feeDesc: 'Requerida antes de iniciar la verificación. Las instrucciones de pago siguen inmediatamente después de enviar por su método preferido.',
-                reapplicationPolicyTextShort: 'Si no es aprobado tras el pago (o se retira antes de iniciar la revisión), recibe 2 créditos reutilizables de solicitud vigentes durante 30 días (máx. 2 activos). Las solicitudes aprobadas no conservan créditos si no continúa o si otro solicitante asegura la vivienda primero.',
+                reapplicationPolicyTextShort: 'Si no es aprobado tras el pago (o se retira antes de iniciar la revisión), recibe 2 créditos reutilizables de solicitud vigentes durante 30 días (máx. 2 activos). Las solicitudes aprobadas concluyen la evaluación de esta vivienda.',
                 creditApplied: 'Crédito de Solicitud Disponible',
                 creditAppliedText: 'Tiene créditos reutilizables de solicitud activos — puede exentar la tarifa de esta solicitud.',
                 applyCreditLabel: 'Aplicar 1 crédito de solicitud para exentar la tarifa de este envío',

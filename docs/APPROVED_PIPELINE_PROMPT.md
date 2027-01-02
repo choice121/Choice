@@ -22,7 +22,7 @@ Step 2 — Source-Grounded Description Elevation & Compliance:
 - Start from the authentic human-written `original_description` and elevate shorthand/ALL CAPS/fragments into clean, professional, realistic real estate prose—weave in missing verified facts (appliances, parking, laundry, flooring, sqft, HVAC/utilities as stated in source). Never invent unverified features.
 - Keep every description's opening sentence/hook unique across the batch; avoid AI clichés (*nestled, boasts, oasis, tapestry, seamless flow*).
 - **Strictly strip/exclude:** agent/broker names, phones, emails, MLS IDs, showing links, external portal URLs, rent dollar amounts, security deposits, lease terms/durations, smoking rules, pet policies/fees/deposits, move-in/availability dates, renters insurance, vouchers/Section 8/HCV/subsidies, and intimidating screening rules (credit scores, income multipliers, background warnings, *"applicants must"*).
-- **Required Closing Line:** Always conclude the description with: `Application Fee: $50. Submit your rental application today at Choice Properties.`
+- **Clean Closing Line:** End naturally on the home itself — do **not** append `Application Fee: $50...` or marketing CTAs to descriptions.
 
 Step 3 — Photos:
 - Insert direct high-resolution source CDN URLs into `public.property_photos` (no ImageKit), preserving exact source order (`display_order` starting at `0`, `is_hero: true` for the first image).

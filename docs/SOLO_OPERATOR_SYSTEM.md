@@ -19,7 +19,7 @@ Choice Properties handles **Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, an
 3. **Official PDF Receipt + QR Verification:** Once payment is verified in Admin, the system issues a numbered PDF receipt with a QR verification link and records confirmation on the Resident Portal.
 4. **24-Hour Holding Deposit Refund Guarantee:**
    - Optional holding deposits are **100% credited toward move-in costs** upon full lease execution.
-   - Prior to lease signing (or if a home does not match its listing at walkthrough / is withdrawn before execution), **100% of the holding deposit is refunded within 24 hours** with an official refund receipt.
+   - Prior to lease signing (or if a home does not match its listing at walkthrough / is withdrawn before execution), **100% of the holding deposit is refundable at any time prior to lease signing** (refunded within 24 hours of request) with an official refund receipt.
    - `public.expire_property_reservations()` automatically flags expired verified holds as `refund_pending_24h` on `customer_profiles`.
 5. **Reapplication Credit Policy:** Paid applications that are **Not Approved** (or withdrawn before review begins) receive **2 reusable credits valid for 30 days** (max 2 active). Approved applications complete screening for that property and do not retain credits.
 

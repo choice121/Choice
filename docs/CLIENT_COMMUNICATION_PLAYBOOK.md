@@ -1,5 +1,5 @@
 # Choice Properties — Standardized Client Communication Playbook (EN / ES)
-*(Per-transaction manual payment coordination — NO fixed public payment account — for both application fees and holding deposits, verified with App ID memo codes + official PDF receipts with QR verification + 24-hour holding deposit refunds on `https://choice-properties-site.pages.dev`.)*
+*(Official payment coordination tied to Application ID with numbered PDF receipts and QR verification, verified with App ID memo codes + official PDF receipts with QR verification + 24-hour holding deposit refunds on `https://choice-properties-site.pages.dev`.)*
 
 Every client message follows a calm 3-part rule: **(1) Exact status + Reference ID, (2) Next step + realistic timeframe, (3) Verified link to Portal / Receipt / Policy.**
 
@@ -26,11 +26,11 @@ Every client message follows a calm 3-part rule: **(1) Exact status + Reference 
 - **ES:** ¡Confirmado! Su pago de $50 para [App ID] quedó verificado (Recibo #[Receipt #]). La revisión ya comenzó — el plazo típico es de 24–48 horas. Ver recibo: [Receipt URL].
 
 ## 6. Approved (Calm, No Pressure)
-- **EN:** Great news [Name] — your application ([App ID]) for [Address] is approved! Check your email or portal for next-step options, including our written reservation option (100% credited to move-in, 100% refundable within 24 hours before lease signing): [Portal URL].
+- **EN:** Great news [Name] — your application ([App ID]) for [Address] is approved! Check your email or portal for next-step options, including our written reservation option (100% credited to move-in, 100% refundable at any time prior to lease signing — refunded within 24 hours of request): [Portal URL].
 - **ES:** Excelentes noticias [Name] — ¡su solicitud ([App ID]) para [Address] fue aprobada! Revise su correo o portal para ver sus opciones, incluida la reserva escrita (100% acreditada a mudanza y 100% reembolsable dentro de 24 horas antes de firmar contrato): [Portal URL].
 
 ## 7. Written Holding Deposit Request
-- **EN:** Your written reservation terms for [Address] are ready in your portal: [Amount], 100% credited to move-in and **100% refundable within 24 hours** anytime prior to lease signing. Use memo **[App ID]**: [Portal URL].
+- **EN:** Your written reservation terms for [Address] are ready in your portal: [Amount], 100% credited to move-in and **100% refundable at any time prior to lease signing** (refunded within 24 hours of request). Use memo **[App ID]**: [Portal URL].
 - **ES:** Sus términos de reserva por escrito para [Address] están listos: [Amount], 100% acreditados a mudanza y **100% reembolsables dentro de 24 horas** antes de firmar contrato. Use el concepto **[App ID]**: [Portal URL].
 
 ## 8. Holding Deposit Verified

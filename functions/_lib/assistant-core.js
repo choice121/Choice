@@ -14,7 +14,7 @@ export const DEFAULT_POLICIES = {
   security_deposit_rule: 'Equal to 1x monthly rent in DB; never quote in initial descriptions',
   pet_policy: 'Pet friendly (dogs and cats welcome)',
   viewing_policy: 'Applications are reviewed prior to scheduling tours.',
-  holding_policy: '100% credited toward move-in costs upon lease execution, and 100% refundable within 24 hours prior to lease signing or if the home fails walkthrough match.',
+  holding_policy: '100% credited toward move-in costs upon lease execution, and 100% refundable at any time prior to lease signing (processed within 24 hours of request) or if the home fails walkthrough match.',
 };
 
 const PROFILE_COLUMNS = new Set([
@@ -1172,7 +1172,7 @@ export function generateDomainFallbackResponse({ customer, incomingMessage, poli
   // 5. Application Fee / Payment / Holding Deposit
   if (/app fee|application fee|how to apply|pay|payment|cash app|zelle|venmo|deposit|holding|refund/i.test(msgLower)) {
     const primary = /holding|deposit|refund/i.test(msgLower)
-      ? `${opener}an optional holding deposit is 100% credited to your move-in costs when the lease is signed, and 100% refundable within 24 hours anytime before lease signing if you decide not to proceed.`.trim()
+      ? `${opener}an optional holding deposit is 100% credited to your move-in costs when the lease is signed, and 100% refundable at any time before lease signing if you decide not to proceed (refunds are processed within 24 hours).`.trim()
       : `${opener}the application fee is $50 per adult (reviewed within 24 to 48 hours after payment). We accept Cash App, Zelle, Venmo, PayPal, Apple Pay, Chime, or Card, and if an application is not approved you receive 2 application credits valid for 30 days.`.trim();
     return {
       primary: scrubClientCopy(primary),
@@ -1244,7 +1244,7 @@ async function tryGeminiPolish(env, { draftText, customer, incomingMessage, oper
     '- NEVER mention AI, bots, Zillow, "private placement", "private tour", or "self-guided tour".',
     '- NEVER bring up housing vouchers proactively.',
     '- NEVER dump payment methods, Cash App/Zelle/Venmo, or PDF/QR receipt details UNLESS the client specifically asked about paying, applying, or fees.',
-    '- REAL CURRENT POLICIES (use only when relevant): Application fee is $50 per adult (24 to 48 hour review after payment). If a paid application is NOT approved, the applicant automatically receives 2 application credits valid for 30 days (not retained on approved applications). Optional holding deposit is 100% credited to move-in costs and 100% refundable within 24 hours prior to lease signing.',
+    '- REAL CURRENT POLICIES (use only when relevant): Application fee is $50 per adult (24 to 48 hour review after payment). If a paid application is NOT approved, the applicant automatically receives 2 application credits valid for 30 days (not retained on approved applications). Optional holding deposit is 100% credited to move-in costs and 100% refundable at any time prior to lease signing (refunds are processed within 24 hours).',
     '- On TikTok / social post inquiries: note homes move fast and ask for a screenshot if unclear, then ask only missing criteria.',
     '- On eviction/credit concerns: reassure warmly that each application is reviewed as a whole with no rigid minimum credit score.',
     '- On completed criteria: use the trust line that we verify availability first so they only see homes that are actually open.',
@@ -1788,7 +1788,7 @@ const PRESET_INSTRUCTIONS = {
   warmer: 'Make this reply warmer, calmer, and more encouraging while staying concise and clear.',
   shorter: 'Condense this reply under 240 characters while keeping every key detail crisp and polite.',
   eviction_friendly: 'Reassure the applicant calmly that we focus on practical, second-chance rental options and individualized review without making approval guarantees.',
-  payment_reassure: 'Calmly clarify that there is no fixed public payment account, we send transaction-specific payment details tied to their Application ID directly, and they receive an official PDF receipt with QR verification immediately.',
+  payment_reassure: 'Calmly reassure them that once they submit their application, our coordinator confirms their Application ID, shares official payment options, and issues a numbered PDF receipt with QR verification.',
   push_apply: 'Encourage them cleanly to submit their application through the property page on choice-properties-site.pages.dev (noting the $50 per-adult fee with 30-day credit protection if not approved).',
   push_curated: 'Invite them warmly to review their curated home options and reply with their top 1 or 2 favorites so we can coordinate the next step.',
 };
@@ -1844,7 +1844,7 @@ export async function coachDraft(env, {
     } else if (preset === 'eviction_friendly') {
       d += ' We focus on practical, second-chance rental options and review your complete file holistically.';
     } else if (preset === 'payment_reassure') {
-      d += ' For your peace of mind, we do not use a fixed public payment account — per-transaction payment details are sent directly for your Application ID, followed by an official PDF receipt with QR verification.';
+      d += ' Once submitted, our team confirms your Application ID directly, shares your preferred payment option, and issues an official numbered PDF receipt with QR verification.';
     } else if (preset === 'push_apply') {
       d += ' When ready, submit your application right from the listing page on https://choice-properties-site.pages.dev ($50 per adult, with 30-day credit protection if not approved).';
     } else if (preset === 'push_curated') {
@@ -1864,7 +1864,7 @@ export async function coachDraft(env, {
       'Rewrite the coordinator reply strictly following the OPERATOR_TWIST_INSTRUCTION and all LEARNED_RULES.',
       'Rules: plain text only (zero markdown/asterisks/bullets), under 480 characters, calm and helpful.',
       'Never mention AI, bots, Zillow, Section 8/vouchers, credit score cutoffs, 3x income rules, or security deposit dollar amounts.',
-      'If payments are mentioned, state there is no fixed public payment account, coordinator shares per-transaction details tied to Application ID, and official PDF receipts with QR verification are issued.',
+      'If payments are mentioned, keep it calm and reassuring: coordinator confirms their Application ID, shares their preferred payment option, and issues an official numbered PDF receipt with QR verification. Never say no fixed account, gift cards, or crypto.',
       activeRulesList.length > 0 ? 'LEARNED_RULES: ' + activeRulesList.map((r) => '- ' + r.rule_text).join(' ') : '',
     ].filter(Boolean).join(' ');
 

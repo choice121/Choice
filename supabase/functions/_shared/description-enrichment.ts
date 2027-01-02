@@ -217,9 +217,8 @@ export function sanitizeBaselineDescription(raw: string): {
   const strippedSet = new Set<string>();
   let removedSegmentCount = 0;
 
-  // Preserve Choice's exact approved closing line strictly once at the end
-  const approvedFooterRe = /Application\s+Fee:\s*\$50\.\s*Submit\s+your\s+rental\s+application\s+today\s+at\s+Choice\s+Properties\.?/gi;
-  const hadApprovedFooter = approvedFooterRe.test(text);
+  // Strip templated application fee closing lines so descriptions stay focused on the home
+  const approvedFooterRe = /Application\s+Fee:\s*\$\d+\.?\s*Submit\s+your\s+rental\s+application\s+today\s+at\s+Choice\s+Properties\.?/gi;
   text = text.replace(approvedFooterRe, '').trim();
 
   const segments = text
@@ -252,10 +251,6 @@ export function sanitizeBaselineDescription(raw: string): {
 
   if (sanitized && !/[.!?]$/.test(sanitized)) {
     sanitized += '.';
-  }
-  if (hadApprovedFooter) {
-    const approvedFooter = 'Application Fee: $50. Submit your rental application today at Choice Properties.';
-    sanitized = sanitized ? `${sanitized} ${approvedFooter}` : approvedFooter;
   }
 
   return {
