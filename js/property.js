@@ -2125,9 +2125,7 @@ function lightboxShow(idx) {
 
   const counterEl = document.getElementById('lightboxCounter');
   if (counterEl) {
-    const meta = currentProperty?._sorted_photos?.[idx];
-    const cap = (meta?.caption || meta?.room_label || '').trim();
-    counterEl.textContent = cap ? `${idx + 1} / ${allPhotos.length} — ${cap}` : `${idx + 1} / ${allPhotos.length}`;
+    counterEl.textContent = `${idx + 1} / ${allPhotos.length}`;
   }
 
   // Sync lightbox filmstrip
