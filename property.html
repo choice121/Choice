@@ -1748,7 +1748,6 @@
     <nav class="prop-jump-nav" id="propJumpNav" aria-label="Property sections">
       <a class="prop-jump-link active" href="#aboutSection" data-target="aboutSection">About</a>
       <a class="prop-jump-link" href="#detailTabsSection" data-target="detailTabsSection">Features</a>
-      <a class="prop-jump-link" href="#costsSection" data-target="costsSection">Costs</a>
       <a class="prop-jump-link" href="#mapSection" data-target="mapSection">Location</a>
       <a class="prop-jump-link" href="#contactSection" data-target="contactSection">Ask</a>
     </nav>
@@ -1800,28 +1799,8 @@
     <div id="propFactsSection" style="display:none"></div>
     <div class="prop-divider" id="dividerAfterFacts" style="display:none"></div>
 
-    <!-- 3. Costs, Recurring Programs, Estimator & Requirements -->
-    <div class="prop-section" id="costsSection">
-      <div class="prop-section-eyebrow">Costs &amp; estimator</div>
-      <div class="prop-section-head">What you'll <em>pay</em></div>
-      <table class="prop-cost-table">
-        <tbody>
-          <tr><td>Monthly Rent</td><td id="sidebarRent"><span class="skeleton" style="height:14px;width:60px;border-radius:3px;display:inline-block"></span></td></tr>
-          <tr><td>Security Deposit <span style="font-size:11px;opacity:.75">(refundable)</span></td><td id="sidebarDeposit">—</td></tr>
-          <tr><td>Application Fee <span style="font-size:11px;opacity:.75">(per adult)</span></td><td id="sidebarFee">$50</td></tr>
-          <tr id="sidebarLastMonthRow" style="display:none"><td>Last Month's Rent</td><td id="sidebarLastMonth">—</td></tr>
-          <tr id="sidebarAdminFeeRow" style="display:none"><td>Admin / Move-In Fee</td><td id="sidebarAdminFee">—</td></tr>
-          <tr id="sidebarCleaningFeeRow" style="display:none"><td>Cleaning Fee</td><td id="sidebarCleaningFee">—</td></tr>
-          <tr id="sidebarKeyDepositRow" style="display:none"><td>Key Deposit</td><td id="sidebarKeyDeposit">—</td></tr>
-          <tr id="sidebarParkingFeeRow" style="display:none"><td>Monthly Parking Fee</td><td id="sidebarParkingFee">—</td></tr>
-          <tr id="sidebarMonthlyTotalRow" class="prop-cost-total-row" style="display:none"><td>Est. Monthly Total</td><td id="sidebarMonthlyTotal">—</td></tr>
-          <tr id="sidebarMoveInSpecialRow" style="display:none"><td>Special Offer</td><td id="sidebarMoveInSpecial" style="color:#10b981">—</td></tr>
-        </tbody>
-      </table>
-      <!-- Interactive Move-In & Monthly Cost Estimator (JS-populated) -->
-      <div id="moveInEstimatorMount" style="margin-top:16px"></div>
-
-      <!-- Apply strip (desktop only; mobile uses single sticky bottom bar) -->
+    <!-- Desktop-only Apply strip (Costs & estimator section removed) -->
+    <!-- Apply strip (desktop only; mobile uses single sticky bottom bar) -->
       <div class="prop-apply-strip" id="applyStrip">
         <div class="prop-apply-strip-text">
           <div class="prop-apply-strip-price" id="sidebarPrice">
@@ -1836,17 +1815,6 @@
           Apply Now <i class="fas fa-paper-plane" style="font-size:13px"></i>
         </a>
       </div>
-      <div class="prop-protection-grid" aria-label="How tours work">
-        <div class="prop-protection-card">
-          <i class="fas fa-list-check" aria-hidden="true"></i>
-          <span style="min-width:0"><strong>1. Submit Application &rarr; 2. Quick Review &rarr; 3. Tour Scheduled</strong><small>Simple 3-step path from application to seeing the home in person</small></span>
-        </div>
-        <div class="prop-protection-card">
-          <i class="fas fa-rotate-left" aria-hidden="true"></i>
-          <span style="min-width:0"><strong>30-Day Reapplication Guarantee</strong><small>2 reusable application credits if not approved</small></span>
-        </div>
-      </div>
-    </div>
 
     <!-- Renter requirements & how to qualify (collapsible card below costs) -->
     <div id="renterReqsSection" style="display:none"></div>
@@ -2036,7 +2004,7 @@
 <div class="toast-container" id="toastContainer"></div>
 
 <!-- Leaflet loaded lazily -->
-<script type="module" src="/js/property.js?v=1798784407414_solo1"></script>
+<script type="module" src="/js/property.js?v=20270102_nocosts1"></script>
 
 <!-- Contact drawer overlay (mobile) -->
 <div class="contact-drawer-overlay" id="contactDrawerOverlay" aria-hidden="true"></div>

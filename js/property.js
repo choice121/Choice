@@ -1183,12 +1183,20 @@ function renderProperty(p) {
     else _feeAmtEl.textContent = `$${_appFee.toLocaleString()} application fee`;
   }
   if (p.last_months_rent) {
-    document.getElementById('sidebarLastMonthRow').style.display = '';
-    document.getElementById('sidebarLastMonth').textContent = `$${Number(p.last_months_rent).toLocaleString()}`;
+    const lr = document.getElementById('sidebarLastMonthRow');
+    const le = document.getElementById('sidebarLastMonth');
+    if (lr && le) {
+      lr.style.display = '';
+      le.textContent = `$${Number(p.last_months_rent).toLocaleString()}`;
+    }
   }
   if (p.admin_fee) {
-    document.getElementById('sidebarAdminFeeRow').style.display = '';
-    document.getElementById('sidebarAdminFee').textContent = `$${Number(p.admin_fee).toLocaleString()}`;
+    const ar = document.getElementById('sidebarAdminFeeRow');
+    const ae = document.getElementById('sidebarAdminFee');
+    if (ar && ae) {
+      ar.style.display = '';
+      ae.textContent = `$${Number(p.admin_fee).toLocaleString()}`;
+    }
   }
   if (p.cleaning_fee) {
     const cr = document.getElementById('sidebarCleaningFeeRow');
